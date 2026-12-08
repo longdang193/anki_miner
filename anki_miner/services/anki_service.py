@@ -20,6 +20,7 @@ from anki_miner.exceptions import AnkiActionError, AnkiBusyError, AnkiConnection
 from anki_miner.interfaces import ProgressCallback
 from anki_miner.languages.profile import CARD_FRONT_KEY
 from anki_miner.models import AnkiWriteState, CardPayload
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.services._ankiconnect import _expect_list, escape_anki_search, post_action, post_multi
 from anki_miner.services.anki_media_store import (
     _MEDIA_FIELD_ATTRS,
@@ -45,6 +46,7 @@ from anki_miner.services.anki_note_builder import (
     REQUIRED_FIELD_KEYS as _REQUIRED_FIELD_KEYS,
 )
 from anki_miner.services.anki_note_cache import NOTE_CACHE_FILENAME, AnkiNoteCache, CachedNote, fields_digest
+from anki_miner.services.candidate_matching import DuplicateCheck, DuplicateCheckStatus, match_existing_expression
 from anki_miner.services.expression_field import ExpressionFieldResolver, scan_field_names
 from anki_miner.utils.i18n import tr_format
 from anki_miner.utils.logging_ext import capped, log_summary
@@ -190,7 +192,7 @@ def is_transient_anki_transport_error(exc: BaseException) -> bool:
     """
     if not isinstance(exc, AnkiConnectionError):
         return False
-    return isinstance(exc.__cause__, (requests.exceptions.ConnectionError, requests.exceptions.Timeout))
+    return isinstance(exc.__cause__, requests.exceptions.ConnectionError | requests.exceptions.Timeout)
 
 
 #: AnkiConnect ``sync`` hands the work to Anki's own sync and answers; a slow
@@ -240,6 +242,58 @@ class AnkiService:
     # callers and tests reference the keys via the service class.
     REQUIRED_FIELD_KEYS = _REQUIRED_FIELD_KEYS
     OPTIONAL_FIELD_KEYS = _OPTIONAL_FIELD_KEYS
+
+    def match_existing_candidate(self, candidate: LearningCandidate, kind_fields: Mapping[str, str]) -> DuplicateCheck:
+        """Check one complete learning expression in its configured note field."""
+        return self.match_existing_candidates([candidate], kind_fields)[0]
+
+    def match_existing_candidates(
+        self, candidates: Sequence[LearningCandidate], kind_fields: Mapping[str, str]
+    ) -> list[DuplicateCheck]:
+        """Read the active note type once and match every mapped whole expression."""
+        if not candidates:
+            return []
+        if not self.config.anki_note_type:
+            return [
+                DuplicateCheck(DuplicateCheckStatus.INCOMPLETE, review_flags=frozenset({"anki_unavailable"}))
+                for _ in candidates
+            ]
+        mapped = {candidate.kind: kind_fields.get(candidate.kind) for candidate in candidates}
+        field_names = {value for value in mapped.values() if isinstance(value, str) and value}
+        if not field_names:
+            return [
+                DuplicateCheck(DuplicateCheckStatus.INCOMPLETE, review_flags=frozenset({"anki_field_unmapped"}))
+                for _ in candidates
+            ]
+        try:
+            available_fields = self.note_type_field_names(self.config.anki_note_type)
+            expressions_by_field: dict[str, list[str]] = {field: [] for field in field_names & available_fields}
+            note_ids = self._find_note_ids(f'note:"{escape_anki_search(self.config.anki_note_type)}"')
+            for model, fields in self._notes_fields(note_ids):
+                if model != self.config.anki_note_type:
+                    continue
+                for field_name in expressions_by_field:
+                    info = fields.get(field_name)
+                    if isinstance(info, Mapping) and isinstance(info.get("value"), str):
+                        expressions_by_field[field_name].append(_strip_for_dedup(info["value"]))
+            results = []
+            for candidate in candidates:
+                mapped_field = mapped.get(candidate.kind)
+                if not isinstance(mapped_field, str) or not mapped_field:
+                    results.append(
+                        DuplicateCheck(DuplicateCheckStatus.INCOMPLETE, review_flags=frozenset({"anki_field_unmapped"}))
+                    )
+                elif mapped_field not in available_fields:
+                    results.append(
+                        DuplicateCheck(
+                            DuplicateCheckStatus.INCOMPLETE, review_flags=frozenset({"anki_field_unavailable"})
+                        )
+                    )
+                else:
+                    results.append(match_existing_expression(candidate, expressions_by_field[mapped_field]))
+            return results
+        except (AnkiConnectionError, AnkiActionError):
+            return [match_existing_expression(candidate, None) for candidate in candidates]
 
     def __init__(
         self,

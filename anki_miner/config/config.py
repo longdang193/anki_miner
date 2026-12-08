@@ -6,6 +6,7 @@ import types
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Literal, Mapping, Sequence
+from urllib.parse import urlsplit, urlunsplit
 
 from .paths import ANKI_MINER_HOME
 
@@ -63,7 +64,74 @@ _ENUM_RESETS: dict[str, tuple[frozenset[str], str]] = {
     "asr_model": (frozenset({"large-v3", "small"}), "large-v3"),
     # Nor an unsupported backend name through to the transcriber.
     "asr_device": (frozenset({"auto", "cuda", "cpu", "vulkan"}), "auto"),
+    # Opt-in AI connection and enrichment enumerations.
+    "ai_provider": (frozenset({"openai", "claude", "gemini", "custom"}), "openai"),
+    "ai_target_cefr": (frozenset({"", "A1", "A2", "B1", "B2", "B2-C1", "C1", "C2"}), "B2-C1"),
+    "ai_sentence_scope": (frozenset({"all", "with_unknown", "without_unknown"}), "all"),
+    # Rich candidate output mode and export format (Anki-only remains default).
+    "output_mode": (frozenset({"anki_only", "export_only", "anki_and_export"}), "anki_only"),
+    "rich_export_format": (frozenset({"markdown", "csv", "json"}), "markdown"),
 }
+
+OUTPUT_MODES: tuple[str, ...] = ("anki_only", "export_only", "anki_and_export")
+RICH_EXPORT_FORMATS: tuple[str, ...] = ("markdown", "csv", "json")
+
+AI_PROVIDERS: tuple[str, ...] = ("openai", "claude", "gemini", "custom")
+DEFAULT_AI_PROVIDER_BASE_URLS: dict[str, str] = {
+    "openai": "https://api.openai.com/v1",
+    "claude": "https://api.anthropic.com/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "custom": "",
+}
+AI_CEFR_LEVELS: tuple[str, ...] = ("", "A1", "A2", "B1", "B2", "B2-C1", "C1", "C2")
+AI_SENTENCE_SCOPES: tuple[str, ...] = ("all", "with_unknown", "without_unknown")
+AI_CATEGORIES: tuple[str, ...] = (
+    "collocation",
+    "idiom",
+    "fixed_expression",
+    "conversational_chunk",
+    "verb_preposition",
+    "grammar_pattern",
+    "sentence_structure",
+    "modal_particle_usage",
+)
+
+
+def _safe_ai_provider_base_urls(values: Mapping[str, str]) -> types.MappingProxyType:
+    """Keep profile-persisted provider URLs free of embedded credentials and query data."""
+    if not isinstance(values, Mapping):
+        values = {}
+    urls: dict[str, str] = {}
+    for provider in AI_PROVIDERS:
+        value = str(values.get(provider, DEFAULT_AI_PROVIDER_BASE_URLS[provider])).strip().rstrip("/")
+        if not value:
+            urls[provider] = ""
+            continue
+        try:
+            parts = urlsplit(value)
+            path = parts.path.rstrip("/")
+            operation_path = path.endswith(("/models", "/messages", "/chat/completions"))
+            valid = (
+                parts.scheme in {"http", "https"}
+                and bool(parts.netloc)
+                and not parts.username
+                and not parts.password
+                and not parts.query
+                and not parts.fragment
+                and not operation_path
+            )
+            if parts.port is not None:
+                valid = valid and 0 < parts.port < 65536
+            if valid:
+                if provider in {"openai", "claude"} and not path:
+                    path = "/v1"
+                urls[provider] = urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+            else:
+                urls[provider] = DEFAULT_AI_PROVIDER_BASE_URLS[provider]
+        except ValueError:
+            urls[provider] = DEFAULT_AI_PROVIDER_BASE_URLS[provider]
+    return types.MappingProxyType(urls)
+
 
 # Built-in subtitle cleanup for a language whose profile ships no pattern of its
 # own (ja, zh, yue): parenthesised notes, [sound effects], music marks, a speaker
@@ -240,7 +308,7 @@ def insert_above_first_enabled_fallback(
 
 def _valid_region(value: object) -> tuple[float, ...]:
     """Four frame fractions (x, y, w, h) inside the frame, rounded to 4 dp; anything else is ()."""
-    if not isinstance(value, (tuple, list)) or len(value) != 4:
+    if not isinstance(value, tuple | list) or len(value) != 4:
         return ()
     try:
         x, y, w, h = (round(float(v), 4) for v in value)
@@ -652,6 +720,31 @@ class AnkiMinerConfig:
     script_variant: str = ""  # "" | "simplified" | "traditional" | "br" | "pt"
     reading_tone_color: bool = False
 
+    # --- AI enrichment settings (opt-in, disabled on fresh installs) ---
+    # Never store API keys or credential references here: ProfileStore and
+    # GUIConfigManager serialize AnkiMinerConfig directly to JSON.
+    ai_enabled: bool = False
+    ai_provider: str = "openai"  # "openai" | "claude" | "gemini" | "custom"
+    ai_provider_base_urls: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_AI_PROVIDER_BASE_URLS))
+    ai_provider_models: Mapping[str, str] = field(default_factory=dict)
+    ai_default_model: str = ""
+    ai_batch_model: str = ""
+    ai_target_cefr: str = "B2-C1"  # "" | "A1" | "A2" | "B1" | "B2" | "B2-C1" | "C1" | "C2"
+    ai_explanation_language: str = "en"
+    ai_sentence_scope: str = "all"  # "all" | "with_unknown" | "without_unknown"
+    ai_categories: tuple[str, ...] = AI_CATEGORIES
+    ai_max_items_per_sentence: int = 3
+    ai_concurrency: int = 4
+    ai_batch_size: int = 10
+    ai_timeout_seconds: float = 120.0
+    ai_max_retries: int = 2
+    ai_cache_enabled: bool = True
+
+    # --- Rich candidate output settings (Anki-only remains default) ---
+    output_mode: str = "anki_only"  # "anki_only" | "export_only" | "anki_and_export"
+    rich_export_format: str = "markdown"  # "markdown" | "csv" | "json"
+    rich_export_path: Path | None = None
+
     # Word list settings
     blacklist_path: Path | None = None
     whitelist_path: Path | None = None
@@ -972,6 +1065,7 @@ class AnkiMinerConfig:
             value = getattr(self, name)
             if not isinstance(value, types.MappingProxyType):
                 object.__setattr__(self, name, types.MappingProxyType(dict(value)))
+        object.__setattr__(self, "ai_provider_base_urls", _safe_ai_provider_base_urls(self.ai_provider_base_urls))
         if not isinstance(self.language_stash, types.MappingProxyType) or any(
             not isinstance(value, types.MappingProxyType) for value in self.language_stash.values()
         ):
@@ -1018,6 +1112,17 @@ class AnkiMinerConfig:
             allowed, default = _ENUM_RESETS[name]
             if getattr(self, name) not in allowed:
                 object.__setattr__(self, name, default)
+
+        for name in ("ai_provider", "ai_target_cefr", "ai_sentence_scope", "output_mode", "rich_export_format"):
+            allowed, default = _ENUM_RESETS[name]
+            if getattr(self, name) not in allowed:
+                object.__setattr__(self, name, default)
+
+        object.__setattr__(self, "ai_max_items_per_sentence", max(1, min(10, int(self.ai_max_items_per_sentence))))
+        object.__setattr__(self, "ai_concurrency", max(1, min(16, int(self.ai_concurrency))))
+        object.__setattr__(self, "ai_batch_size", max(1, min(50, int(self.ai_batch_size))))
+        object.__setattr__(self, "ai_timeout_seconds", max(5.0, min(300.0, float(self.ai_timeout_seconds))))
+        object.__setattr__(self, "ai_max_retries", max(0, min(5, int(self.ai_max_retries))))
 
         # Normalize and validate the mining language. An unknown or hand-edited
         # value resets to "ja" rather than raising, matching asr_model/asr_device:

@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
+from pathlib import Path
 from typing import Literal, cast
 
 from PyQt6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, Qt, pyqtSignal
@@ -16,7 +17,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from anki_miner.config.config import OUTPUT_MODES, RICH_EXPORT_FORMATS
 from anki_miner.gui.resources.styles import SPACING
+from anki_miner.gui.utils import file_dialogs
 from anki_miner.gui.utils.ankiconnect_help import anki_launch_command
 from anki_miner.gui.utils.language_gate import apply_language_gate, field_row_widgets
 from anki_miner.gui.widgets.base import FormPanel, StatusBadge
@@ -42,6 +45,24 @@ logger = logging.getLogger(__name__)
 #: runtime, but pylupdate parses the source rather than running it, so only the
 #: literals below reach a catalogue.
 _TR_CONTEXT = "AnkiSettingsPanel"
+
+_OUTPUT_MODE_LABELS: dict[str, str] = {
+    "anki_only": QT_TRANSLATE_NOOP("AnkiSettingsPanel", "Anki only (default)"),
+    "export_only": QT_TRANSLATE_NOOP("AnkiSettingsPanel", "Export only (no Anki changes)"),
+    "anki_and_export": QT_TRANSLATE_NOOP("AnkiSettingsPanel", "Anki + Export"),
+}
+
+_RICH_EXPORT_FORMAT_LABELS: dict[str, str] = {
+    "markdown": QT_TRANSLATE_NOOP("AnkiSettingsPanel", "Markdown (.md)"),
+    "csv": QT_TRANSLATE_NOOP("AnkiSettingsPanel", "CSV (.csv)"),
+    "json": QT_TRANSLATE_NOOP("AnkiSettingsPanel", "JSON (.json)"),
+}
+
+_RICH_EXPORT_PLACEHOLDERS: dict[str, str] = {
+    "markdown": QT_TRANSLATE_NOOP("AnkiSettingsPanel", "Select destination file (e.g. candidates.md)…"),
+    "csv": QT_TRANSLATE_NOOP("AnkiSettingsPanel", "Select destination file (e.g. candidates.csv)…"),
+    "json": QT_TRANSLATE_NOOP("AnkiSettingsPanel", "Select destination file (e.g. candidates.json)…"),
+}
 
 #: ``CardFieldSpec.key`` -> (label, helper) for every extra card field a
 #: registered profile declares. Carried verbatim from the hand-built rows this
@@ -306,6 +327,8 @@ class AnkiSettingsPanel(FormPanel):
         test_connection_requested: Refresh asks for a validation sweep.
         name_lists_requested: Refresh asks for the deck and note type lists.
         fetch_fields_requested: The field-mapping fill button was clicked.
+        output_options_changed: Emitted as (output_mode, rich_export_format, rich_export_path)
+            when the user changes output mode, export format, or destination path.
     """
 
     ANCHOR_NAMESPACE = "anki"
@@ -313,10 +336,13 @@ class AnkiSettingsPanel(FormPanel):
     test_connection_requested = pyqtSignal()
     name_lists_requested = pyqtSignal()
     fetch_fields_requested = pyqtSignal()
+    output_options_changed = pyqtSignal(str, str, str)
 
     def __init__(self, parent=None):
         """Initialize the Anki settings panel."""
         super().__init__(self.tr("Cards & Anki"), parent=parent)
+        self._loading = False
+        self._rich_export_picker_open = False
         # Snapshot of the anki_fields mapping last loaded via set_card_fields.
         # get_card_fields() folds its owned inputs over this so keys the panel
         # doesn't expose (future/opt-in keys set via gui_config.json) survive a
@@ -789,6 +815,68 @@ class AnkiSettingsPanel(FormPanel):
             ),
         )
 
+        # Output & Rich Export section (Anki-only remains default). Language-agnostic,
+        # so these rows are never gated.
+        self.add_section(self.tr("Output & Export"), synonyms=("Rich Export", "Export"))
+
+        self.output_mode_combo = QComboBox()
+        for mode in OUTPUT_MODES:
+            self.output_mode_combo.addItem(
+                QCoreApplication.translate(_TR_CONTEXT, _OUTPUT_MODE_LABELS[mode]),
+                mode,
+            )
+        self.output_mode_combo.currentIndexChanged.connect(self._on_output_options_changed)
+        self.add_field(
+            self.tr("Output Mode"),
+            self.output_mode_combo,
+            helper=self.tr(
+                "Anki only creates Anki cards (default). Export only writes candidates to a file without "
+                "changing Anki. Anki + Export does both."
+            ),
+        )
+
+        self.rich_export_format_combo = QComboBox()
+        for fmt in RICH_EXPORT_FORMATS:
+            self.rich_export_format_combo.addItem(
+                QCoreApplication.translate(_TR_CONTEXT, _RICH_EXPORT_FORMAT_LABELS[fmt]),
+                fmt,
+            )
+        self.rich_export_format_combo.currentIndexChanged.connect(self._on_output_options_changed)
+        self.add_field(
+            self.tr("Export Format"),
+            self.rich_export_format_combo,
+            helper=self.tr("Deterministic file format for rich candidate export (Markdown, CSV, or JSON)."),
+        )
+
+        self.rich_export_path_input = QLineEdit()
+        self.rich_export_path_input.textChanged.connect(self._on_output_options_changed)
+        self.rich_export_browse_button = ModernButton(self.tr("Browse..."), variant="secondary")
+        self.rich_export_browse_button.setToolTip(self.tr("Choose a destination file for rich candidate export."))
+        self.rich_export_browse_button.clicked.connect(self._on_browse_rich_export_destination)
+
+        export_dest_container = QWidget()
+        export_dest_row = QHBoxLayout(export_dest_container)
+        export_dest_row.setContentsMargins(0, 0, 0, 0)
+        export_dest_row.setSpacing(SPACING.xs)
+        export_dest_row.addWidget(self.rich_export_path_input, 1)
+        export_dest_row.addWidget(self.rich_export_browse_button)
+        self.add_field(
+            self.tr("Export Destination"),
+            export_dest_container,
+            helper=self.tr("Destination file path used when exporting candidates (Export only or Anki + Export)."),
+            anchor="rich_export_path",
+            anchor_focus=self.rich_export_path_input,
+            anchor_text=lambda: ("Export Destination", "Destination Path", "Rich Export"),
+        )
+
+        self.rich_export_status_label = QLabel("")
+        self.rich_export_status_label.setObjectName("validation-status")
+        self.rich_export_status_label.setWordWrap(True)
+        self.rich_export_status_label.setVisible(False)
+        self.add_widget(self.rich_export_status_label)
+        self._sync_output_destination_placeholder()
+        self._sync_output_destination_status()
+
         # Language-gated rows. Each row contributes its label too, so a hidden
         # field never leaves a dangling caption behind. The Auxiliary Data
         # Fields heading stays: frequency and source live under it as well.
@@ -1227,6 +1315,156 @@ class AnkiSettingsPanel(FormPanel):
         self.fetch_fields_button.setEnabled(enabled)
 
     # ------------------------------------------------------------------
+    # Output mode & rich export controls
+    # ------------------------------------------------------------------
+
+    def get_output_mode(self) -> str:
+        """Return the selected output mode (anki_only, export_only, or anki_and_export)."""
+        data = self.output_mode_combo.currentData()
+        return str(data) if data in OUTPUT_MODES else "anki_only"
+
+    def set_output_mode(self, value: str) -> None:
+        """Select *value* in the output mode combo, falling back to anki_only."""
+        idx = self.output_mode_combo.findData(value)
+        self.output_mode_combo.setCurrentIndex(idx if idx >= 0 else 0)
+
+    def get_rich_export_format(self) -> str:
+        """Return the selected rich export format (markdown, csv, or json)."""
+        data = self.rich_export_format_combo.currentData()
+        return str(data) if data in RICH_EXPORT_FORMATS else "markdown"
+
+    def set_rich_export_format(self, value: str) -> None:
+        """Select *value* in the export format combo, falling back to markdown."""
+        idx = self.rich_export_format_combo.findData(value)
+        self.rich_export_format_combo.setCurrentIndex(idx if idx >= 0 else 0)
+
+    def get_rich_export_path(self) -> Path | None:
+        """Return the configured destination Path, or None when empty."""
+        raw = self.rich_export_path_input.text().strip()
+        return Path(raw) if raw else None
+
+    def set_rich_export_path(self, value: Path | str | None) -> None:
+        """Populate the rich export destination path input."""
+        text = "" if value is None else str(value)
+        self.rich_export_path_input.setText(text)
+        self.rich_export_path_input.setCursorPosition(0)
+        self.rich_export_path_input.setToolTip(text)
+
+    def validate_output_destination(self) -> tuple[str, str]:
+        """Validate the export destination relative to the selected output mode.
+
+        Returns ``(status, message)`` where ``status`` is ``""`` (valid or not
+        required in Anki-only mode), ``"info"`` (non-blocking notice when an
+        invalid path is present in Anki-only mode), or ``"error"`` (empty or
+        invalid destination while file export is enabled).
+        """
+        mode = self.get_output_mode()
+        raw = self.rich_export_path_input.text().strip()
+        if not raw:
+            if mode == "anki_only":
+                return "", ""
+            return "error", self.tr("Choose an export destination file path.")
+
+        if "\x00" in raw:
+            if mode == "anki_only":
+                return "info", self.tr("Export destination path is invalid (ignored in Anki-only mode).")
+            return "error", self.tr("Export destination path is invalid.")
+
+        path = Path(raw)
+        try:
+            is_dir = path.is_dir()
+            parent_is_dir = path.parent.is_dir()
+        except OSError:
+            if mode == "anki_only":
+                return "info", self.tr("Export destination path cannot be accessed (ignored in Anki-only mode).")
+            return "error", self.tr("Export destination path cannot be accessed.")
+
+        if is_dir:
+            if mode == "anki_only":
+                return "info", self.tr("Export destination points to a folder (ignored in Anki-only mode).")
+            return "error", self.tr("Destination is a folder; choose a file path.")
+
+        if not parent_is_dir:
+            if mode == "anki_only":
+                return "info", self.tr("Export destination folder does not exist (ignored in Anki-only mode).")
+            return "error", self.tr("Destination folder does not exist.")
+
+        return "", ""
+
+    def is_output_destination_valid(self) -> bool:
+        """Return True when the destination is a non-empty valid file path."""
+        return self.get_rich_export_path() is not None and self.validate_output_destination()[0] == ""
+
+    def is_output_config_valid(self) -> bool:
+        """Return True when Anki-only is active or the export destination is valid."""
+        return self.get_output_mode() == "anki_only" or self.is_output_destination_valid()
+
+    def _sync_output_destination_placeholder(self) -> None:
+        fmt = self.get_rich_export_format()
+        placeholder = _RICH_EXPORT_PLACEHOLDERS.get(fmt, _RICH_EXPORT_PLACEHOLDERS["markdown"])
+        self.rich_export_path_input.setPlaceholderText(QCoreApplication.translate(_TR_CONTEXT, placeholder))
+
+    def _sync_output_destination_status(self) -> None:
+        status, message = self.validate_output_destination()
+        self.rich_export_path_input.setProperty("error", status == "error")
+        if style := self.rich_export_path_input.style():
+            style.unpolish(self.rich_export_path_input)
+            style.polish(self.rich_export_path_input)
+        if message:
+            self.set_status_text(self.rich_export_status_label, message, status=status)
+            self.rich_export_status_label.setVisible(True)
+        else:
+            self.set_status_text(self.rich_export_status_label, "", status="info")
+            self.rich_export_status_label.setVisible(False)
+
+    def _on_output_options_changed(self, *_args: object) -> None:
+        self._sync_output_destination_placeholder()
+        self._sync_output_destination_status()
+        if self._loading:
+            return
+        self.output_options_changed.emit(
+            self.get_output_mode(),
+            self.get_rich_export_format(),
+            self.rich_export_path_input.text().strip(),
+        )
+
+    def _on_browse_rich_export_destination(self) -> None:
+        if self._rich_export_picker_open:
+            return
+        current = self.get_rich_export_path()
+        start_dir = ""
+        if current is not None:
+            try:
+                if current.is_dir() or current.parent.is_dir():
+                    start_dir = str(current)
+            except OSError:
+                start_dir = ""
+        fmt = self.get_rich_export_format()
+        file_filter = {
+            "markdown": self.tr("Markdown (*.md);;All Files (*)"),
+            "csv": self.tr("CSV (*.csv);;All Files (*)"),
+            "json": self.tr("JSON (*.json);;All Files (*)"),
+        }.get(fmt, self.tr("All Files (*)"))
+
+        def _on_picked(path: str) -> None:
+            self._rich_export_picker_open = False
+            if path:
+                self.set_rich_export_path(path)
+
+        self._rich_export_picker_open = True
+        try:
+            file_dialogs.pick_save_file(
+                self,
+                self.tr("Select Export Destination"),
+                start_dir,
+                file_filter,
+                on_done=_on_picked,
+            )
+        except Exception:
+            self._rich_export_picker_open = False
+            raise
+
+    # ------------------------------------------------------------------
     # Config marshalling contract (OVH-019)
     # ------------------------------------------------------------------
 
@@ -1245,22 +1483,31 @@ class AnkiSettingsPanel(FormPanel):
         above a combo showing a deck it says nothing about. The refresh owns
         writing a message; nothing here invents one.
         """
-        self._clear_status_parts("deck", "notetype")
-        self.set_fill_status(None, "")
-        self.set_deck_name(config.anki_deck_name)
-        self.set_note_type(config.anki_note_type)
-        self.set_ankiconnect_url(config.ankiconnect_url)
-        self.set_anki_tags(config.anki_tags)
-        self.set_card_fields(config.anki_fields)
-        self.set_pitch_category_format(config.pitch_category_format)
-        self.set_card_type(config.card_type)
-        self.set_card_type_marker_fields(config.card_type_marker_fields)
-        self.set_strict_card_order(config.strict_card_order)
-        self.auto_open_anki_checkbox.setChecked(config.auto_open_anki)
-        self.sync_anki_after_run_checkbox.setChecked(config.sync_anki_after_run)
-        self.reading_tone_color_checkbox.setChecked(config.reading_tone_color)
-        self._capabilities = get_profile(config_language(config)).capabilities
-        apply_language_gate(self._language_gate_pairs, self._capabilities)
+        self._loading = True
+        try:
+            self._clear_status_parts("deck", "notetype")
+            self.set_fill_status(None, "")
+            self.set_deck_name(config.anki_deck_name)
+            self.set_note_type(config.anki_note_type)
+            self.set_ankiconnect_url(config.ankiconnect_url)
+            self.set_anki_tags(config.anki_tags)
+            self.set_card_fields(config.anki_fields)
+            self.set_pitch_category_format(config.pitch_category_format)
+            self.set_card_type(config.card_type)
+            self.set_card_type_marker_fields(config.card_type_marker_fields)
+            self.set_strict_card_order(config.strict_card_order)
+            self.auto_open_anki_checkbox.setChecked(config.auto_open_anki)
+            self.sync_anki_after_run_checkbox.setChecked(config.sync_anki_after_run)
+            self.reading_tone_color_checkbox.setChecked(config.reading_tone_color)
+            self.set_output_mode(config.output_mode)
+            self.set_rich_export_format(config.rich_export_format)
+            self.set_rich_export_path(config.rich_export_path)
+            self._capabilities = get_profile(config_language(config)).capabilities
+            apply_language_gate(self._language_gate_pairs, self._capabilities)
+        finally:
+            self._loading = False
+        self._sync_output_destination_placeholder()
+        self._sync_output_destination_status()
 
     def contribute(self, config):
         """Return a new config with this panel's fields applied.
@@ -1285,6 +1532,9 @@ class AnkiSettingsPanel(FormPanel):
             strict_card_order=self.get_strict_card_order(),
             auto_open_anki=self.auto_open_anki_checkbox.isChecked(),
             sync_anki_after_run=self.sync_anki_after_run_checkbox.isChecked(),
+            output_mode=self.get_output_mode(),
+            rich_export_format=self.get_rich_export_format(),
+            rich_export_path=self.get_rich_export_path(),
         )
         # Language-scoped: only written while the row is on screen, same
         # rationale as the hook fields above (see FilteringSettingsPanel's twin

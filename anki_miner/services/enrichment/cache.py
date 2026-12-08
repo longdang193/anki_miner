@@ -1,0 +1,329 @@
+"""Durable, token-validated cache for sentence enrichment results."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import sqlite3
+import time
+import unicodedata
+from collections.abc import Mapping, Sequence
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterator, Literal
+from urllib.parse import parse_qsl, urlsplit
+
+CacheState = Literal["pending", "running", "succeeded", "partial", "failed", "cancelled"]
+_FINAL_STATES = {"succeeded", "partial", "failed", "cancelled"}
+_CREDENTIAL_NAME = re.compile(
+    r"(?:credential|secret|password|authorization|api.?key|access.?token|refresh.?token)", re.I
+)
+
+
+class EnrichmentCacheError(RuntimeError):
+    """The cache could not safely read or persist enrichment data."""
+
+
+@dataclass(frozen=True)
+class CacheEntry:
+    state: CacheState
+    attempt_count: int
+    owner_id: str | None
+    updated_at: float
+    error_code: str | None
+    token_texts: tuple[str, ...]
+    items: dict[str, object]
+
+
+def enrichment_cache_key(
+    *,
+    source: str,
+    context: str,
+    source_language: str,
+    provider_endpoint: str,
+    model: str,
+    tokenizer_version: str,
+    prompt_version: str,
+    schema_version: str,
+    extraction_settings: Mapping[str, object],
+) -> str:
+    """Hash normalized request inputs; credential fields and credentialed endpoints are rejected."""
+    if not isinstance(extraction_settings, Mapping):
+        raise ValueError("extraction_settings must be a mapping")
+    _reject_credentials(extraction_settings)
+    endpoint = urlsplit(provider_endpoint)
+    if (
+        endpoint.username
+        or endpoint.password
+        or endpoint.fragment
+        or any(_is_credential_name(key) for key, _ in parse_qsl(endpoint.query))
+    ):
+        raise ValueError("provider_endpoint must not contain credentials")
+    payload = {
+        "source": _normalize(source),
+        "context": _normalize(context),
+        "source_language": source_language,
+        "provider_endpoint": provider_endpoint,
+        "model": model,
+        "tokenizer_version": tokenizer_version,
+        "prompt_version": prompt_version,
+        "schema_version": schema_version,
+        "extraction_settings": extraction_settings,
+    }
+    try:
+        canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("extraction settings must contain only JSON values") from exc
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _normalize(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", value).split())
+
+
+def _reject_credentials(value: object, path: str = "extraction_settings") -> None:
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise ValueError("extraction setting keys must be strings")
+            if _is_credential_name(key):
+                raise ValueError(f"credential-like setting is not accepted: {path}.{key}")
+            _reject_credentials(item, f"{path}.{key}")
+    elif isinstance(value, list | tuple):
+        for index, item in enumerate(value):
+            _reject_credentials(item, f"{path}[{index}]")
+
+
+def _is_credential_name(name: str) -> bool:
+    normalized = name.casefold().replace("-", "_").replace(".", "_")
+    return bool(
+        _CREDENTIAL_NAME.search(normalized)
+        or normalized in {"key", "auth", "token", "bearer"}
+        or normalized.endswith(("_key", "_token", "_secret", "_credential"))
+    )
+
+
+class EnrichmentCache:
+    """SQLite sentence cache; payload ranges use token indices, never source character positions."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with closing(sqlite3.connect(self.path, timeout=5)) as db:
+                db.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS sentences (
+                        cache_key TEXT NOT NULL,
+                        sentence_id TEXT NOT NULL,
+                        state TEXT NOT NULL,
+                        token_texts TEXT NOT NULL,
+                        attempt_count INTEGER NOT NULL,
+                        owner_id TEXT,
+                        updated_at REAL NOT NULL,
+                        error_code TEXT,
+                        PRIMARY KEY (cache_key, sentence_id)
+                    );
+                    CREATE TABLE IF NOT EXISTS items (
+                        cache_key TEXT NOT NULL,
+                        sentence_id TEXT NOT NULL,
+                        item_id TEXT NOT NULL,
+                        payload TEXT NOT NULL,
+                        PRIMARY KEY (cache_key, sentence_id, item_id),
+                        FOREIGN KEY (cache_key, sentence_id)
+                            REFERENCES sentences (cache_key, sentence_id) ON DELETE CASCADE
+                    );
+                    """
+                )
+        except (OSError, sqlite3.Error) as exc:
+            raise EnrichmentCacheError("could not initialize enrichment cache") from exc
+
+    @contextmanager
+    def _write(self) -> Iterator[sqlite3.Connection]:
+        try:
+            with closing(sqlite3.connect(self.path, timeout=5)) as db:
+                db.execute("PRAGMA foreign_keys = ON")
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    yield db
+                    db.commit()
+                except BaseException:
+                    db.rollback()
+                    raise
+        except (OSError, sqlite3.Error) as exc:
+            raise EnrichmentCacheError("could not write enrichment cache") from exc
+
+    def claim(
+        self,
+        cache_key: str,
+        sentence_id: str,
+        token_texts: Sequence[str],
+        *,
+        owner_id: str,
+        stale_after: float = 900,
+    ) -> bool:
+        """Claim retryable work and increment its attempt count; return False for a hit or live owner."""
+        tokens = _tokens(token_texts)
+        if not owner_id or not math.isfinite(stale_after) or stale_after < 0:
+            raise ValueError("owner_id must be non-empty and stale_after non-negative")
+        now = time.time()
+        with self._write() as db:
+            row = db.execute(
+                "SELECT state, token_texts, updated_at FROM sentences WHERE cache_key=? AND sentence_id=?",
+                (cache_key, sentence_id),
+            ).fetchone()
+            encoded_tokens = _json(tokens)
+            if row is None:
+                db.execute(
+                    "INSERT INTO sentences VALUES (?, ?, 'running', ?, 1, ?, ?, NULL)",
+                    (cache_key, sentence_id, encoded_tokens, owner_id, now),
+                )
+                return True
+            state, stored_tokens, updated_at = row
+            same_tokens = _decode_tokens(stored_tokens) == tokens
+            if state == "succeeded" and same_tokens:
+                return False
+            if state == "running" and same_tokens and now - updated_at < stale_after:
+                return False
+            if not same_tokens:
+                db.execute("DELETE FROM items WHERE cache_key=? AND sentence_id=?", (cache_key, sentence_id))
+            db.execute(
+                "UPDATE sentences SET state='running', token_texts=?, attempt_count=attempt_count+1, "
+                "owner_id=?, updated_at=?, error_code=NULL WHERE cache_key=? AND sentence_id=?",
+                (encoded_tokens, owner_id, now, cache_key, sentence_id),
+            )
+            return True
+
+    def enqueue(self, cache_key: str, sentence_id: str, token_texts: Sequence[str]) -> None:
+        """Persist pending work; repeated enqueue leaves any same-token state intact."""
+        tokens = _tokens(token_texts)
+        with self._write() as db:
+            row = db.execute(
+                "SELECT token_texts FROM sentences WHERE cache_key=? AND sentence_id=?",
+                (cache_key, sentence_id),
+            ).fetchone()
+            if row is None:
+                db.execute(
+                    "INSERT INTO sentences VALUES (?, ?, 'pending', ?, 0, NULL, ?, NULL)",
+                    (cache_key, sentence_id, _json(tokens), time.time()),
+                )
+            elif _decode_tokens(row[0]) != tokens:
+                db.execute("DELETE FROM items WHERE cache_key=? AND sentence_id=?", (cache_key, sentence_id))
+                db.execute(
+                    "UPDATE sentences SET state='pending', token_texts=?, owner_id=NULL, updated_at=?, "
+                    "error_code=NULL WHERE cache_key=? AND sentence_id=?",
+                    (_json(tokens), time.time(), cache_key, sentence_id),
+                )
+
+    def merge_items(
+        self,
+        cache_key: str,
+        sentence_id: str,
+        *,
+        owner_id: str,
+        items: Mapping[str, object],
+    ) -> None:
+        """Idempotently upsert validated items for the current owner without marking work complete."""
+        encoded = [(item_id, _json(payload)) for item_id, payload in items.items()]
+        if any(not isinstance(item_id, str) or not item_id for item_id, _ in encoded):
+            raise ValueError("item IDs must be non-empty strings")
+        with self._write() as db:
+            row = db.execute(
+                "SELECT state FROM sentences WHERE cache_key=? AND sentence_id=? AND owner_id=?",
+                (cache_key, sentence_id, owner_id),
+            ).fetchone()
+            if row is None or row[0] not in {"running", "partial"}:
+                raise EnrichmentCacheError("sentence is not owned by this enrichment run")
+            db.executemany(
+                "INSERT INTO items VALUES (?, ?, ?, ?) ON CONFLICT(cache_key, sentence_id, item_id) "
+                "DO UPDATE SET payload=excluded.payload",
+                ((cache_key, sentence_id, item_id, payload) for item_id, payload in encoded),
+            )
+            db.execute(
+                "UPDATE sentences SET updated_at=? WHERE cache_key=? AND sentence_id=?",
+                (time.time(), cache_key, sentence_id),
+            )
+
+    def finish(
+        self,
+        cache_key: str,
+        sentence_id: str,
+        *,
+        owner_id: str,
+        state: Literal["succeeded", "partial", "failed", "cancelled"],
+        error_code: str | None = None,
+    ) -> None:
+        """Finish the current run while retaining its owner, attempts, and any valid partial items."""
+        if state not in _FINAL_STATES:
+            raise ValueError("state must be succeeded, partial, failed, or cancelled")
+        with self._write() as db:
+            cursor = db.execute(
+                "UPDATE sentences SET state=?, updated_at=?, error_code=? "
+                "WHERE cache_key=? AND sentence_id=? AND owner_id=? AND state IN ('running', 'partial')",
+                (state, time.time(), error_code, cache_key, sentence_id, owner_id),
+            )
+            if not cursor.rowcount:
+                raise EnrichmentCacheError("sentence is not owned by this enrichment run")
+
+    def get_entry(self, cache_key: str, sentence_id: str) -> CacheEntry | None:
+        """Read durable status and partial items, regardless of whether they are reusable as a hit."""
+        try:
+            with closing(sqlite3.connect(self.path, timeout=5)) as db:
+                row = db.execute(
+                    "SELECT state, token_texts, attempt_count, owner_id, updated_at, error_code "
+                    "FROM sentences WHERE cache_key=? AND sentence_id=?",
+                    (cache_key, sentence_id),
+                ).fetchone()
+                if row is None:
+                    return None
+                state, token_texts, attempts, owner_id, updated_at, error_code = row
+                item_rows = db.execute(
+                    "SELECT item_id, payload FROM items WHERE cache_key=? AND sentence_id=? ORDER BY item_id",
+                    (cache_key, sentence_id),
+                ).fetchall()
+            if state not in {"pending", "running", "succeeded", "partial", "failed", "cancelled"}:
+                raise ValueError("unknown cache state")
+            return CacheEntry(
+                state,
+                attempts,
+                owner_id,
+                updated_at,
+                error_code,
+                _decode_tokens(token_texts),
+                {item_id: json.loads(payload) for item_id, payload in item_rows},
+            )
+        except (OSError, sqlite3.Error, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise EnrichmentCacheError("could not read enrichment cache") from exc
+
+    def get_success(self, cache_key: str, sentence_id: str, token_texts: Sequence[str]) -> CacheEntry | None:
+        """Return a succeeded result (including empty) only for the exact current token text sequence."""
+        entry = self.get_entry(cache_key, sentence_id)
+        if entry is None or entry.state != "succeeded" or entry.token_texts != _tokens(token_texts):
+            return None
+        return entry
+
+
+def _tokens(values: Sequence[str]) -> tuple[str, ...]:
+    if isinstance(values, str | bytes) or any(not isinstance(token, str) for token in values):
+        raise ValueError("token_texts must contain only strings")
+    return tuple(values)
+
+
+def _decode_tokens(value: str) -> tuple[str, ...]:
+    try:
+        tokens = json.loads(value)
+        if not isinstance(tokens, list) or not all(isinstance(token, str) for token in tokens):
+            raise ValueError("invalid token sequence")
+    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise EnrichmentCacheError("invalid token data in enrichment cache") from exc
+    return tuple(tokens)
+
+
+def _json(value: object) -> str:
+    try:
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise EnrichmentCacheError("cache values must be finite JSON data") from exc

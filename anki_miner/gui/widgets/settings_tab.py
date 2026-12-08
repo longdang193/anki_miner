@@ -62,6 +62,9 @@ from anki_miner.gui.widgets.base import (
     configure_scrolled_page,
 )
 from anki_miner.gui.widgets.panels import (
+    AIClientBackend,
+    AICredentialBackend,
+    AISettingsPanel,
     AnkiSettingsPanel,
     AudioPackSettingsPanel,
     DictionarySettingsPanel,
@@ -87,6 +90,8 @@ from anki_miner.gui.widgets.settings_search import (
     build_entries,
     flash_search_hit,
 )
+from anki_miner.services.ai.integration import AIClientBackend as DefaultAIClientBackend
+from anki_miner.services.ai.integration import OSKeyringCredentialBackend
 from anki_miner.services.audio_packs.registry import AudioPackRegistry
 from anki_miner.services.expression_audio_fetcher import MISS_MARKER_KINDS, purge_miss_markers
 from anki_miner.services.frequency.registry import FrequencySourceRegistry
@@ -282,6 +287,8 @@ class SettingsTab(ScreenIssueHost, SettingAnchorHost, QWidget):
         commit_language_import: Callable[[AnkiMinerConfig], bool] | None = None,
         suppress_optional_startup: bool = False,
         resource_actions: tuple[QAction, QAction] | None = None,
+        ai_client_backend: AIClientBackend | None = None,
+        ai_credential_backend: AICredentialBackend | None = None,
     ) -> None:
         """Initialize the settings tab.
 
@@ -304,6 +311,10 @@ class SettingsTab(ScreenIssueHost, SettingAnchorHost, QWidget):
         self.config = config
         self._suppress_optional_startup = suppress_optional_startup
         self._resource_actions = resource_actions
+        self._ai_client_backend = ai_client_backend if ai_client_backend is not None else DefaultAIClientBackend()
+        self._ai_credential_backend = (
+            ai_credential_backend if ai_credential_backend is not None else OSKeyringCredentialBackend()
+        )
         self._commit_config: Callable[[AnkiMinerConfig], None] = (
             commit_config if commit_config is not None else self.config_changed.emit
         )
@@ -404,6 +415,7 @@ class SettingsTab(ScreenIssueHost, SettingAnchorHost, QWidget):
             self.sentences_panel,
             self.youtube_panel,
             self.subtitles_panel,
+            self.ai_panel,
         ]
         self._connect_signals()
         self._load_config()
@@ -465,6 +477,10 @@ class SettingsTab(ScreenIssueHost, SettingAnchorHost, QWidget):
         self.sentences_panel = SentencesSettingsPanel()
         self.youtube_panel = YouTubeSettingsPanel()
         self.subtitles_panel = SubtitlesSettingsPanel(suppress_optional_startup=self._suppress_optional_startup)
+        self.ai_panel = AISettingsPanel(
+            client_backend=self._ai_client_backend,
+            credential_backend=self._ai_credential_backend,
+        )
         self.ui_panel = UISettingsPanel(
             self.config.themes_root,
             self.config.ui_zoom,
@@ -595,6 +611,7 @@ class SettingsTab(ScreenIssueHost, SettingAnchorHost, QWidget):
                 (
                     ("youtube", self.tr("YouTube"), self.youtube_panel),
                     ("subtitles", self.tr("Transcription & Alignment"), self.subtitles_panel),
+                    ("ai", self.tr("AI"), self.ai_panel),
                 ),
             ),
             (
@@ -1006,6 +1023,7 @@ class SettingsTab(ScreenIssueHost, SettingAnchorHost, QWidget):
             self.sentences_panel,
             self.youtube_panel,
             self.subtitles_panel,
+            self.ai_panel,
         )
         for panel in panels:
             for line_edit in panel.findChildren(QLineEdit):
@@ -1390,6 +1408,7 @@ class SettingsTab(ScreenIssueHost, SettingAnchorHost, QWidget):
             self.sentences_panel,
             self.youtube_panel,
             self.subtitles_panel,
+            self.ai_panel,
             self.ui_panel,
             self.utilities_panel,
             self.keyboard_panel,
@@ -2369,6 +2388,7 @@ class SettingsTab(ScreenIssueHost, SettingAnchorHost, QWidget):
             *self._frequency_import_flow.iter_close_workers(),
             *self._pitch_import_flow.iter_close_workers(),
             *self._resource_bundle_flow.iter_close_workers(),
+            *(self.ai_panel.iter_close_workers() if hasattr(self, "ai_panel") else ()),
         )
 
     def shutdown(self) -> None:
@@ -2390,6 +2410,8 @@ class SettingsTab(ScreenIssueHost, SettingAnchorHost, QWidget):
         self._frequency_import_flow.cancel_active_batch()
         self._pitch_import_flow.cancel_active_batch()
         self._anki_probe.shutdown()
+        if hasattr(self, "ai_panel"):
+            self.ai_panel.shutdown()
 
     # === Dictionary chain persistence ===
 

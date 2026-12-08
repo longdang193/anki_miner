@@ -21,6 +21,18 @@ Anki-only MUST remain the default. Users MUST be able to choose export-only or A
 - **WHEN** one destination succeeds and the other fails
 - **THEN** the successful destination remains successful and results are reported independently
 
+#### Scenario: Anki note creation is interrupted before its result is recorded
+
+- **WHEN** an Anki add may have succeeded but the run did not record its acknowledgment
+- **THEN** the run compares current matching note IDs with the per-candidate pre-add ID snapshot persisted before the request
+- **AND** one newly appeared match resolves success, no new match permits retry, and an unavailable or ambiguous comparison remains unresolved without another add
+
+#### Scenario: One candidate has no compatible Anki mapping
+
+- **WHEN** a selected candidate's kind has no valid mapping to the selected note type
+- **THEN** only that candidate's Anki outcome is reported as unmapped
+- **AND** other candidates and file export proceed
+
 ### Requirement: Rich formats are deterministic and preserve source data
 
 The application MUST export selected logical candidate fields to Markdown, CSV, and versioned JSON. Defaults include expression, definition, source sentence, category, grammar, example, CEFR, and source. CSV MUST use UTF-8 with BOM, stable columns, correct quoting, and formula protection. Markdown MUST escape source markup. JSON MUST preserve exact values, spans, numeric cue timing, and distinguish source from generated text. Missing-field representation MUST be documented.
@@ -48,6 +60,16 @@ File writes MUST be atomic, use safe filenames, and avoid silently overwriting a
 
 - **WHEN** no media field is selected
 - **THEN** no unnecessary media generation or upload occurs
+
+### Requirement: Anki output maps candidate kinds explicitly
+
+Selected word, phrase, and grammar candidates MUST use the selected Anki note type and an explicit mapping from logical candidate fields to note fields. Existing word mappings remain compatible. Missing or incompatible fields MUST be reported per candidate and MUST NOT silently discard candidate data. Anki presence is a duplicate signal, not a mastery claim; file serialization and Anki note creation MUST report their outcomes independently.
+
+#### Scenario: Phrase and grammar candidates are sent to Anki
+
+- **WHEN** selected phrase and grammar candidates have valid field mappings
+- **THEN** each is prepared using its mapped logical fields and added using the selected note type
+- **AND** native word candidates retain their existing mapping behavior
 
 ### Requirement: Existing exports remain compatible
 

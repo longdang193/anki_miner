@@ -18,7 +18,7 @@ import contextlib
 import logging
 import threading
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
 from time import monotonic, time
@@ -64,6 +64,8 @@ from anki_miner.gui.workers.expression_audio_prefetch import (
     run_expression_audio_prefetch,
 )
 from anki_miner.languages.registry import audio_title_language, config_language, get_profile
+from anki_miner.models.curation import CurationDecisions
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.processing import NOT_MINED_FAILURES
 from anki_miner.services.subtitle_parser import SubtitleParserService
 from anki_miner.utils.i18n import tr_format
@@ -129,6 +131,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
     three progress slots. Subclasses still provide ``dragEnterEvent`` and
     ``dropEvent`` via duck typing.
     """
+
+    curates_learning_candidates = True
 
     # Worker→GUI curation bridge (shared by SingleEpisodeTab, BatchProcessingTab,
     # and YouTubeTab).
@@ -1014,6 +1018,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         # None ⇒ the user cancelled/rejected (orchestrator returns a cancelled
         # result); [] ⇒ confirmed with nothing selected (completed, 0 cards).
         self._curation_result: list | None = None
+        self._last_curation_decisions: CurationDecisions | None = None
         self._active_curation_dialog: WordCurationDialog | None = None
         # Word Curator audio prefetch (FUTURE_IDEAS item 4): started with the
         # window, cancelled on the GUI thread before the gate opens, and joined
@@ -1062,16 +1067,28 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         self._curation_offered = 0
         self._curation_requested.connect(self._on_curation_requested)
 
-    def _curation_bridge(self, words: list) -> list | None:
+    def last_curation_decisions(self) -> CurationDecisions | None:
+        """Full accept/reject/edit decisions from the most recent resolved curation."""
+        return getattr(self, "_last_curation_decisions", None)
+
+    def _curation_bridge(
+        self,
+        words: list,
+        *,
+        candidates: Sequence[LearningCandidate] | None = None,
+    ) -> list | None:
         """Called ON THE WORKER THREAD: emit to the GUI thread, block until the dialog completes.
 
-        Passed as ``curation_callback`` to ``process_episode``. Returns the
-        user's selected words; an empty list means "confirmed with nothing
+        Passed as ``curation_callback`` to ``process_episode``. Accepts native
+        ``TokenizedWord`` items, ``LearningCandidate`` items, or a mix of both
+        (either inside ``words`` or via ``candidates``). Returns the user's
+        accepted selection; an empty list means "confirmed with nothing
         selected" (completed, zero cards), and ``None`` means the user
         cancelled/rejected the dialog (orchestrator returns a cancelled result).
         """
         self._curation_event.clear()
         self._curation_result = None
+        self._last_curation_decisions = None
         # _curation_cancelled is NOT reset here: a Stop pressed after the
         # orchestrator's last cancel checkpoint but before this call is only
         # remembered by that flag. Run launch clears it (_clear_curation_cancel).
@@ -1081,6 +1098,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         # Checking before clear() would let clear() erase a poison forever.
         if self._curation_gate_poisoned:
             return None
+        payload = list(words) + list(candidates) if candidates else words
         # Stamp this run's identity and record the emission's token so the GUI
         # slot pops exactly the token for this emit (FIFO, one producer at a time
         # — teardown joins the predecessor before the next run's bridge runs).
@@ -1088,7 +1106,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         token = self._curation_token
         self._curation_live_token = token
         self._curation_emit_tokens.append(token)
-        self._curation_requested.emit(words)
+        self._curation_requested.emit(payload)
         self._curation_event.wait()  # Block worker until the GUI sets the event.
         # The gate is open, so phase 3 is next: this run's audio prefetch has to
         # be off the shared fetcher before it starts. `token` is this bridge's
@@ -1486,7 +1504,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         pending = [
             (index, word)
             for index, word in enumerate(words)
-            if getattr(word, "expression_audio_available", None) is None
+            if not isinstance(word, LearningCandidate) and getattr(word, "expression_audio_available", None) is None
         ]
         if not pending:
             self._curation_prefetch = None
@@ -1600,11 +1618,25 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             self._end_review_wait()
 
         selection: list | None = None
+        decisions: CurationDecisions | None = None
+        candidate_edit_count = 0
         if dialog is not None and code == QDialog.DialogCode.Accepted:
             # Accepted: the selection (possibly empty) is the result. An empty
             # list is the "skip just this item" verb — the queue continues.
             try:
-                selection = dialog.get_selected_words()
+                get_decisions = getattr(dialog, "get_curation_decisions", None)
+                if callable(get_decisions):
+                    maybe_decisions = get_decisions()
+                    if isinstance(maybe_decisions, CurationDecisions):
+                        decisions = maybe_decisions
+                        selection = decisions.accepted
+                        edits_fn = getattr(dialog, "candidate_edits", None)
+                        if callable(edits_fn):
+                            edits_map = edits_fn()
+                            if isinstance(edits_map, dict):
+                                candidate_edit_count = len(edits_map)
+                if selection is None:
+                    selection = dialog.get_selected_words()
             except Exception as exc:  # noqa: BLE001 — bucket A: the selection is discarded and run cancelled.
                 logger.warning(
                     "Curation selection unavailable: error=%s detail=%s",
@@ -1613,6 +1645,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     exc_info=None if isinstance(exc, AnkiMinerException) else exc,
                 )
         if selection is None:
+            decisions = None
             # Rejected (dialog Cancel / window-X / Esc, a programmatic reject
             # from the tab Cancel button / teardown / shutdown, or a destroyed
             # window) means "stop the run", not "skip one item". None ⇒
@@ -1637,6 +1670,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 # bucket C: deleted-worker cancellation race must not strand the gate.
                 with contextlib.suppress(RuntimeError):
                     worker.cancel()
+        self._last_curation_decisions = decisions
         self._curation_result = selection
         self._curation_event.set()
         offered = self._curation_offered
@@ -1644,7 +1678,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         # getattr: the selection is whatever the curator returned, and test
         # doubles hand back plain strings.
         edited = (
-            sum(1 for w in selection if getattr(w, "sentence_edit", None) is not None)
+            sum(1 for w in selection if getattr(w, "sentence_edit", None) is not None) + candidate_edit_count
             if selection is not None
             else None
         )

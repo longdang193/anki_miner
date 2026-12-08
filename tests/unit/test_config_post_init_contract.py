@@ -44,6 +44,10 @@ _ENUM_RESETS = {
     "youtube_subtitle_source": (("auto", "transcribe", "captions"), "auto"),
     "asr_model": (("large-v3", "small"), "large-v3"),
     "asr_device": (("auto", "cuda", "cpu", "vulkan"), "auto"),
+    "ai_provider": (("openai", "claude", "gemini", "custom"), "openai"),
+    "ai_sentence_scope": (("all", "with_unknown", "without_unknown"), "all"),
+    "output_mode": (("anki_only", "export_only", "anki_and_export"), "anki_only"),
+    "rich_export_format": (("markdown", "csv", "json"), "markdown"),
 }
 
 # Fields __post_init__ validates, clamps or normalises by name.
@@ -57,6 +61,12 @@ _BY_NAME = {
     "deck_builder_coverage_pct",
     "ui_language",
     "language",
+    "ai_target_cefr",
+    "ai_max_items_per_sentence",
+    "ai_concurrency",
+    "ai_batch_size",
+    "ai_timeout_seconds",
+    "ai_max_retries",
     *_ENUM_RESETS,
 }
 _UNTOUCHED = [
@@ -97,6 +107,7 @@ def test_the_annotation_groups_hold_exactly_todays_fields():
         "themes_root",
     ]
     assert OPTIONAL_PATH_FIELDS == [
+        "rich_export_path",
         "blacklist_path",
         "whitelist_path",
         "youtube_cookies_file",
@@ -113,10 +124,17 @@ def test_the_annotation_groups_hold_exactly_todays_fields():
         "allowed_pos",
         "excluded_subtypes",
         "excluded_wordsets",
+        "ai_categories",
         "theme_favorites",
         "hidden_utilities",
     ]
-    assert MAPPING_FIELDS == ["anki_fields", "card_type_marker_fields", "key_bindings"]
+    assert MAPPING_FIELDS == [
+        "anki_fields",
+        "card_type_marker_fields",
+        "ai_provider_base_urls",
+        "ai_provider_models",
+        "key_bindings",
+    ]
 
 
 # One test per group, looping over its fields: a parametrized case per field
@@ -155,6 +173,10 @@ def test_tuple_fields_coerce_a_list_and_nothing_else():
 
 def test_mapping_fields_are_wrapped_read_only_as_a_copy():
     for name in MAPPING_FIELDS:
+        # Provider URLs have a stricter domain-specific normalizer to prevent
+        # credentials from entering portable config/profile data.
+        if name == "ai_provider_base_urls":
+            continue
         source = {"k": "v"}
         wrapped = _value(name, source)
         assert isinstance(wrapped, types.MappingProxyType), name

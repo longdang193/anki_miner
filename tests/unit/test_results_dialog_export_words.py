@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 pytest.importorskip("PyQt6.QtWidgets")
+from PyQt6.QtWidgets import QLabel
 
 import anki_miner.gui.widgets.dialogs.results_dialog as results_mod
 from anki_miner.gui.widgets.dialogs.results_dialog import ResultsDialog
@@ -50,6 +51,23 @@ def _pick(monkeypatch, path) -> dict[str, str]:
 
 def test_no_report_no_button(qtbot):
     assert _dialog(qtbot, None)._export_button is None
+
+
+def test_rich_export_outcome_is_visible(qtbot, tmp_path):
+    result = ProcessingResult(
+        total_words_found=0,
+        new_words_found=0,
+        cards_created=0,
+        exported_count=3,
+        export_path=str(tmp_path / "candidates.json"),
+    )
+    dialog = ResultsDialog(result)
+    qtbot.addWidget(dialog)
+
+    label = dialog.findChild(QLabel, "export-summary")
+    assert label is not None
+    assert "3" in label.text()
+    assert result.export_path in label.text()
 
 
 def test_an_empty_report_no_button(qtbot):

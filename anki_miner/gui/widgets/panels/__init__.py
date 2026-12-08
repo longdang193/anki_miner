@@ -1,5 +1,6 @@
 """Extracted panel widgets for cleaner tab organization."""
 
+from .ai_settings_panel import AIClientBackend, AICredentialBackend, AISettingsPanel
 from .anki_settings_panel import AnkiSettingsPanel
 from .audio_pack_settings_panel import AudioPackSettingsPanel
 from .dictionary_settings_panel import DictionarySettingsPanel
@@ -18,6 +19,9 @@ from .youtube_settings_panel import YouTubeSettingsPanel
 
 __all__ = [
     "AnkiSettingsPanel",
+    "AIClientBackend",
+    "AICredentialBackend",
+    "AISettingsPanel",
     "AudioPackSettingsPanel",
     "MediaSettingsPanel",
     "DictionarySettingsPanel",

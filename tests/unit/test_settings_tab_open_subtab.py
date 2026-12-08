@@ -30,6 +30,7 @@ def tab(test_config: AnkiMinerConfig, qtbot):
 # Each stable key -> the panel attribute its page wraps.
 _KEY_TO_PANEL = {
     "anki": "anki_panel",
+    "ai": "ai_panel",
     "media": "media_panel",
     "dictionaries": "dictionary_panel",
     "audio": "audio_panel",
@@ -62,7 +63,10 @@ _GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         "Mining",
         (("mining_language", "Mining Language"), ("filtering", "Word Filters"), ("sentences", "Sentences")),
     ),
-    ("Integrations", (("youtube", "YouTube"), ("subtitles", "Transcription & Alignment"))),
+    (
+        "Integrations",
+        (("youtube", "YouTube"), ("subtitles", "Transcription & Alignment"), ("ai", "AI")),
+    ),
     ("App", (("ui", "General"), ("utilities", "Utilities"), ("keyboard", "Keyboard"))),
 )
 

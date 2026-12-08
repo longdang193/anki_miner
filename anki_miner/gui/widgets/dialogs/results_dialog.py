@@ -141,6 +141,16 @@ class ResultsDialog(EnhancedDialog):
         stats_container.setLayout(stats_layout)
         self.add_content(stats_container)
 
+        if getattr(self.processing_result, "exported_count", 0):
+            export_summary = QLabel(
+                self.tr("Exported %n candidate(s) to %1", "", self.processing_result.exported_count).replace(
+                    "%1", self.processing_result.export_path
+                )
+            )
+            export_summary.setWordWrap(True)
+            export_summary.setObjectName("export-summary")
+            self.add_content(export_summary)
+
         # Errors section (if any)
         if self.processing_result.errors:
             error_header = QLabel(self.tr("Errors Occurred"))

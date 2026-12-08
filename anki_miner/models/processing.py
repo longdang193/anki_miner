@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 
+from anki_miner.models.learning_candidate import LearningCandidate
+
 #: Exact ``errors`` entry a cancelled run carries (see
 #: ``EpisodeProcessor._make_cancelled_result``). The queue-result classifier
 #: keys the CANCELLED verdict on this marker, so it is the single source of
@@ -279,6 +281,12 @@ class ProcessingResult:
     #: it returns and folded over a run by ``RunReceiptAccumulator``; None from
     #: anything that never ran the pipeline.
     not_mined: NotMinedReport | None = None
+    #: AI enrichment results remain separate from native word/card counts.
+    learning_candidates: list[LearningCandidate] = field(default_factory=list)
+    ai_warning_codes: list[str] = field(default_factory=list)
+    ai_sentence_counts: dict[str, int] = field(default_factory=dict)
+    exported_count: int = 0
+    export_path: str = ""
 
     @property
     def success(self) -> bool:

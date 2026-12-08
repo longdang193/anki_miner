@@ -7,7 +7,7 @@ import dataclasses
 import html
 import logging
 from collections import OrderedDict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -36,6 +36,7 @@ from PyQt6.QtWidgets import (
     QApplication,
     QBoxLayout,
     QDialog,
+    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -44,6 +45,8 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
+    QPlainTextEdit,
+    QScrollArea,
     QSplitter,
     QStyle,
     QStyleOptionViewItem,
@@ -93,6 +96,16 @@ from anki_miner.gui.workers.base_worker import SingleCallWorker
 from anki_miner.languages.profile import ContentTextStyle, SentenceRules
 from anki_miner.languages.registry import get_profile
 from anki_miner.models import SentenceEdit, TokenizedWord
+from anki_miner.models.curation import (
+    CandidateEdit,
+    CurationDecisions,
+    CurationItem,
+    build_curation_decisions,
+    candidate_supports_known,
+    format_cue_timestamp,
+    resolve_candidate,
+)
+from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
 from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seconds
 from anki_miner.services.dictionary.preview_html import PREVIEW_CSS, to_preview_html
 from anki_miner.services.media_extractor import resolve_screenshot_time
@@ -122,6 +135,16 @@ AUDIO_COLUMN = 10
 #: run, the reading unit's own page/chapter label otherwise. Always shown — the
 #: stamp covers every mining path (Issue #129).
 POSITION_COLUMN = 11
+
+#: Candidate-aware columns appended only when ``LearningCandidate`` records are
+#: present, keeping legacy word-only tables at 12 columns.
+KIND_COLUMN = 12
+MEANING_COLUMN = 13
+METHOD_COLUMN = 14
+_LEGACY_COLUMN_COUNT = 12
+_CANDIDATE_COLUMN_COUNT = 15
+
+_SUBTITLE_SUFFIXES = frozenset({".srt", ".ass", ".ssa", ".vtt", ".txt", ".lrc"})
 
 #: Data columns hidden when every row's cell is empty or "-" (A07): Reading (3),
 #: Freq. Rank (5) and Unknowns in line (7). A new user with no frequency list
@@ -342,9 +365,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
     def __init__(
         self,
-        words: list[TokenizedWord],
+        words: Sequence[CurationItem],
         parent=None,
         *,
+        candidates: Sequence[LearningCandidate] | None = None,
         commit_known_callback: Callable[[set[str]], int] | None = None,
         media_context: CurationMediaContext | None = None,
         lookup_fn: Callable[..., list[tuple[str, str]]] | None = None,
@@ -354,7 +378,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         key_bindings: Mapping[str, str] | None = None,
     ):
         super().__init__(parent)
-        self._words = words
+        items: list[CurationItem] = list(words)
+        if candidates:
+            items.extend(candidates)
+        self._words: list[CurationItem] = items
+        self._has_learning_candidates = any(isinstance(item, LearningCandidate) for item in items)
         # Expressions, readings and sentences are mined content: face and
         # soft-wrap both come from the mining language's profile. None keeps
         # today's Japanese face and BudouX phrase wrapping.
@@ -404,7 +432,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # the run's own chained fetcher — the tab, not the window, drives it —
         # so only its presence is kept: it is None exactly when the run maps no
         # expression-audio field, which is the Audio column's gate.
-        self._has_expression_audio = expression_audio_fetch_fn is not None
+        self._has_expression_audio = expression_audio_fetch_fn is not None and any(
+            isinstance(item, TokenizedWord) for item in self._words
+        )
         self._empty_columns: frozenset[int] = frozenset()  # filled by _populate_table (A07)
         # The user's own hidden/shown choice for each gated column (A07, Audio), which
         # done() puts back before saving the header, so a per-run gate hide is
@@ -438,8 +468,16 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # sentences (it appears on >= 2 subtitle lines). The chosen variant per
         # word index lives in self._chosen; get_selected_words falls back to the
         # original word when the user never picks an alternative.
-        self._has_candidates = any(len(w.sentence_candidates) > 1 for w in words)
+        self._has_candidates = any(
+            (isinstance(item, TokenizedWord) and len(item.sentence_candidates) > 1)
+            or (isinstance(item, LearningCandidate) and len(item.occurrences) > 1)
+            for item in self._words
+        )
         self._chosen: dict[int, TokenizedWord] = {}
+        self._chosen_occurrences: dict[int, int] = {}
+        self._candidate_edits: dict[int, CandidateEdit] = {}
+        self._candidate_pane_index: int | None = None
+        self._populating_candidate_pane = False
         # Per-word audio clip windows the user edited, keyed by original word
         # index exactly like _chosen. Applied in get_selected_words; empty for
         # every run where nobody touched the strip, which is the common case.
@@ -456,7 +494,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # the row must open on it — otherwise Reset could not undo it and any
         # other per-row edit would silently wipe it in get_selected_words.
         self._line_expansions: dict[int, tuple[int, int]] = {
-            index: word.line_expansion for index, word in enumerate(words) if word.line_expansion != (0, 0)
+            index: item.line_expansion
+            for index, item in enumerate(self._words)
+            if isinstance(item, TokenizedWord) and item.line_expansion != (0, 0)
         }
         # Season curation: sentence picks whose automatic merge could not be
         # re-derived because their episode's cues had not loaded yet, by
@@ -482,7 +522,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # word's index + its candidate variants. Guards programmatic
         # repopulation from being mistaken for a user pick.
         self._candidate_list_index: int | None = None
-        self._candidate_list_words: list[TokenizedWord] = []
+        self._candidate_list_words: list[TokenizedWord | CandidateOccurrence] = []
         self._populating_candidates = False
 
         # Lookup result cache keyed by (term, scope_lemma, pos) (empty results are
@@ -521,7 +561,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._focus_timer.setSingleShot(True)
         self._focus_timer.setInterval(120)
         self._focus_timer.timeout.connect(self._on_focus_timer_fired)
-        self._pending_word: TokenizedWord | None = None
+        self._pending_word: CurationItem | None = None
         self._pending_index: int | None = None
 
         # Debounce search keystrokes so a fast typist doesn't run setRowHidden
@@ -610,7 +650,14 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # of flooring it, so a flat 900 let the window shrink below the row and
         # cut "Add to Known Words" off at the right edge (Z.5).
         self.setMinimumHeight(600)
-        if self._show_player or self._show_image or self._show_dict or self._has_candidates:
+        has_right_pane = (
+            self._show_player
+            or self._show_image
+            or self._show_dict
+            or self._has_candidates
+            or self._has_learning_candidates
+        )
+        if has_right_pane:
             # Taller than it used to be, and for a stated reason: a side column
             # holding a 16:9 frame, a picker and a dictionary entry wants about
             # 720px before anything has to scroll. Clamped, so the gain is only
@@ -626,7 +673,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # Header row (outside the splitter — always visible). The title elides
         # because it is chrome; the counter does not, because it is the only
         # statement of position/included/shown on the screen (D32).
-        header = ElidingLabel(self.tr("Select words for card creation"))
+        header_text = (
+            self.tr("Select items for card creation and export")
+            if self._has_learning_candidates
+            else self.tr("Select words for card creation")
+        )
+        header = ElidingLabel(header_text)
         header.setFont(self._make_font(16, QFont.Weight.Bold))
         self.word_count_label = QLabel()
         self.word_count_label.setFont(self._make_font(12, QFont.Weight.Medium))
@@ -648,7 +700,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # Build the left pane (table + key hints)
         left_pane = self._build_left_pane()
 
-        if self._show_player or self._show_image or self._show_dict or self._has_candidates:
+        if has_right_pane:
             # Horizontal splitter: left = word table, right = player/page + sentences + dict
             self._main_splitter = QSplitter(Qt.Orientation.Horizontal)
             self._main_splitter.addWidget(left_pane)
@@ -778,7 +830,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.add_known_button.setText(self._known_button_labels()[0])
         # Nowhere to commit means the verb would silently stage marks that can
         # never be written, so it is a dead control rather than a lie.
-        self.add_known_button.setEnabled(self._commit_known_callback is not None)
+        self.add_known_button.setEnabled(
+            self._commit_known_callback is not None and any(candidate_supports_known(item) for item in self._words)
+        )
         controls_layout.addWidget(self.add_known_button)
 
         controls_layout.addStretch()
@@ -793,23 +847,54 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
         # Table
         self.table = QTableWidget()
-        self.table.setColumnCount(12)
-        self.table.setHorizontalHeaderLabels(
-            [
-                "",
-                self.tr("Word (mined)"),
-                self.tr("Form in text"),
-                self.tr("Reading"),
-                self.tr("Sentence"),
-                self.tr("Freq. Rank"),
-                self.tr("Occurrences"),
-                self.tr("Unknowns in line"),
-                self.tr("Sentence length"),
-                self.tr("Translation"),
-                self.tr("Audio"),
-                self.tr("Position"),
-            ]
-        )
+        if self._has_learning_candidates:
+            self.table.setColumnCount(_CANDIDATE_COLUMN_COUNT)
+            self.table.setHorizontalHeaderLabels(
+                [
+                    "",
+                    self.tr("Word / Expression"),
+                    self.tr("Form in text"),
+                    self.tr("Reading"),
+                    self.tr("Sentence"),
+                    self.tr("Freq. Rank"),
+                    self.tr("Occurrences"),
+                    self.tr("Unknowns in line"),
+                    self.tr("Sentence length"),
+                    self.tr("Translation"),
+                    self.tr("Audio"),
+                    self.tr("Position"),
+                    self.tr("Kind"),
+                    self.tr("Meaning"),
+                    self.tr("Source / Flags"),
+                ]
+            )
+            kind_header = self.table.horizontalHeaderItem(KIND_COLUMN)
+            if kind_header is not None:
+                kind_header.setToolTip(self.tr("Candidate kind (word, phrase, or grammar) and category."))
+            meaning_header = self.table.horizontalHeaderItem(MEANING_COLUMN)
+            if meaning_header is not None:
+                meaning_header.setToolTip(self.tr("Candidate meaning or grammar pattern."))
+            method_header = self.table.horizontalHeaderItem(METHOD_COLUMN)
+            if method_header is not None:
+                method_header.setToolTip(self.tr("Extraction method (native, ai, both) and any review flags."))
+        else:
+            self.table.setColumnCount(_LEGACY_COLUMN_COUNT)
+            self.table.setHorizontalHeaderLabels(
+                [
+                    "",
+                    self.tr("Word (mined)"),
+                    self.tr("Form in text"),
+                    self.tr("Reading"),
+                    self.tr("Sentence"),
+                    self.tr("Freq. Rank"),
+                    self.tr("Occurrences"),
+                    self.tr("Unknowns in line"),
+                    self.tr("Sentence length"),
+                    self.tr("Translation"),
+                    self.tr("Audio"),
+                    self.tr("Position"),
+                ]
+            )
         # Occurrences and the Sentences picker count different things, and a user
         # who reads the first as "example sentences I can pick" reports the gap as
         # a bug. Occurrences counts every appearance, including several on one
@@ -889,7 +974,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # an empty column never shows and cannot be "lost" by hiding it. Its
         # visibility is never taken from the saved header state (see
         # _restore_layout_state) -- a run with a track always shows it.
-        self._has_translations = bool(self._media_context is not None and self._media_context.secondary_entries)
+        self._has_translations = bool(
+            (self._media_context is not None and self._media_context.secondary_entries)
+            or any(isinstance(item, LearningCandidate) and item.sentence_translation for item in self._words)
+        )
         self._apply_translation_column_gate()
         self._apply_audio_column_gate()
         header_view = self.table.horizontalHeader()
@@ -1239,6 +1327,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         ):  # mined form, surface, reading, rank, count, signals, translation, audio, position
             header_view.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         header_view.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)  # sentence
+        if self.table.columnCount() > _LEGACY_COLUMN_COUNT:
+            for column in (KIND_COLUMN, MEANING_COLUMN, METHOD_COLUMN):
+                header_view.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
 
     def _column_menu_actions(self) -> dict[int, QAction]:
         """One checkable action per hideable column, keyed by LOGICAL index.
@@ -1446,6 +1537,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if document is not None:
                 document.setDefaultStyleSheet(PREVIEW_CSS)
             panes.append(("dict", self.definition_view, 2, 4 * row))
+
+        if self._has_learning_candidates:
+            panes.append(("candidate", self._build_candidate_pane(), 2, 4 * row))
 
         self._side_key = "+".join(name for name, _, _, _ in panes)
 
@@ -1795,7 +1889,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
     def _on_expand_line(self, direction: int) -> None:
         word, idx = self._pending_word, self._pending_index
-        if word is None or idx is None:
+        if not isinstance(word, TokenizedWord) or idx is None:
             return
         chosen = self._chosen.get(idx, word)
         self._unstamped_picks.discard(idx)
@@ -1809,7 +1903,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
     def _on_expand_reset(self) -> None:
         word, idx = self._pending_word, self._pending_index
-        if word is None or idx is None:
+        if not isinstance(word, TokenizedWord) or idx is None:
             return
         self._unstamped_picks.discard(idx)
         self._line_expansions.pop(idx, None)
@@ -1850,7 +1944,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return
         word, idx = self._pending_word, self._pending_index
         prev_ok = next_ok = reset_ok = False
-        if word is not None and idx is not None and self._media_context is not None:
+        if isinstance(word, TokenizedWord) and idx is not None and self._media_context is not None:
             reset_ok = self._line_expansions.get(idx, (0, 0)) != (0, 0)
             chosen = self._chosen.get(idx, word)
             resolved = self._expansion_entries(chosen)
@@ -1883,7 +1977,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
     def _on_use_current_frame(self) -> None:
         """Stamp the frame the player is showing as this word's screenshot frame."""
         word, idx = self._pending_word, self._pending_index
-        if word is None or idx is None or not hasattr(self, "player_widget"):
+        if not isinstance(word, TokenizedWord) or idx is None or not hasattr(self, "player_widget"):
             return
         if not self._chosen_episode_displayed():
             # Season curation: the source swap for the chosen episode is still
@@ -1900,7 +1994,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
     def _on_frame_reset(self) -> None:
         word, idx = self._pending_word, self._pending_index
-        if word is None or idx is None:
+        if not isinstance(word, TokenizedWord) or idx is None:
             return
         self._screenshot_overrides.pop(idx, None)
         self._refresh_frame_buttons()
@@ -1928,7 +2022,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return
         word, idx = self._pending_word, self._pending_index
         picked = None if idx is None else self._screenshot_overrides.get(idx)
-        self.use_frame_button.setEnabled(word is not None and idx is not None and self._chosen_episode_displayed())
+        self.use_frame_button.setEnabled(
+            isinstance(word, TokenizedWord) and idx is not None and self._chosen_episode_displayed()
+        )
         self.frame_reset_button.setEnabled(picked is not None)
         self.frame_reset_button.setVisible(picked is not None)
         self.frame_reset_button.setToolTip(
@@ -2035,12 +2131,320 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if not hasattr(self, "chosen_sentence_label"):
             return
         idx = self._pending_index
-        if idx is None:
+        if idx is None or not (0 <= idx < len(self._words)):
             self.chosen_sentence_label.clear()
             return
-        edit = self._sentence_edits.get(idx)
-        shown = edit if edit is not None else self._shown_line(idx)
-        self.chosen_sentence_label.setText(content_phrase_wrap(shown.sentence, self._content_style))
+        item = self._words[idx]
+        if isinstance(item, LearningCandidate):
+            effective = self._effective_candidate(idx)
+            sentence = effective.source_sentence or ""
+        else:
+            edit = self._sentence_edits.get(idx)
+            shown = edit if edit is not None else self._shown_line(idx)
+            sentence = shown.sentence
+        self.chosen_sentence_label.setText(content_phrase_wrap(sentence, self._content_style))
+
+    def _build_candidate_pane(self) -> QWidget:
+        """Build the candidate details and editable learning-fields pane.
+
+        Source evidence (surface, source sentence, token spans, provenance)
+        stays strictly read-only so editing learning fields can never mutate
+        source evidence.
+        """
+        self.candidate_pane = QWidget()
+        outer = QVBoxLayout(self.candidate_pane)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(SPACING.xs)
+
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.setSpacing(SPACING.xs)
+        self.candidate_pane_label = QLabel(self.tr("Candidate Details"))
+        self.candidate_pane_label.setFont(self._make_font(12, QFont.Weight.Medium))
+        header_row.addWidget(self.candidate_pane_label, 1)
+        self.candidate_reset_button = ModernButton(self.tr("Reset edits"), variant="ghost")
+        self.candidate_reset_button.setToolTip(self.tr("Restore this candidate's original learning fields."))
+        self.candidate_reset_button.clicked.connect(self._on_candidate_reset)
+        self.candidate_reset_button.setEnabled(False)
+        self.candidate_reset_button.hide()
+        header_row.addWidget(self.candidate_reset_button)
+        outer.addLayout(header_row)
+
+        scroll = QScrollArea()
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        body = QWidget()
+        vbox = QVBoxLayout(body)
+        vbox.setContentsMargins(0, 0, 0, 0)
+        vbox.setSpacing(SPACING.xs)
+
+        self.candidate_meta_label = QLabel()
+        self.candidate_meta_label.setWordWrap(True)
+        self.candidate_meta_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.candidate_meta_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        vbox.addWidget(self.candidate_meta_label)
+
+        self.candidate_flags_label = QLabel()
+        self.candidate_flags_label.setWordWrap(True)
+        self.candidate_flags_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.candidate_flags_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.candidate_flags_label.hide()
+        vbox.addWidget(self.candidate_flags_label)
+
+        self.candidate_evidence_label = QLabel()
+        self.candidate_evidence_label.setWordWrap(True)
+        self.candidate_evidence_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.candidate_evidence_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        apply_content_font(self.candidate_evidence_label, self._content_style, role=JAPANESE_BODY)
+        vbox.addWidget(self.candidate_evidence_label)
+
+        form = QFormLayout()
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(SPACING.xs)
+
+        self.candidate_expression_edit = QLineEdit()
+        self.candidate_expression_edit.setPlaceholderText(self.tr("Canonical expression"))
+        self.candidate_expression_edit.textChanged.connect(self._on_candidate_field_edited)
+        form.addRow(self.tr("Expression:"), self.candidate_expression_edit)
+
+        self.candidate_meaning_edit = QPlainTextEdit()
+        self.candidate_meaning_edit.setPlaceholderText(self.tr("Meaning / definition"))
+        self.candidate_meaning_edit.setTabChangesFocus(True)
+        self.candidate_meaning_edit.setMaximumHeight(max(52, self.fontMetrics().lineSpacing() * 3))
+        self.candidate_meaning_edit.textChanged.connect(self._on_candidate_field_edited)
+        form.addRow(self.tr("Meaning:"), self.candidate_meaning_edit)
+
+        self.candidate_pattern_edit = QLineEdit()
+        self.candidate_pattern_edit.setPlaceholderText(self.tr("Grammar pattern (optional)"))
+        self.candidate_pattern_edit.textChanged.connect(self._on_candidate_field_edited)
+        form.addRow(self.tr("Pattern:"), self.candidate_pattern_edit)
+
+        self.candidate_example_edit = QLineEdit()
+        self.candidate_example_edit.setPlaceholderText(self.tr("Example sentence (optional)"))
+        self.candidate_example_edit.textChanged.connect(self._on_candidate_field_edited)
+        form.addRow(self.tr("Example:"), self.candidate_example_edit)
+
+        self.candidate_cefr_edit = QLineEdit()
+        self.candidate_cefr_edit.setPlaceholderText(self.tr("CEFR (optional)"))
+        self.candidate_cefr_edit.textChanged.connect(self._on_candidate_field_edited)
+        form.addRow(self.tr("CEFR:"), self.candidate_cefr_edit)
+
+        self.candidate_reason_edit = QLineEdit()
+        self.candidate_reason_edit.setPlaceholderText(self.tr("Learning reason (optional)"))
+        self.candidate_reason_edit.textChanged.connect(self._on_candidate_field_edited)
+        form.addRow(self.tr("Reason:"), self.candidate_reason_edit)
+
+        vbox.addLayout(form)
+        vbox.addStretch(1)
+        scroll.setWidget(body)
+        outer.addWidget(scroll, 1)
+        return self.candidate_pane
+
+    def _effective_candidate(self, idx: int) -> LearningCandidate:
+        """Return ``idx``'s ``LearningCandidate`` with staged edits and chosen occurrence."""
+        item = self._words[idx]
+        assert isinstance(item, LearningCandidate)
+        return resolve_candidate(
+            item,
+            edit=self._candidate_edits.get(idx),
+            occurrence_index=self._chosen_occurrences.get(idx),
+        )
+
+    def _refresh_candidate_pane(self, item: CurationItem | None, idx: int | None) -> None:
+        """Populate the candidate details pane for the focused item."""
+        if not hasattr(self, "candidate_pane"):
+            return
+        self._candidate_pane_index = idx
+        self._populating_candidate_pane = True
+        try:
+            edit_widgets = (
+                self.candidate_expression_edit,
+                self.candidate_meaning_edit,
+                self.candidate_pattern_edit,
+                self.candidate_example_edit,
+                self.candidate_cefr_edit,
+                self.candidate_reason_edit,
+            )
+            if item is None or idx is None:
+                self.candidate_meta_label.clear()
+                self.candidate_flags_label.clear()
+                self.candidate_flags_label.hide()
+                self.candidate_evidence_label.clear()
+                for widget in edit_widgets:
+                    widget.setEnabled(False)
+                self.candidate_expression_edit.clear()
+                self.candidate_meaning_edit.clear()
+                self.candidate_pattern_edit.clear()
+                self.candidate_example_edit.clear()
+                self.candidate_cefr_edit.clear()
+                self.candidate_reason_edit.clear()
+                self.candidate_reset_button.setEnabled(False)
+                self.candidate_reset_button.hide()
+                return
+
+            if isinstance(item, TokenizedWord):
+                shown = self._shown_word(idx)
+                self.candidate_meta_label.setText(
+                    self.tr("Native word · double-click or press F2 to edit word and sentence.")
+                )
+                self.candidate_flags_label.clear()
+                self.candidate_flags_label.hide()
+                self.candidate_evidence_label.setText(
+                    tr_format(self.tr("Sentence (immutable here): %1"), shown.sentence)
+                )
+                for widget in edit_widgets:
+                    widget.setEnabled(False)
+                self.candidate_expression_edit.setText(shown.mined_form)
+                self.candidate_meaning_edit.setPlainText("")
+                self.candidate_pattern_edit.clear()
+                self.candidate_example_edit.clear()
+                self.candidate_cefr_edit.clear()
+                self.candidate_reason_edit.clear()
+                self.candidate_reset_button.setEnabled(False)
+                self.candidate_reset_button.hide()
+                return
+
+            effective = self._effective_candidate(idx)
+            meta_parts = [
+                f"{effective.kind} ({effective.category})",
+                f"method: {effective.extraction_method}",
+            ]
+            if effective.episode:
+                meta_parts.append(f"episode: {effective.episode}")
+            elif effective.source:
+                meta_parts.append(f"source: {effective.source}")
+            if effective.sentence_id:
+                meta_parts.append(f"sentence: {effective.sentence_id}")
+            if effective.cue_start is not None:
+                start_stamp = format_cue_timestamp(effective.cue_start)
+                if effective.cue_end is not None:
+                    meta_parts.append(f"cue: {start_stamp}–{format_cue_timestamp(effective.cue_end)}")
+                else:
+                    meta_parts.append(f"cue: {start_stamp}")
+            self.candidate_meta_label.setText(" · ".join(meta_parts))
+
+            if effective.review_flags:
+                self.candidate_flags_label.setText(
+                    tr_format(self.tr("Review flags: %1"), ", ".join(sorted(effective.review_flags)))
+                )
+                self.candidate_flags_label.show()
+            else:
+                self.candidate_flags_label.clear()
+                self.candidate_flags_label.hide()
+
+            evidence_lines = [tr_format(self.tr("Surface: %1"), effective.surface or "-")]
+            if effective.source_sentence:
+                evidence_lines.append(tr_format(self.tr("Source sentence: %1"), effective.source_sentence))
+            if effective.source_spans:
+                spans_text = ", ".join(f"[{start}:{end}]" for start, end in effective.source_spans)
+                evidence_lines.append(tr_format(self.tr("Evidence spans: %1"), spans_text))
+            self.candidate_evidence_label.setText("\n".join(evidence_lines))
+
+            for widget in edit_widgets:
+                widget.setEnabled(True)
+            self.candidate_expression_edit.setText(effective.canonical_expression)
+            self.candidate_meaning_edit.setPlainText(effective.definition or "")
+            self.candidate_pattern_edit.setText(effective.grammar_pattern or "")
+            self.candidate_example_edit.setText(effective.example or "")
+            self.candidate_cefr_edit.setText(effective.cefr or "")
+            self.candidate_reason_edit.setText(effective.reason or "")
+
+            has_edit = idx in self._candidate_edits
+            self.candidate_reset_button.setEnabled(has_edit)
+            self.candidate_reset_button.setVisible(has_edit)
+        finally:
+            self._populating_candidate_pane = False
+
+    def _on_candidate_field_edited(self) -> None:
+        """Stage learning-field edits on the focused ``LearningCandidate``."""
+        if self._populating_candidate_pane or self._closing:
+            return
+        idx = self._candidate_pane_index
+        if idx is None or not (0 <= idx < len(self._words)):
+            return
+        item = self._words[idx]
+        if not isinstance(item, LearningCandidate):
+            return
+
+        edit = CandidateEdit(
+            canonical_expression=self.candidate_expression_edit.text(),
+            definition=self.candidate_meaning_edit.toPlainText(),
+            grammar_pattern=self.candidate_pattern_edit.text(),
+            example=self.candidate_example_edit.text(),
+            cefr=self.candidate_cefr_edit.text(),
+            reason=self.candidate_reason_edit.text(),
+        )
+        if edit.is_empty_for(item):
+            self._candidate_edits.pop(idx, None)
+        else:
+            self._candidate_edits[idx] = edit
+
+        has_edit = idx in self._candidate_edits
+        self.candidate_reset_button.setEnabled(has_edit)
+        self.candidate_reset_button.setVisible(has_edit)
+        self._repaint_candidate_row(idx)
+
+    def _on_candidate_reset(self) -> None:
+        """Discard staged learning-field edits for the focused candidate."""
+        idx = self._candidate_pane_index
+        if idx is None or not (0 <= idx < len(self._words)):
+            return
+        item = self._words[idx]
+        if not isinstance(item, LearningCandidate):
+            return
+        self._reset_candidate_edit(idx)
+
+    def _reset_candidate_edit(self, idx: int) -> None:
+        if self._candidate_edits.pop(idx, None) is None:
+            return
+        item = self._words[idx]
+        self._repaint_candidate_row(idx)
+        if self._candidate_pane_index == idx:
+            self._refresh_candidate_pane(item, idx)
+        if self._definition_index == idx and isinstance(item, LearningCandidate) and item.kind in ("phrase", "grammar"):
+            self._render_candidate_definition(self._effective_candidate(idx))
+
+    def _candidate_video_file(self, candidate: LearningCandidate) -> Path | None:
+        """Resolve a candidate's video path for scene preview without passing subtitle files."""
+        ctx = self._media_context
+        if candidate.source:
+            source_path = Path(candidate.source)
+            if (
+                ctx is not None
+                and ctx.video_file is not None
+                and (candidate.source == str(ctx.video_file) or source_path.name == ctx.video_file.name)
+            ):
+                return ctx.video_file
+            if source_path in self._media_ctx_cache:
+                return source_path
+            if (
+                ctx is not None
+                and ctx.context_resolver is not None
+                and source_path.suffix.lower() not in _SUBTITLE_SUFFIXES
+                and source_path.exists()
+            ):
+                return source_path
+        return ctx.video_file if ctx is not None else None
+
+    def _render_candidate_definition(self, candidate: LearningCandidate) -> None:
+        """Render a candidate's own meaning/pattern/metadata without word-only lookup."""
+        if self._closing or not hasattr(self, "definition_view"):
+            return
+        parts = [f"<p><b>{html.escape(candidate.canonical_expression)}</b> <i>({html.escape(candidate.kind)})</i></p>"]
+        if candidate.definition:
+            parts.append(f"<p>{html.escape(candidate.definition)}</p>")
+        if candidate.grammar_pattern:
+            parts.append(f"<p><b>Pattern:</b> {html.escape(candidate.grammar_pattern)}</p>")
+        if candidate.example:
+            parts.append(f"<p><b>Example:</b> {html.escape(candidate.example)}</p>")
+        if candidate.cefr:
+            parts.append(f"<p><b>CEFR:</b> {html.escape(candidate.cefr)}</p>")
+        if candidate.reason:
+            parts.append(f"<p><b>Reason:</b> {html.escape(candidate.reason)}</p>")
+        if len(parts) == 1:
+            parts.append(f'<p style="color:gray">{html.escape(self.tr("No candidate definition provided."))}</p>')
+        self._shown_definition = (candidate.canonical_expression, [])
+        self.definition_view.setHtml("".join(parts))
 
     def _create_player_widget(self) -> SubtitlePlayerWidget:
         """Instantiate and configure the SubtitlePlayerWidget."""
@@ -2302,78 +2706,29 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         configure_data_view(self.table)
 
     def _populate_table(self) -> None:
-        """Fill the table with words, all checked by default."""
+        """Fill the table with words and candidates, checked by default unless rejected."""
         self.table.setSortingEnabled(False)
         self.table.blockSignals(True)
         self.table.setRowCount(len(self._words))
 
-        for row, word in enumerate(self._words):
-            # Checkbox column
+        for row, item in enumerate(self._words):
             check_item = make_table_item("", CellRole.STATE)
             check_item.setFlags(
                 Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
             )
-            check_item.setCheckState(Qt.CheckState.Checked)
+            initial_state = (
+                Qt.CheckState.Unchecked
+                if isinstance(item, LearningCandidate) and item.curation_state == "rejected"
+                else Qt.CheckState.Checked
+            )
+            check_item.setCheckState(initial_state)
             check_item.setData(Qt.ItemDataRole.UserRole, row)  # Store original index
             self.table.setItem(row, 0, check_item)
 
-            # Word (mined), Form in text, Reading and Sentence all describe
-            # one occurrence, so they are built from the single spec the
-            # sentence picker also repaints through (_pick_cell_values). Nothing
-            # is picked yet at populate time, so the word is its own variant.
-            # _shown_line, not the word itself: a row can ARRIVE merged (the
-            # automatic cue merge stamps line_expansion before curation).
-            shown = self._shown_line(row)
-            for column, text, tooltip, copy_text in self._pick_cell_values(word, shown):
-                self.table.setItem(
-                    row,
-                    column,
-                    self._make_readonly_item(text, tooltip=tooltip, copy_text=copy_text, japanese=True),
-                )
-            self._stamp_word_form(row, shown)
-
-            for column, text, sort_value in self._rank_cell_values(word):
-                self.table.setItem(
-                    row, column, self._make_readonly_item(text, role=CellRole.NUMBER, sort_value=sort_value)
-                )
-
-            # Occurrences — times the word appears in the mined text; sort
-            # numerically so 15 ranks above 2 (Issue #88).
-            occ = word.occurrence_count
-            self.table.setItem(
-                row,
-                6,
-                self._make_readonly_item(str(occ), role=CellRole.NUMBER, sort_value=float(occ)),
-            )
-
-            # The two sentence signals, sortable rather than filtered. From the
-            # shown line for the same reason _apply_pick_to_row uses it: the
-            # length column counts the text on screen.
-            for column, text, sort_value in self._signal_cell_values(shown):
-                self.table.setItem(
-                    row,
-                    column,
-                    self._make_readonly_item(text, role=CellRole.NUMBER, sort_value=sort_value),
-                )
-
-            for column, text, tooltip, copy_text in self._translation_cell_values(row):
-                self.table.setItem(row, column, self._make_readonly_item(text, tooltip=tooltip, copy_text=copy_text))
-
-            text, sort_value, tooltip = self._audio_cell_value(word.expression_audio_available)
-            self.table.setItem(
-                row,
-                AUDIO_COLUMN,
-                self._make_readonly_item(text, role=CellRole.STATE, sort_value=sort_value, tooltip=tooltip),
-            )
-
-            # Its own tooltip name: the loops above bind ``tooltip`` as a plain
-            # str, and only a season row carries one here.
-            for column, text, sort_value, episode in self._position_cell_values(word, shown):
-                self.table.setItem(
-                    row,
-                    column,
-                    self._make_readonly_item(text, role=CellRole.NUMBER, sort_value=sort_value, tooltip=episode),
-                )
+            if isinstance(item, LearningCandidate):
+                self._populate_candidate_row(row, row, item)
+            else:
+                self._populate_word_row(row, row, item)
 
         self.table.blockSignals(False)
         self.table.setSortingEnabled(True)
@@ -2386,6 +2741,222 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # A07: decided once, on the rows as they arrive.
         self._empty_columns = self._all_empty_columns()
         self._apply_empty_column_gate()
+
+    def _populate_word_row(self, row: int, idx: int, word: TokenizedWord) -> None:
+        """Populate one table row for a native ``TokenizedWord``."""
+        shown = self._shown_line(idx)
+        for column, text, tooltip, copy_text in self._pick_cell_values(word, shown):
+            self.table.setItem(
+                row,
+                column,
+                self._make_readonly_item(text, tooltip=tooltip, copy_text=copy_text, japanese=True),
+            )
+        self._stamp_word_form(row, shown)
+
+        for column, text, sort_value in self._rank_cell_values(word):
+            self.table.setItem(row, column, self._make_readonly_item(text, role=CellRole.NUMBER, sort_value=sort_value))
+
+        occ = word.occurrence_count
+        self.table.setItem(
+            row,
+            6,
+            self._make_readonly_item(str(occ), role=CellRole.NUMBER, sort_value=float(occ)),
+        )
+
+        for column, text, sort_value in self._signal_cell_values(shown):
+            self.table.setItem(
+                row,
+                column,
+                self._make_readonly_item(text, role=CellRole.NUMBER, sort_value=sort_value),
+            )
+
+        for column, text, tooltip, copy_text in self._translation_cell_values(idx):
+            self.table.setItem(row, column, self._make_readonly_item(text, tooltip=tooltip, copy_text=copy_text))
+
+        text, sort_value, tooltip = self._audio_cell_value(word.expression_audio_available)
+        self.table.setItem(
+            row,
+            AUDIO_COLUMN,
+            self._make_readonly_item(text, role=CellRole.STATE, sort_value=sort_value, tooltip=tooltip),
+        )
+
+        for column, text, sort_value, episode in self._position_cell_values(word, shown):
+            self.table.setItem(
+                row,
+                column,
+                self._make_readonly_item(text, role=CellRole.NUMBER, sort_value=sort_value, tooltip=episode),
+            )
+
+        if self._has_learning_candidates:
+            self.table.setItem(row, KIND_COLUMN, self._make_readonly_item("word", tooltip=self.tr("Native word")))
+            self.table.setItem(row, MEANING_COLUMN, self._make_readonly_item("-"))
+            self.table.setItem(
+                row,
+                METHOD_COLUMN,
+                self._make_readonly_item("native", tooltip=self.tr("Native morphological extraction")),
+            )
+
+    def _populate_candidate_row(self, row: int, idx: int, candidate: LearningCandidate) -> None:
+        """Populate one table row for a ``LearningCandidate``."""
+        effective = self._effective_candidate(idx)
+        n_occurrences = len(candidate.occurrences)
+        for column, text, tooltip, copy_text in self._candidate_pick_cell_values(effective, n_occurrences):
+            self.table.setItem(
+                row,
+                column,
+                self._make_readonly_item(text, tooltip=tooltip, copy_text=copy_text, japanese=True),
+            )
+        self._stamp_candidate_form(row, effective)
+
+        rank = effective.frequency_rank if effective.kind == "word" else None
+        self.table.setItem(
+            row,
+            5,
+            self._make_readonly_item(
+                "-" if rank is None else str(rank),
+                role=CellRole.NUMBER,
+                sort_value=float("inf") if rank is None else float(rank),
+            ),
+        )
+
+        occ_count = n_occurrences if n_occurrences > 0 else (1 if effective.source_sentence else 0)
+        self.table.setItem(
+            row,
+            6,
+            self._make_readonly_item(str(occ_count), role=CellRole.NUMBER, sort_value=float(occ_count)),
+        )
+
+        sentence = effective.source_sentence or ""
+        self.table.setItem(row, 7, self._make_readonly_item("-", role=CellRole.NUMBER, sort_value=float("inf")))
+        self.table.setItem(
+            row,
+            8,
+            self._make_readonly_item(str(len(sentence)), role=CellRole.NUMBER, sort_value=float(len(sentence))),
+        )
+
+        for column, text, tooltip, copy_text in self._translation_cell_values(idx):
+            self.table.setItem(row, column, self._make_readonly_item(text, tooltip=tooltip, copy_text=copy_text))
+
+        self.table.setItem(
+            row,
+            AUDIO_COLUMN,
+            self._make_readonly_item(
+                "-",
+                role=CellRole.STATE,
+                sort_value=float("inf"),
+                tooltip=self.tr("Not applicable for phrase or candidate rows"),
+            ),
+        )
+
+        pos_label, pos_sort, pos_tip = self._candidate_position_value(effective)
+        self.table.setItem(
+            row,
+            POSITION_COLUMN,
+            self._make_readonly_item(pos_label, role=CellRole.NUMBER, sort_value=pos_sort, tooltip=pos_tip),
+        )
+
+        for column, text, tooltip, copy_text in self._candidate_extra_cell_values(effective):
+            self.table.setItem(row, column, self._make_readonly_item(text, tooltip=tooltip, copy_text=copy_text))
+
+    def _candidate_pick_cell_values(
+        self, candidate: LearningCandidate, n_occurrences: int
+    ) -> tuple[tuple[int, str, str, str], ...]:
+        sentence = candidate.source_sentence or ""
+        surface = candidate.surface or candidate.canonical_expression
+        return (
+            (1, candidate.canonical_expression, candidate.canonical_expression, candidate.canonical_expression),
+            (2, surface, surface, surface),
+            (3, "", "", ""),
+            (
+                4,
+                self._sentence_display(sentence, n_occurrences),
+                self._sentence_tooltip(sentence, n_occurrences),
+                sentence,
+            ),
+        )
+
+    def _candidate_position_value(self, candidate: LearningCandidate) -> tuple[str, float, str | None]:
+        timestamp = format_cue_timestamp(candidate.cue_start)
+        tip = candidate.episode or candidate.source
+        if timestamp and candidate.cue_start is not None:
+            return timestamp, float(candidate.cue_start), tip
+        label = candidate.sentence_id or candidate.episode or ""
+        return label or "-", float("inf"), tip
+
+    def _candidate_extra_cell_values(self, candidate: LearningCandidate) -> tuple[tuple[int, str, str, str], ...]:
+        kind_tip_parts = [f"Kind: {candidate.kind}", f"Category: {candidate.category}"]
+        if candidate.cefr:
+            kind_tip_parts.append(f"CEFR: {candidate.cefr}")
+        kind_tip = "\n".join(kind_tip_parts)
+
+        meaning_full = candidate.definition or candidate.grammar_pattern or ""
+        meaning_display = meaning_full if len(meaning_full) <= 45 else meaning_full[:42] + "..."
+        if not meaning_display:
+            meaning_display = "-"
+
+        flags = sorted(candidate.review_flags)
+        method_display = f"{candidate.extraction_method} · ⚑ {len(flags)}" if flags else candidate.extraction_method
+        method_tip_lines = [f"Method: {candidate.extraction_method}"]
+        if candidate.source:
+            method_tip_lines.append(f"Source: {candidate.source}")
+        if flags:
+            method_tip_lines.append(f"Flags: {', '.join(flags)}")
+        method_tip = "\n".join(method_tip_lines)
+
+        return (
+            (KIND_COLUMN, candidate.kind, kind_tip, candidate.kind),
+            (MEANING_COLUMN, meaning_display, meaning_full or "-", meaning_full),
+            (METHOD_COLUMN, method_display, method_tip, method_display),
+        )
+
+    def _stamp_candidate_form(self, row: int, candidate: LearningCandidate) -> None:
+        cell = self.table.item(row, 1)
+        if cell is not None:
+            surface = candidate.surface
+            cell.setData(_FORM_ROLE, surface if surface and surface != candidate.canonical_expression else "")
+
+    def _repaint_candidate_row(self, idx: int) -> None:
+        """Repaint ``idx``'s row from staged ``CandidateEdit`` / occurrence choice."""
+        item = self._words[idx]
+        if not isinstance(item, LearningCandidate):
+            return
+        row = self._visual_row_for_index(idx)
+        if row is None:
+            return
+        effective = self._effective_candidate(idx)
+        n_occurrences = len(item.occurrences)
+        sorting = self.table.isSortingEnabled()
+        self.table.blockSignals(True)
+        self.table.setSortingEnabled(False)
+        try:
+            for column, text, tooltip, copy_text in self._candidate_pick_cell_values(effective, n_occurrences):
+                cell = self.table.item(row, column)
+                if cell is not None:
+                    update_table_item(cell, text, tooltip=tooltip, copy_text=copy_text)
+            self._stamp_candidate_form(row, effective)
+            sentence_len = len(effective.source_sentence or "")
+            len_cell = self.table.item(row, 8)
+            if len_cell is not None:
+                update_table_item(len_cell, str(sentence_len), sort_value=float(sentence_len))
+            for column, text, tooltip, copy_text in self._translation_cell_values(idx):
+                cell = self.table.item(row, column)
+                if cell is not None:
+                    update_table_item(cell, text, tooltip=tooltip, copy_text=copy_text)
+            pos_label, pos_sort, pos_tip = self._candidate_position_value(effective)
+            pos_cell = self.table.item(row, POSITION_COLUMN)
+            if pos_cell is not None:
+                update_table_item(pos_cell, pos_label, sort_value=pos_sort, tooltip=pos_tip)
+            for column, text, tooltip, copy_text in self._candidate_extra_cell_values(effective):
+                cell = self.table.item(row, column)
+                if cell is not None:
+                    update_table_item(cell, text, tooltip=tooltip, copy_text=copy_text)
+        finally:
+            if sorting:
+                self.table.setSortingEnabled(True)
+                self._apply_data_surface()
+            self.table.blockSignals(False)
+        self._refresh_summary()
+        self._refresh_chosen_sentence()
 
     def _make_readonly_item(
         self,
@@ -2523,10 +3094,28 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         ``_expansion_entries``; an episode not resolved yet shows an empty cell
         until ``_repaint_translation_cells`` runs for it.
         """
+        item = self._words[idx]
+        if isinstance(item, LearningCandidate):
+            effective = self._effective_candidate(idx)
+            if effective.sentence_translation:
+                text = effective.sentence_translation
+                return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)
+            ctx = self._media_context
+            if ctx is None or not self._has_translations or effective.cue_start is None or effective.cue_end is None:
+                return ((TRANSLATION_COLUMN, "", "", ""),)
+            video = self._candidate_video_file(effective)
+            active = ctx if video is None or ctx.video_file == video else self._media_ctx_cache.get(video)
+            if active is None or not active.secondary_entries:
+                return ((TRANSLATION_COLUMN, "", "", ""),)
+            text = match_secondary_line(
+                active.secondary_entries, effective.cue_start, effective.cue_end, offset=active.secondary_offset
+            )
+            return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)
+
         ctx = self._media_context
         if ctx is None or not self._has_translations:
             return ((TRANSLATION_COLUMN, "", "", ""),)
-        chosen = self._chosen.get(idx, self._words[idx])
+        chosen = self._chosen.get(idx, item)
         video = chosen.video_file or ctx.video_file
         active = ctx if video is None or ctx.video_file == video else self._media_ctx_cache.get(video)
         if active is None or not active.secondary_entries:
@@ -2630,14 +3219,24 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 self.table.setRowHidden(row, False)
                 continue
 
-            # Check surface, lemma, reading, sentence, and (when shown) translation
-            # columns. Sentence and translation cells' visible text is truncated;
-            # COPY_ROLE holds the full text.
-            columns = (1, 2, 3, 4) + ((TRANSLATION_COLUMN,) if self._has_translations else ())
+            # Check surface, lemma/expression, reading, sentence, translation, and
+            # candidate metadata columns when present. Truncated cells store full
+            # text in COPY_ROLE.
+            columns = (
+                (1, 2, 3, 4)
+                + ((TRANSLATION_COLUMN,) if self._has_translations else ())
+                + ((KIND_COLUMN, MEANING_COLUMN, METHOD_COLUMN) if self._has_learning_candidates else ())
+            )
             visible = False
             for col in columns:
                 cell = self.table.item(row, col)
-                value = cell.data(COPY_ROLE) if cell and col in (4, TRANSLATION_COLUMN) else cell.text() if cell else ""
+                value = (
+                    cell.data(COPY_ROLE)
+                    if cell and col in (4, TRANSLATION_COLUMN, MEANING_COLUMN)
+                    else cell.text()
+                    if cell
+                    else ""
+                )
                 if text_lower in str(value).lower():
                     visible = True
                     break
@@ -2678,10 +3277,13 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
         self._pending_word = word
         self._pending_index = original_index
+        # Update candidate detail fields immediately on cursor move so typing in
+        # the detail pane right after a click never targets the previous row.
+        self._refresh_candidate_pane(word, original_index)
         # (Re)start the debounce timer — rapid arrow-key scrolling only fires once.
         self._focus_timer.start()
 
-    def _focused_word(self) -> tuple[TokenizedWord | None, int | None]:
+    def _focused_word(self) -> tuple[CurationItem | None, int | None]:
         """The word under the cursor and its original index, or ``(None, None)``.
 
         Resolves through :meth:`_index_for_row` (the col-0 ``UserRole`` index)
@@ -2714,8 +3316,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
     def _shown_word(self, idx: int) -> TokenizedWord:
         """What the row prints: the edit, else the sentence pick, else the word."""
+        item = self._words[idx]
+        assert isinstance(item, TokenizedWord)
         edit = self._sentence_edits.get(idx)
-        return edit if edit is not None else self._chosen.get(idx, self._words[idx])
+        return edit if edit is not None else self._chosen.get(idx, item)
 
     def _shown_line(self, idx: int) -> TokenizedWord:
         """The pick widened by any active line expansion — the editor's seed.
@@ -2724,7 +3328,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         preselection lands on the same word; the card front match usually
         wins first anyway.
         """
-        chosen = self._chosen.get(idx, self._words[idx])
+        item = self._words[idx]
+        assert isinstance(item, TokenizedWord)
+        chosen = self._chosen.get(idx, item)
         window = self._expanded_window(chosen, idx)
         if window is None:
             return chosen
@@ -2752,7 +3358,16 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._edit_word(idx)
 
     def _edit_word(self, idx: int) -> None:
-        """Open the sentence editor for ``idx`` (one at a time; window-modal)."""
+        """Open the sentence editor for native words, or focus candidate fields."""
+        if self._closing:
+            return
+        item = self._words[idx]
+        if isinstance(item, LearningCandidate):
+            if hasattr(self, "candidate_expression_edit"):
+                self._refresh_candidate_pane(item, idx)
+                self.candidate_expression_edit.setFocus()
+                self.candidate_expression_edit.selectAll()
+            return
         if not self._can_edit_sentences or self._sentence_editor is not None:
             return
         assert self._parse_sentence_fn is not None  # _can_edit_sentences
@@ -2785,16 +3400,18 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 rank_cell.setToolTip(self.tr("Frequency is looked up again for the edited word when the card is made."))
         self._refresh_definition(token, idx)
         self._refresh_expansion_buttons()
-        logger.info(
-            "curator: sentence edit staged for word %d: %r -> %r", idx, self._words[idx].mined_form, token.mined_form
-        )
+        orig = self._words[idx]
+        assert isinstance(orig, TokenizedWord)
+        logger.info("curator: sentence edit staged for word %d: %r -> %r", idx, orig.mined_form, token.mined_form)
 
     def _reset_sentence_edit(self, idx: int) -> None:
         """Drop the edit and repaint the row from the pick (widened by any expansion)."""
         if self._sentence_edits.pop(idx, None) is None:
             return
+        orig = self._words[idx]
+        assert isinstance(orig, TokenizedWord)
         self._apply_pick_to_row(idx, self._shown_line(idx))
-        self._refresh_definition(self._chosen.get(idx, self._words[idx]), idx)
+        self._refresh_definition(self._chosen.get(idx, orig), idx)
         self._refresh_expansion_buttons()
 
     def _on_focus_timer_fired(self) -> None:
@@ -2802,6 +3419,27 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         word = self._pending_word
         idx = self._pending_index
         if word is None or idx is None:
+            return
+
+        if isinstance(word, LearningCandidate):
+            effective = self._effective_candidate(idx)
+            self._refresh_chosen_sentence()
+            if self._has_candidates:
+                self._populate_candidate_list(word, idx)
+            if effective.cue_start is not None:
+                self._preview_scene(effective.cue_start, self._candidate_video_file(effective))
+            self._seed_clip_editor(None, None)
+            self._definition_index = idx
+            if self._show_dict and hasattr(self, "definition_view"):
+                if effective.kind in ("phrase", "grammar") or (
+                    effective.extraction_method == "ai" and effective.definition
+                ):
+                    self._render_candidate_definition(effective)
+                else:
+                    self._lookup_and_render(effective.canonical_expression, None, effective.pos or None)
+            self._refresh_expansion_buttons()
+            self._refresh_frame_buttons()
+            self._refresh_candidate_pane(word, idx)
             return
 
         # Sentences pane: the focused word's sentence in full, and its
@@ -2842,6 +3480,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # Line-expansion and frame-pick buttons follow the focused word.
         self._refresh_expansion_buttons()
         self._refresh_frame_buttons()
+        self._refresh_candidate_pane(word, idx)
 
     def _refresh_definition(self, word: TokenizedWord, idx: int | None = None) -> None:
         """Point the definition pane at ``word``'s card front.
@@ -3061,22 +3700,55 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         logger.info("curator: dictionary pick for word %d (%r): %s", idx, term, self._dictionary_picks.get(idx))
         self._render_definitions(term, entries)
 
-    def _populate_candidate_list(self, word: TokenizedWord, idx: int) -> None:
-        """Fill the sentence picker for the focused word and select its current pick.
+    def _populate_candidate_list(self, word: CurationItem, idx: int) -> None:
+        """Fill the sentence picker for the focused item and select its current pick.
 
         Repopulation is programmatic, so signals are blocked to avoid the
-        ``currentRowChanged`` handler treating it as a user pick. Words with no
+        ``currentRowChanged`` handler treating it as a user pick. Items with no
         alternatives clear and hide the list: the pane's top already shows
         their one sentence, and an empty box above it would read as a fault.
         """
         if not hasattr(self, "sentence_list"):
             return
-        candidates = word.sentence_candidates
         self._populating_candidates = True
         self.sentence_list.blockSignals(True)
         self.sentence_list.clear()
         self._candidate_list_index = idx
-        self._candidate_list_words = candidates
+
+        if isinstance(word, LearningCandidate):
+            occurrences = list(word.occurrences)
+            self._candidate_list_words = list(occurrences)
+            if len(occurrences) > 1:
+                selected_row = self._chosen_occurrences.get(idx, 0)
+                if not (0 <= selected_row < len(occurrences)):
+                    selected_row = 0
+                sources = {
+                    occ.episode or (Path(occ.source).stem if occ.source else "")
+                    for occ in occurrences
+                    if occ.episode or occ.source
+                }
+                multi_episode = len(sources) > 1
+                for occ in occurrences:
+                    sentence = occ.source_sentence or ""
+                    label = occ.episode or (Path(occ.source).stem if occ.source else "")
+                    text = f"[{label}] {sentence}" if multi_episode and label else sentence
+                    list_item = QListWidgetItem(content_phrase_wrap(text, self._content_style))
+                    list_item.setToolTip(text)
+                    list_item.setData(COPY_ROLE, text)
+                    list_item.setFont(content_cell_font(self._content_style))
+                    self.sentence_list.addItem(list_item)
+                self.sentence_list.setCurrentRow(selected_row)
+                self.sentence_list.show()
+                self._set_sentence_pane_count(len(occurrences))
+            else:
+                self.sentence_list.hide()
+                self._set_sentence_pane_count(0)
+            self.sentence_list.blockSignals(False)
+            self._populating_candidates = False
+            return
+
+        candidates = word.sentence_candidates
+        self._candidate_list_words = list(candidates)
 
         if len(candidates) > 1:
             chosen = self._chosen.get(idx, word)
@@ -3130,13 +3802,29 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         return a.sentence == b.sentence and a.start_time == b.start_time and a.video_file == b.video_file
 
     def _on_candidate_chosen(self, list_row: int) -> None:
-        """Apply the user's sentence pick: record it, refresh the row, seek the scene."""
+        """Apply the user's sentence/occurrence pick: record it, refresh row, seek scene."""
         if self._populating_candidates or list_row < 0:
             return
         idx = self._candidate_list_index
         if idx is None or not (0 <= list_row < len(self._candidate_list_words)):
             return
         chosen = self._candidate_list_words[list_row]
+        if isinstance(chosen, CandidateOccurrence):
+            item = self._words[idx]
+            if not isinstance(item, LearningCandidate):
+                return
+            self._chosen_occurrences[idx] = list_row
+            self._repaint_candidate_row(idx)
+            self._refresh_candidate_pane(item, idx)
+            effective = self._effective_candidate(idx)
+            if effective.kind in ("phrase", "grammar") and self._show_dict and hasattr(self, "definition_view"):
+                self._render_candidate_definition(effective)
+            if chosen.cue_start is not None:
+                start_time = chosen.cue_start
+                chosen_video = self._candidate_video_file(effective)
+                QTimer.singleShot(0, lambda: self._preview_scene(start_time, chosen_video))
+            return
+
         self._chosen[idx] = chosen
 
         # A clip window was measured against the OLD line's timings, so the pick
@@ -3195,7 +3883,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         """
         if self._closing or not (0 <= index < len(self._words)):
             return
-        self._words[index].expression_audio_available = found
+        item_obj = self._words[index]
+        if not isinstance(item_obj, TokenizedWord):
+            return
+        item_obj.expression_audio_available = found
         row = self._visual_row_for_index(index)
         if row is None:
             return
@@ -3211,6 +3902,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         signals (see :meth:`_apply_pick_to_row` for why both are load-bearing).
         """
         word = self._words[idx]
+        if not isinstance(word, TokenizedWord):
+            return
         for column, text, tooltip, copy_text in self._pick_cell_values(word, chosen):
             item = self.table.item(row, column)
             if item is not None:
@@ -3380,7 +4073,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             # preview follow the FOCUSED word, not the order resolves land in.
             self._media_ctx_cache[video_file] = new_ctx
             word, idx = self._pending_word, self._pending_index
-            chosen = self._chosen.get(idx, word) if word is not None and idx is not None else None
+            chosen = self._chosen.get(idx, word) if isinstance(word, TokenizedWord) and idx is not None else None
             focused_here = chosen is not None and chosen.video_file == video_file
             if focused_here:
                 self._apply_media_context(new_ctx)
@@ -3391,7 +4084,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 self._apply_translation_column_gate()
             self._repaint_translation_cells(video_file)
             for pick in [
-                i for i in self._unstamped_picks if self._chosen.get(i, self._words[i]).video_file == video_file
+                i
+                for i in self._unstamped_picks
+                if isinstance(self._words[i], TokenizedWord)
+                and self._chosen.get(i, self._words[i]).video_file == video_file  # type: ignore[union-attr]
             ]:
                 self._restamp_auto_expansion(self._chosen[pick], pick)
             self._repaint_expanded_rows(video_file)
@@ -3447,7 +4143,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 if anchor is None:
                     continue
                 idx = anchor.data(Qt.ItemDataRole.UserRole)
-                if self._chosen.get(idx, self._words[idx]).video_file != video_file:
+                entry = self._words[idx]
+                if isinstance(entry, LearningCandidate):
+                    if self._candidate_video_file(self._effective_candidate(idx)) != video_file:
+                        continue
+                elif self._chosen.get(idx, entry).video_file != video_file:
                     continue
                 for column, text, tooltip, copy_text in self._translation_cell_values(idx):
                     item = self.table.item(row, column)
@@ -3474,7 +4174,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             idx
             for idx in range(len(self._words))
             if self._line_expansions.get(idx, (0, 0)) != (0, 0)
-            and self._chosen.get(idx, self._words[idx]).video_file == video_file
+            and isinstance(self._words[idx], TokenizedWord)
+            and self._chosen.get(idx, self._words[idx]).video_file == video_file  # type: ignore[union-attr]
         ]
         if not targets:
             return
@@ -3508,7 +4209,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             anchor = self.table.item(moved_to, 0) if moved_to is not None else None
             if anchor is not None:
                 self.table.scrollToItem(anchor, QAbstractItemView.ScrollHint.EnsureVisible)
-            self._seed_clip_editor(self._chosen.get(pending, self._words[pending]), pending)
+            pending_item = self._words[pending]
+            if isinstance(pending_item, TokenizedWord):
+                self._seed_clip_editor(self._chosen.get(pending, pending_item), pending)
             self._refresh_chosen_sentence()
         self._refresh_summary()
 
@@ -3523,6 +4226,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         word, idx = self._pending_word, self._pending_index
         if word is None or idx is None:
             return True
+        if isinstance(word, LearningCandidate):
+            video = self._candidate_video_file(self._effective_candidate(idx))
+            return video is None or video == self._displayed_media_video
         chosen = self._chosen.get(idx, word)
         return chosen.video_file is None or chosen.video_file == self._displayed_media_video
 
@@ -3657,23 +4363,28 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if original_index is None:
             return
 
+        item_entry = self._words[original_index]
+        is_candidate = isinstance(item_entry, LearningCandidate)
+
         menu = QMenu(self)
         # Copy verbs stay first: their positions are a contract the picker
         # tests drive the menu by. The edit verbs follow a separator.
         copy_word_action = menu.addAction(self.tr("Copy word"))
         copy_sentence_action = menu.addAction(self.tr("Copy sentence"))
         menu.addSeparator()
-        edit_action = menu.addAction(self.tr("Edit word and sentence…"))
+        edit_label = self.tr("Edit learning fields…") if is_candidate else self.tr("Edit word and sentence…")
+        edit_action = menu.addAction(edit_label)
         if edit_action is not None:
             # Display-only shortcut hint: the table's own edit binding does the
             # work, and a live QAction shortcut would be a second key in the
             # same chain.
             edit_action.setShortcut(self._keys["curator.edit_sentence"])
             edit_action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
-            edit_action.setEnabled(self._can_edit_sentences)
-        reset_action = menu.addAction(self.tr("Reset word and sentence"))
+            edit_action.setEnabled(not self._closing if is_candidate else self._can_edit_sentences)
+        reset_label = self.tr("Reset learning fields") if is_candidate else self.tr("Reset word and sentence")
+        reset_action = menu.addAction(reset_label)
         if reset_action is not None:
-            reset_action.setEnabled(original_index in self._sentence_edits)
+            reset_action.setEnabled(original_index in (self._candidate_edits if is_candidate else self._sentence_edits))
 
         vp = self.table.viewport()
         if vp is None:
@@ -3685,10 +4396,20 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._edit_word(original_index)
             return
         if action == reset_action:
-            self._reset_sentence_edit(original_index)
+            if is_candidate:
+                self._reset_candidate_edit(original_index)
+            else:
+                self._reset_sentence_edit(original_index)
             return
         clipboard = QApplication.clipboard()
         if clipboard is None:
+            return
+        if is_candidate:
+            effective = self._effective_candidate(original_index)
+            if action == copy_word_action:
+                clipboard.setText(effective.canonical_expression)
+            elif action == copy_sentence_action:
+                clipboard.setText(effective.source_sentence or "")
             return
         # BOTH copies read what the row shows: the edit, else the user's sentence
         # pick, else the default — the same resolution as get_selected_words.
@@ -3811,6 +4532,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return [current]
         return []
 
+    def _row_supports_known(self, row: int) -> bool:
+        """Whether ``row`` may be staged into the word-only known-words database."""
+        idx = self._index_for_row(row)
+        return idx is not None and candidate_supports_known(self._words[idx])
+
     def _on_add_to_known(self) -> None:
         """Stage the target rows for the local known/ignore list, or unstage them (D34-B).
 
@@ -3832,7 +4558,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         """
         if self._commit_known_callback is None or self._known_commit_running:
             return
-        targets = self._known_target_rows()
+        targets = [row for row in self._known_target_rows() if self._row_supports_known(row)]
         active = [row for row in targets if self._row_is_active(row)]
         if active:
             self._stage_rows_known(active)
@@ -3927,7 +4653,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         """Enable/disable every control that would resolve or extend the review."""
         for button in (self.confirm_button, self.cancel_button):
             button.setEnabled(enabled)
-        self.add_known_button.setEnabled(enabled and self._commit_known_callback is not None)
+        if enabled:
+            self._refresh_known_button()
+        else:
+            self.add_known_button.setEnabled(False)
 
     def _begin_known_commit(self, forms: set[str]) -> None:
         """Write the staged forms off the GUI thread; accept only on success."""
@@ -4038,6 +4767,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             check_item = self.table.item(row, 0)
             if check_item is None or self._is_checkable(check_item):
                 continue
+            if not self._row_supports_known(row):
+                continue
             word_item = self.table.item(row, 1)  # "Word (mined)" column
             if word_item:
                 forms.add(word_item.text())
@@ -4085,7 +4816,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         are written to be read together.
         """
         add_label, remove_label = self._known_button_labels()
-        targets = self._known_target_rows()
+        raw_targets = self._known_target_rows()
+        targets = [row for row in raw_targets if self._row_supports_known(row)]
         removing = bool(targets) and not any(self._row_is_active(row) for row in targets)
         if removing:
             self.add_known_button.setText(remove_label)
@@ -4097,6 +4829,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self.add_known_button.setToolTip(
                 self.tr("Mark highlighted rows Known · pending. Confirm saves them; Cancel discards them.")
             )
+        can_mark = (
+            self._commit_known_callback is not None
+            and not self._known_commit_running
+            and (bool(targets) if raw_targets else any(candidate_supports_known(item) for item in self._words))
+        )
+        self.add_known_button.setEnabled(can_mark)
         self.add_known_button.setAccessibleName(self.add_known_button.text())
 
     def _update_word_count(self) -> None:
@@ -4111,8 +4849,13 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         shown = len(visible)
         current = self.table.currentRow()
         if current in visible:
+            template = (
+                self.tr("Item %1 of %2 · %3 included · %4 shown of %5")
+                if self._has_learning_candidates
+                else self.tr("Word %1 of %2 · %3 included · %4 shown of %5")
+            )
             text = tr_format(
-                self.tr("Word %1 of %2 · %3 included · %4 shown of %5"),
+                template,
                 visible.index(current) + 1,
                 shown,
                 included,
@@ -4123,58 +4866,83 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             text = tr_format(self.tr("%1 included · %2 shown of %3"), included, shown, total)
         self.word_count_label.setText(text)
 
-    def get_selected_words(self) -> list[TokenizedWord]:
-        """Return the checked words, each as the sentence variant the user picked.
+    def _resolved_word(self, original_index: int) -> TokenizedWord:
+        """Return ``original_index``'s ``TokenizedWord`` with all curator edits applied."""
+        base = self._words[original_index]
+        assert isinstance(base, TokenizedWord)
+        word = self._chosen.get(original_index, base)
+        override = self._clip_overrides.get(original_index)
+        expansion = self._line_expansions.get(original_index, (0, 0))
+        frame = self._screenshot_overrides.get(original_index)
+        edited = self._sentence_edits.get(original_index)
+        # F-10: stamped only for the card front it was made for (an
+        # edit or a sentence pick that changed the front lapses it).
+        front = edited.mined_form if edited is not None else word.mined_form
+        pick = self._dictionary_picks.get(original_index)
+        dictionary = pick[1] if pick is not None and pick[0] == front else ""
+        # `expansion != word.line_expansion` rather than `!= (0, 0)`:
+        # a word may ARRIVE stamped (the automatic cue merge), and
+        # Reset has to be able to write the (0, 0) back over it.
+        if (
+            override is not None
+            or expansion != word.line_expansion
+            or frame is not None
+            or edited is not None
+            or dictionary
+        ):
+            word = dataclasses.replace(
+                word,
+                clip_override=override if override is not None else word.clip_override,
+                line_expansion=expansion,
+                screenshot_override=frame if frame is not None else word.screenshot_override,
+                # Intent, not the token: the processor re-tokenises the
+                # text after line expansions and re-ranks the result.
+                sentence_edit=(
+                    SentenceEdit(edited.sentence, edited.surface_start, edited.surface_end)
+                    if edited is not None
+                    else word.sentence_edit
+                ),
+                dictionary_pick=dictionary or word.dictionary_pick,
+            )
+        return word
 
-        Falls back to the original word when no alternative sentence was chosen
-        (the common case — single-occurrence words, or untouched multi-occurrence
-        words keep their default pick).
+    def candidate_edits(self) -> dict[int, CandidateEdit]:
+        """Return a shallow copy of staged candidate edits keyed by original item index."""
+        return dict(self._candidate_edits)
 
-        A word whose audio clip window was edited is returned as a COPY carrying
-        that window, and likewise for a screenshot frame picked off the player.
-        The copy matters: variants come from the shared ``sentence_candidates``
-        list, and stamping an override onto one in place would attach this run's
-        edit to an object the filter service still owns.
-        """
-        selected = []
+    def get_curation_decisions(self, *, include_native_words_in_candidates: bool = False) -> CurationDecisions:
+        """Return the shared accept/reject/edit decisions for every curated row."""
+        ordered_items: list[tuple[int, CurationItem, bool]] = []
         for row in range(self.table.rowCount()):
             item = self.table.item(row, 0)
-            if item and item.checkState() == Qt.CheckState.Checked:
-                original_index = item.data(Qt.ItemDataRole.UserRole)
-                if original_index is not None and 0 <= original_index < len(self._words):
-                    word = self._chosen.get(original_index, self._words[original_index])
-                    override = self._clip_overrides.get(original_index)
-                    expansion = self._line_expansions.get(original_index, (0, 0))
-                    frame = self._screenshot_overrides.get(original_index)
-                    edited = self._sentence_edits.get(original_index)
-                    # F-10: stamped only for the card front it was made for (an
-                    # edit or a sentence pick that changed the front lapses it).
-                    front = edited.mined_form if edited is not None else word.mined_form
-                    pick = self._dictionary_picks.get(original_index)
-                    dictionary = pick[1] if pick is not None and pick[0] == front else ""
-                    # `expansion != word.line_expansion` rather than `!= (0, 0)`:
-                    # a word may ARRIVE stamped (the automatic cue merge), and
-                    # Reset has to be able to write the (0, 0) back over it.
-                    if (
-                        override is not None
-                        or expansion != word.line_expansion
-                        or frame is not None
-                        or edited is not None
-                        or dictionary
-                    ):
-                        word = dataclasses.replace(
-                            word,
-                            clip_override=override if override is not None else word.clip_override,
-                            line_expansion=expansion,
-                            screenshot_override=frame if frame is not None else word.screenshot_override,
-                            # Intent, not the token: the processor re-tokenises the
-                            # text after line expansions and re-ranks the result.
-                            sentence_edit=(
-                                SentenceEdit(edited.sentence, edited.surface_start, edited.surface_end)
-                                if edited is not None
-                                else word.sentence_edit
-                            ),
-                            dictionary_pick=dictionary or word.dictionary_pick,
-                        )
-                    selected.append(word)
-        return selected
+            if item is None:
+                continue
+            original_index = item.data(Qt.ItemDataRole.UserRole)
+            if original_index is None or not (0 <= original_index < len(self._words)):
+                continue
+            entry = self._words[original_index]
+            is_accepted = item.checkState() == Qt.CheckState.Checked
+            resolved: CurationItem = (
+                entry if isinstance(entry, LearningCandidate) else self._resolved_word(original_index)
+            )
+            ordered_items.append((original_index, resolved, is_accepted))
+        return build_curation_decisions(
+            ordered_items,
+            candidate_edits=self._candidate_edits,
+            chosen_occurrences=self._chosen_occurrences,
+            pending_known_forms=self._pending_known_forms,
+            include_native_words_in_candidates=include_native_words_in_candidates,
+        )
+
+    def get_curated_candidates(self, *, include_native_words: bool = False) -> list[LearningCandidate]:
+        """Return all ``LearningCandidate`` records with final ``curation_state`` and edits."""
+        return self.get_curation_decisions(include_native_words_in_candidates=include_native_words).candidates
+
+    def get_selected_words(self) -> list[CurationItem]:
+        """Return checked words and accepted ``LearningCandidate`` records in row order.
+
+        Falls back to the original item when no alternative sentence/occurrence
+        or field edit was applied. Rejected items are excluded without marking
+        them known.
+        """
+        return self.get_curation_decisions().accepted

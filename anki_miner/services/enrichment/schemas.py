@@ -1,0 +1,218 @@
+"""Deterministic source-token schema and validation for sentence enrichment."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+ALLOWED_CATEGORIES = (
+    "collocation",
+    "idiom",
+    "fixed_expression",
+    "conversational_chunk",
+    "verb_preposition",
+    "grammar_pattern",
+    "sentence_structure",
+    "modal_particle_usage",
+)
+SentenceState = Literal["success", "partial", "missing"]
+
+
+@dataclass(frozen=True)
+class Token:
+    text: str
+    start: int
+    end: int  # Zero-based inclusive character index.
+
+
+@dataclass(frozen=True)
+class SentenceInput:
+    sentence_id: str
+    text: str
+    tokens: tuple[Token, ...]
+
+
+@dataclass(frozen=True)
+class ValidationFlag:
+    code: str
+    message: str
+    item_index: int | None = None
+
+
+@dataclass(frozen=True)
+class EvidenceRange:
+    start: int
+    end: int  # Zero-based inclusive token indices.
+    char_start: int
+    char_end: int  # Zero-based inclusive character index.
+    surface_text: str
+
+
+@dataclass(frozen=True)
+class EnrichmentItem:
+    expression: str
+    category: str
+    evidence: tuple[EvidenceRange, ...]
+    meaning: str | None
+    grammar_pattern: str | None
+    example_sentence: str | None
+    cefr: str | None
+    learning_reason: str | None
+    flags: tuple[ValidationFlag, ...]
+
+
+@dataclass(frozen=True)
+class SentenceResult:
+    sentence_id: str
+    state: SentenceState
+    items: tuple[EnrichmentItem, ...]
+    flags: tuple[ValidationFlag, ...]
+
+
+@dataclass(frozen=True)
+class EnrichmentResult:
+    sentences: tuple[SentenceResult, ...]
+    flags: tuple[ValidationFlag, ...]
+
+
+def tokenize_whitespace(text: str) -> tuple[Token, ...]:
+    """Split on whitespace and return exact text with zero-based inclusive character spans."""
+    return tuple(Token(match.group(), match.start(), match.end() - 1) for match in re.finditer(r"\S+", text))
+
+
+def make_sentence(sentence_id: str, text: str) -> SentenceInput:
+    """Build the deterministic input record from a stable id and exact source text."""
+    return SentenceInput(sentence_id, text, tokenize_whitespace(text))
+
+
+def validate_enrichment_response(
+    response: str | object,
+    sentences: Sequence[SentenceInput],
+    *,
+    max_items: int = 3,
+) -> EnrichmentResult:
+    """Parse and validate model candidates, binding token ranges to supplied source text."""
+    if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 0:
+        raise ValueError("max_items must be a non-negative integer")
+    by_id = {sentence.sentence_id: sentence for sentence in sentences}
+    if len(by_id) != len(sentences):
+        raise ValueError("sentence input IDs must be unique")
+
+    global_flags: list[ValidationFlag] = []
+    try:
+        payload = json.loads(response) if isinstance(response, str) else response
+    except (json.JSONDecodeError, TypeError) as exc:
+        payload = None
+        global_flags.append(ValidationFlag("invalid_json", f"Response is not valid JSON: {exc}"))
+    records = payload.get("sentences") if isinstance(payload, dict) else None
+    if not isinstance(records, list):
+        if not global_flags:
+            global_flags.append(ValidationFlag("invalid_response", "Expected an object with a sentences array"))
+        return EnrichmentResult(
+            tuple(SentenceResult(sentence.sentence_id, "missing", (), ()) for sentence in sentences),
+            tuple(global_flags),
+        )
+
+    collected: dict[str, list[object]] = {}
+    for record in records:
+        if not isinstance(record, dict) or not isinstance(record.get("sentence_id"), str):
+            global_flags.append(ValidationFlag("invalid_sentence_record", "Sentence record has no string sentence_id"))
+            continue
+        sentence_id = record["sentence_id"]
+        if sentence_id not in by_id:
+            global_flags.append(ValidationFlag("unknown_sentence_id", f"Unknown sentence_id: {sentence_id}"))
+            continue
+        collected.setdefault(sentence_id, []).append(record)
+
+    output: list[SentenceResult] = []
+    for sentence in sentences:
+        found = collected.get(sentence.sentence_id, [])
+        if not found:
+            output.append(SentenceResult(sentence.sentence_id, "missing", (), ()))
+            continue
+        flags: list[ValidationFlag] = []
+        if len(found) > 1:
+            flags.append(ValidationFlag("duplicate_sentence_id", "Response contains this sentence_id more than once"))
+        record = found[0]
+        raw_items = record.get("items") if isinstance(record, dict) else None
+        if not isinstance(raw_items, list):
+            flags.append(ValidationFlag("invalid_items", "Sentence items must be an array"))
+            output.append(SentenceResult(sentence.sentence_id, "partial", (), tuple(flags)))
+            continue
+
+        valid: list[EnrichmentItem] = []
+        for item_index, raw_item in enumerate(raw_items):
+            item = _parse_item(raw_item, sentence, item_index)
+            if isinstance(item, ValidationFlag):
+                flags.append(item)
+            else:
+                valid.append(item)
+        if len(valid) > max_items:
+            flags.append(ValidationFlag("excess_items", f"Only the first {max_items} valid items are retained"))
+            valid = valid[:max_items]
+        state: SentenceState = "partial" if flags else "success"
+        output.append(SentenceResult(sentence.sentence_id, state, tuple(valid), tuple(flags)))
+    return EnrichmentResult(tuple(output), tuple(global_flags))
+
+
+def _parse_item(raw: object, sentence: SentenceInput, item_index: int) -> EnrichmentItem | ValidationFlag:
+    def reject(message: str) -> ValidationFlag:
+        return ValidationFlag("invalid_item", message, item_index)
+
+    if not isinstance(raw, dict):
+        return reject("Item must be an object")
+    expression = raw.get("expression")
+    category = raw.get("category")
+    ranges = raw.get("evidence_ranges")
+    if not isinstance(expression, str) or not expression.strip():
+        return reject("Expression must be a non-empty string")
+    if not isinstance(category, str) or category not in ALLOWED_CATEGORIES:
+        return reject("Category is not allowed")
+    if not isinstance(ranges, list) or not ranges:
+        return reject("At least one evidence range is required")
+
+    evidence: list[EvidenceRange] = []
+    previous_end = -1
+    for span in ranges:
+        if not isinstance(span, dict):
+            return reject("Evidence ranges must be objects")
+        start, end = span.get("start"), span.get("end")
+        if (
+            isinstance(start, bool)
+            or isinstance(end, bool)
+            or not isinstance(start, int)
+            or not isinstance(end, int)
+            or start < 0
+            or end < start
+            or end >= len(sentence.tokens)
+            or start <= previous_end
+        ):
+            return reject("Evidence ranges must be ordered in-bound inclusive token indices")
+        first, last = sentence.tokens[start], sentence.tokens[end]
+        evidence.append(EvidenceRange(start, end, first.start, last.end, sentence.text[first.start : last.end + 1]))
+        previous_end = end
+
+    optional_names = ("meaning", "grammar_pattern", "example_sentence", "cefr", "learning_reason")
+    optional: dict[str, str | None] = {}
+    flags: list[ValidationFlag] = []
+    for name in optional_names:
+        value = raw.get(name)
+        if value is not None and not isinstance(value, str):
+            return reject(f"{name} must be a string when provided")
+        optional[name] = value.strip() if isinstance(value, str) else None
+        if not optional[name]:
+            flags.append(ValidationFlag(f"missing_{name}", f"{name} needs review", item_index))
+    return EnrichmentItem(
+        expression.strip(),
+        category,
+        tuple(evidence),
+        optional["meaning"],
+        optional["grammar_pattern"],
+        optional["example_sentence"],
+        optional["cefr"],
+        optional["learning_reason"],
+        tuple(flags),
+    )

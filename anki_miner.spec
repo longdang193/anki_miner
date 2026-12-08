@@ -6,7 +6,7 @@ import re
 
 import budoux
 import unidic_lite
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
 from anki_miner.languages import AVAILABLE_LANGUAGES, SHARED_PACK_CODES
 
@@ -601,6 +601,11 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
             os.path.join(project_root, "anki_miner", "services", "dictionary", "resources"),
             os.path.join("anki_miner", "services", "dictionary", "resources"),
         ),
+        (
+            os.path.join(project_root, "anki_miner", "services", "enrichment", "prompts"),
+            os.path.join("anki_miner", "services", "enrichment", "prompts"),
+        ),
+        *copy_metadata("keyring"),
         # Bundled name wordsets (Issue #59) — loaded at runtime via
         # importlib.resources, so they must land at the same package path.
         (
@@ -712,6 +717,8 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
         # collect every submodule and the bundle never silently falls back to
         # the pure-Python implementation.
         *collect_submodules("rapidfuzz"),
+        # Keyring discovers OS credential backends through entry-point metadata.
+        *collect_submodules("keyring.backends"),
         # pypdf (Reading → Novels PDF books, TS-05): reached only through the
         # function-local `from . import pdf_source` in services/reading/
         # detector.load. Bytecode analysis follows that IMPORT opcode; pinned

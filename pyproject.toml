@@ -84,6 +84,7 @@ classifiers = [
 dependencies = [
     "pysubs2>=1.8.0",
     "requests>=2.34.0",
+    "keyring>=25.7.0",
     "truststore>=0.10",
     "fugashi>=1.5.0",
     "unidic-lite>=1.0.8",
@@ -392,6 +393,7 @@ include-package-data = true
 # wheels include them. The PyInstaller bundle wires these via anki_miner.spec.
 [tool.setuptools.package-data]
 "anki_miner.services.dictionary.resources" = ["*.css"]
+"anki_miner.services.enrichment.prompts" = ["*.md"]
 "anki_miner.resources.wordsets" = ["*.txt"]
 "anki_miner.resources.kana_words" = ["*.tsv", "*.txt"]
 "anki_miner.gui.resources.translations" = ["*.ts", "*.qm"]

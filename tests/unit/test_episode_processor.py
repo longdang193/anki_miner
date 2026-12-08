@@ -295,6 +295,35 @@ class TestLemmaContextCallShape:
         assert result.errors == []
         assert result.cards_created == 1
 
+    def test_anki_and_export_writes_both_destinations(self, test_config, mock_services, tmp_path):
+        import json
+
+        word = _make_word("食べる")
+        service = self._strict_service(requires_lemma_context=False)
+        destination = tmp_path / "candidates.json"
+        config = replace(
+            test_config,
+            anki_fields={**test_config.anki_fields, "glossary": "Glossary"},
+            output_mode="anki_and_export",
+            rich_export_path=destination,
+            rich_export_format="json",
+        )
+        mock_services["definition_service"] = service
+        processor = build_processor(config=config, **mock_services, presenter=NullPresenter())
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [word]
+        mock_services["anki_service"].get_existing_vocabulary.return_value = set()
+        mock_services["word_filter"].filter_unknown.return_value = [word]
+        mock_services["media_extractor"].extract_media_batch.return_value = [(word, _make_media("w"))]
+        mock_services["anki_service"].create_cards_batch.return_value = [1]
+
+        result = processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
+
+        assert result.success
+        assert result.cards_created == 1
+        assert result.exported_count == 1
+        assert result.export_path == str(destination)
+        assert json.loads(destination.read_text(encoding="utf-8"))["records"][0]["expression"] == word.mined_form
+
 
 class TestBuildPosContext:
     """The token POS for the batches' row rank: wty rows of one headword differ
@@ -485,6 +514,84 @@ class TestProcessEpisode:
         assert result.total_words_found == 0
         assert result.cards_created == 0
         mock_services["anki_service"].get_existing_vocabulary.assert_not_called()
+
+    def test_ai_enrichment_runs_when_native_parse_has_no_words(self, processor, mock_services, tmp_path, monkeypatch):
+        from anki_miner.models.learning_candidate import LearningCandidate
+        from anki_miner.orchestration import episode_processor as processor_module
+        from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+        processor.config = replace(processor.config, ai_enabled=True)
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = []
+        mock_services["subtitle_parser"].parse_raw_entries.return_value = [(1.0, 2.0, "Wie bitte?")]
+        candidate = LearningCandidate(
+            kind="phrase",
+            canonical_expression="Wie bitte?",
+            surface="Wie bitte?",
+            category="conversational_chunk",
+        )
+        calls = []
+
+        def enrich(config, **kwargs):
+            calls.append((config, kwargs))
+            return EpisodeEnrichment(candidates=[candidate], sentence_counts={"succeeded": 1})
+
+        monkeypatch.setattr(processor_module, "enrich_subtitle_entries", enrich)
+        result = processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
+
+        assert result.learning_candidates == [candidate]
+        assert result.ai_sentence_counts == {"succeeded": 1}
+        assert len(calls) == 1
+        mock_services["anki_service"].get_existing_vocabulary.assert_not_called()
+
+    def test_export_only_writes_ai_candidates_without_anki_or_media(
+        self, processor, mock_services, tmp_path, monkeypatch
+    ):
+        import json
+        from unittest.mock import Mock
+
+        from anki_miner.models.learning_candidate import LearningCandidate
+        from anki_miner.orchestration import episode_processor as processor_module
+        from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+        destination = tmp_path / "candidates.json"
+        destination.write_text("keep this file", encoding="utf-8")
+        processor.config = replace(
+            processor.config,
+            ai_enabled=True,
+            output_mode="export_only",
+            rich_export_path=destination,
+            rich_export_format="json",
+        )
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = []
+        mock_services["subtitle_parser"].parse_raw_entries.return_value = [(1.0, 2.0, "Wie bitte?")]
+        candidate = LearningCandidate(
+            kind="phrase",
+            canonical_expression="Wie bitte?",
+            surface="Wie bitte?",
+            category="conversational_chunk",
+        )
+        monkeypatch.setattr(
+            processor_module,
+            "enrich_subtitle_entries",
+            lambda *_args, **_kwargs: EpisodeEnrichment(candidates=[candidate]),
+        )
+        preflight = Mock()
+        media = Mock()
+        monkeypatch.setattr(processor, "_preflight_card_target", preflight)
+        monkeypatch.setattr(processor, "_phase3_extract", media)
+
+        result = processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
+
+        assert result.success
+        assert result.cards_created == 0
+        assert result.exported_count == 1
+        exported = tmp_path / "candidates (2).json"
+        assert result.export_path == str(exported)
+        assert destination.read_text(encoding="utf-8") == "keep this file"
+        assert json.loads(exported.read_text(encoding="utf-8"))["records"][0]["expression"] == "Wie bitte?"
+        preflight.assert_not_called()
+        media.assert_not_called()
+        mock_services["anki_service"].create_cards_batch.assert_not_called()
 
     def test_empty_parse_after_cancel_is_cancelled(self, processor, mock_services, tmp_path):
         cancel_event = threading.Event()
@@ -1348,9 +1455,9 @@ class TestOptionalServices:
         # this was never called — the list was empty).
         mock_services["anki_service"].create_cards_batch.assert_called_once()
         # And the user is told the cutoff is inert instead of silently getting 0.
-        assert any(
-            "frequency source" in str(c.args[0]).lower() for c in presenter.show_warning.call_args_list
-        ), presenter.show_warning.call_args_list
+        assert any("frequency source" in str(c.args[0]).lower() for c in presenter.show_warning.call_args_list), (
+            presenter.show_warning.call_args_list
+        )
 
     def test_freq_band_skipped_when_only_a_minimum_is_set(self, test_config, mock_services, tmp_path):
         """Same inert-band path as the max-only cutoff above, driven by the minimum.
@@ -1379,9 +1486,9 @@ class TestOptionalServices:
         processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
 
         mock_services["anki_service"].create_cards_batch.assert_called_once()
-        assert any(
-            "frequency source" in str(c.args[0]).lower() for c in presenter.show_warning.call_args_list
-        ), presenter.show_warning.call_args_list
+        assert any("frequency source" in str(c.args[0]).lower() for c in presenter.show_warning.call_args_list), (
+            presenter.show_warning.call_args_list
+        )
 
     def test_freq_cutoff_skipped_when_source_unavailable(self, test_config, mock_services, tmp_path):
         """Regression A2: the gate is two-part — service present AND has a loaded
@@ -1820,9 +1927,9 @@ class TestPitchLemmaReading:
         assert len(words_arg) == 1
         lemma, reading, pos = words_arg[0]
         assert lemma == "食べる"
-        assert (
-            reading == "タベル"
-        ), f"Expected lemma_reading 'タベル', got '{reading}' — surface reading must not reach pitch lookup"
+        assert reading == "タベル", (
+            f"Expected lemma_reading 'タベル', got '{reading}' — surface reading must not reach pitch lookup"
+        )
         assert pos == "動詞"
 
     def test_falls_back_to_surface_reading_when_lemma_reading_empty(self, test_config, mock_services, tmp_path):
@@ -3190,9 +3297,9 @@ class TestStatsServiceIntegration:
 
         call_kwargs = mock_stats.record_difficulty.call_args.kwargs
         # Pre-filter unknown count (2) must be used, not the post-filter count (1).
-        assert (
-            call_kwargs["unknown_words"] == 2
-        ), "record_difficulty must use candidate_words_found (pre-filter), not unknown_words (post-filter)"
+        assert call_kwargs["unknown_words"] == 2, (
+            "record_difficulty must use candidate_words_found (pre-filter), not unknown_words (post-filter)"
+        )
         assert call_kwargs["total_words"] == 2  # len(all_words) unchanged
 
     def test_no_crash_without_stats_service(self, test_config, mock_services, tmp_path):
@@ -4740,9 +4847,9 @@ class TestIPlusOneFilter:
             for call in spy_presenter.show_info.call_args_list
             if call.args and isinstance(call.args[0], str) and pattern.search(call.args[0])
         ]
-        assert (
-            matched
-        ), f"Expected an i+1 filter show_info message; got: {[c.args for c in spy_presenter.show_info.call_args_list]}"
+        assert matched, (
+            f"Expected an i+1 filter show_info message; got: {[c.args for c in spy_presenter.show_info.call_args_list]}"
+        )
         # Specifically: kept 1/2 (50%).
         assert "kept 1/2 words (50%)" in matched[0]
 

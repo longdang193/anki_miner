@@ -79,6 +79,9 @@ def _non_default_save_config(tmp_path: Path) -> AnkiMinerConfig:
         strict_card_order=False,  # T10: moved here from FilteringSettingsPanel; default is True
         auto_open_anki=False,  # default is True
         sync_anki_after_run=True,  # AI-03; default is False
+        output_mode="export_only",
+        rich_export_format="json",
+        rich_export_path=tmp_path / "candidates.json",
         # --- MediaSettingsPanel ---
         audio_format="opus",
         audio_bitrate=128,  # default is 96
@@ -160,6 +163,9 @@ _SAVE_PATH_FIELDS = frozenset(
         "strict_card_order",  # T10: moved here from FilteringSettingsPanel
         "auto_open_anki",
         "sync_anki_after_run",
+        "output_mode",
+        "rich_export_format",
+        "rich_export_path",
         # MediaSettingsPanel
         "audio_format",
         "audio_bitrate",
@@ -314,6 +320,9 @@ class TestSavePathRoundTrip:
             "strict_card_order",
             "auto_open_anki",
             "sync_anki_after_run",
+            "output_mode",
+            "rich_export_format",
+            "rich_export_path",
         ):
             assert getattr(result, field_name) == getattr(original, field_name), field_name
 

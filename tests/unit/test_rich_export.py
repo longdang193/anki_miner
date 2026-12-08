@@ -1,0 +1,151 @@
+import csv
+import json
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+import pytest
+
+import anki_miner.services.rich_export as rich_export
+from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
+from anki_miner.services.rich_export import DEFAULT_FIELDS, write_rich_export
+from anki_miner.utils.atomic_io import atomic_write_path
+
+
+def test_csv_is_bom_encoded_quoted_ordered_and_formula_protected(tmp_path: Path) -> None:
+    path = tmp_path / "candidates.csv"
+    fields = ("source", "expression", "source_sentence", "definition")
+    candidates = [
+        {
+            "expression": '=SUM("x")',
+            "definition": 'Straße, "Wort"',
+            "source_sentence": "第一行\n第二行",
+            "source": "字幕,来源",
+        },
+        {"expression": "Hallo"},
+    ]
+
+    assert write_rich_export(path, candidates, "csv", fields) == 2
+    raw = path.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")
+    rows = list(csv.reader(path.open(encoding="utf-8-sig", newline="")))
+    assert rows == [
+        ["expression", "definition", "source_sentence", "source"],
+        ['\'=SUM("x")', 'Straße, "Wort"', "第一行\n第二行", "字幕,来源"],
+        ["Hallo", "", "", ""],
+    ]
+    assert DEFAULT_FIELDS == (
+        "expression",
+        "definition",
+        "source_sentence",
+        "category",
+        "grammar_pattern",
+        "example",
+        "cefr",
+        "source",
+    )
+
+
+def test_json_is_deterministic_exact_and_keeps_source_separate(tmp_path: Path) -> None:
+    path = tmp_path / "candidates.json"
+    candidate = {
+        "expression": "Wort",
+        "source_sentence": "Er sagt: =ja.",
+        "example": "Generated example",
+        "spans": [{"start": 1, "end": 3}],
+        "cue_timing": {"start": 1.25, "end": 2.5},
+    }
+    assert write_rich_export(path, [candidate], "json") == 1
+    first = path.read_bytes()
+    assert write_rich_export(path, [candidate], "json") == 1
+    assert path.read_bytes() == first
+    document = json.loads(first)
+    assert document["schema_version"] == 1
+    record = document["records"][0]
+    assert record["expression"] == "Wort"
+    assert record["source_sentence"] == "Er sagt: =ja."
+    assert record["example"] == "Generated example"
+    assert record["definition"] is None
+    assert record["spans"] == candidate["spans"]
+    assert record["cue_timing"] == candidate["cue_timing"]
+
+
+def test_learning_candidate_exports_logical_fields_and_occurrence_provenance(tmp_path: Path) -> None:
+    candidate = LearningCandidate(
+        kind="phrase",
+        canonical_expression="mit etwas prahlen",
+        surface="damit geprahlt",
+        category="verb_preposition",
+        definition="to boast about something",
+        source_sentence="Er hat damit geprahlt.",
+        grammar_pattern="prahlen + mit + Dativ",
+        example="Er prahlt mit seinem Auto.",
+        cefr="B2",
+        reason="Reusable verb and preposition",
+        source="episode.srt",
+        episode="episode",
+        sentence_id="episode:42",
+        source_spans=((2, 3),),
+        cue_start=10.5,
+        cue_end=12.0,
+        extraction_method="ai",
+        occurrences=[
+            CandidateOccurrence(
+                source="episode.srt",
+                episode="episode",
+                sentence_id="episode:42",
+                source_sentence="Er hat damit geprahlt.",
+                source_spans=((2, 3),),
+                cue_start=10.5,
+                cue_end=12.0,
+            )
+        ],
+    )
+    path = tmp_path / "candidate.json"
+
+    assert write_rich_export(path, [candidate], "json") == 1
+    record = json.loads(path.read_text(encoding="utf-8"))["records"][0]
+    assert record["expression"] == "mit etwas prahlen"
+    assert record["source_sentence"] == "Er hat damit geprahlt."
+    assert record["source_spans"] == [[2, 3]]
+    assert record["occurrences"][0]["sentence_id"] == "episode:42"
+    assert record["kind"] == "phrase"
+
+
+def test_markdown_is_readable_and_escapes_source_markup(tmp_path: Path) -> None:
+    path = tmp_path / "candidates.md"
+    candidates = [{"expression": "[Wort]", "source_sentence": "*source* | <tag>", "example": "Beispiel"}]
+
+    assert write_rich_export(path, candidates, "markdown", title="# Notes") == 1
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("# \\# Notes\n\n## \\[Wort\\]")
+    assert "- **Source sentence:** \\*source\\* \\| \\<tag\\>" in text
+    assert "- **Example:** Beispiel" in text
+
+    selected_path = tmp_path / "selected.md"
+    assert write_rich_export(selected_path, candidates, "markdown", ("source_sentence",)) == 1
+    assert "[Wort]" not in selected_path.read_text(encoding="utf-8")
+
+
+def test_atomic_write_failure_keeps_existing_destination(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "candidates.json"
+    path.write_text("previous", encoding="utf-8")
+
+    @contextmanager
+    def fail_before_replace(destination: Path) -> Iterator[Path]:
+        with atomic_write_path(destination) as staged:
+            yield staged
+            raise OSError("simulated publish failure")
+
+    monkeypatch.setattr(rich_export, "atomic_write_path", fail_before_replace)
+    with pytest.raises(OSError, match="simulated publish failure"):
+        write_rich_export(path, [{"expression": "new"}], "json")
+
+    assert path.read_text(encoding="utf-8") == "previous"
+    assert not list(tmp_path.glob(".anki-miner-*.json"))
+
+
+def test_empty_selection_writes_only_record_count(tmp_path: Path) -> None:
+    path = tmp_path / "empty.csv"
+    assert write_rich_export(path, [], "csv") == 0
+    assert list(csv.reader(path.open(encoding="utf-8-sig", newline=""))) == [list(DEFAULT_FIELDS)]

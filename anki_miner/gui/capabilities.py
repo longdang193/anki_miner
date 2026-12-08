@@ -59,6 +59,7 @@ SETTINGS_SUBTABS: frozenset[str] = frozenset(
         "sentences",
         "youtube",
         "subtitles",
+        "ai",
         "ui",
         "utilities",
         "keyboard",

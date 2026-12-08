@@ -37,21 +37,21 @@ Persist only a credential reference in application configuration. Resolve the se
 
 Support OpenAI-compatible `/models` and `/chat/completions` where available, with small provider-specific handling only for verified contract differences. Model discovery is optional; manual IDs remain usable. Connection readiness requires a real completion. Do not silently fail over provider or model.
 
-### D4. Analyze original dialogue, then join at a shared candidate boundary
+### D4. Analyze subtitle units, then join at a shared candidate boundary
 
-Reuse parsed/cleaned subtitle units and their stable IDs/timing. AI evaluates eligible sentences even when native mining has no unknown words. Represent native words and AI phrase/grammar items as a shared candidate shape for duplicate checks, curator, and output. Do not pass phrase candidates through single-word dictionary/frequency rules.
+Reuse parsed/cleaned subtitle units and their stable IDs/timing. Preserve the exact analyzed text plus a mapping from its token/character positions to original cue text and cue boundaries, including after cleanup or merging. AI evaluates eligible sentences even when native mining has no unknown words. Represent native words and AI phrase/grammar items as a shared candidate shape for duplicate checks, curator, and output. Do not pass phrase candidates through single-word dictionary/frequency rules.
 
 ### D5. Ground model output in token ranges
 
-The application tokenizes each source sentence deterministically and sends indexed tokens with stable sentence IDs. The model returns IDs and one or more zero-based inclusive ranges. Derive literal surface and source metadata from application-owned source text and spans. Validate IDs, ranges, required fields, and categories; retain valid independent items from partial results and flag questionable linguistic claims for human review.
+The application tokenizes each analyzed sentence deterministically and sends indexed tokens with stable sentence and occurrence IDs. The model returns IDs and one or more zero-based inclusive ranges. Map validated ranges through the preserved source map to original cue text and timing; derive literal surface and source metadata from application-owned text and spans. Meaning, grammar pattern, example, CEFR, and learning reason remain optional; missing values are review flags, not invalid items. Retain valid independent items from partial results and flag questionable linguistic claims for human review.
 
 ### D6. Cache per sentence and separate analysis from occurrence
 
-Persist successful results incrementally, including valid empty results. Cache identity includes normalized input/context, language, prompt/schema/tokenizer versions, effective provider/model, and extraction settings, but never credentials. Reuse linguistic analysis while attaching each occurrence's own episode, timing, and media references. Cache failures warn and fall back to uncached work.
+Persist successful results incrementally, including valid empty results. Cache identity includes normalized input/context, language, prompt/schema/tokenizer versions, effective provider/model, and extraction settings, but never credentials. Reuse linguistic analysis only when token sequences are equivalent; rebind spans to each occurrence's source map, episode, timing, and media. Treat a changed token sequence as a cache miss. Merge partial retries idempotently by sentence, normalized candidate, and evidence identity. Recover stale running entries owned by inactive runs as retryable. Cache failures warn and fall back to uncached work.
 
 ### D7. Treat outputs as independent destinations
 
-Prepare curated candidates before destination side effects. Anki-only remains the default. File-only must not add/update/delete notes, upload media, or mark items mined/known. Combined mode reports Anki and file outcomes separately and preserves prepared data for retry. Use atomic writes and deterministic serializers; retain original values losslessly in JSON and protect CSV spreadsheet users from formula execution.
+Prepare curated candidates before destination side effects. Anki-only remains the default. File export itself must not add/update/delete notes, upload media, or mark items mined/known. Existing native word note settlement remains compatible. AI phrase/grammar checks read complete values from the configured/inferred expression fields for the selected note type; they do not treat the word-only known-word database as phrase storage. AI phrase/grammar notes require explicit mappings; incomplete mappings fail only those Anki candidates. Anki presence is a duplicate signal, not mastery. Combined mode reports Anki and file outcomes separately and preserves prepared data for retry. Persist each candidate's pre-add matching note IDs before sending Anki add; on retry, compare current IDs with that snapshot. Never blindly repeat an unresolved add. Use atomic writes and deterministic serializers; retain original values losslessly in JSON and protect CSV spreadsheet users from formula execution.
 
 ### D8. Defer optional P1/P2 work
 
@@ -69,7 +69,7 @@ Usage dashboards, daily limits, prompt editing, feature overrides, CLI extension
 
 - Identify the exact source-unit identity and occurrence representation exposed by the current mining/curation pipeline before defining adapters.
 - Confirm the current config persistence/migration and OS credential-storage capabilities before choosing the concrete credential backend.
-- Confirm which current curated/prepared record can carry phrase and grammar candidates without changing native card contracts.
+- Confirm which current curated/prepared record can carry phrase and grammar candidates without changing native card contracts, and verify configured Anki expression fields support the duplicate lookup contract.
 - Verify provider request parameters and response shapes against current provider documentation during implementation; do not assume all OpenAI-compatible endpoints accept identical parameters.
 - Determine safe CSV formula escaping and document the exact transformation while preserving original values in JSON.
 
