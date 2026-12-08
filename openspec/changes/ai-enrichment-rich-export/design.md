@@ -1,0 +1,82 @@
+# Design: AI Enrichment and Rich Export
+
+## Context and current evidence
+
+- The checkout is clean on `main` at `a7ba86b60f6b9cb0161e19a9705be999d094cb60`; `origin` is `https://github.com/longdang193/anki_miner`.
+- Read-only remote checks found that the fork and `0xzerolight/anki_miner` currently resolve to that same commit. This is the implementation baseline candidate, not a recorded upstream merge relationship.
+- `AnkiMinerConfig` is a frozen dataclass in `anki_miner/config/config.py`.
+- `anki_miner/services/word_export.py` already writes fixed-column UTF-8-BOM CSV and stages writes atomically. Keep those legacy exports compatible and reuse the atomic-write pattern.
+- `anki_miner/gui/widgets/dialogs/results_dialog.py` owns the existing run word export entry point. Subtitle parsing/cleaning, worker infrastructure, known-word storage, and curation paths exist and are integration points to inspect during implementation.
+- No OpenSpec artifacts or OpenSpec configuration were present at repository root when this proposal was prepared. No baseline test suite was run.
+
+## Goals
+
+- Deliver an optional, opt-in AI branch over subtitle dialogue, independent of native unknown-word results.
+- Preserve source evidence and occurrence metadata from subtitle parsing through curation and output.
+- Make file-only export safe when Anki is unavailable and guarantee it performs no Anki mutations.
+- Preserve native behavior, existing persisted settings, and legacy exports when AI is disabled.
+- Keep provider transport, enrichment logic, candidate policy, and serializers as separate concerns without prescribing a module per small function.
+
+## Non-goals
+
+- Replacing tokenization, lemmatization, dictionaries, frequency filtering, media processing, or Anki integration.
+- Usage dashboards/daily caps, prompt editor, automatic CLI discovery/enrichment, second-pass AI validation, embeddings, or precise word timestamps.
+- Copying LinguaClip implementation code or adding a framework, vector database, or NLP service.
+
+## Decisions
+
+### D1. Extend existing owners
+
+Use the immutable application configuration and its existing persistence/migration path for non-secret settings; integrate with the current subtitle, worker, known-word, curator, and results flows. Confirm exact ownership and serialization boundaries before implementation. Do not introduce a parallel settings store.
+
+### D2. Keep credentials outside profiles and artifacts
+
+Persist only a credential reference in application configuration. Resolve the secret at the transport boundary through OS credential storage where supported; if no secure store is available, expose an explicit secure/manual option and never silently persist plaintext. Profile export/import, diagnostics, logs, cache keys, and run artifacts must not contain secret values.
+
+### D3. Use a common compatible chat transport
+
+Support OpenAI-compatible `/models` and `/chat/completions` where available, with small provider-specific handling only for verified contract differences. Model discovery is optional; manual IDs remain usable. Connection readiness requires a real completion. Do not silently fail over provider or model.
+
+### D4. Analyze original dialogue, then join at a shared candidate boundary
+
+Reuse parsed/cleaned subtitle units and their stable IDs/timing. AI evaluates eligible sentences even when native mining has no unknown words. Represent native words and AI phrase/grammar items as a shared candidate shape for duplicate checks, curator, and output. Do not pass phrase candidates through single-word dictionary/frequency rules.
+
+### D5. Ground model output in token ranges
+
+The application tokenizes each source sentence deterministically and sends indexed tokens with stable sentence IDs. The model returns IDs and one or more zero-based inclusive ranges. Derive literal surface and source metadata from application-owned source text and spans. Validate IDs, ranges, required fields, and categories; retain valid independent items from partial results and flag questionable linguistic claims for human review.
+
+### D6. Cache per sentence and separate analysis from occurrence
+
+Persist successful results incrementally, including valid empty results. Cache identity includes normalized input/context, language, prompt/schema/tokenizer versions, effective provider/model, and extraction settings, but never credentials. Reuse linguistic analysis while attaching each occurrence's own episode, timing, and media references. Cache failures warn and fall back to uncached work.
+
+### D7. Treat outputs as independent destinations
+
+Prepare curated candidates before destination side effects. Anki-only remains the default. File-only must not add/update/delete notes, upload media, or mark items mined/known. Combined mode reports Anki and file outcomes separately and preserves prepared data for retry. Use atomic writes and deterministic serializers; retain original values losslessly in JSON and protect CSV spreadsheet users from formula execution.
+
+### D8. Defer optional P1/P2 work
+
+Usage dashboards, daily limits, prompt editing, feature overrides, CLI extension, and independent linguistic validation follow core workflow evidence and do not gate MVP.
+
+## Failure and privacy boundaries
+
+- AI disabled/unconfigured or failed: native mining and its outputs remain available; successful AI records are retained.
+- Retry only transient transport failures under a bounded shared attempt policy; authentication/configuration errors are actionable and non-transient. Cancellation stops scheduling and preserves completed results.
+- Repeated provider-wide failures stop new AI scheduling for the run, not native processing.
+- Subtitle text and model responses are untrusted data. Prompts must not grant tools or secrets; only required sentence/context is sent. Explain remote-provider disclosure and possible forwarding by local gateways.
+- Export-only can continue without Anki, but duplicate-check status must be reported as incomplete when Anki cannot be read.
+
+## Open implementation questions
+
+- Identify the exact source-unit identity and occurrence representation exposed by the current mining/curation pipeline before defining adapters.
+- Confirm the current config persistence/migration and OS credential-storage capabilities before choosing the concrete credential backend.
+- Confirm which current curated/prepared record can carry phrase and grammar candidates without changing native card contracts.
+- Verify provider request parameters and response shapes against current provider documentation during implementation; do not assume all OpenAI-compatible endpoints accept identical parameters.
+- Determine safe CSV formula escaping and document the exact transformation while preserving original values in JSON.
+
+## Risks
+
+- The proposal is cross-cutting and the baseline test suite has not been run; actual integration seams may require adjusting implementation tasks without weakening behavioral requirements.
+- AI linguistic quality is uncertain. Traceability checks prove evidence location, not correctness; human review remains required.
+- OS credential storage availability differs by platform. Plaintext fallback is prohibited unless the user explicitly selects a clearly disclosed alternative.
+- A local gateway may forward subtitle content remotely; “local endpoint” alone does not guarantee local processing.
+- AGPL reference code reuse may impose additional obligations; implementation must remain independent unless reviewed separately.

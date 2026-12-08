@@ -1,0 +1,34 @@
+# AI Enrichment and Rich Export
+
+## Why
+
+Anki Miner currently centers its learning pipeline on mined words and Anki output. Learners also need reusable expressions and grammar grounded in subtitle dialogue, a review workflow for those candidates, and file exports that do not require Anki writes. The repository already has immutable configuration, subtitle processing, known-word storage, curator/results UI, and atomic CSV writing that this change should extend.
+
+The earlier specification reported a 404 for `longdang193/anki_miner`. That finding is stale: at proposal creation, both `origin` (`longdang193/anki_miner`) and `https://github.com/0xzerolight/anki_miner.git` are accessible and resolve to `a7ba86b60f6b9cb0161e19a9705be999d094cb60`. The checkout's `origin` is the fork; no `upstream` remote or feature branch has been created. This proposal does not change Git remotes or branch state.
+
+## What Changes
+
+- Add opt-in AI connection settings and a shared text completion client with provider/model selection, real connection checks, bounded execution, and secret-safe handling.
+- Enrich eligible subtitle sentences independently of native unknown-word mining with source-grounded phrase and grammar candidates, validated response data, persistent resumable results, and cache invalidation.
+- Unify native words and AI expressions at filtering, curation, and output boundaries while preserving occurrence provenance and existing word behavior.
+- Add Markdown, CSV, and JSON rich export, including export-only and combined output modes with atomic file writes and independent destination results.
+- Keep usage dashboards, prompt editing, CLI discovery/enrichment, and independent linguistic validation outside this MVP.
+
+## Capabilities
+
+### New capabilities
+
+- `ai-connections`: Optional provider configuration, model routing, credentials, completion, and connection lifecycle.
+- `sentence-enrichment`: Source-grounded extraction, validation, batching, caching, resumption, and failure isolation.
+- `learning-candidates`: Shared word/phrase/grammar candidate identity, known-expression filtering, provenance, and curation.
+- `rich-export`: Loss-aware Markdown/CSV/JSON output and Anki/export destination modes.
+
+### Modified capabilities
+
+- Existing subtitle mining, Anki integration, settings, and Word Curator behavior gain optional AI and rich-output paths while retaining their AI-disabled defaults.
+
+## Impact
+
+- Existing integration areas observed in this checkout: `anki_miner/config/config.py`, `anki_miner/services/word_export.py`, `anki_miner/gui/widgets/dialogs/results_dialog.py`, subtitle parsing/cleaning services, GUI worker infrastructure, known-word services, and existing curation/run flows.
+- No production code, tests, dependencies, Git remotes, or branches are changed by this proposal artifact.
+- LinguaClip is a behavioral reference only. Its AGPL-3.0 source must not be copied into this GPL-3.0 project without a separate licensing decision.
