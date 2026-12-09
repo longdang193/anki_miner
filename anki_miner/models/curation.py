@@ -7,14 +7,19 @@ occurrences, and accept/reject decisions uniformly.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Literal
 
 from anki_miner.models.learning_candidate import (
+    CandidateKind,
     CandidateOccurrence,
     CurationStatus,
+    ExtractionMethod,
     LearningCandidate,
     from_tokenized_word,
+    normalize_expression,
 )
 from anki_miner.models.word import TokenizedWord
 
@@ -69,6 +74,67 @@ class CandidateEdit:
         return True
 
 
+HandoffAISentenceScope = Literal["with_unknown", "all"]
+HANDOFF_AI_SENTENCE_SCOPES: tuple[HandoffAISentenceScope, ...] = ("with_unknown", "all")
+
+
+def resolve_handoff_ai_sentence_scope(
+    scope: str | None,
+    *,
+    has_selected_native_words: bool,
+) -> HandoffAISentenceScope:
+    """Resolve the post-curation handoff AI scope, defaulting to selected words when present."""
+    if scope is None:
+        return "with_unknown" if has_selected_native_words else "all"
+    if scope == "with_unknown":
+        return "with_unknown"
+    if scope == "all":
+        return "all"
+    raise ValueError(f"Unsupported handoff AI sentence scope: {scope}")
+
+
+@dataclass(frozen=True)
+class PostCurationHandoffContext:
+    """Confirmed native-curation state handed to the post-curation handoff UI."""
+
+    native_selected_count: int
+    native_total_count: int
+    episode_name: str
+    subtitle_file: Path
+    video_file: Path | None = None
+    anki_available: bool | None = None
+    ai_eligible_sentences: int = 0
+    ai_selected_word_sentences: int | None = None
+
+
+@dataclass(frozen=True)
+class PostCurationHandoffDecision:
+    """User choice at the confirmed native-curation handoff before destination writes."""
+
+    output_mode: str = "anki_only"
+    rich_export_format: str = "markdown"
+    rich_export_path: Path | None = None
+    run_ai_enrichment: bool = False
+    ai_sentence_scope: HandoffAISentenceScope | None = None
+
+
+@dataclass(frozen=True)
+class CollisionResolution:
+    """Explicit user resolution for a cross-kind Anki target collision."""
+
+    mode: Literal["unresolved", "choose", "merge"] = "unresolved"
+    chosen_index: int | None = None
+
+
+@dataclass(frozen=True)
+class CollisionGroup:
+    """Group of accepted/curated items sharing the same normalized Anki target."""
+
+    target_key: str
+    indices: tuple[int, ...]
+    kinds: tuple[CandidateKind, ...]
+
+
 @dataclass(frozen=True)
 class CurationDecisions:
     """Shared curator outcome returned from ``WordCurationDialog``.
@@ -85,6 +151,127 @@ class CurationDecisions:
     rejected: list[CurationItem]
     candidates: list[LearningCandidate]
     pending_known_forms: frozenset[str] = frozenset()
+    collision_resolutions: Mapping[str, CollisionResolution] = field(default_factory=dict)
+    anki_accepted: list[CurationItem] | None = None
+    anki_conflict_targets: frozenset[str] = frozenset()
+
+    @property
+    def items_for_anki(self) -> list[CurationItem]:
+        """Items eligible for Anki note creation after collision resolution."""
+        return self.accepted if self.anki_accepted is None else self.anki_accepted
+
+
+def anki_target_key(item: CurationItem, *, edit: CandidateEdit | None = None) -> str:
+    """Return the normalized Anki target expression used for collision grouping."""
+    if isinstance(item, TokenizedWord):
+        return normalize_expression(item.mined_form)
+    raw = (
+        _clean_required_text(edit.canonical_expression, item.canonical_expression)
+        if edit is not None and edit.canonical_expression is not None
+        else item.canonical_expression
+    )
+    return normalize_expression(raw)
+
+
+def item_kind(item: CurationItem) -> CandidateKind:
+    """Return the learning candidate kind for any ``CurationItem``."""
+    return "word" if isinstance(item, TokenizedWord) else item.kind
+
+
+def find_anki_target_collisions(
+    items: Sequence[tuple[int, CurationItem]] | Sequence[CurationItem],
+    *,
+    candidate_edits: Mapping[int, CandidateEdit] | None = None,
+) -> list[CollisionGroup]:
+    """Find cross-kind normalized Anki target collisions among *items*."""
+    edits = candidate_edits or {}
+    grouped: dict[str, list[tuple[int, CandidateKind]]] = {}
+    for pos, raw in enumerate(items):
+        if isinstance(raw, tuple):
+            idx, item = raw
+        else:
+            idx, item = pos, raw
+        key = anki_target_key(item, edit=edits.get(idx))
+        if not key:
+            continue
+        grouped.setdefault(key, []).append((idx, item_kind(item)))
+
+    collisions: list[CollisionGroup] = []
+    for target_key, entries in grouped.items():
+        if len(entries) < 2:
+            continue
+        distinct_kinds = tuple(dict.fromkeys(kind for _idx, kind in entries))
+        if len(distinct_kinds) < 2:
+            continue
+        collisions.append(
+            CollisionGroup(
+                target_key=target_key,
+                indices=tuple(idx for idx, _kind in entries),
+                kinds=distinct_kinds,
+            )
+        )
+    return collisions
+
+
+def merge_colliding_candidates_for_anki(
+    items: Sequence[CurationItem],
+    *,
+    primary_index: int = 0,
+) -> LearningCandidate:
+    """Merge colliding candidates into one Anki note target while retaining occurrences."""
+    if not items:
+        raise ValueError("items must not be empty")
+    converted = [
+        from_tokenized_word(item) if isinstance(item, TokenizedWord) else item
+        for item in items
+    ]
+    safe_primary = primary_index if 0 <= primary_index < len(converted) else 0
+    primary = converted[safe_primary]
+
+    definitions: list[str] = []
+    patterns: list[str] = []
+    examples: list[str] = []
+    reasons: list[str] = []
+    cefr: str | None = primary.cefr
+    sentence_translation: str | None = primary.sentence_translation
+    occurrences: list[CandidateOccurrence] = []
+    methods: set[ExtractionMethod] = set()
+    flags: set[str] = set()
+
+    ordered = [primary, *(cand for idx, cand in enumerate(converted) if idx != safe_primary)]
+    for cand in ordered:
+        methods.add(cand.extraction_method)
+        flags.update(cand.review_flags)
+        if cand.definition and cand.definition not in definitions:
+            definitions.append(cand.definition)
+        if cand.grammar_pattern and cand.grammar_pattern not in patterns:
+            patterns.append(cand.grammar_pattern)
+        if cand.example and cand.example not in examples:
+            examples.append(cand.example)
+        if cand.reason and cand.reason not in reasons:
+            reasons.append(cand.reason)
+        if cefr is None and cand.cefr:
+            cefr = cand.cefr
+        if sentence_translation is None and cand.sentence_translation:
+            sentence_translation = cand.sentence_translation
+        for occ in cand.occurrences:
+            if occ not in occurrences:
+                occurrences.append(occ)
+
+    method: ExtractionMethod = "both" if len(methods) > 1 or "both" in methods else primary.extraction_method
+    return replace(
+        primary,
+        definition="\n".join(definitions) if definitions else None,
+        grammar_pattern="; ".join(patterns) if patterns else None,
+        example="\n".join(examples) if examples else None,
+        reason="; ".join(reasons) if reasons else None,
+        cefr=cefr,
+        sentence_translation=sentence_translation,
+        extraction_method=method,
+        review_flags=flags,
+        occurrences=occurrences,
+        curation_state="accepted",
+    )
 
 
 def candidate_supports_known(item: CurationItem) -> bool:
@@ -202,10 +389,11 @@ def resolve_candidate(
 def build_curation_decisions(
     items: Sequence[tuple[int, CurationItem, bool]],
     *,
-    candidate_edits: dict[int, CandidateEdit] | None = None,
-    chosen_occurrences: dict[int, int] | None = None,
+    candidate_edits: Mapping[int, CandidateEdit] | None = None,
+    chosen_occurrences: Mapping[int, int] | None = None,
     pending_known_forms: set[str] | frozenset[str] = frozenset(),
     include_native_words_in_candidates: bool = False,
+    collision_resolutions: Mapping[str, CollisionResolution] | None = None,
 ) -> CurationDecisions:
     """Resolve ordered ``(original_index, item, is_accepted)`` tuples into shared decisions.
 
@@ -214,9 +402,11 @@ def build_curation_decisions(
     """
     edits = candidate_edits or {}
     occurrences = chosen_occurrences or {}
+    resolutions = dict(collision_resolutions or {})
     accepted: list[CurationItem] = []
     rejected: list[CurationItem] = []
     candidates: list[LearningCandidate] = []
+    accepted_indexed: list[tuple[int, CurationItem]] = []
 
     for index, item, is_accepted in items:
         state: CurationStatus = "accepted" if is_accepted else "rejected"
@@ -230,11 +420,13 @@ def build_curation_decisions(
             candidates.append(resolved)
             if is_accepted:
                 accepted.append(resolved)
+                accepted_indexed.append((index, resolved))
             else:
                 rejected.append(resolved)
         else:
             if is_accepted:
                 accepted.append(item)
+                accepted_indexed.append((index, item))
             else:
                 rejected.append(item)
             if include_native_words_in_candidates:
@@ -242,9 +434,48 @@ def build_curation_decisions(
                 converted.curation_state = state
                 candidates.append(converted)
 
+    collisions = find_anki_target_collisions(accepted_indexed)
+    anki_accepted: list[CurationItem] | None = None
+    conflict_targets: set[str] = set()
+    if collisions:
+        by_index = dict(accepted_indexed)
+        group_by_index: dict[int, CollisionGroup] = {}
+        for group in collisions:
+            for member_idx in group.indices:
+                group_by_index[member_idx] = group
+
+        emitted_groups: set[str] = set()
+        anki_accepted = []
+        for index, resolved_item in accepted_indexed:
+            matched_group = group_by_index.get(index)
+            if matched_group is None:
+                anki_accepted.append(resolved_item)
+                continue
+            if matched_group.target_key in emitted_groups:
+                continue
+            emitted_groups.add(matched_group.target_key)
+            resolution = resolutions.get(matched_group.target_key, CollisionResolution("unresolved"))
+            if resolution.mode == "choose" and resolution.chosen_index in matched_group.indices:
+                anki_accepted.append(by_index[resolution.chosen_index])
+            elif resolution.mode == "merge":
+                group_items = [by_index[member_idx] for member_idx in matched_group.indices]
+                primary_pos = (
+                    matched_group.indices.index(resolution.chosen_index)
+                    if resolution.chosen_index in matched_group.indices
+                    else 0
+                )
+                anki_accepted.append(
+                    merge_colliding_candidates_for_anki(group_items, primary_index=primary_pos)
+                )
+            else:
+                conflict_targets.add(matched_group.target_key)
+
     return CurationDecisions(
         accepted=accepted,
         rejected=rejected,
         candidates=candidates,
         pending_known_forms=frozenset(pending_known_forms),
+        collision_resolutions=resolutions,
+        anki_accepted=anki_accepted,
+        anki_conflict_targets=frozenset(conflict_targets),
     )

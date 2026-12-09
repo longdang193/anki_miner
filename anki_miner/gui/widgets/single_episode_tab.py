@@ -918,9 +918,21 @@ class SingleEpisodeTab(MiningTabBase):
 
         if not self._cancel_requested:
             if result.success:
-                self.progress_widget.show_completion(
-                    tr_format(self.tr("Complete — %1 cards created"), result.cards_created)
+                raw_exported = getattr(result, "exported_count", 0)
+                exported_count = (
+                    raw_exported if isinstance(raw_exported, int) and not isinstance(raw_exported, bool) else 0
                 )
+                if exported_count > 0 and result.cards_created == 0:
+                    summary = tr_format(self.tr("Complete — %1 exported"), exported_count)
+                elif exported_count > 0 and result.cards_created > 0:
+                    summary = tr_format(
+                        self.tr("Complete — %1 cards created, %2 exported"),
+                        result.cards_created,
+                        exported_count,
+                    )
+                else:
+                    summary = tr_format(self.tr("Complete — %1 cards created"), result.cards_created)
+                self.progress_widget.show_completion(summary)
             else:
                 self.progress_widget.reset()
                 self.progress_widget.set_status(self.tr("Failed — see log"))

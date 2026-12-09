@@ -1667,6 +1667,134 @@ def test_reading_anki_and_export_preserves_file_when_anki_preflight_is_offline(t
     anki.create_cards_batch.assert_not_called()
 
 
+def test_reading_export_only_recoverable_vocab_scan_timeout_marks_incomplete_and_keeps_db(test_config, tmp_path):
+    from anki_miner.services.anki_service import AnkiService
+    from anki_miner.services.known_word_db import KnownWordDB
+
+    db_path = tmp_path / "known_words.db"
+    real_db = KnownWordDB(db_path, language="ja")
+    real_db.initialize()
+    real_db.add_words({"猫"}, source="anki")
+    real_db.add_words({"本"}, source="user")
+
+    words = [_word("猫", 0), _word("本", 0), _word("犬", 0)]
+    parser = MagicMock(name="SubtitleParser")
+    parser.parse_text_units.side_effect = _parse_returning(
+        words, None, collections.Counter({"猫": 1, "本": 1, "犬": 1})
+    )
+    config = replace(
+        test_config,
+        output_mode="export_only",
+        use_known_words_db=True,
+        include_known_words=False,
+        known_words_db_path=db_path,
+        rich_export_format="json",
+        rich_export_path=tmp_path / "reading_timeout.json",
+    )
+    presenter = MagicMock()
+    anki = AnkiService(config)
+    proc = _make_processor(config, subtitle_parser=parser, anki_service=anki, presenter=presenter)
+    proc.known_word_db = real_db
+
+    with (
+        patch("anki_miner.services._ankiconnect.requests.post", side_effect=requests.exceptions.Timeout("timed out")),
+        patch.object(proc, "_phase3_reading_media", side_effect=AssertionError("media must be skipped")),
+    ):
+        result = proc.process_reading(_document([_unit(0, label="p.1")]))
+
+    records = json.loads(config.rich_export_path.read_text(encoding="utf-8"))["records"]
+    assert result.success is True
+    assert result.exported_count == 1
+    assert [r["expression"] for r in records] == ["犬"]
+    assert records[0]["review_flags"] == ["anki_check_incomplete"]
+    assert "anki_check_incomplete" in result.ai_warning_codes
+    presenter.show_warning.assert_called_once()
+
+
+def test_reading_anki_only_recoverable_vocab_scan_timeout_continues_mining_with_db_and_reviewed_cards(
+    test_config, tmp_path
+):
+    from anki_miner.services.anki_service import AnkiService
+    from anki_miner.services.known_word_db import KnownWordDB
+
+    db_path = tmp_path / "known_words.db"
+    real_db = KnownWordDB(db_path, language="ja")
+    real_db.initialize()
+    real_db.add_words({"猫"}, source="anki")
+    real_db.add_words({"本"}, source="user")
+
+    words = [_word("猫", 0), _word("本", 0), _word("犬", 0)]
+    parser = MagicMock(name="SubtitleParser")
+    parser.parse_text_units.side_effect = _parse_returning(
+        words, None, collections.Counter({"猫": 1, "本": 1, "犬": 1})
+    )
+    config = replace(
+        test_config,
+        output_mode="anki_only",
+        use_known_words_db=True,
+        known_from_reviewed_cards=True,
+        include_known_words=False,
+        known_words_db_path=db_path,
+    )
+    presenter = MagicMock()
+    anki = AnkiService(config)
+    proc = _make_processor(config, subtitle_parser=parser, anki_service=anki, presenter=presenter)
+    proc.known_word_db = real_db
+
+    fields = [target for target in config.anki_fields.values() if target]
+    find_notes_calls = 0
+
+    def _resp(result):
+        resp = MagicMock()
+        resp.content = b"{}"
+        resp.json.return_value = {"result": result, "error": None}
+        return resp
+
+    def _fake_post(*_args, **kwargs):
+        nonlocal find_notes_calls
+        action = kwargs["json"]["action"]
+        if action == "modelNames":
+            return _resp([config.anki_note_type])
+        if action == "modelFieldNames":
+            return _resp(fields)
+        if action == "deckNames":
+            return _resp([config.anki_deck_name])
+        if action == "getActiveProfile":
+            return _resp(None)
+        if action == "findNotes":
+            find_notes_calls += 1
+            raise requests.exceptions.Timeout("findNotes timed out")
+        if action == "canAddNotesWithErrorDetail":
+            return _resp([{"canAdd": True, "error": None} for _ in kwargs["json"]["params"]["notes"]])
+        if action == "addNotes":
+            return _resp([901 + i for i in range(len(kwargs["json"]["params"]["notes"]))])
+        raise AssertionError(f"Unexpected AnkiConnect action: {action}")
+
+    curated_forms = []
+
+    def _curate(curated):
+        curated_forms.extend(w.mined_form for w in curated)
+        return list(curated)
+
+    with (
+        patch("anki_miner.services._ankiconnect.requests.post", side_effect=_fake_post),
+        patch.object(real_db, "sync_with_anki", wraps=real_db.sync_with_anki) as sync_spy,
+        patch.object(real_db, "mark_reviewed", wraps=real_db.mark_reviewed) as review_spy,
+    ):
+        result = proc.process_reading(_document([_unit(0, label="p.1")]), curation_callback=_curate)
+
+    assert find_notes_calls == 1
+    assert curated_forms == ["犬"]
+    assert result.success is True
+    assert result.cards_created == 1
+    assert result.card_ids == [901]
+    assert "anki_check_incomplete" in result.ai_warning_codes
+    presenter.show_warning.assert_called_once()
+    presenter.show_error.assert_not_called()
+    sync_spy.assert_not_called()
+    review_spy.assert_not_called()
+
+
 def test_reading_anki_only_still_creates_cards_without_export(test_config, tmp_path):
     word = _word("犬", 0)
     parser = MagicMock(name="SubtitleParser")

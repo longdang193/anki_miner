@@ -187,15 +187,12 @@ def _log_tail(text: str, lines: int = _LOG_TAIL_LINES) -> str:
     return "\n".join(text.splitlines()[-lines:])
 
 
-# Log markers guaranteed to appear in every run. The pipeline announces its
-# stage position through ``PresenterProtocol.show_stage``, which GUIPresenter
-# renders as "Stage <n> of 5 — <name>"; stage 1 opens _phase1_parse and stage 2
-# opens the known-vocabulary filter.
-_LOG_MARKERS_COMMON = ("Stage 1 of 5", "Stage 2 of 5")
+# Named operation markers guaranteed to appear in every run.
+_LOG_MARKERS_COMMON = ("Parsing subtitles", "Filtering against known vocabulary")
 
-# Phase-5 creation marker: appears only when the run reached card creation
-# (an all-words-already-known session returns early after phase 2).
-_LOG_MARKER_PROCESS_ONLY = "Stage 5 of 5"
+# Card-creation marker: appears only when the run reached card creation (an
+# all-words-already-known session returns early after filtering).
+_LOG_MARKER_PROCESS_ONLY = "Creating Anki cards"
 
 
 def _check_gui_state(
@@ -215,11 +212,11 @@ def _check_gui_state(
     Only called when the run COMPLETED (result captured, no exception) — the
     caller is responsible for guarding.
 
-    ``cards_created`` gates the card-creation-phase assertions (``Stage 5 of 5`` and
+    ``cards_created`` gates the card-creation-phase assertions (``Creating Anki cards`` and
     ``progress_not_stuck``): when all words were already known (``cards_created==0``,
     early return before phase 5) those checks are recorded as data only
     (``ok=True``), not as failures.  The gates fire only when ``cards_created>0``
-    — a run that created cards yet has no Stage 5 of 5 or stuck progress is still
+    — a run that created cards yet has no card-creation marker or stuck progress is still
     a genuine FAIL.
     """
     checks: dict = {}
@@ -251,7 +248,7 @@ def _check_gui_state(
         "desc": "activity log contains at least one line",
     }
 
-    # 3. Common phase markers appear IN ORDER in the log (Stage 1 of 5 then Stage 2 of 5).
+    # 3. Common operation markers appear IN ORDER in the log.
     # Verify each marker is present AND their indices are strictly increasing.
     marker_indices: list[int] = []
     for marker in _LOG_MARKERS_COMMON:
@@ -276,20 +273,17 @@ def _check_gui_state(
             "desc": "phase markers appear in the log in strictly increasing order",
         }
 
-    # 4. Phase-5 marker: Stage 5 of 5, gated on cards_created > 0: when all words
-    # are already known the pipeline returns early (before phase 5), so Stage 5 of 5
-    # is legitimately absent. Record as data (ok=True) in that case so the
-    # early-return path never false-FAILs; a genuine stuck run (cards_created>0
-    # but no Stage 5 of 5) still fails.
+    # 4. Card-creation marker, gated on cards_created > 0: when all words
+    # are already known the pipeline returns early, so this marker is absent.
     marker = _LOG_MARKER_PROCESS_ONLY
     key = f"log_contains:{marker}"
     found = marker in log
     # Assert only when cards were actually created (reached phase 5).
-    assert_step5 = result_ok and cards_created > 0
+    assert_card_creation = result_ok and cards_created > 0
     checks[key] = {
         "expected": True,
         "actual": found,
-        "ok": (found if assert_step5 else True),
+        "ok": (found if assert_card_creation else True),
         "desc": (
             f"log contains '{marker}' (cards_created>0 only)" if cards_created == 0 else f"log contains '{marker}'"
         ),

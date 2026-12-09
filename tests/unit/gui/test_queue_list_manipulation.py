@@ -507,7 +507,7 @@ def test_progress_after_cancel_cannot_move_the_published_counts(queue) -> None:
 
     try:
         tab._on_stop_all_clicked()
-        tab._on_item_progress(0, "Stage 5 of 5 · Creating Anki cards")
+        tab._on_item_progress(0, "Creating Anki cards")
 
         snapshot = registry.snapshot(tab.TASK_ID)
         assert snapshot is not None

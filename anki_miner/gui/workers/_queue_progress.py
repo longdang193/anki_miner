@@ -9,9 +9,8 @@ The adapter emits **text only**. It used to also emit a percentage for the
 item, mapped into a band so a preceding phase and the mining sweep composed
 into one continuous fill. That number was never real: it came from hard-coded
 stage weights, so it raced through short stages and sat on long ones. What is
-genuinely known -- which stage of how many, and the true count inside that
-stage -- is what the label now says, and the queue bar counts finished items
-instead.
+genuinely known -- the current named operation and the true count inside it --
+is what the label now says, and the queue bar counts finished items instead.
 
 Internal-but-tested: this private module (leading underscore) has no public facade --
 ``tests/unit/test_honest_stage_progress.py`` imports it directly. The underscore stays
@@ -43,7 +42,6 @@ class QueueMiningProgressAdapter:
         self._idx = idx
         self._emit = emit
         self._warning = warning
-        self._position = ""
         self._name = ""
         self._total = 0
         self._last_label = ""
@@ -63,16 +61,10 @@ class QueueMiningProgressAdapter:
             body = f"{self._name} · {detail}"
         else:
             body = detail or self._name
-        parts = [p for p in (self._position, body) if p]
-        self._emit(self._idx, " · ".join(parts))
+        self._emit(self._idx, body)
 
-    def on_stage(self, index: int, total: int, name: str) -> None:
-        """Record and announce the pipeline stage this item has reached."""
-        self._position = tr_format(
-            QCoreApplication.translate("QueueMiningProgressAdapter", "Stage %1 of %2"),
-            index,
-            total,
-        )
+    def on_stage(self, _index: int, _total: int, name: str) -> None:
+        """Announce the current named pipeline operation."""
         self._name = name
         # A new stage supersedes the previous stage's item detail and count.
         self._last_label = ""

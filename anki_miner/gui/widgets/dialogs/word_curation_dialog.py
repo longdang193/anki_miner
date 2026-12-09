@@ -36,6 +36,7 @@ from PyQt6.QtWidgets import (
     QApplication,
     QBoxLayout,
     QDialog,
+    QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
@@ -46,7 +47,6 @@ from PyQt6.QtWidgets import (
     QListWidgetItem,
     QMenu,
     QPlainTextEdit,
-    QScrollArea,
     QSplitter,
     QStyle,
     QStyleOptionViewItem,
@@ -344,6 +344,131 @@ def with_auto_translation(
     return dataclasses.replace(context, secondary_entries=list(entries), secondary_offset=0.0)
 
 
+def _format_candidate_provenance(candidate: LearningCandidate) -> str:
+    """Build a compact read-only provenance summary for a candidate."""
+    parts = [f"method: {candidate.extraction_method}"]
+    if candidate.episode:
+        parts.append(f"episode: {candidate.episode}")
+    elif candidate.source:
+        parts.append(f"source: {candidate.source}")
+    if candidate.sentence_id:
+        parts.append(f"sentence: {candidate.sentence_id}")
+    if candidate.cue_start is not None:
+        start_stamp = format_cue_timestamp(candidate.cue_start)
+        if candidate.cue_end is not None:
+            parts.append(f"cue: {start_stamp}–{format_cue_timestamp(candidate.cue_end)}")
+        else:
+            parts.append(f"cue: {start_stamp}")
+    return " · ".join(parts)
+
+
+class _CandidateEditDialog(QDialog):
+    """Window-modal editor for a candidate's learning fields with immutable evidence."""
+
+    def __init__(
+        self,
+        base: LearningCandidate,
+        effective: LearningCandidate,
+        *,
+        content_style: ContentTextStyle,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._base = base
+        self.setWindowTitle(self.tr("Edit learning fields"))
+        self.setWindowModality(Qt.WindowModality.WindowModal)
+        self.resize(540, 440)
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(SPACING.sm)
+
+        evidence_lines = [tr_format(self.tr("Surface: %1"), effective.surface or "-")]
+        if effective.source_sentence:
+            evidence_lines.append(tr_format(self.tr("Source sentence: %1"), effective.source_sentence))
+        evidence_lines.append(_format_candidate_provenance(effective))
+        if effective.source_spans:
+            spans_text = ", ".join(f"[{start}:{end}]" for start, end in effective.source_spans)
+            evidence_lines.append(tr_format(self.tr("Evidence spans: %1"), spans_text))
+        evidence_label = QLabel("\n".join(evidence_lines))
+        evidence_label.setObjectName("helper-text")
+        evidence_label.setWordWrap(True)
+        evidence_label.setTextFormat(Qt.TextFormat.PlainText)
+        apply_content_font(evidence_label, content_style, role=JAPANESE_BODY)
+        layout.addWidget(evidence_label)
+
+        form = QFormLayout()
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(SPACING.xs)
+
+        self.expression_edit = QLineEdit()
+        self.expression_edit.setPlaceholderText(self.tr("Canonical expression"))
+        form.addRow(self.tr("Expression:"), self.expression_edit)
+
+        self.meaning_edit = QPlainTextEdit()
+        self.meaning_edit.setPlaceholderText(self.tr("Meaning / definition"))
+        self.meaning_edit.setTabChangesFocus(True)
+        self.meaning_edit.setMaximumHeight(max(64, self.fontMetrics().lineSpacing() * 4))
+        form.addRow(self.tr("Meaning:"), self.meaning_edit)
+
+        self.pattern_edit = QLineEdit()
+        self.pattern_edit.setPlaceholderText(self.tr("Grammar pattern (optional)"))
+        form.addRow(self.tr("Pattern:"), self.pattern_edit)
+
+        self.example_edit = QLineEdit()
+        self.example_edit.setPlaceholderText(self.tr("Example sentence (optional)"))
+        form.addRow(self.tr("Example:"), self.example_edit)
+
+        self.cefr_edit = QLineEdit()
+        self.cefr_edit.setPlaceholderText(self.tr("CEFR (optional)"))
+        form.addRow(self.tr("CEFR:"), self.cefr_edit)
+
+        self.reason_edit = QLineEdit()
+        self.reason_edit.setPlaceholderText(self.tr("Learning reason (optional)"))
+        form.addRow(self.tr("Reason:"), self.reason_edit)
+
+        layout.addLayout(form, 1)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+            | QDialogButtonBox.StandardButton.Reset
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        reset_btn = buttons.button(QDialogButtonBox.StandardButton.Reset)
+        if reset_btn is not None:
+            reset_btn.clicked.connect(self._reset_to_base)
+        layout.addWidget(buttons)
+
+        self._populate_from(effective)
+        disown_default_buttons(self)
+        primary_action_shortcut(self, self.accept)
+        self.expression_edit.setFocus()
+        self.expression_edit.selectAll()
+
+    def _populate_from(self, candidate: LearningCandidate) -> None:
+        self.expression_edit.setText(candidate.canonical_expression)
+        self.meaning_edit.setPlainText(candidate.definition or "")
+        self.pattern_edit.setText(candidate.grammar_pattern or "")
+        self.example_edit.setText(candidate.example or "")
+        self.cefr_edit.setText(candidate.cefr or "")
+        self.reason_edit.setText(candidate.reason or "")
+
+    def _reset_to_base(self) -> None:
+        self._populate_from(self._base)
+
+    def result_edit(self) -> CandidateEdit:
+        """Return the staged ``CandidateEdit`` built from the editor inputs."""
+        return CandidateEdit(
+            canonical_expression=self.expression_edit.text(),
+            definition=self.meaning_edit.toPlainText(),
+            grammar_pattern=self.pattern_edit.text(),
+            example=self.example_edit.text(),
+            cefr=self.cefr_edit.text(),
+            reason=self.reason_edit.text(),
+        )
+
+
 class WordCurationDialog(ScreenIssueHost, QDialog):
     """Dialog for selecting which words to include in card creation.
 
@@ -476,8 +601,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._chosen: dict[int, TokenizedWord] = {}
         self._chosen_occurrences: dict[int, int] = {}
         self._candidate_edits: dict[int, CandidateEdit] = {}
-        self._candidate_pane_index: int | None = None
-        self._populating_candidate_pane = False
+        self._candidate_editor: _CandidateEditDialog | None = None
         # Per-word audio clip windows the user edited, keyed by original word
         # index exactly like _chosen. Applied in get_selected_words; empty for
         # every run where nobody touched the strip, which is the common case.
@@ -870,7 +994,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             )
             kind_header = self.table.horizontalHeaderItem(KIND_COLUMN)
             if kind_header is not None:
-                kind_header.setToolTip(self.tr("Candidate kind (word, phrase, or grammar) and category."))
+                kind_header.setToolTip(self.tr("Candidate kind (word, phrase, or grammar)."))
             meaning_header = self.table.horizontalHeaderItem(MEANING_COLUMN)
             if meaning_header is not None:
                 meaning_header.setToolTip(self.tr("Candidate meaning or grammar pattern."))
@@ -1128,13 +1252,24 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         columns = session_state.load_curator_columns_for(self.table.columnCount())
         header_view = self.table.horizontalHeader()
         restored = columns is not None and header_view is not None and header_view.restoreState(columns)
+        legacy_modes = (
+            restored
+            and header_view is not None
+            and any(
+                header_view.sectionResizeMode(column) != QHeaderView.ResizeMode.Interactive
+                for column in range(1, self.table.columnCount())
+            )
+        )
         if restored:
             self._apply_header_resize_modes()
+            if legacy_modes:
+                self._apply_default_column_widths()
         else:
             # D5: no saved arrangement yet, so start from the calmer default;
             # the header menu brings any column back and the choice is saved.
             for column in _DEFAULT_HIDDEN_COLUMNS:
                 self.table.setColumnHidden(column, True)
+            self._apply_default_column_widths()
         # Read before the gates run. Without a saved state the table still
         # carries _populate_table's gate hide, so the intent is the D5 default.
         self._pre_gate_hidden = {
@@ -1299,37 +1434,72 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
         Called on build and again after restoring a saved header state:
         ``QHeaderView.saveState()`` carries resize modes, so a blob written by
-        an older arrangement could otherwise pin ``Stretch`` onto the wrong
-        column. Nothing the user can set is lost by re-pinning -- both modes
-        used here ignore a drag anyway.
+        an older arrangement could otherwise lock columns to ``ResizeToContents``
+        or ``Stretch``. Column 0 auto-fits the check indicator and transient
+        "Known · pending" label; every data column is ``Interactive`` so users
+        can drag any header divider and horizontal scrolling handles overflow.
         """
         header_view = self.table.horizontalHeader()
         if not header_view:
             return
-        # The include column normally holds one check indicator and its cell
-        # padding, so it is measured from its contents rather than pinned at
-        # 40px -- the indicator grows with the platform and with the text
-        # scale. It also has to fit the "Known · pending" label a staged row
-        # puts there, which is why it is not Fixed: the column widens only
-        # while a stage exists and shrinks back when the marks are discarded.
+        header_view.setStretchLastSection(False)
+        header_view.setMinimumSectionSize(max(36, self.fontMetrics().height() * 2))
         header_view.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        for column in (
-            1,
-            2,
-            3,
-            5,
-            6,
-            7,
-            8,
-            TRANSLATION_COLUMN,
-            AUDIO_COLUMN,
-            POSITION_COLUMN,
-        ):  # mined form, surface, reading, rank, count, signals, translation, audio, position
-            header_view.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
-        header_view.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)  # sentence
-        if self.table.columnCount() > _LEGACY_COLUMN_COUNT:
-            for column in (KIND_COLUMN, MEANING_COLUMN, METHOD_COLUMN):
-                header_view.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        for column in range(1, self.table.columnCount()):
+            header_view.setSectionResizeMode(column, QHeaderView.ResizeMode.Interactive)
+
+    def _default_column_width(self, column: int) -> int:
+        """Return a sensible initial pixel width for data *column*."""
+        header_view = self.table.horizontalHeader()
+        header_hint = header_view.sectionSizeHint(column) + 12 if header_view is not None else 80
+        em = max(8, self.fontMetrics().horizontalAdvance("M"))
+        bounds: dict[int, tuple[int, int]] = {
+            1: (12, 22),  # Word / Expression
+            2: (9, 18),  # Form in text
+            3: (7, 16),  # Reading
+            4: (20, 32),  # Sentence
+            5: (0, 14),  # Freq. Rank
+            6: (0, 14),  # Occurrences
+            7: (0, 14),  # Unknowns in line
+            8: (0, 14),  # Sentence length
+            TRANSLATION_COLUMN: (16, 28),
+            AUDIO_COLUMN: (0, 10),
+            POSITION_COLUMN: (7, 14),
+            KIND_COLUMN: (6, 11),
+            MEANING_COLUMN: (16, 26),
+            METHOD_COLUMN: (9, 16),
+        }
+        min_em, max_em = bounds.get(column, (8, 20))
+        min_w = min_em * em
+        max_w = max_em * em
+
+        content_w = 0
+        sample_rows = min(self.table.rowCount(), 40)
+        if sample_rows > 0:
+            default_metrics = self.table.fontMetrics()
+            content_metrics = QFontMetrics(content_cell_font(self._content_style))
+            pad = 2 * self.fontMetrics().height()
+            for row in range(sample_rows):
+                cell = self.table.item(row, column)
+                if cell is None:
+                    continue
+                metrics = content_metrics if column in (1, 2, 3, 4) else default_metrics
+                width = metrics.horizontalAdvance(cell.text())
+                if column == 1:
+                    form = cell.data(_FORM_ROLE)
+                    if isinstance(form, str) and form:
+                        width += metrics.horizontalAdvance(" " + form)
+                content_w = max(content_w, width + pad)
+
+        return max(min_w, header_hint, min(content_w, max_w))
+
+    def _apply_default_column_widths(self) -> None:
+        """Apply sensible starting widths to every data column."""
+        header_view = self.table.horizontalHeader()
+        if not header_view:
+            return
+        for column in range(1, self.table.columnCount()):
+            header_view.resizeSection(column, self._default_column_width(column))
 
     def _column_menu_actions(self) -> dict[int, QAction]:
         """One checkable action per hideable column, keyed by LOGICAL index.
@@ -1389,6 +1559,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # in done() writes the D5 default rather than this run's gate.
         self._pre_gate_hidden = {column: column in _DEFAULT_HIDDEN_COLUMNS for column in self._gated_columns()}
         self._apply_header_resize_modes()
+        self._apply_default_column_widths()
         self._apply_translation_column_gate()
         self._apply_audio_column_gate()
         self._apply_empty_column_gate()
@@ -1522,7 +1693,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._sentence_pane_opening = sentence_minimum + (3 * row if self._has_candidates else 0)
         panes.append(("sentences", sentence_pane, 0, sentence_minimum))
 
-        if self._show_dict:
+        if self._show_dict or self._has_learning_candidates:
             self.definition_view = QTextBrowser()
             self.definition_view.setReadOnly(True)
             self.definition_view.setOpenExternalLinks(False)
@@ -1537,9 +1708,6 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if document is not None:
                 document.setDefaultStyleSheet(PREVIEW_CSS)
             panes.append(("dict", self.definition_view, 2, 4 * row))
-
-        if self._has_learning_candidates:
-            panes.append(("candidate", self._build_candidate_pane(), 2, 4 * row))
 
         self._side_key = "+".join(name for name, _, _, _ in panes)
 
@@ -2144,102 +2312,6 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             sentence = shown.sentence
         self.chosen_sentence_label.setText(content_phrase_wrap(sentence, self._content_style))
 
-    def _build_candidate_pane(self) -> QWidget:
-        """Build the candidate details and editable learning-fields pane.
-
-        Source evidence (surface, source sentence, token spans, provenance)
-        stays strictly read-only so editing learning fields can never mutate
-        source evidence.
-        """
-        self.candidate_pane = QWidget()
-        outer = QVBoxLayout(self.candidate_pane)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(SPACING.xs)
-
-        header_row = QHBoxLayout()
-        header_row.setContentsMargins(0, 0, 0, 0)
-        header_row.setSpacing(SPACING.xs)
-        self.candidate_pane_label = QLabel(self.tr("Candidate Details"))
-        self.candidate_pane_label.setFont(self._make_font(12, QFont.Weight.Medium))
-        header_row.addWidget(self.candidate_pane_label, 1)
-        self.candidate_reset_button = ModernButton(self.tr("Reset edits"), variant="ghost")
-        self.candidate_reset_button.setToolTip(self.tr("Restore this candidate's original learning fields."))
-        self.candidate_reset_button.clicked.connect(self._on_candidate_reset)
-        self.candidate_reset_button.setEnabled(False)
-        self.candidate_reset_button.hide()
-        header_row.addWidget(self.candidate_reset_button)
-        outer.addLayout(header_row)
-
-        scroll = QScrollArea()
-        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setWidgetResizable(True)
-        body = QWidget()
-        vbox = QVBoxLayout(body)
-        vbox.setContentsMargins(0, 0, 0, 0)
-        vbox.setSpacing(SPACING.xs)
-
-        self.candidate_meta_label = QLabel()
-        self.candidate_meta_label.setWordWrap(True)
-        self.candidate_meta_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.candidate_meta_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        vbox.addWidget(self.candidate_meta_label)
-
-        self.candidate_flags_label = QLabel()
-        self.candidate_flags_label.setWordWrap(True)
-        self.candidate_flags_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.candidate_flags_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.candidate_flags_label.hide()
-        vbox.addWidget(self.candidate_flags_label)
-
-        self.candidate_evidence_label = QLabel()
-        self.candidate_evidence_label.setWordWrap(True)
-        self.candidate_evidence_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.candidate_evidence_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        apply_content_font(self.candidate_evidence_label, self._content_style, role=JAPANESE_BODY)
-        vbox.addWidget(self.candidate_evidence_label)
-
-        form = QFormLayout()
-        form.setContentsMargins(0, 0, 0, 0)
-        form.setSpacing(SPACING.xs)
-
-        self.candidate_expression_edit = QLineEdit()
-        self.candidate_expression_edit.setPlaceholderText(self.tr("Canonical expression"))
-        self.candidate_expression_edit.textChanged.connect(self._on_candidate_field_edited)
-        form.addRow(self.tr("Expression:"), self.candidate_expression_edit)
-
-        self.candidate_meaning_edit = QPlainTextEdit()
-        self.candidate_meaning_edit.setPlaceholderText(self.tr("Meaning / definition"))
-        self.candidate_meaning_edit.setTabChangesFocus(True)
-        self.candidate_meaning_edit.setMaximumHeight(max(52, self.fontMetrics().lineSpacing() * 3))
-        self.candidate_meaning_edit.textChanged.connect(self._on_candidate_field_edited)
-        form.addRow(self.tr("Meaning:"), self.candidate_meaning_edit)
-
-        self.candidate_pattern_edit = QLineEdit()
-        self.candidate_pattern_edit.setPlaceholderText(self.tr("Grammar pattern (optional)"))
-        self.candidate_pattern_edit.textChanged.connect(self._on_candidate_field_edited)
-        form.addRow(self.tr("Pattern:"), self.candidate_pattern_edit)
-
-        self.candidate_example_edit = QLineEdit()
-        self.candidate_example_edit.setPlaceholderText(self.tr("Example sentence (optional)"))
-        self.candidate_example_edit.textChanged.connect(self._on_candidate_field_edited)
-        form.addRow(self.tr("Example:"), self.candidate_example_edit)
-
-        self.candidate_cefr_edit = QLineEdit()
-        self.candidate_cefr_edit.setPlaceholderText(self.tr("CEFR (optional)"))
-        self.candidate_cefr_edit.textChanged.connect(self._on_candidate_field_edited)
-        form.addRow(self.tr("CEFR:"), self.candidate_cefr_edit)
-
-        self.candidate_reason_edit = QLineEdit()
-        self.candidate_reason_edit.setPlaceholderText(self.tr("Learning reason (optional)"))
-        self.candidate_reason_edit.textChanged.connect(self._on_candidate_field_edited)
-        form.addRow(self.tr("Reason:"), self.candidate_reason_edit)
-
-        vbox.addLayout(form)
-        vbox.addStretch(1)
-        scroll.setWidget(body)
-        outer.addWidget(scroll, 1)
-        return self.candidate_pane
-
     def _effective_candidate(self, idx: int) -> LearningCandidate:
         """Return ``idx``'s ``LearningCandidate`` with staged edits and chosen occurrence."""
         item = self._words[idx]
@@ -2250,159 +2322,55 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             occurrence_index=self._chosen_occurrences.get(idx),
         )
 
-    def _refresh_candidate_pane(self, item: CurationItem | None, idx: int | None) -> None:
-        """Populate the candidate details pane for the focused item."""
-        if not hasattr(self, "candidate_pane"):
+    def _candidate_is_self_rendered(self, candidate: LearningCandidate) -> bool:
+        """Whether *candidate* renders in the selected-item view instead of offline dict lookup."""
+        return (
+            candidate.kind in ("phrase", "grammar")
+            or (candidate.extraction_method == "ai" and bool(candidate.definition))
+            or not self._show_dict
+        )
+
+    def _refresh_candidate_definition(self, idx: int, *, effective: LearningCandidate | None = None) -> None:
+        """Render or look up the selected-item view when *idx* is its active candidate."""
+        if self._definition_index != idx or not hasattr(self, "definition_view"):
             return
-        self._candidate_pane_index = idx
-        self._populating_candidate_pane = True
-        try:
-            edit_widgets = (
-                self.candidate_expression_edit,
-                self.candidate_meaning_edit,
-                self.candidate_pattern_edit,
-                self.candidate_example_edit,
-                self.candidate_cefr_edit,
-                self.candidate_reason_edit,
-            )
-            if item is None or idx is None:
-                self.candidate_meta_label.clear()
-                self.candidate_flags_label.clear()
-                self.candidate_flags_label.hide()
-                self.candidate_evidence_label.clear()
-                for widget in edit_widgets:
-                    widget.setEnabled(False)
-                self.candidate_expression_edit.clear()
-                self.candidate_meaning_edit.clear()
-                self.candidate_pattern_edit.clear()
-                self.candidate_example_edit.clear()
-                self.candidate_cefr_edit.clear()
-                self.candidate_reason_edit.clear()
-                self.candidate_reset_button.setEnabled(False)
-                self.candidate_reset_button.hide()
-                return
+        resolved = effective if effective is not None else self._effective_candidate(idx)
+        if self._candidate_is_self_rendered(resolved):
+            self._render_candidate_definition(resolved)
+        else:
+            self._lookup_and_render(resolved.canonical_expression, None, resolved.pos or None)
 
-            if isinstance(item, TokenizedWord):
-                shown = self._shown_word(idx)
-                self.candidate_meta_label.setText(
-                    self.tr("Native word · double-click or press F2 to edit word and sentence.")
-                )
-                self.candidate_flags_label.clear()
-                self.candidate_flags_label.hide()
-                self.candidate_evidence_label.setText(
-                    tr_format(self.tr("Sentence (immutable here): %1"), shown.sentence)
-                )
-                for widget in edit_widgets:
-                    widget.setEnabled(False)
-                self.candidate_expression_edit.setText(shown.mined_form)
-                self.candidate_meaning_edit.setPlainText("")
-                self.candidate_pattern_edit.clear()
-                self.candidate_example_edit.clear()
-                self.candidate_cefr_edit.clear()
-                self.candidate_reason_edit.clear()
-                self.candidate_reset_button.setEnabled(False)
-                self.candidate_reset_button.hide()
-                return
-
-            effective = self._effective_candidate(idx)
-            meta_parts = [
-                f"{effective.kind} ({effective.category})",
-                f"method: {effective.extraction_method}",
-            ]
-            if effective.episode:
-                meta_parts.append(f"episode: {effective.episode}")
-            elif effective.source:
-                meta_parts.append(f"source: {effective.source}")
-            if effective.sentence_id:
-                meta_parts.append(f"sentence: {effective.sentence_id}")
-            if effective.cue_start is not None:
-                start_stamp = format_cue_timestamp(effective.cue_start)
-                if effective.cue_end is not None:
-                    meta_parts.append(f"cue: {start_stamp}–{format_cue_timestamp(effective.cue_end)}")
-                else:
-                    meta_parts.append(f"cue: {start_stamp}")
-            self.candidate_meta_label.setText(" · ".join(meta_parts))
-
-            if effective.review_flags:
-                self.candidate_flags_label.setText(
-                    tr_format(self.tr("Review flags: %1"), ", ".join(sorted(effective.review_flags)))
-                )
-                self.candidate_flags_label.show()
-            else:
-                self.candidate_flags_label.clear()
-                self.candidate_flags_label.hide()
-
-            evidence_lines = [tr_format(self.tr("Surface: %1"), effective.surface or "-")]
-            if effective.source_sentence:
-                evidence_lines.append(tr_format(self.tr("Source sentence: %1"), effective.source_sentence))
-            if effective.source_spans:
-                spans_text = ", ".join(f"[{start}:{end}]" for start, end in effective.source_spans)
-                evidence_lines.append(tr_format(self.tr("Evidence spans: %1"), spans_text))
-            self.candidate_evidence_label.setText("\n".join(evidence_lines))
-
-            for widget in edit_widgets:
-                widget.setEnabled(True)
-            self.candidate_expression_edit.setText(effective.canonical_expression)
-            self.candidate_meaning_edit.setPlainText(effective.definition or "")
-            self.candidate_pattern_edit.setText(effective.grammar_pattern or "")
-            self.candidate_example_edit.setText(effective.example or "")
-            self.candidate_cefr_edit.setText(effective.cefr or "")
-            self.candidate_reason_edit.setText(effective.reason or "")
-
-            has_edit = idx in self._candidate_edits
-            self.candidate_reset_button.setEnabled(has_edit)
-            self.candidate_reset_button.setVisible(has_edit)
-        finally:
-            self._populating_candidate_pane = False
-
-    def _on_candidate_field_edited(self) -> None:
-        """Stage learning-field edits on the focused ``LearningCandidate``."""
-        if self._populating_candidate_pane or self._closing:
-            return
-        idx = self._candidate_pane_index
-        if idx is None or not (0 <= idx < len(self._words)):
+    def _apply_candidate_edit(self, idx: int, edit: CandidateEdit) -> None:
+        """Stage *edit* on candidate *idx* and refresh row + selected-item view."""
+        if not (0 <= idx < len(self._words)):
             return
         item = self._words[idx]
         if not isinstance(item, LearningCandidate):
             return
-
-        edit = CandidateEdit(
-            canonical_expression=self.candidate_expression_edit.text(),
-            definition=self.candidate_meaning_edit.toPlainText(),
-            grammar_pattern=self.candidate_pattern_edit.text(),
-            example=self.candidate_example_edit.text(),
-            cefr=self.candidate_cefr_edit.text(),
-            reason=self.candidate_reason_edit.text(),
-        )
         if edit.is_empty_for(item):
             self._candidate_edits.pop(idx, None)
         else:
             self._candidate_edits[idx] = edit
-
-        has_edit = idx in self._candidate_edits
-        self.candidate_reset_button.setEnabled(has_edit)
-        self.candidate_reset_button.setVisible(has_edit)
         self._repaint_candidate_row(idx)
-
-    def _on_candidate_reset(self) -> None:
-        """Discard staged learning-field edits for the focused candidate."""
-        idx = self._candidate_pane_index
-        if idx is None or not (0 <= idx < len(self._words)):
-            return
-        item = self._words[idx]
-        if not isinstance(item, LearningCandidate):
-            return
-        self._reset_candidate_edit(idx)
+        self._refresh_candidate_definition(idx)
 
     def _reset_candidate_edit(self, idx: int) -> None:
+        """Discard staged learning-field edits for candidate *idx*."""
         if self._candidate_edits.pop(idx, None) is None:
             return
         item = self._words[idx]
         self._repaint_candidate_row(idx)
-        if self._candidate_pane_index == idx:
-            self._refresh_candidate_pane(item, idx)
-        if self._definition_index == idx and isinstance(item, LearningCandidate) and item.kind in ("phrase", "grammar"):
-            self._render_candidate_definition(self._effective_candidate(idx))
+        if isinstance(item, LearningCandidate):
+            self._refresh_candidate_definition(idx)
+
+    def _on_candidate_editor_finished(self, idx: int, editor: _CandidateEditDialog, code: int) -> None:
+        if self._candidate_editor is editor:
+            self._candidate_editor = None
+        edit = editor.result_edit() if code == QDialog.DialogCode.Accepted else None
+        editor.deleteLater()
+        if edit is None or self._closing:
+            return
+        self._apply_candidate_edit(idx, edit)
 
     def _candidate_video_file(self, candidate: LearningCandidate) -> Path | None:
         """Resolve a candidate's video path for scene preview without passing subtitle files."""
@@ -2432,23 +2400,53 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         return ctx.video_file if ctx is not None else None
 
     def _render_candidate_definition(self, candidate: LearningCandidate) -> None:
-        """Render a candidate's own meaning/pattern/metadata without word-only lookup."""
+        """Render a candidate's meaning and read-only source evidence in the selected-item view."""
         if self._closing or not hasattr(self, "definition_view"):
             return
-        parts = [f"<p><b>{html.escape(candidate.canonical_expression)}</b> <i>({html.escape(candidate.kind)})</i></p>"]
+        header = f"<b>{html.escape(candidate.canonical_expression)}</b> <i>({html.escape(candidate.kind)})</i>"
+        if candidate.cefr:
+            header += f" · <b>CEFR:</b> {html.escape(candidate.cefr)}"
+        parts = [f"<p>{header}</p>"]
+
+        has_meaning = False
         if candidate.definition:
             parts.append(f"<p>{html.escape(candidate.definition)}</p>")
+            has_meaning = True
         if candidate.grammar_pattern:
             parts.append(f"<p><b>Pattern:</b> {html.escape(candidate.grammar_pattern)}</p>")
+            has_meaning = True
         if candidate.example:
             parts.append(f"<p><b>Example:</b> {html.escape(candidate.example)}</p>")
-        if candidate.cefr:
-            parts.append(f"<p><b>CEFR:</b> {html.escape(candidate.cefr)}</p>")
+            has_meaning = True
         if candidate.reason:
             parts.append(f"<p><b>Reason:</b> {html.escape(candidate.reason)}</p>")
-        if len(parts) == 1:
+            has_meaning = True
+        if not has_meaning:
             parts.append(f'<p style="color:gray">{html.escape(self.tr("No candidate definition provided."))}</p>')
+
+        evidence_rows: list[str] = []
+        if candidate.surface:
+            evidence_rows.append(f"<b>Surface:</b> {html.escape(candidate.surface)}")
+        if candidate.source_sentence:
+            evidence_rows.append(f"<b>Source sentence:</b> {html.escape(candidate.source_sentence)}")
+        evidence_rows.append(f"<b>Source:</b> {html.escape(_format_candidate_provenance(candidate))}")
+        if candidate.review_flags:
+            flags_text = ", ".join(sorted(candidate.review_flags))
+            evidence_rows.append(f"<b>Flags:</b> {html.escape(flags_text)}")
+        parts.append("<hr>" + "<br>".join(f'<span style="color:gray">{row}</span>' for row in evidence_rows))
+
         self._shown_definition = (candidate.canonical_expression, [])
+        self.definition_view.setHtml("".join(parts))
+
+    def _render_native_summary(self, word: TokenizedWord) -> None:
+        """Render a native word summary when no offline dictionary is configured."""
+        if self._closing or not hasattr(self, "definition_view"):
+            return
+        parts = [f"<p><b>{html.escape(word.mined_form)}</b> <i>(word)</i></p>"]
+        if word.sentence:
+            parts.append(f'<p style="color:gray">{html.escape(word.sentence)}</p>')
+        parts.append(f'<p style="color:gray">{html.escape(self.tr("No offline dictionary configured."))}</p>')
+        self._shown_definition = (word.mined_form, [])
         self.definition_view.setHtml("".join(parts))
 
     def _create_player_widget(self) -> SubtitlePlayerWidget:
@@ -2889,7 +2887,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         return label or "-", float("inf"), tip
 
     def _candidate_extra_cell_values(self, candidate: LearningCandidate) -> tuple[tuple[int, str, str, str], ...]:
-        kind_tip_parts = [f"Kind: {candidate.kind}", f"Category: {candidate.category}"]
+        kind_tip_parts = [f"Kind: {candidate.kind}"]
         if candidate.cefr:
             kind_tip_parts.append(f"CEFR: {candidate.cefr}")
         kind_tip = "\n".join(kind_tip_parts)
@@ -3282,9 +3280,6 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
         self._pending_word = word
         self._pending_index = original_index
-        # Update candidate detail fields immediately on cursor move so typing in
-        # the detail pane right after a click never targets the previous row.
-        self._refresh_candidate_pane(word, original_index)
         # (Re)start the debounce timer — rapid arrow-key scrolling only fires once.
         self._focus_timer.start()
 
@@ -3363,15 +3358,22 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._edit_word(idx)
 
     def _edit_word(self, idx: int) -> None:
-        """Open the sentence editor for native words, or focus candidate fields."""
+        """Open the sentence editor for native words, or learning-field editor for candidates."""
         if self._closing:
             return
         item = self._words[idx]
         if isinstance(item, LearningCandidate):
-            if hasattr(self, "candidate_expression_edit"):
-                self._refresh_candidate_pane(item, idx)
-                self.candidate_expression_edit.setFocus()
-                self.candidate_expression_edit.selectAll()
+            if self._candidate_editor is not None:
+                return
+            editor = _CandidateEditDialog(
+                item,
+                self._effective_candidate(idx),
+                content_style=self._content_style,
+                parent=self,
+            )
+            self._candidate_editor = editor
+            editor.finished.connect(partial(self._on_candidate_editor_finished, idx, editor))
+            editor.open()
             return
         if not self._can_edit_sentences or self._sentence_editor is not None:
             return
@@ -3435,16 +3437,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 self._preview_scene(effective.cue_start, self._candidate_video_file(effective))
             self._seed_clip_editor(None, None)
             self._definition_index = idx
-            if self._show_dict and hasattr(self, "definition_view"):
-                if effective.kind in ("phrase", "grammar") or (
-                    effective.extraction_method == "ai" and effective.definition
-                ):
-                    self._render_candidate_definition(effective)
-                else:
-                    self._lookup_and_render(effective.canonical_expression, None, effective.pos or None)
+            self._refresh_candidate_definition(idx, effective=effective)
             self._refresh_expansion_buttons()
             self._refresh_frame_buttons()
-            self._refresh_candidate_pane(word, idx)
             return
 
         # Sentences pane: the focused word's sentence in full, and its
@@ -3485,7 +3480,6 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # Line-expansion and frame-pick buttons follow the focused word.
         self._refresh_expansion_buttons()
         self._refresh_frame_buttons()
-        self._refresh_candidate_pane(word, idx)
 
     def _refresh_definition(self, word: TokenizedWord, idx: int | None = None) -> None:
         """Point the definition pane at ``word``'s card front.
@@ -3506,8 +3500,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         dictionary pick (F-10) is shown and changed against it.
         """
         self._definition_index = idx
-        if self._show_dict and hasattr(self, "definition_view"):
+        if not hasattr(self, "definition_view"):
+            return
+        if self._show_dict:
             self._lookup_and_render(word.mined_form, word.lemma, word.pos or None)
+        else:
+            self._render_native_summary(word)
 
     def _lookup_and_render(self, term: str, fallback_term: str | None = None, pos: str | None = None) -> None:
         """Show definition entries for ``term``, fetching them off the GUI thread.
@@ -3820,10 +3818,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 return
             self._chosen_occurrences[idx] = list_row
             self._repaint_candidate_row(idx)
-            self._refresh_candidate_pane(item, idx)
             effective = self._effective_candidate(idx)
-            if effective.kind in ("phrase", "grammar") and self._show_dict and hasattr(self, "definition_view"):
-                self._render_candidate_definition(effective)
+            self._definition_index = idx
+            self._refresh_candidate_definition(idx, effective=effective)
             if chosen.cue_start is not None:
                 start_time = chosen.cue_start
                 chosen_video = self._candidate_video_file(effective)
@@ -4336,6 +4333,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             # Window-modal child; it must not outlive the curator it edits for.
             self._sentence_editor = None
             editor.reject()
+        candidate_editor = self._candidate_editor
+        if candidate_editor is not None:
+            self._candidate_editor = None
+            candidate_editor.reject()
         self._focus_timer.stop()
         self._search_debounce_timer.stop()
         # Late results are dropped before touching any widget: every callback

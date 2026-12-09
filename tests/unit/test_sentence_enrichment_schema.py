@@ -10,7 +10,7 @@ from anki_miner.services.enrichment.schemas import (
 )
 
 
-def _item(start: int = 0, end: int = 0, **extra: object) -> dict[str, object]:
+def _item(start: int = 0, end: int = 1, **extra: object) -> dict[str, object]:
     return {
         "expression": "  normalized expression  ",
         "category": "collocation",
@@ -40,14 +40,14 @@ def test_discontinuous_evidence_uses_exact_source_slices_and_allows_overlapping_
         _response(
             {
                 "sentence_id": "s1",
-                "items": [_item(0, 0), _item(0, 4, evidence_ranges=[{"start": 0, "end": 0}, {"start": 4, "end": 4}])],
+                "items": [_item(0, 1), _item(0, 4, evidence_ranges=[{"start": 0, "end": 0}, {"start": 4, "end": 4}])],
             },
         ),
         [sentence],
     )
 
     assert result.sentences[0].state == "success"
-    assert result.sentences[0].items[0].evidence[0].surface_text == "Streu"
+    assert result.sentences[0].items[0].evidence[0].surface_text == "Streu bitte"
     assert [span.surface_text for span in result.sentences[0].items[1].evidence] == ["Streu", "ein!"]
     assert result.sentences[0].items[1].expression == "normalized expression"
 
@@ -76,10 +76,10 @@ def test_invalid_bounds_and_types_reject_only_malformed_item(ranges: list[dict[s
 
 
 def test_unknown_duplicate_and_missing_ids_are_reported_without_position_matching() -> None:
-    sentences = [make_sentence("a", "one"), make_sentence("b", "two"), make_sentence("c", "three")]
+    sentences = [make_sentence("a", "one"), make_sentence("b", "two words"), make_sentence("c", "three")]
     result = validate_enrichment_response(
         _response(
-            {"sentence_id": "b", "items": [_item()]},
+            {"sentence_id": "b", "items": [_item(0, 1)]},
             {"sentence_id": "unknown", "items": []},
             {"sentence_id": "b", "items": []},
         ),
@@ -132,9 +132,9 @@ def test_invalid_items_are_isolated_and_optional_fields_get_review_flags() -> No
 
 
 def test_max_items_keeps_first_valid_items_and_flags_excess() -> None:
-    sentence = make_sentence("s", "one two three")
+    sentence = make_sentence("s", "one two three four")
     result = validate_enrichment_response(
-        _response({"sentence_id": "s", "items": [_item(0), _item(1, 1), _item(2, 2)]}), [sentence], max_items=2
+        _response({"sentence_id": "s", "items": [_item(0, 1), _item(1, 2), _item(2, 3)]}), [sentence], max_items=2
     )
 
     assert len(result.sentences[0].items) == 2
@@ -146,7 +146,7 @@ def test_prompt_is_versioned_and_declares_placeholders_and_source_safety() -> No
     from pathlib import Path
 
     prompt = Path("anki_miner/services/enrichment/prompts/sentence_enrichment.md").read_text(encoding="utf-8")
-    assert "sentence-enrichment/v1" in prompt
+    assert "sentence-enrichment/v2" in prompt
     assert all(
         value in prompt
         for value in ("{target_cefr}", "{explanation_language}", "{max_items_per_sentence}", "{allowed_categories}")
@@ -154,3 +154,98 @@ def test_prompt_is_versioned_and_declares_placeholders_and_source_safety() -> No
     assert "JSON only" in prompt
     assert "timestamps" in prompt.lower()
     assert "media" in prompt.lower()
+
+
+def test_suppresses_standalone_single_word_items_while_keeping_multiword_and_success_state() -> None:
+    sentence = make_sentence("de-1", "Du willst dreimal liebend einen Berg besteigen und nicht in Frage kommen.")
+    result = validate_enrichment_response(
+        _response(
+            {
+                "sentence_id": "de-1",
+                "items": [
+                    {"expression": "dreimal", "category": "fixed_expression", "evidence_ranges": [{"start": 2, "end": 2}]},
+                    {"expression": "liebend", "category": "collocation", "evidence_ranges": [{"start": 3, "end": 3}]},
+                    {"expression": "besteigen", "category": "verb_preposition", "evidence_ranges": [{"start": 6, "end": 6}]},
+                    {"expression": "etwas besteigen", "category": "verb_preposition", "evidence_ranges": [{"start": 6, "end": 6}]},
+                    {
+                        "expression": "nicht in Frage kommen",
+                        "category": "idiom",
+                        "evidence_ranges": [{"start": 8, "end": 11}],
+                    },
+                ],
+            }
+        ),
+        [sentence],
+        source_language="de",
+    )
+
+    assert result.sentences[0].state == "success"
+    assert [item.expression for item in result.sentences[0].items] == ["nicht in Frage kommen"]
+
+    only_low_value = validate_enrichment_response(
+        _response(
+            {
+                "sentence_id": "de-1",
+                "items": [
+                    {"expression": "besteigen", "category": "collocation", "evidence_ranges": [{"start": 6, "end": 6}]}
+                ],
+            }
+        ),
+        [sentence],
+        source_language="de",
+    )
+    assert only_low_value.sentences[0].state == "success"
+    assert only_low_value.sentences[0].items == ()
+
+
+def test_modal_particle_usage_requires_meaning_and_grammar_pattern() -> None:
+    sentence = make_sentence("de-2", "Komm doch mal her!")
+    result = validate_enrichment_response(
+        _response(
+            {
+                "sentence_id": "de-2",
+                "items": [
+                    {
+                        "expression": "doch",
+                        "category": "modal_particle_usage",
+                        "evidence_ranges": [{"start": 1, "end": 1}],
+                    },
+                    {
+                        "expression": "mal",
+                        "category": "modal_particle_usage",
+                        "evidence_ranges": [{"start": 2, "end": 2}],
+                        "meaning": "softens an imperative request",
+                        "grammar_pattern": "imperative + modal particle mal",
+                    },
+                ],
+            }
+        ),
+        [sentence],
+        source_language="de",
+    )
+
+    assert result.sentences[0].state == "success"
+    assert [item.expression for item in result.sentences[0].items] == ["mal"]
+
+
+def test_unspaced_languages_preserve_single_token_expressions() -> None:
+    sentence = make_sentence("ja-1", "そんなこと気にするな。")
+    result = validate_enrichment_response(
+        _response(
+            {
+                "sentence_id": "ja-1",
+                "items": [
+                    {
+                        "expression": "気にする",
+                        "category": "collocation",
+                        "evidence_ranges": [{"start": 0, "end": 0}],
+                    }
+                ],
+            }
+        ),
+        [sentence],
+        source_language="ja",
+    )
+
+    assert result.sentences[0].state == "success"
+    assert [item.expression for item in result.sentences[0].items] == ["気にする"]

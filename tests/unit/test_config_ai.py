@@ -14,9 +14,11 @@ from anki_miner.config import AnkiMinerConfig, create_default_config
 from anki_miner.config.config import (
     AI_CATEGORIES,
     AI_CEFR_LEVELS,
+    AI_INDIVIDUAL_CEFR_LEVELS,
     AI_PROVIDERS,
     AI_SENTENCE_SCOPES,
     DEFAULT_AI_PROVIDER_BASE_URLS,
+    normalize_ai_target_cefr,
 )
 
 
@@ -100,6 +102,47 @@ class TestAIConfigImmutabilityAndNormalization:
     def test_unknown_cefr_resets_to_b2_c1(self) -> None:
         assert AnkiMinerConfig(ai_target_cefr="Z9").ai_target_cefr == "B2-C1"
 
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("A1,B1,C2", "A1,B1,C2"),
+            ("B2,C1", "B2,C1"),
+            ("A1,A2,B1,B2,C1,C2", "A1,A2,B1,B2,C1,C2"),
+            ("C2,B1,A1", "A1,B1,C2"),
+            (" c1 , a1 , b2 ", "A1,B2,C1"),
+            (" b2-c1 ", "B2-C1"),
+            (" b2 ", "B2"),
+        ],
+    )
+    def test_multi_select_cefr_levels_preserve_and_normalize(self, raw: str, expected: str) -> None:
+        assert normalize_ai_target_cefr(raw) == expected
+        assert AnkiMinerConfig(ai_target_cefr=raw).ai_target_cefr == expected
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "   ",
+            ",",
+            "A1,",
+            ",A1",
+            "A1,,B2",
+            "A1, ,B2",
+            "A1,A1",
+            "B2,a1,b2",
+            "A1 B2",
+            "A1-B2",
+            "B2-C1,A1",
+            "A1,Z9",
+            None,
+            123,
+            ["A1", "B2"],
+        ],
+    )
+    def test_malformed_duplicate_or_unsupported_cefr_resets_to_b2_c1(self, bad: object) -> None:
+        with pytest.raises(ValueError):
+            normalize_ai_target_cefr(bad)
+        assert AnkiMinerConfig(ai_target_cefr=bad).ai_target_cefr == "B2-C1"  # type: ignore[arg-type]
+
     @pytest.mark.parametrize("scope", AI_SENTENCE_SCOPES)
     def test_known_sentence_scopes_are_preserved(self, scope: str) -> None:
         assert AnkiMinerConfig(ai_sentence_scope=scope).ai_sentence_scope == scope
@@ -143,6 +186,7 @@ class TestAIConfigImmutabilityAndNormalization:
             "modal_particle_usage",
         )
         assert "B2-C1" in AI_CEFR_LEVELS
+        assert AI_INDIVIDUAL_CEFR_LEVELS == ("A1", "A2", "B1", "B2", "C1", "C2")
 
 
 class TestAIConfigPersistenceRoundTrip:
@@ -212,3 +256,18 @@ class TestAIConfigPersistenceRoundTrip:
             payload = json.loads(artifact.read_text(encoding="utf-8"))
             serialized_keys = set(payload.get("settings", payload).keys())
             assert not any("api_key" in k or "secret" in k or "credential" in k for k in serialized_keys)
+
+    def test_multi_select_cefr_round_trip(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        pytest.importorskip("PyQt6")
+        from anki_miner.gui.utils.config_manager import GUIConfigManager
+        from anki_miner.gui.utils.profile_store import ProfileStore
+
+        cfg_path = tmp_path / "gui_config_cefr.json"
+        monkeypatch.setattr(GUIConfigManager, "CONFIG_FILE", cfg_path)
+
+        cfg = replace(create_default_config(), ai_target_cefr="A1,B1,C2")
+        GUIConfigManager.save_config(cfg)
+        assert GUIConfigManager.load_config().ai_target_cefr == "A1,B1,C2"
+
+        ProfileStore.write_profile("cefr-multi", cfg, name="CEFR Multi")
+        assert ProfileStore.read_profile("cefr-multi").ai_target_cefr == "A1,B1,C2"

@@ -32,6 +32,65 @@ def candidate_identity(kind: CandidateKind, expression: str) -> str:
     return hashlib.sha256(key).hexdigest()
 
 
+def occurrence_identity(occurrence: CandidateOccurrence) -> str:
+    """Return a deterministic identifier for one candidate source occurrence."""
+    payload = "\0".join(
+        (
+            occurrence.source or "",
+            occurrence.episode or "",
+            occurrence.sentence_id or "",
+            occurrence.source_sentence or "",
+            ",".join(f"{start}:{end}" for start, end in occurrence.source_spans),
+            "" if occurrence.cue_start is None else repr(occurrence.cue_start),
+            "" if occurrence.cue_end is None else repr(occurrence.cue_end),
+        )
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def representative_occurrence_id(candidate: LearningCandidate) -> str | None:
+    """Return the identifier of *candidate*'s chosen representative occurrence."""
+    if candidate.occurrences:
+        for occurrence in candidate.occurrences:
+            if (
+                occurrence.source == candidate.source
+                and occurrence.episode == candidate.episode
+                and occurrence.sentence_id == candidate.sentence_id
+                and occurrence.source_sentence == candidate.source_sentence
+                and occurrence.source_spans == candidate.source_spans
+                and occurrence.cue_start == candidate.cue_start
+                and occurrence.cue_end == candidate.cue_end
+            ):
+                return occurrence_identity(occurrence)
+        return occurrence_identity(candidate.occurrences[0])
+    if any(
+        value is not None and value != "" and value != ()
+        for value in (
+            candidate.source,
+            candidate.episode,
+            candidate.sentence_id,
+            candidate.source_sentence,
+            candidate.source_spans,
+            candidate.cue_start,
+            candidate.cue_end,
+        )
+    ):
+        return occurrence_identity(
+            CandidateOccurrence(
+                source=candidate.source,
+                episode=candidate.episode,
+                sentence_id=candidate.sentence_id,
+                source_sentence=candidate.source_sentence,
+                source_spans=candidate.source_spans,
+                cue_start=candidate.cue_start,
+                cue_end=candidate.cue_end,
+                audio_ref=candidate.audio_ref,
+                screenshot_ref=candidate.screenshot_ref,
+            )
+        )
+    return None
+
+
 @dataclass(frozen=True)
 class CandidateOccurrence:
     source: str | None = None

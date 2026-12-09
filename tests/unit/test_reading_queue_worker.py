@@ -716,9 +716,9 @@ def test_progress_callback_routes_to_item_progress_signal(make_worker, mock_proc
     # Text only, with a true within-stage count. A stage ending is not the item
     # ending, so on_complete says nothing.
     assert caps["progress"].calls == [
-        (0, "Stage 4 of 5 · Fetching definitions"),
-        (0, "Stage 4 of 5 · Fetching definitions"),
-        (0, "Stage 4 of 5 · Fetching definitions · word-05 (5 of 10)"),
+        (0, "Fetching definitions"),
+        (0, "Fetching definitions"),
+        (0, "Fetching definitions · word-05 (5 of 10)"),
     ]
 
 

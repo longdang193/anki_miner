@@ -6,14 +6,22 @@ Define resumable, source-grounded extraction of reusable expressions and grammar
 
 ## ADDED Requirements
 
-### Requirement: Enrichment is independent of native word results
+### Requirement: Selected native words scope the optional AI pass by default
 
-When the user explicitly starts AI enrichment from the confirmed native-curation handoff, enrichment MUST analyze eligible meaningful source dialogue independently of unknown-word results. Short conversational sentences remain eligible; no fixed minimum word count applies. Existing subtitle parsing, cleaning, merging, and media association remain authoritative. Enrichment MUST NOT start implicitly before the user reaches and confirms that handoff.
+At the confirmed native-curation handoff, selected native word occurrences MUST define the default AI sentence scope. Only eligible dialogue units overlapping selected occurrence windows may be sent. The full selected sentence may be analyzed. Users MAY explicitly choose all eligible sentences for a broad or AI-only pass. Enrichment remains explicit and uses the existing subtitle parsing, cleaning, merging, and media association.
 
-#### Scenario: Sentence contains only known words
+#### Scenario: User selects a limited set of native words
 
-- **WHEN** native filtering finds no unknown words in an eligible sentence
-- **THEN** AI enrichment still evaluates that sentence
+- **WHEN** the user confirms a selection of native words and starts the optional AI pass with the default scope
+- **THEN** only dialogue units whose cue windows overlap those selected word occurrences are sent for enrichment
+- **AND** other subtitle units are not processed even when they contain unknown words
+- **AND** each selected dialogue unit is analyzed as a sentence, not as an isolated word prompt
+
+#### Scenario: User explicitly chooses all eligible sentences
+
+- **WHEN** the user selects the all-sentences scope
+- **THEN** enrichment evaluates all eligible meaningful dialogue units, including sentences with only known words
+- **AND** this scope can be used for an AI-only pass with no native word selection
 
 #### Scenario: Short conversational sentence
 
@@ -23,9 +31,17 @@ When the user explicitly starts AI enrichment from the confirmed native-curation
 #### Scenario: User starts enrichment after confirming native selection
 
 - **WHEN** the user confirms native candidate selection and chooses AI enrichment
-- **THEN** a resumable enrichment pass starts against the run's eligible source subtitle units
+- **THEN** a resumable enrichment pass starts against the selected-word-scoped dialogue units by default
 - **AND** its candidates join shared review before output
 - **AND** declining AI leaves native processing and output available without an AI request
+
+#### Scenario: No native candidates are available
+
+- **WHEN** native mining produces zero candidates or the user rejects every native candidate
+- **THEN** the confirmed run still exposes the optional AI-enrichment action
+- **AND** the user can explicitly choose all eligible sentences to run AI-only enrichment
+- **AND** users can continue with AI-only curation and output
+- **AND** declining AI ends the run without an output side effect
 
 ### Requirement: AI run activity is observable
 
@@ -41,6 +57,12 @@ AI enrichment MUST expose distinguishable progress and outcomes through the exis
 - **WHEN** provider work fails or the user cancels enrichment
 - **THEN** Activity/Console reports partial/failure/cancelled state and retained work
 - **AND** native candidates and independently selected output remain available
+
+#### Scenario: Resume retained AI work
+
+- **WHEN** a prior AI pass has resumable sentence results
+- **THEN** Activity/Console shows retained progress and the number of pending or retryable units
+- **AND** starting resume continues the same enrichment run without repeating successful work
 
 ### Requirement: Extraction is source-grounded
 
@@ -120,12 +142,27 @@ When a partial result is retried, saved valid items MUST merge idempotently by s
 
 ### Requirement: Extraction settings and item limits are configurable
 
-The initial behavior MUST support configurable source language, target CEFR, explanation language, categories, and maximum items per sentence (default three). Extraction MUST allow zero items and prioritize transferable natural constructions over unsupported fragments or trivial isolated words.
+The initial behavior MUST support configurable source language, target CEFR, explanation language, categories, and maximum items per sentence (default three). A cleared CEFR selection means any level. Extraction MUST allow zero items.
 
 #### Scenario: No suitable item
 
 - **WHEN** a sentence has no suitable reusable learning item
 - **THEN** the model result may contain an empty items array and the application records success
+
+### Requirement: Enrichment prioritizes reusable expressions
+
+AI enrichment MUST prioritize transferable natural expressions and grammar over unsupported fragments or trivial isolated words. For whitespace-delimited languages, isolated lexical items remain the responsibility of native word mining. Languages without whitespace-delimited words MAY return grounded lexical units when required by their tokenizer.
+
+#### Scenario: Only a standalone word is suitable
+
+- **WHEN** a whitespace-delimited sentence contains no reusable expression or grammar construction
+- **THEN** enrichment returns no isolated lexical candidate
+- **AND** native word mining remains unchanged
+
+#### Scenario: Language has no whitespace-delimited words
+
+- **WHEN** the configured tokenizer identifies a grounded lexical unit in a language without whitespace-delimited words
+- **THEN** enrichment may return that unit
 
 ### Requirement: Optional learning content stays reviewable
 

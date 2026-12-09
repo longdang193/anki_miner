@@ -66,7 +66,6 @@ _ENUM_RESETS: dict[str, tuple[frozenset[str], str]] = {
     "asr_device": (frozenset({"auto", "cuda", "cpu", "vulkan"}), "auto"),
     # Opt-in AI connection and enrichment enumerations.
     "ai_provider": (frozenset({"openai", "claude", "gemini", "custom"}), "openai"),
-    "ai_target_cefr": (frozenset({"", "A1", "A2", "B1", "B2", "B2-C1", "C1", "C2"}), "B2-C1"),
     "ai_sentence_scope": (frozenset({"all", "with_unknown", "without_unknown"}), "all"),
     # Rich candidate output mode and export format (Anki-only remains default).
     "output_mode": (frozenset({"anki_only", "export_only", "anki_and_export"}), "anki_only"),
@@ -83,7 +82,44 @@ DEFAULT_AI_PROVIDER_BASE_URLS: dict[str, str] = {
     "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
     "custom": "",
 }
+AI_INDIVIDUAL_CEFR_LEVELS: tuple[str, ...] = ("A1", "A2", "B1", "B2", "C1", "C2")
+_AI_INDIVIDUAL_CEFR_SET: frozenset[str] = frozenset(AI_INDIVIDUAL_CEFR_LEVELS)
 AI_CEFR_LEVELS: tuple[str, ...] = ("", "A1", "A2", "B1", "B2", "B2-C1", "C1", "C2")
+DEFAULT_AI_TARGET_CEFR = "B2-C1"
+
+
+def normalize_ai_target_cefr(value: object) -> str:
+    """Validate and canonically normalize an ``ai_target_cefr`` string.
+
+    Accepts ``""`` (any level), legacy ``"B2-C1"``, or comma-separated unique
+    individual CEFR codes from ``A1..C2`` (normalized to uppercase, trimmed,
+    and ordered canonically ``A1,A2,B1,B2,C1,C2``). Raises ``ValueError`` for
+    non-strings, whitespace-only values, empty tokens, duplicates, or
+    unsupported tokens/ranges.
+    """
+    if not isinstance(value, str):
+        raise ValueError(f"ai_target_cefr must be a string, got {type(value).__name__}")
+    if value == "":
+        return ""
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("ai_target_cefr must not be whitespace-only")
+    if cleaned.upper() == DEFAULT_AI_TARGET_CEFR:
+        return DEFAULT_AI_TARGET_CEFR
+
+    seen: set[str] = set()
+    for raw_token in cleaned.split(","):
+        token = raw_token.strip().upper()
+        if not token:
+            raise ValueError("ai_target_cefr contains an empty level token")
+        if token not in _AI_INDIVIDUAL_CEFR_SET:
+            raise ValueError(f"Unsupported CEFR level token: {token!r}")
+        if token in seen:
+            raise ValueError(f"Duplicate CEFR level token: {token!r}")
+        seen.add(token)
+
+    ordered = tuple(level for level in AI_INDIVIDUAL_CEFR_LEVELS if level in seen)
+    return ",".join(ordered)
 AI_SENTENCE_SCOPES: tuple[str, ...] = ("all", "with_unknown", "without_unknown")
 AI_CATEGORIES: tuple[str, ...] = (
     "collocation",
@@ -729,7 +765,7 @@ class AnkiMinerConfig:
     ai_provider_models: Mapping[str, str] = field(default_factory=dict)
     ai_default_model: str = ""
     ai_batch_model: str = ""
-    ai_target_cefr: str = "B2-C1"  # "" | "A1" | "A2" | "B1" | "B2" | "B2-C1" | "C1" | "C2"
+    ai_target_cefr: str = DEFAULT_AI_TARGET_CEFR  # "" | "B2-C1" | comma-separated A1..C2 levels
     ai_explanation_language: str = "en"
     ai_sentence_scope: str = "all"  # "all" | "with_unknown" | "without_unknown"
     ai_categories: tuple[str, ...] = AI_CATEGORIES
@@ -1113,10 +1149,16 @@ class AnkiMinerConfig:
             if getattr(self, name) not in allowed:
                 object.__setattr__(self, name, default)
 
-        for name in ("ai_provider", "ai_target_cefr", "ai_sentence_scope", "output_mode", "rich_export_format"):
+        for name in ("ai_provider", "ai_sentence_scope", "output_mode", "rich_export_format"):
             allowed, default = _ENUM_RESETS[name]
             if getattr(self, name) not in allowed:
                 object.__setattr__(self, name, default)
+
+        try:
+            normalized_cefr = normalize_ai_target_cefr(self.ai_target_cefr)
+        except ValueError:
+            normalized_cefr = DEFAULT_AI_TARGET_CEFR
+        object.__setattr__(self, "ai_target_cefr", normalized_cefr)
 
         object.__setattr__(self, "ai_max_items_per_sentence", max(1, min(10, int(self.ai_max_items_per_sentence))))
         object.__setattr__(self, "ai_concurrency", max(1, min(16, int(self.ai_concurrency))))

@@ -2,6 +2,8 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.services.enrichment import pipeline
 from anki_miner.services.enrichment.schemas import validate_enrichment_response
@@ -131,9 +133,9 @@ def test_unmappable_evidence_rejects_only_its_candidate(tmp_path, monkeypatch):
                 "sentences": [{
                     "sentence_id": sentences[0].sentence_id,
                     "items": [
-                        {"expression": "alpha", "category": "idiom", "evidence_ranges": [{"start": 0, "end": 0}]},
-                        {"expression": "beta", "category": "idiom", "evidence_ranges": [{"start": 1, "end": 1}]},
-                        {"expression": "invalid", "category": "idiom", "evidence_ranges": [{"start": 2, "end": 2}]},
+                        {"expression": "alpha beta", "category": "idiom", "evidence_ranges": [{"start": 0, "end": 1}]},
+                        {"expression": "beta gamma", "category": "idiom", "evidence_ranges": [{"start": 1, "end": 2}]},
+                        {"expression": "invalid range", "category": "idiom", "evidence_ranges": [{"start": 3, "end": 3}]},
                     ],
                 }]
             },
@@ -147,14 +149,14 @@ def test_unmappable_evidence_rejects_only_its_candidate(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
     result = pipeline.enrich_subtitle_entries(
         configured(tmp_path), subtitle_file=source, episode="S01E01", source_language="en",
-        entries=[(0.0, 1.0, "alpha beta", "alpha Ω")], credential_backend=CredentialBackend(),
+        entries=[(0.0, 1.0, "alpha beta gamma", "alpha beta Ω")], credential_backend=CredentialBackend(),
     )
 
     [candidate] = result.candidates
-    assert candidate.canonical_expression == "alpha"
-    assert candidate.source_sentence == "alpha Ω"
-    assert candidate.surface == "alpha"
-    assert candidate.source_spans == ((0, 0),)
+    assert candidate.canonical_expression == "alpha beta"
+    assert candidate.source_sentence == "alpha beta Ω"
+    assert candidate.surface == "alpha beta"
+    assert candidate.source_spans == ((0, 1),)
     assert result.warning_codes == ["source_mapping_unavailable"]
 
 
@@ -391,3 +393,52 @@ def test_merge_incomplete_cues_disabled_keeps_cues_unmerged(tmp_path, monkeypatc
     )
 
     assert [sentence.text for sentence in inputs_seen] == ["Wenn du", "Zeit hast."]
+
+
+@pytest.mark.parametrize(
+    ("configured_cefr", "expected_target_cefr"),
+    [
+        ("", "any level"),
+        ("B2-C1", "B2-C1"),
+        ("C1", "C1"),
+        ("A1,B1,C2", "A1,B1,C2"),
+    ],
+)
+def test_episode_enrichment_preserves_target_cefr_selection(
+    tmp_path, monkeypatch, configured_cefr: str, expected_target_cefr: str
+):
+    source = tmp_path / "episode.srt"
+    source.write_text("placeholder", encoding="utf-8")
+    seen_options = []
+
+    def enrich(sentences, options, _cache, *, cancelled):
+        del cancelled
+        seen_options.append(options)
+        return SimpleNamespace(
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=s.sentence_id,
+                    result=validate_enrichment_response({"sentences": [{"sentence_id": s.sentence_id, "items": []}]}, [s]).sentences[0],
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=[],
+                )
+                for s in sentences
+            ],
+            warning_codes=[],
+        )
+
+    monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
+    result = pipeline.enrich_subtitle_entries(
+        configured(tmp_path, ai_target_cefr=configured_cefr),
+        subtitle_file=source,
+        episode="S01E01",
+        source_language="de",
+        entries=[(0.5, 1.5, "Wie bitte?")],
+        credential_backend=CredentialBackend(),
+    )
+
+    assert result.state == "completed"
+    assert result.warning_codes == []
+    assert len(seen_options) == 1
+    assert seen_options[0].target_cefr == expected_target_cefr

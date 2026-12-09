@@ -51,7 +51,9 @@ Because all kinds share an Anki note target, final duplicate protection MUST com
 #### Scenario: Anki target collides across candidate kinds
 
 - **WHEN** a word, phrase, or grammar candidate collides with another candidate's normalized target in the same Anki note target
-- **THEN** the Anki duplicate policy reports/resolves the collision while preserving each candidate record for review and file export
+- **THEN** the application automatically skips the colliding target for Anki without asking the user to assign categories or resolve routine conflicts
+- **AND** no arbitrary candidate is selected as the Anki winner
+- **AND** every candidate record remains available for file export
 
 ### Requirement: Presence and file export do not imply mastery
 
@@ -81,6 +83,16 @@ The existing Word Curator MUST support word, phrase, and grammar candidates with
 
 - **WHEN** a user rejects a candidate
 - **THEN** it is excluded from selected outputs without changing known-vocabulary state
+
+### Requirement: Curation keeps candidate review simple
+
+Candidate kind/category MUST remain internal metadata and MAY be shown read-only; users MUST NOT need to assign categories. The candidate list MUST allow resizing its data columns. Meaning and source evidence MUST be available in one clear selected-item view without a separate Candidate Details editor or panel.
+
+#### Scenario: User reviews candidates
+
+- **WHEN** the curation dialog displays a candidate
+- **THEN** the user can resize list columns and read its useful meaning and source evidence without navigating a duplicate details panel
+- **AND** no category assignment is required
 
 ### Requirement: Unreviewed candidates follow the existing automatic selection behavior
 

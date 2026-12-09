@@ -51,14 +51,32 @@ Connection status MUST distinguish disabled, unconfigured, untested, testing, re
 - **THEN** the selected model receives the normal test completion
 - **AND** the enrichment toggle remains disabled
 
+#### Scenario: Disabled test completes after settings change
+
+- **WHEN** a connection test is in flight while enrichment is disabled and the provider, endpoint, or model changes
+- **THEN** the stale result does not replace the current connection status
+- **AND** the enrichment toggle remains disabled
+
 ### Requirement: AI settings controls remain usable
 
 The explanation-language selector MUST retain a usable readable width in supported window sizes and themes. Its popup MUST expose selectable options without clipping labels or reducing the control to an icon-sized field.
+The popup MUST be bounded to the available screen height and remain scrollable. Target CEFR MUST allow independent selection of A1, A2, B1, B2, C1, and C2. No selected level means unrestricted level; existing single-level and legacy `B2-C1` settings MUST remain readable.
 
 #### Scenario: Settings panel is resized
 
 - **WHEN** the AI settings panel is displayed at its supported minimum width
 - **THEN** the explanation-language value remains readable and the popup options remain selectable
+
+#### Scenario: Minimum width and supported themes
+
+- **WHEN** the AI settings panel is displayed at its supported minimum width in each supported theme
+- **THEN** the explanation-language value remains readable, and opening and selecting a popup option works without clipping
+
+#### Scenario: CEFR levels are selected independently
+
+- **WHEN** a user selects any combination of individual CEFR levels or clears all selections
+- **THEN** the chosen levels persist and are used by enrichment, with no selection meaning any level
+- **AND** existing single-level and `B2-C1` settings remain compatible
 
 #### Scenario: Test result becomes stale
 

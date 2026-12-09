@@ -31,6 +31,12 @@ After the user confirms native candidate selection, the application MUST offer a
 - **WHEN** the user confirms native candidates and continues without AI
 - **THEN** no AI request is sent and the native output path continues
 
+#### Scenario: No native candidates remain
+
+- **WHEN** native mining returns no candidates or the user rejects all native candidates
+- **THEN** the user can still select AI enrichment and an output destination
+- **AND** AI-only candidates can proceed through review and the selected destination
+
 #### Scenario: Export-only without Anki
 
 - **WHEN** the user exports selected candidates to a file with Anki unavailable
@@ -50,7 +56,7 @@ After the user confirms native candidate selection, the application MUST offer a
 
 ### Requirement: Rich formats are deterministic and preserve source data
 
-The application MUST export selected logical candidate fields to Markdown, CSV, and versioned JSON. Defaults include expression, definition, source sentence, category, grammar, example, CEFR, and source. CSV MUST use UTF-8 with BOM, stable columns, correct quoting, and formula protection. Markdown MUST escape source markup. JSON MUST preserve exact values, spans, numeric cue timing, and distinguish source from generated text. Missing-field representation MUST be documented.
+The application MUST export selected logical candidate fields to Markdown, CSV, and versioned JSON. Defaults include expression, definition, source sentence, category, grammar, example, CEFR, and source. CSV MUST use UTF-8 with BOM, stable columns, correct quoting, and formula protection. Markdown MUST escape source markup. JSON MUST preserve exact values and distinguish source from generated text. Missing-field representation MUST be documented.
 
 #### Scenario: German text and multiline sentence
 
@@ -61,6 +67,21 @@ The application MUST export selected logical candidate fields to Markdown, CSV, 
 
 - **WHEN** a selected value could be interpreted as a spreadsheet formula
 - **THEN** CSV applies a documented safe representation and JSON retains the exact value
+
+### Requirement: Candidate occurrences remain traceable in exports
+
+Markdown and CSV MUST emit one record per selected candidate using its chosen representative occurrence. Versioned JSON MUST emit one candidate record with a representative occurrence ID and an `occurrences` array. Each occurrence MUST retain source/episode, sentence ID and original sentence, source spans, cue timing, and available media references.
+
+#### Scenario: Candidate has repeated source occurrences
+
+- **WHEN** a selected candidate has multiple occurrences
+- **THEN** Markdown and CSV show the chosen representative occurrence
+- **AND** JSON preserves every occurrence with its own source evidence and timing
+
+#### Scenario: Candidate has one occurrence
+
+- **WHEN** a selected candidate has one source occurrence
+- **THEN** each format identifies that occurrence and its original evidence
 
 ### Requirement: Export writes are atomic and retryable
 
@@ -103,7 +124,18 @@ The adapter MUST project structured candidates only at output, reuse existing fi
 #### Scenario: Same normalized target appears under different kinds
 
 - **WHEN** two internal candidates with different kinds normalize to the same target in the selected Anki note type
-- **THEN** the final Anki target duplicate policy resolves their note outcomes without deleting either structured candidate from curation or rich export
+- **THEN** the Anki output automatically skips that colliding target without a manual category or conflict-resolution step
+- **AND** no arbitrary winner is chosen
+- **AND** all distinct candidates remain available for rich export
+
+### Requirement: Output handoff controls remain visible
+
+The post-curation output handoff MUST keep the selected output mode, export format, and destination controls visible and usable at supported window sizes and themes. Switching from Anki-only to an export mode MUST resize or scroll the content so controls are not clipped.
+
+#### Scenario: User changes output mode to export
+
+- **WHEN** a user selects export-only or Anki-plus-export
+- **THEN** the format and destination fields remain fully visible and usable before any destination side effects
 
 ### Requirement: Existing exports remain compatible
 

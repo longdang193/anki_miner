@@ -4,8 +4,8 @@
 hard-coded weights. Those weights were guesses, so the bar raced through short
 stages and then sat still on the long one -- the "frozen progress bar" report.
 
-What replaces it carries only what is actually known: which stage of how many,
-and the true local count inside that stage. Nothing here composes a
+What replaces it carries only what is actually known: the current operation
+and the true local count inside that operation. Nothing here composes a
 whole-episode percentage, because no honest denominator for one exists.
 """
 
@@ -35,14 +35,25 @@ def test_null_presenter_still_satisfies_the_protocol():
     assert isinstance(NullPresenter(), PresenterProtocol)
 
 
-def test_show_stage_names_the_stage_and_the_total():
+def test_show_stage_emits_the_named_operation_without_incomplete_numbering():
     presenter = GUIPresenter()
     seen: list[str] = []
     presenter.info_signal.connect(seen.append)
 
     presenter.show_stage(3, 5, "Extracting media")
 
-    assert seen == ["Stage 3 of 5 — Extracting media"]
+    assert seen == ["Extracting media"]
+
+
+def test_show_stage_omits_stage_prefix_for_numbered_pipeline_stages():
+    presenter = GUIPresenter()
+    seen: list[str] = []
+    presenter.info_signal.connect(seen.append)
+
+    presenter.show_stage(1, 5, "Parsing subtitles")
+
+    assert seen == ["Parsing subtitles"]
+    assert "Stage 1" not in seen[0]
 
 
 def test_null_presenter_show_stage_is_silent():
@@ -79,12 +90,12 @@ def adapter_emissions():
     return seen, QueueMiningProgressAdapter(idx=4, emit=lambda idx, label: seen.append((idx, label)))
 
 
-def test_adapter_reports_the_stage_with_its_position(adapter_emissions):
+def test_adapter_reports_the_named_operation_without_its_position(adapter_emissions):
     seen, adapter = adapter_emissions
 
     adapter.on_stage(3, 5, "Extracting media")
 
-    assert seen == [(4, "Stage 3 of 5 · Extracting media")]
+    assert seen == [(4, "Extracting media")]
 
 
 def test_adapter_reports_true_within_stage_counts(adapter_emissions):
@@ -94,7 +105,7 @@ def test_adapter_reports_true_within_stage_counts(adapter_emissions):
     adapter.on_start(40, "Extracting media")
     adapter.on_progress(12, "Extracting media: 語")
 
-    assert seen[-1] == (4, "Stage 3 of 5 · Extracting media: 語 (12 of 40)")
+    assert seen[-1] == (4, "Extracting media: 語 (12 of 40)")
 
 
 def test_adapter_omits_the_count_when_the_stage_declared_no_total(adapter_emissions):
@@ -138,7 +149,7 @@ def test_adapter_carries_the_stage_across_a_later_stages_items(adapter_emissions
     adapter.on_start(2, "Fetching definitions")
     adapter.on_progress(1, "Definition found: word-01")
 
-    assert seen[-1] == (4, "Stage 4 of 5 · Fetching definitions · Definition found: word-01 (1 of 2)")
+    assert seen[-1] == (4, "Fetching definitions · Definition found: word-01 (1 of 2)")
     assert not any("Extracting media: Fetching definitions" in label for _, label in seen)
 
 
@@ -197,3 +208,15 @@ def test_running_queue_worker_supplies_the_adapter_warning_channel(qapp):
 
     assert warnings == [(3, "word-02", "screenshot extraction failed")]
     assert finished == [(3, "completed-result", None, 1)]
+
+
+def test_adapter_replaces_a_numbered_operation_with_an_unnumbered_one(adapter_emissions):
+    seen, adapter = adapter_emissions
+
+    adapter.on_stage(2, 5, "Filtering against known vocabulary")
+    adapter.on_stage(0, 0, "Looking up export definitions")
+    adapter.on_start(291, "Looking up definitions")
+    adapter.on_progress(1, "語")
+
+    assert seen[-1] == (4, "Looking up export definitions · 語 (1 of 291)")
+    assert "Stage 0" not in seen[-1][1]

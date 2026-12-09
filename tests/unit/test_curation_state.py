@@ -6,8 +6,10 @@ from pathlib import Path
 
 from anki_miner.models.curation import (
     CandidateEdit,
+    CollisionResolution,
     build_curation_decisions,
     candidate_supports_known,
+    find_anki_target_collisions,
     format_cue_timestamp,
     resolve_candidate,
 )
@@ -251,3 +253,47 @@ def test_format_cue_timestamp() -> None:
     assert format_cue_timestamp(0.0) == "00:00:00"
     assert format_cue_timestamp(1867.9) == "00:31:07"
     assert format_cue_timestamp(3661.0) == "01:01:01"
+
+
+def test_cross_kind_anki_target_collision_unresolved_choose_and_merge() -> None:
+    native = _native_word(surface="aufpassen", lemma="aufpassen")
+    phrase = _phrase_candidate()  # kind="phrase", canonical_expression="aufpassen"
+    items: list[TokenizedWord | LearningCandidate] = [native, phrase]
+
+    groups = find_anki_target_collisions(items)
+    assert len(groups) == 1
+    assert groups[0].target_key == "aufpassen"
+    assert groups[0].indices == (0, 1)
+
+    indexed_accepted = [(0, native, True), (1, phrase, True)]
+
+    # Unresolved collision excludes colliding target from Anki without arbitrary winner,
+    # while keeping every distinct accepted candidate for rich export.
+    unresolved = build_curation_decisions(indexed_accepted)
+    assert len(unresolved.accepted) == 2
+    assert unresolved.accepted[0] == native
+    assert isinstance(unresolved.accepted[1], LearningCandidate)
+    assert unresolved.accepted[1].candidate_id == phrase.candidate_id
+    assert unresolved.items_for_anki == []
+    assert unresolved.anki_conflict_targets == frozenset({"aufpassen"})
+
+    # Choosing one member sends only that chosen member to Anki, leaving both in rich export.
+    choose_native = build_curation_decisions(
+        indexed_accepted,
+        collision_resolutions={"aufpassen": CollisionResolution(mode="choose", chosen_index=0)},
+    )
+    assert len(choose_native.accepted) == 2
+    assert choose_native.items_for_anki == [native]
+    assert choose_native.anki_conflict_targets == frozenset()
+
+    # Merging combines native + AI fields onto one Anki item while keeping distinct export records.
+    merged = build_curation_decisions(
+        indexed_accepted,
+        collision_resolutions={"aufpassen": CollisionResolution(mode="merge")},
+    )
+    assert len(merged.accepted) == 2
+    assert len(merged.items_for_anki) == 1
+    assert isinstance(merged.items_for_anki[0], LearningCandidate)
+    assert merged.items_for_anki[0].extraction_method == "both"
+    assert merged.items_for_anki[0].definition == "to pay attention"
+    assert merged.anki_conflict_targets == frozenset()

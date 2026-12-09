@@ -197,8 +197,8 @@ def test_process_drives_real_tab_fake_anki(tmp_path: Path, qtbot, fake_anki) -> 
     All five phases run: parse, filter, media extraction, definitions, and card
     creation against ``FakeAnkiConnect``. Asserts the returned
     ``ProcessingResult`` reports the full expected lemma set, every word became
-    a card (bypass mode: dedup off, card-everything), the phase markers reached
-    Stage 5 of 5, the deck read-back through the real ``AnkiGateway`` matches, a
+    a card (bypass mode: dedup off, card-everything), the named operations reach
+    card creation, the deck read-back through the real ``AnkiGateway`` matches, a
     screenshot was written, and teardown is clean.
     """
     e2e = E2EConfig(test_home=tmp_path, ankiconnect_url=fake_anki.url)
@@ -253,12 +253,14 @@ def test_process_drives_real_tab_fake_anki(tmp_path: Path, qtbot, fake_anki) -> 
         )
         assert not driver.buttons_running(), "cancel must not be visible at idle"
 
-        # Activity log must contain markers for every phase, through card creation.
+        # Activity log must contain named markers through card creation.
         log = driver.log_text()
         assert log.strip(), "activity log is empty after process run"
-        assert "Stage 1 of 5" in log, f"'Stage 1 of 5' not found in log: {log[:500]}"
-        assert "Stage 2 of 5" in log, f"'Stage 2 of 5' not found in log: {log[:500]}"
-        assert "Stage 5 of 5" in log, f"'Stage 5 of 5' not found in log: {log[:500]}"
+        assert "Parsing subtitles" in log, f"'Parsing subtitles' not found in log: {log[:500]}"
+        assert "Filtering against known vocabulary" in log, (
+            f"'Filtering against known vocabulary' not found in log: {log[:500]}"
+        )
+        assert "Creating Anki cards" in log, f"'Creating Anki cards' not found in log: {log[:500]}"
     finally:
         driver.teardown()
 

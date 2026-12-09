@@ -150,3 +150,67 @@ def test_empty_selection_writes_only_record_count(tmp_path: Path) -> None:
     path = tmp_path / "empty.csv"
     assert write_rich_export(path, [], "csv") == 0
     assert list(csv.reader(path.open(encoding="utf-8-sig", newline=""))) == [list(DEFAULT_FIELDS)]
+
+
+def test_multi_occurrence_candidate_exports_representative_and_lossless_json(tmp_path: Path) -> None:
+    occ1 = CandidateOccurrence(
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="s1",
+        source_sentence="First cue with idiom.",
+        source_spans=((3, 3),),
+        cue_start=12.5,
+        cue_end=15.0,
+        audio_ref="audio_1.mp3",
+    )
+    occ2 = CandidateOccurrence(
+        source="ep02.srt",
+        episode="ep02",
+        sentence_id="s9",
+        source_sentence="Second cue with idiom.",
+        source_spans=((3, 3),),
+        cue_start=84.0,
+        cue_end=86.5,
+        screenshot_ref="frame_9.webp",
+    )
+    candidate = LearningCandidate(
+        kind="idiom",
+        canonical_expression="idiom",
+        surface="idiom",
+        category="idiom",
+        definition="fixed expression",
+        occurrences=[occ1, occ2],
+        extraction_method="ai",
+    )
+
+    md_path = tmp_path / "out.md"
+    csv_path = tmp_path / "out.csv"
+    json_path = tmp_path / "out.json"
+    fields = ("expression", "source_sentence", "source", "start_time", "end_time")
+
+    assert write_rich_export(md_path, [candidate], "markdown", fields) == 1
+    assert write_rich_export(csv_path, [candidate], "csv", fields) == 1
+    assert write_rich_export(json_path, [candidate], "json", fields) == 1
+
+    md_text = md_path.read_text(encoding="utf-8")
+    assert "- **Subtitle cue start time:** 12\\.5" in md_text
+    assert "- **Subtitle cue end time:** 15\\.0" in md_text
+    assert "- **Source:** ep01\\.srt" in md_text
+    assert "Second cue with idiom" not in md_text
+
+    csv_rows = list(csv.reader(csv_path.open(encoding="utf-8-sig", newline="")))
+    assert csv_rows == [
+        list(fields),
+        ["idiom", "First cue with idiom.", "ep01.srt", "12.5", "15.0"],
+    ]
+
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    [record] = payload["records"]
+    assert record["timing_scope"] == "subtitle_cue"
+    assert record["representative_occurrence_id"]
+    assert len(record["occurrences"]) == 2
+    assert record["occurrences"][0]["occurrence_id"] == record["representative_occurrence_id"]
+    assert record["occurrences"][0]["audio_ref"] == "audio_1.mp3"
+    assert record["occurrences"][1]["episode"] == "ep02"
+    assert record["occurrences"][1]["screenshot_ref"] == "frame_9.webp"
+    assert record["occurrences"][1]["occurrence_id"] != record["occurrences"][0]["occurrence_id"]

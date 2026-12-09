@@ -9,7 +9,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from anki_miner.models.learning_candidate import LearningCandidate
+from anki_miner.models.learning_candidate import (
+    LearningCandidate,
+    occurrence_identity,
+    representative_occurrence_id,
+)
 from anki_miner.utils.atomic_io import atomic_write_path
 
 DEFAULT_FIELDS = (
@@ -50,8 +54,8 @@ _FIELD_LABELS = {
     "learning_reason": "Learning reason",
     "frequency_rank": "Frequency rank",
     "pos": "Part of speech",
-    "start_time": "Start time",
-    "end_time": "End time",
+    "start_time": "Subtitle cue start time",
+    "end_time": "Subtitle cue end time",
     "audio": "Audio",
     "screenshot": "Screenshot",
     "source_spans": "Source token spans",
@@ -60,18 +64,19 @@ _FIELD_LABELS = {
 _JSON_METADATA_FIELDS = (
     "candidate_id",
     "kind",
-    "kind",
     "surface",
     "episode",
     "sentence_id",
     "source_spans",
     "cue_start",
     "cue_end",
+    "timing_scope",
     "audio_ref",
     "screenshot_ref",
     "extraction_method",
     "review_flags",
     "curation_state",
+    "representative_occurrence_id",
     "occurrences",
     "spans",
     "cue_timing",
@@ -141,38 +146,60 @@ def _csv_value(value: Any) -> str:
 
 def _record(candidate: Mapping[str, Any] | LearningCandidate) -> Mapping[str, Any]:
     if isinstance(candidate, LearningCandidate):
-        return {
+        rep_occ = candidate.occurrences[0] if candidate.occurrences else None
+        rep_source_sentence = candidate.source_sentence or (
+            rep_occ.source_sentence if rep_occ is not None else None
+        )
+        rep_source_spans = candidate.source_spans or (rep_occ.source_spans if rep_occ is not None else ())
+        rep_source = candidate.source or (rep_occ.source if rep_occ is not None else None)
+        rep_episode = candidate.episode or (rep_occ.episode if rep_occ is not None else None)
+        rep_sentence_id = candidate.sentence_id or (rep_occ.sentence_id if rep_occ is not None else None)
+        rep_cue_start = (
+            candidate.cue_start
+            if candidate.cue_start is not None
+            else (rep_occ.cue_start if rep_occ is not None else None)
+        )
+        rep_cue_end = (
+            candidate.cue_end
+            if candidate.cue_end is not None
+            else (rep_occ.cue_end if rep_occ is not None else None)
+        )
+        rep_audio = candidate.audio_ref or (rep_occ.audio_ref if rep_occ is not None else None)
+        rep_screenshot = candidate.screenshot_ref or (rep_occ.screenshot_ref if rep_occ is not None else None)
+        record: dict[str, Any] = {
             "candidate_id": candidate.candidate_id,
             "kind": candidate.kind,
             "expression": candidate.canonical_expression,
             "surface": candidate.surface,
             "definition": candidate.definition,
-            "source_sentence": candidate.source_sentence,
+            "source_sentence": rep_source_sentence,
             "sentence_translation": candidate.sentence_translation,
             "category": candidate.category,
             "grammar_pattern": candidate.grammar_pattern,
             "example": candidate.example,
             "cefr": candidate.cefr,
             "learning_reason": candidate.reason,
-            "source": candidate.source,
-            "episode": candidate.episode,
-            "sentence_id": candidate.sentence_id,
-            "source_spans": candidate.source_spans,
+            "source": rep_source,
+            "episode": rep_episode,
+            "sentence_id": rep_sentence_id,
+            "source_spans": rep_source_spans,
             "frequency_rank": candidate.frequency_rank,
             "pos": candidate.pos,
-            "start_time": candidate.cue_start,
-            "end_time": candidate.cue_end,
-            "cue_start": candidate.cue_start,
-            "cue_end": candidate.cue_end,
-            "audio": candidate.audio_ref,
-            "screenshot": candidate.screenshot_ref,
-            "audio_ref": candidate.audio_ref,
-            "screenshot_ref": candidate.screenshot_ref,
+            "start_time": rep_cue_start,
+            "end_time": rep_cue_end,
+            "cue_start": rep_cue_start,
+            "cue_end": rep_cue_end,
+            "audio": rep_audio,
+            "screenshot": rep_screenshot,
+            "audio_ref": rep_audio,
+            "screenshot_ref": rep_screenshot,
             "extraction_method": candidate.extraction_method,
             "review_flags": sorted(candidate.review_flags),
             "curation_state": candidate.curation_state,
+            "representative_occurrence_id": representative_occurrence_id(candidate),
             "occurrences": [
                 {
+                    "occurrence_id": occurrence_identity(item),
                     "source": item.source,
                     "episode": item.episode,
                     "sentence_id": item.sentence_id,
@@ -186,6 +213,9 @@ def _record(candidate: Mapping[str, Any] | LearningCandidate) -> Mapping[str, An
                 for item in candidate.occurrences
             ],
         }
+        if rep_cue_start is not None or rep_cue_end is not None:
+            record["timing_scope"] = "subtitle_cue"
+        return record
     return candidate
 
 

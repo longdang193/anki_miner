@@ -104,9 +104,9 @@ class GUIPresenter(QObject):
         wiring pass that some screen would inevitably be left out of.
 
         Args:
-            index: 1-based position of this stage
-            total: How many stages this pipeline has
-            name: The stage's own name, e.g. ``Extracting media``
+            index: 1-based position, retained in structured diagnostic logs.
+            total: Number of stages, retained in structured diagnostic logs.
+            name: Human-readable operation name.
         """
         # Logged from its own anchor rather than via `show_info`: the stage's
         # three fields stay parseable, and routing through `show_info` would
@@ -119,14 +119,7 @@ class GUIPresenter(QObject):
             total=total,
             name=name,
         )
-        self.info_signal.emit(
-            tr_format(
-                QCoreApplication.translate("GUIPresenter", "Stage %1 of %2 — %3"),
-                index,
-                total,
-                name,
-            )
-        )
+        self.info_signal.emit(name)
 
     def show_validation_result(self, result: ValidationResult) -> None:
         """Display the result of system validation.

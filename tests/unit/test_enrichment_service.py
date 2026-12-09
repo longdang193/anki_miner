@@ -11,7 +11,12 @@ import pytest
 from anki_miner.services.ai.client import AIError, ConnectionData, Provider
 from anki_miner.services.enrichment.cache import EnrichmentCache, EnrichmentCacheError
 from anki_miner.services.enrichment.schemas import make_sentence
-from anki_miner.services.enrichment.service import EnrichmentRunOptions, enrich_sentences
+from anki_miner.services.enrichment.service import (
+    PROMPT_VERSION,
+    SCHEMA_VERSION,
+    EnrichmentRunOptions,
+    enrich_sentences,
+)
 
 
 class FakeClient:
@@ -60,14 +65,14 @@ def reply(messages, records):
     return json.dumps({"sentences": records(payload["sentences"])})
 
 
-def valid_record(sentence, expression="phrase"):
+def valid_record(sentence, expression="test phrase"):
     return {
         "sentence_id": sentence["sentence_id"],
         "items": [
             {
                 "expression": expression,
                 "category": "collocation",
-                "evidence_ranges": [{"start": 0, "end": 0}],
+                "evidence_ranges": [{"start": 0, "end": 1}],
                 "meaning": "meaning",
                 "grammar_pattern": "pattern",
                 "example_sentence": "example",
@@ -82,7 +87,7 @@ def test_valid_and_empty_results_are_cached_and_reused(fake_client, cache):
     fake_client.handler = lambda _c, messages, _cancel: reply(
         messages, lambda ss: [valid_record(ss[0]), {"sentence_id": ss[1]["sentence_id"], "items": []}]
     )
-    sentences = [make_sentence("a", "hello"), make_sentence("b", "bye")]
+    sentences = [make_sentence("a", "hello world"), make_sentence("b", "bye now")]
     result = enrich_sentences(sentences, options(batch_size=2), cache)
 
     assert [entry.result.state for entry in result.sentences] == ["success", "success"]
@@ -102,7 +107,9 @@ def test_partial_response_keeps_valid_siblings_and_missing_is_never_empty_succes
         return [valid]
 
     fake_client.handler = lambda _c, messages, _cancel: reply(messages, records)
-    result = enrich_sentences([make_sentence("a", "hello"), make_sentence("b", "bye")], options(batch_size=2), cache)
+    result = enrich_sentences(
+        [make_sentence("a", "hello world"), make_sentence("b", "bye now")], options(batch_size=2), cache
+    )
 
     assert result.sentences[0].result.state == "partial"
     assert len(result.sentences[0].result.items) == 1
@@ -112,7 +119,7 @@ def test_partial_response_keeps_valid_siblings_and_missing_is_never_empty_succes
 
 
 def test_retry_merges_valid_items_from_prior_partial_cache(fake_client, cache):
-    sentence = make_sentence("a", "hello")
+    sentence = make_sentence("a", "hello world")
 
     def partial(messages):
         record = valid_record(json.loads(messages[1]["content"])["sentences"][0])
@@ -129,7 +136,7 @@ def test_retry_merges_valid_items_from_prior_partial_cache(fake_client, cache):
     second = enrich_sentences([sentence], options(run_id="run-2"), cache)
 
     assert second.sentences[0].cache_state == "succeeded"
-    assert {item.expression for item in second.sentences[0].result.items} == {"phrase", "second phrase"}
+    assert {item.expression for item in second.sentences[0].result.items} == {"test phrase", "second phrase"}
 
 
 def test_unscheduled_cancelled_sentences_do_not_claim_cache_attempts(fake_client, cache, monkeypatch):
@@ -169,7 +176,7 @@ def test_input_order_is_preserved_when_batches_finish_out_of_order(fake_client, 
 
     fake_client.handler = handler
     result = enrich_sentences(
-        [make_sentence("first", "one"), make_sentence("second", "two")], options(concurrency=2), cache
+        [make_sentence("first", "one two"), make_sentence("second", "two three")], options(concurrency=2), cache
     )
     assert [entry.sentence_id for entry in result.sentences] == ["first", "second"]
 
@@ -237,7 +244,7 @@ def test_cache_failures_warn_and_run_uncached(fake_client, cache, monkeypatch):
     monkeypatch.setattr(cache, "get_success", failed)
     monkeypatch.setattr(cache, "claim", failed)
     fake_client.handler = lambda _c, messages, _cancel: reply(messages, lambda ss: [valid_record(ss[0])])
-    result = enrich_sentences([make_sentence("a", "hello")], options(), cache)
+    result = enrich_sentences([make_sentence("a", "hello world")], options(), cache)
     assert result.sentences[0].result.state == "success"
     assert result.sentences[0].cache_state == "uncached"
     assert "cache_unavailable" in result.warning_codes
@@ -255,14 +262,14 @@ def test_credential_never_enters_cache_key_material(fake_client, cache, monkeypa
 
     monkeypatch.setattr(service, "enrichment_cache_key", inspect_key)
     fake_client.handler = lambda _c, messages, _cancel: reply(messages, lambda ss: [valid_record(ss[0])])
-    enrich_sentences([make_sentence("a", "hello")], options(), cache)
+    enrich_sentences([make_sentence("a", "hello world")], options(), cache)
     assert "secret-credential" not in repr(captured)
     assert "credential" not in captured
 
 
 def test_configured_transport_timeout_and_retry_count_are_used(fake_client, cache):
     fake_client.handler = lambda _c, messages, _cancel: reply(messages, lambda ss: [valid_record(ss[0])])
-    enrich_sentences([make_sentence("a", "hello")], options(timeout_seconds=75, max_retries=1), cache)
+    enrich_sentences([make_sentence("a", "hello world")], options(timeout_seconds=75, max_retries=1), cache)
 
     assert fake_client.instances[-1].transport_options == (75, 1)
 
@@ -284,7 +291,7 @@ def test_cache_can_be_disabled_without_skipping_provider_enrichment(fake_client,
     monkeypatch.setattr(cache, "claim", lambda *_args, **_kwargs: pytest.fail("cache should be unused"))
     fake_client.handler = lambda _c, messages, _cancel: reply(messages, lambda ss: [valid_record(ss[0])])
 
-    result = enrich_sentences([make_sentence("a", "hello")], options(cache_enabled=False), cache)
+    result = enrich_sentences([make_sentence("a", "hello world")], options(cache_enabled=False), cache)
 
     assert result.sentences[0].result.state == "success"
     assert result.sentences[0].cache_state == "uncached"
@@ -297,10 +304,41 @@ def test_changed_sentence_does_not_reuse_prior_success(fake_client, cache):
     def handler(_c, messages, _cancel):
         nonlocal calls
         calls += 1
-        return reply(messages, lambda ss: [valid_record(ss[0], f"phrase-{calls}")])
+        return reply(messages, lambda ss: [valid_record(ss[0], f"reusable phrase {calls}")])
 
     fake_client.handler = handler
-    enrich_sentences([make_sentence("a", "hello")], options(), cache)
-    result = enrich_sentences([make_sentence("a", "hello!")], options(), cache)
+    enrich_sentences([make_sentence("a", "hello world")], options(), cache)
+    result = enrich_sentences([make_sentence("a", "hello world!")], options(), cache)
     assert calls == 2
-    assert result.sentences[0].result.items[0].expression == "phrase-2"
+    assert result.sentences[0].result.items[0].expression == "reusable phrase 2"
+
+
+def test_standalone_single_words_are_suppressed_and_prompt_schema_versions_bumped(fake_client, cache):
+    assert PROMPT_VERSION == "sentence-enrichment/v2"
+    assert SCHEMA_VERSION == "sentence-enrichment-schema/v2"
+    fake_client.handler = lambda _c, messages, _cancel: reply(
+        messages,
+        lambda ss: [
+            {
+                "sentence_id": ss[0]["sentence_id"],
+                "items": [
+                    {
+                        "expression": "besteigen",
+                        "category": "collocation",
+                        "evidence_ranges": [{"start": 3, "end": 3}],
+                    },
+                    {
+                        "expression": "nicht in Frage kommen",
+                        "category": "idiom",
+                        "evidence_ranges": [{"start": 5, "end": 7}],
+                    },
+                ],
+            }
+        ],
+    )
+    sentence = make_sentence("de-1", "Er will es besteigen, kommt nicht in Frage.")
+    result = enrich_sentences([sentence], options(source_language="de"), cache)
+
+    assert result.state == "completed"
+    assert result.sentences[0].cache_state == "succeeded"
+    assert [item.expression for item in result.sentences[0].result.items] == ["nicht in Frage kommen"]

@@ -22,6 +22,7 @@ Two deliberate properties:
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -30,6 +31,7 @@ from PyQt6.QtCore import QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QTextCursor
 from PyQt6.QtWidgets import (
     QApplication,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -46,6 +48,7 @@ from anki_miner.gui.utils import file_dialogs, result_copy
 from anki_miner.gui.utils.dialog_paths import resolve_start_dir
 from anki_miner.gui.utils.fonts import make_scaled_monospace_font
 from anki_miner.gui.utils.run_off_thread import run_off_thread
+from anki_miner.gui.widgets.base.status_badge import StatusBadge
 from anki_miner.utils.atomic_io import atomic_write_path
 from anki_miner.utils.i18n import tr_format
 
@@ -94,15 +97,37 @@ class LogEntry:
         return f"[{self.timestamp}] [{self.level}] {self.message}"
 
 
+_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(Bearer\s+)[A-Za-z0-9._\-+/=]{8,}", re.IGNORECASE),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{8,}"),
+    re.compile(r"\bAIza[A-Za-z0-9_-]{12,}"),
+)
+
+
+def redact_activity_error(text: str) -> str:
+    """Redact credentials, tokens, and API keys before rendering AI status/logs."""
+    cleaned = text
+    for pattern in _SECRET_PATTERNS:
+        cleaned = pattern.sub(r"\1[REDACTED]", cleaned) if pattern.groups else pattern.sub("[REDACTED]", cleaned)
+    return cleaned
+
+
+_redact_activity_error = redact_activity_error
+
+
 class LogWidget(QWidget):
     """Activity console with level chips, search, follow control and export.
 
     Signals:
         problem_logged: ``(level, message)`` for WARNING and ERROR entries, so
             a container can surface the Activity panel when a run goes wrong.
+        ai_resume_requested: User asked to resume retained AI enrichment work.
+        ai_cancel_requested: User asked to cancel an in-flight AI enrichment pass.
     """
 
     problem_logged = pyqtSignal(str, str)
+    ai_resume_requested = pyqtSignal()
+    ai_cancel_requested = pyqtSignal()
 
     # Rotation: exceeding MAX_LINES retained entries drops the oldest until
     # only KEEP_LINES remain, so len(entries) <= MAX_LINES always holds.
@@ -129,6 +154,7 @@ class LogWidget(QWidget):
         # sampling the position would read "scrolled up" with no scroll at all.
         self._at_tail = True
         self._pending_new = 0
+        self._ai_state = "idle"
         self._setup_ui()
         self._update_match_label()
 
@@ -152,6 +178,11 @@ class LogWidget(QWidget):
         header_layout.addLayout(self._build_filter_row())
         header.setLayout(header_layout)
         layout.addWidget(header)
+
+        # Distinguishable AI enrichment activity strip (hidden until AI runs).
+        self.ai_status_panel = self._build_ai_status_panel()
+        self.ai_status_panel.hide()
+        layout.addWidget(self.ai_status_panel)
 
         # Text edit for log content
         self.text_edit = QTextEdit()
@@ -270,6 +301,126 @@ class LogWidget(QWidget):
         button = QPushButton(text)
         button.setObjectName(variant)
         return button
+
+    def _build_ai_status_panel(self) -> QFrame:
+        panel = QFrame()
+        panel.setObjectName("ai-activity-strip")
+        outer = QVBoxLayout(panel)
+        outer.setContentsMargins(SPACING.sm, SPACING.xs, SPACING.sm, SPACING.xs)
+        outer.setSpacing(SPACING.xxs)
+
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(SPACING.xs)
+
+        self.ai_task_label = QLabel(self.tr("AI Enrichment"))
+        task_font = QFont()
+        task_font.setWeight(QFont.Weight.Bold)
+        self.ai_task_label.setFont(task_font)
+        top.addWidget(self.ai_task_label)
+
+        self.ai_state_badge = StatusBadge(self.tr("Idle"), status="info", clickable=False)
+        top.addWidget(self.ai_state_badge)
+
+        self.ai_progress_label = QLabel("")
+        self.ai_progress_label.setObjectName("helper-text")
+        top.addWidget(self.ai_progress_label, 1)
+
+        self.ai_cancel_button = self._make_button(self.tr("Cancel AI"), "secondary")
+        self.ai_cancel_button.setToolTip(self.tr("Stop the AI enrichment pass and keep completed sentence results."))
+        self.ai_cancel_button.clicked.connect(self.ai_cancel_requested.emit)
+        self.ai_cancel_button.hide()
+        top.addWidget(self.ai_cancel_button)
+
+        self.ai_resume_button = self._make_button(self.tr("Resume AI"), "secondary")
+        self.ai_resume_button.setToolTip(
+            self.tr("Continue the retained AI enrichment pass without repeating completed sentences.")
+        )
+        self.ai_resume_button.clicked.connect(self.ai_resume_requested.emit)
+        self.ai_resume_button.hide()
+        top.addWidget(self.ai_resume_button)
+
+        outer.addLayout(top)
+
+        self.ai_error_label = QLabel("")
+        self.ai_error_label.setObjectName("validation-status")
+        self.ai_error_label.setProperty("status", "error")
+        self.ai_error_label.setWordWrap(True)
+        self.ai_error_label.hide()
+        outer.addWidget(self.ai_error_label)
+
+        return panel
+
+    def ai_activity_state(self) -> str:
+        """Return the current AI enrichment activity state shown in the console."""
+        return self._ai_state
+
+    def update_ai_activity(
+        self,
+        state: str,
+        *,
+        completed: int = 0,
+        total: int = 0,
+        succeeded: int = 0,
+        pending_or_retryable: int = 0,
+        batches_done: int = 0,
+        batches_total: int = 0,
+        detail: str = "",
+        error: str = "",
+        can_resume: bool = False,
+    ) -> None:
+        """Update the Activity Console's distinguishable AI enrichment task strip."""
+        self._ai_state = state
+        badge_map: dict[str, tuple[str, str]] = {
+            "queued": (self.tr("Queued"), "pending"),
+            "in_progress": (self.tr("In progress"), "checking"),
+            "completed": (self.tr("Completed"), "success"),
+            "partial": (self.tr("Partial"), "warning"),
+            "failed": (self.tr("Failed"), "error"),
+            "cancelled": (self.tr("Cancelled"), "warning"),
+        }
+        label, badge_status = badge_map.get(state, (state, "info"))
+        self.ai_state_badge.set_name(label)
+        self.ai_state_badge.set_status(badge_status, detail or label)
+
+        parts: list[str] = []
+        if total > 0:
+            if state in ("queued", "in_progress"):
+                parts.append(tr_format(self.tr("%1/%2 sentences"), completed, total))
+                if batches_total > 0:
+                    parts.append(tr_format(self.tr("batch %1/%2"), batches_done, batches_total))
+            else:
+                parts.append(tr_format(self.tr("Retained: %1/%2 succeeded"), succeeded, total))
+                if pending_or_retryable > 0:
+                    parts.append(tr_format(self.tr("%1 pending/retryable"), pending_or_retryable))
+        if detail:
+            parts.append(detail)
+        self.ai_progress_label.setText(" · ".join(parts))
+
+        safe_error = _redact_activity_error(error.strip()) if error else ""
+        if safe_error:
+            self.ai_error_label.setText(safe_error)
+            self.ai_error_label.show()
+        else:
+            self.ai_error_label.clear()
+            self.ai_error_label.hide()
+
+        running = state in ("queued", "in_progress")
+        self.ai_cancel_button.setVisible(running)
+        self.ai_cancel_button.setEnabled(running)
+        self.ai_resume_button.setVisible(bool(can_resume) and not running)
+        self.ai_resume_button.setEnabled(bool(can_resume) and not running)
+        self.ai_status_panel.show()
+
+    def clear_ai_activity(self) -> None:
+        """Reset and hide the AI enrichment status strip."""
+        self._ai_state = "idle"
+        self.ai_progress_label.clear()
+        self.ai_error_label.clear()
+        self.ai_error_label.hide()
+        self.ai_cancel_button.hide()
+        self.ai_resume_button.hide()
+        self.ai_status_panel.hide()
 
     # -------------------------------------------------------------- Public
 

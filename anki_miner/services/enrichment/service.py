@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
@@ -22,8 +23,8 @@ from anki_miner.services.enrichment.schemas import (
     validate_enrichment_response,
 )
 
-PROMPT_VERSION = "sentence-enrichment/v1"
-SCHEMA_VERSION = "sentence-enrichment-schema/v1"
+PROMPT_VERSION = "sentence-enrichment/v2"
+SCHEMA_VERSION = "sentence-enrichment-schema/v2"
 TOKENIZER_VERSION = "whitespace/v1"
 _MAX_BATCH_CHARS = 24_000
 
@@ -78,6 +79,65 @@ class SentenceEnrichment:
 class EnrichmentRunResult:
     sentences: tuple[SentenceEnrichment, ...]
     warning_codes: tuple[str, ...] = ()
+    state: Literal["queued", "in_progress", "completed", "partial", "failed", "cancelled"] = "completed"
+    error_detail: str = ""
+
+
+@dataclass(frozen=True)
+class EnrichmentProgress:
+    """Live progress snapshot for an AI sentence enrichment pass."""
+
+    state: Literal["queued", "in_progress", "completed", "partial", "failed", "cancelled"]
+    total_sentences: int
+    completed_sentences: int
+    succeeded_sentences: int
+    partial_sentences: int
+    failed_sentences: int
+    cancelled_sentences: int
+    pending_sentences: int
+    total_batches: int
+    completed_batches: int
+    error_codes: tuple[str, ...] = ()
+    error_detail: str = ""
+
+
+_SECRET_TOKEN_RE: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(Bearer\s+)[A-Za-z0-9._\-+/=]{8,}", re.IGNORECASE),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{8,}"),
+    re.compile(r"\bAIza[A-Za-z0-9_-]{12,}"),
+)
+
+
+def _redact_error_detail(message: str, credential: str) -> str:
+    cleaned = message
+    if credential:
+        cleaned = cleaned.replace(credential, "[REDACTED]")
+        stripped = credential.strip()
+        if stripped:
+            cleaned = cleaned.replace(stripped, "[REDACTED]")
+    for pattern in _SECRET_TOKEN_RE:
+        cleaned = pattern.sub(r"\1[REDACTED]", cleaned) if pattern.groups else pattern.sub("[REDACTED]", cleaned)
+    return cleaned
+
+
+def _summarize_run_state(
+    sentences: Sequence[SentenceEnrichment],
+    *,
+    cancelled_requested: bool = False,
+) -> Literal["completed", "partial", "failed", "cancelled"]:
+    if not sentences:
+        return "cancelled" if cancelled_requested else "completed"
+    succeeded = sum(1 for item in sentences if item.result.state == "success" and item.error_code is None)
+    partial = sum(1 for item in sentences if item.cache_state == "partial" or item.result.state == "partial")
+    cancelled_count = sum(1 for item in sentences if item.cache_state == "cancelled" or item.error_code == "cancelled")
+    failed = len(sentences) - succeeded - partial - cancelled_count
+    if cancelled_requested or cancelled_count > 0:
+        return "cancelled"
+    if failed == 0 and partial == 0:
+        return "completed"
+    if succeeded > 0 or partial > 0:
+        return "partial"
+    return "failed"
 
 
 def enrich_sentences(
@@ -86,6 +146,8 @@ def enrich_sentences(
     cache: EnrichmentCache | None,
     *,
     cancelled: Callable[[], bool] = lambda: False,
+    progress_callback: Callable[[EnrichmentProgress], None] | None = None,
+    prior_results: Mapping[str, SentenceEnrichment] | None = None,
 ) -> EnrichmentRunResult:
     """Enrich sentences, retaining valid results independently per sentence."""
     inputs = tuple(sentences)
@@ -138,7 +200,7 @@ def enrich_sentences(
                 warnings.add("cache_unavailable")
                 empty_result_state = "uncached"
             if hit is not None:
-                result = _cached_result(sentence, hit.items)
+                result = _cached_result(sentence, hit.items, source_language=options.source_language)
             elif empty_result_state == "in_progress":
                 result = _failure(sentence, "in_progress", "sentence_in_progress").result
             else:
@@ -150,7 +212,33 @@ def enrich_sentences(
                 warning_codes=("cache_unavailable",) if empty_result_state == "uncached" else (),
                 error_code="sentence_in_progress" if empty_result_state == "in_progress" else None,
             )
-        return EnrichmentRunResult(tuple(outcomes[s.sentence_id] for s in inputs), tuple(sorted(warnings)))
+        final_sentences = tuple(outcomes[s.sentence_id] for s in inputs)
+        final_state = _summarize_run_state(final_sentences, cancelled_requested=cancelled())
+        if progress_callback is not None:
+            succeeded = sum(1 for item in final_sentences if item.result.state == "success" and item.error_code is None)
+            in_prog = len(final_sentences) - succeeded
+            progress_callback(
+                EnrichmentProgress(
+                    state=final_state,
+                    total_sentences=len(final_sentences),
+                    completed_sentences=len(final_sentences),
+                    succeeded_sentences=succeeded,
+                    partial_sentences=0,
+                    failed_sentences=in_prog,
+                    cancelled_sentences=0,
+                    pending_sentences=in_prog,
+                    total_batches=0,
+                    completed_batches=0,
+                    error_codes=tuple(sorted({item.error_code for item in final_sentences if item.error_code})),
+                    error_detail="",
+                )
+            )
+        return EnrichmentRunResult(
+            final_sentences,
+            tuple(sorted(warnings)),
+            state=final_state,
+            error_detail="",
+        )
 
     prompt = (
         files("anki_miner.services.enrichment.prompts").joinpath("sentence_enrichment.md").read_text(encoding="utf-8")
@@ -164,7 +252,14 @@ def enrich_sentences(
     }.items():
         system_prompt = system_prompt.replace("{" + key + "}", value)
 
+    prior_items: dict[str, tuple[EnrichmentItem, ...]] = {}
     for sentence in inputs:
+        prior = prior_results.get(sentence.sentence_id) if prior_results else None
+        if prior is not None and prior.cache_state == "succeeded" and prior.result.state == "success":
+            outcomes[sentence.sentence_id] = prior
+            continue
+        if prior is not None and prior.result.items and prior.cache_state in {"partial", "failed", "cancelled"}:
+            prior_items[sentence.sentence_id] = prior.result.items
         if not use_cache:
             pending.append(sentence)
             continue
@@ -177,7 +272,7 @@ def enrich_sentences(
         if hit is not None:
             outcomes[sentence.sentence_id] = SentenceEnrichment(
                 sentence.sentence_id,
-                _cached_result(sentence, hit.items),
+                _cached_result(sentence, hit.items, source_language=options.source_language),
                 "succeeded",
             )
             continue
@@ -191,12 +286,46 @@ def enrich_sentences(
     )
     results_by_id: dict[str, SentenceResult] = {}
     errors: dict[str, str | None] = {}
+    error_details: list[str] = []
     claimed_ids: set[str] = set()
     uncached_ids: set[str] = set()
-    prior_items: dict[str, tuple[EnrichmentItem, ...]] = {}
     warning_by_id: dict[str, set[str]] = {sentence.sentence_id: set() for sentence in pending}
     next_batch = 0
+    completed_batches = 0
     stop_code: str | None = None
+
+    def _emit_live(state: Literal["queued", "in_progress"]) -> None:
+        if progress_callback is None:
+            return
+        succeeded = sum(1 for item in outcomes.values() if item.result.state == "success" and item.error_code is None)
+        succeeded += sum(
+            1 for sid, res in results_by_id.items() if res.state == "success" and errors.get(sid) is None
+        )
+        partial = sum(1 for res in results_by_id.values() if res.state == "partial")
+        cancelled_n = sum(1 for code in errors.values() if code == "cancelled")
+        failed_n = sum(1 for code in errors.values() if code not in (None, "cancelled"))
+        completed_n = succeeded + partial + failed_n + cancelled_n
+        pending_n = max(0, len(inputs) - completed_n)
+        codes = tuple(sorted({c for c in errors.values() if c}))
+        progress_callback(
+            EnrichmentProgress(
+                state=state,
+                total_sentences=len(inputs),
+                completed_sentences=completed_n,
+                succeeded_sentences=succeeded,
+                partial_sentences=partial,
+                failed_sentences=failed_n,
+                cancelled_sentences=cancelled_n,
+                pending_sentences=pending_n,
+                total_batches=len(batches),
+                completed_batches=completed_batches,
+                error_codes=codes,
+                error_detail=error_details[-1] if error_details else "",
+            )
+        )
+
+    if batches:
+        _emit_live("queued")
 
     def request(batch: tuple[SentenceInput, ...]):
         payload = {
@@ -257,16 +386,20 @@ def enrich_sentences(
                             continue
                         if hit is not None:
                             outcomes[sentence_id] = SentenceEnrichment(
-                                sentence_id, _cached_result(sentence, hit.items), "succeeded"
+                                sentence_id,
+                                _cached_result(sentence, hit.items, source_language=options.source_language),
+                                "succeeded",
                             )
                         else:
                             outcomes[sentence_id] = _failure(sentence, "in_progress", "sentence_in_progress")
                         continue
                     claimed_ids.add(sentence_id)
                     try:
-                        prior = cache.get_entry(keys[sentence_id], sentence_id)
-                        if prior is not None and prior.token_texts == _token_texts(sentence):
-                            prior_items[sentence_id] = _cached_result(sentence, prior.items).items
+                        cached_entry = cache.get_entry(keys[sentence_id], sentence_id)
+                        if cached_entry is not None and cached_entry.token_texts == _token_texts(sentence):
+                            prior_items[sentence_id] = _cached_result(
+                                sentence, cached_entry.items, source_language=options.source_language
+                            ).items
                     except EnrichmentCacheError:
                         warnings.add("cache_unavailable")
                     ready.append(sentence)
@@ -279,7 +412,9 @@ def enrich_sentences(
                 batch = active.pop(future)
                 try:
                     response = future.result()
-                    validated = validate_enrichment_response(response, batch, max_items=options.max_items)
+                    validated = validate_enrichment_response(
+                        response, batch, max_items=options.max_items, source_language=options.source_language
+                    )
                     validated = _restrict_categories(validated, options.categories)
                     results_by_id.update({item.sentence_id: item for item in validated.sentences})
                     for item in validated.sentences:
@@ -293,17 +428,28 @@ def enrich_sentences(
                         errors[sentence.sentence_id] = "cancelled"
                 except AIError as exc:
                     code = _ai_error_code(exc)
+                    detail = _redact_error_detail(str(exc), options.connection.credential)
+                    if detail and detail not in error_details:
+                        error_details.append(detail)
                     for sentence in batch:
                         errors[sentence.sentence_id] = code
                     if code == "connection_error":
                         stop_code = code
-                except ValueError:
+                except ValueError as exc:
                     stop_code = "connection_error"
+                    detail = _redact_error_detail(str(exc), options.connection.credential)
+                    if detail and detail not in error_details:
+                        error_details.append(detail)
                     for sentence in batch:
                         errors[sentence.sentence_id] = stop_code
-                except Exception:
+                except Exception as exc:
+                    detail = _redact_error_detail(str(exc) or type(exc).__name__, options.connection.credential)
+                    if detail and detail not in error_details:
+                        error_details.append(detail)
                     for sentence in batch:
                         errors[sentence.sentence_id] = "invalid_response"
+                completed_batches += 1
+                _emit_live("in_progress")
         if cancelled() and stop_code is None:
             stop_code = "cancelled"
 
@@ -387,7 +533,39 @@ def enrich_sentences(
             sentence_id, enriched_result, cache_state, tuple(sorted(warning_by_id[sentence_id])), error
         )
 
-    return EnrichmentRunResult(tuple(outcomes[s.sentence_id] for s in inputs), tuple(sorted(warnings)))
+    final_sentences = tuple(outcomes[s.sentence_id] for s in inputs)
+    final_state = _summarize_run_state(final_sentences, cancelled_requested=cancelled() or stop_code == "cancelled")
+    safe_error_detail = error_details[-1] if error_details else ""
+    if progress_callback is not None:
+        succeeded = sum(1 for item in final_sentences if item.result.state == "success" and item.error_code is None)
+        partial = sum(1 for item in final_sentences if item.cache_state == "partial" or item.result.state == "partial")
+        cancelled_n = sum(
+            1 for item in final_sentences if item.cache_state == "cancelled" or item.error_code == "cancelled"
+        )
+        failed_n = max(0, len(final_sentences) - succeeded - partial - cancelled_n)
+        codes = tuple(sorted({item.error_code for item in final_sentences if item.error_code}))
+        progress_callback(
+            EnrichmentProgress(
+                state=final_state,
+                total_sentences=len(final_sentences),
+                completed_sentences=len(final_sentences),
+                succeeded_sentences=succeeded,
+                partial_sentences=partial,
+                failed_sentences=failed_n,
+                cancelled_sentences=cancelled_n,
+                pending_sentences=partial + failed_n + cancelled_n,
+                total_batches=len(batches),
+                completed_batches=completed_batches,
+                error_codes=codes,
+                error_detail=safe_error_detail,
+            )
+        )
+    return EnrichmentRunResult(
+        final_sentences,
+        tuple(sorted(warnings)),
+        state=final_state,
+        error_detail=safe_error_detail,
+    )
 
 
 def _batches(sentences: Sequence[SentenceInput], batch_size: int) -> list[tuple[SentenceInput, ...]]:
@@ -488,7 +666,12 @@ def _item_id(item: EnrichmentItem) -> str:
     )
 
 
-def _cached_result(sentence: SentenceInput, payloads: Mapping[str, object]) -> SentenceResult:
+def _cached_result(
+    sentence: SentenceInput,
+    payloads: Mapping[str, object],
+    *,
+    source_language: str | None = None,
+) -> SentenceResult:
     # Cache values originate from the validator; revalidation binds them to current exact source tokens.
     raw_items = []
     for payload in payloads.values():
@@ -505,7 +688,9 @@ def _cached_result(sentence: SentenceInput, payloads: Mapping[str, object]) -> S
                 }
             )
     validated = validate_enrichment_response(
-        {"sentences": [{"sentence_id": sentence.sentence_id, "items": raw_items}]}, [sentence]
+        {"sentences": [{"sentence_id": sentence.sentence_id, "items": raw_items}]},
+        [sentence],
+        source_language=source_language,
     ).sentences[0]
     return validated
 

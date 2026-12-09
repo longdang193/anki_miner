@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
 from anki_miner.languages.registry import get_profile
@@ -22,7 +22,13 @@ from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seco
 from anki_miner.services.enrichment.cache import EnrichmentCache, EnrichmentCacheError
 from anki_miner.services.enrichment.candidates import learning_candidates
 from anki_miner.services.enrichment.schemas import make_sentence, tokenize_whitespace
-from anki_miner.services.enrichment.service import EnrichmentRunOptions, enrich_sentences
+from anki_miner.services.enrichment.service import (
+    EnrichmentProgress,
+    EnrichmentRunOptions,
+    SentenceEnrichment,
+    _summarize_run_state,
+    enrich_sentences,
+)
 from anki_miner.services.word_filter import CUE_JOINER, merge_cue_window
 
 if TYPE_CHECKING:
@@ -33,6 +39,12 @@ SubtitleEntry = tuple[float, float, str]
 SourceSubtitleEntry = tuple[float, float, str, str]
 _CueCharRange = tuple[int, int, int]  # (cue_index, char_start, char_end_exclusive)
 _CueEvidenceSpan = tuple[int, int, int]  # (cue_index, cue_char_start, cue_char_end_inclusive)
+_UNRESTRICTED_CEFR_TARGET = "any level"
+
+
+def _resolve_target_cefr(configured_target: str | None) -> str:
+    """Map an empty configured CEFR selection to an explicit unrestricted target."""
+    return (configured_target or "").strip() or _UNRESTRICTED_CEFR_TARGET
 
 
 @dataclass
@@ -40,6 +52,10 @@ class EpisodeEnrichment:
     candidates: list[LearningCandidate] = field(default_factory=list)
     warning_codes: list[str] = field(default_factory=list)
     sentence_counts: dict[str, int] = field(default_factory=dict)
+    sentences: tuple[SentenceEnrichment, ...] = ()
+    state: Literal["queued", "in_progress", "completed", "partial", "failed", "cancelled"] = "completed"
+    error_detail: str = ""
+    run_id: str = ""
 
 
 def _sentence_rules(source_language: str):
@@ -223,14 +239,19 @@ def enrich_subtitle_entries(
     cancelled: Callable[[], bool] = lambda: False,
     credential_backend: OSKeyringCredentialBackend | None = None,
     merge_cues: bool = True,
+    progress_callback: Callable[[EnrichmentProgress], None] | None = None,
+    prior_sentences: Sequence[SentenceEnrichment] | None = None,
+    run_id: str | None = None,
 ) -> EpisodeEnrichment:
     """Enrich cleaned subtitle cues while preserving source identity and timing."""
-    result = EpisodeEnrichment()
+    active_run_id = run_id or str(uuid.uuid4())
+    result = EpisodeEnrichment(run_id=active_run_id)
     provider_name = config.ai_provider
     model = config.ai_batch_model or config.ai_default_model or config.ai_provider_models.get(provider_name, "")
     base_url = config.ai_provider_base_urls.get(provider_name, "").strip()
     if not model or not base_url:
         result.warning_codes.append("ai_not_configured")
+        result.state = "failed"
         return result
     try:
         provider = Provider(provider_name)
@@ -238,6 +259,7 @@ def enrich_subtitle_entries(
         api_key = backend.get_api_key(provider_name) or ""
         if not api_key and (provider is not Provider.CUSTOM or not _is_local_gateway(base_url)):
             result.warning_codes.append("ai_credential_unavailable")
+            result.state = "failed"
             return result
         units = _build_dialogue_units(
             entries,
@@ -272,7 +294,7 @@ def enrich_subtitle_entries(
         options = EnrichmentRunOptions(
             connection=ConnectionData(provider, base_url, model, api_key),
             source_language=source_language,
-            target_cefr=config.ai_target_cefr or "B2-C1",
+            target_cefr=_resolve_target_cefr(config.ai_target_cefr),
             explanation_language=config.ai_explanation_language or "en",
             categories=tuple(config.ai_categories),
             max_items=config.ai_max_items_per_sentence,
@@ -281,9 +303,23 @@ def enrich_subtitle_entries(
             timeout_seconds=config.ai_timeout_seconds,
             max_retries=config.ai_max_retries,
             cache_enabled=config.ai_cache_enabled,
-            run_id=str(uuid.uuid4()),
+            run_id=active_run_id,
         )
-        run = enrich_sentences(sentences, options, cache, cancelled=cancelled)
+        run_kwargs: dict[str, Any] = {"cancelled": cancelled}
+        if progress_callback is not None:
+            run_kwargs["progress_callback"] = progress_callback
+        if prior_sentences:
+            run_kwargs["prior_results"] = {item.sentence_id: item for item in prior_sentences}
+        run = enrich_sentences(sentences, options, cache, **run_kwargs)
+        result.sentences = tuple(run.sentences)
+        run_state = getattr(run, "state", None)
+        if run_state is None:
+            run_state = _summarize_run_state(
+                result.sentences,
+                cancelled_requested=cancelled(),
+            )
+        result.state = run_state
+        result.error_detail = getattr(run, "error_detail", "")
         additions = learning_candidates(
             sentences,
             [item.result for item in run.sentences],
@@ -389,6 +425,7 @@ def enrich_subtitle_entries(
         # Exception messages may contain request details; only retain a safe code.
         logger.warning("AI sentence enrichment failed: error_type=%s", type(exc).__name__)
         result.warning_codes.append("ai_enrichment_failed")
+        result.state = "failed"
     result.warning_codes = sorted(set(result.warning_codes))
     return result
 

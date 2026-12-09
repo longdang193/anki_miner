@@ -19,10 +19,11 @@ import logging
 import threading
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
+from pathlib import Path
 from time import monotonic, time
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from PyQt6.QtCore import QCoreApplication, pyqtSignal
 from PyQt6.QtGui import QDragMoveEvent
@@ -41,6 +42,7 @@ from PyQt6.QtWidgets import (
 from anki_miner.exceptions import AnkiMinerException
 from anki_miner.gui.constants import SUBTITLE_OFFSET_MAX, SUBTITLE_OFFSET_MIN
 from anki_miner.gui.controllers.run_receipt import RunReceiptAccumulator
+from anki_miner.gui.controllers.task_registry import TaskOutcome, TaskSpec
 from anki_miner.gui.presenters import GUIProgressCallback
 from anki_miner.gui.resources.styles import SPACING
 from anki_miner.gui.utils import result_copy
@@ -56,32 +58,78 @@ from anki_miner.gui.widgets.base import (
     install_workflow_shell,
     make_label_fit_text,
 )
+from anki_miner.gui.widgets.dialogs.post_curation_handoff_dialog import PostCurationHandoffDialog
 from anki_miner.gui.widgets.dialogs.word_curation_dialog import CurationMediaContext, WordCurationDialog
 from anki_miner.gui.widgets.inline_receipt import InlineReceipt
+from anki_miner.gui.widgets.log_widget import redact_activity_error
 from anki_miner.gui.workers._queue_progress import QueueMiningProgressAdapter
 from anki_miner.gui.workers.expression_audio_prefetch import (
     ExpressionAudioProbeChannel,
     run_expression_audio_prefetch,
 )
 from anki_miner.languages.registry import audio_title_language, config_language, get_profile
-from anki_miner.models.curation import CurationDecisions
+from anki_miner.models.curation import (
+    CurationDecisions,
+    PostCurationHandoffContext,
+    PostCurationHandoffDecision,
+)
 from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.processing import NOT_MINED_FAILURES
+from anki_miner.services.enrichment.pipeline import EpisodeEnrichment, enrich_subtitle_entries
+from anki_miner.services.enrichment.service import EnrichmentProgress, SentenceEnrichment
 from anki_miner.services.subtitle_parser import SubtitleParserService
 from anki_miner.utils.i18n import tr_format
 from anki_miner.utils.logging_ext import log_summary
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from PyQt6.QtCore import QThread
 
     from anki_miner.config import AnkiMinerConfig
-    from anki_miner.gui.controllers.task_registry import TaskRegistry
+    from anki_miner.gui.controllers.task_registry import TaskHandle, TaskRegistry
     from anki_miner.gui.workers.base_worker import SingleCallWorker
-    from anki_miner.models import TokenizedWord
+    from anki_miner.models import ProcessingResult, TokenizedWord
     from anki_miner.models.processing import NotMinedReport, WhitelistCoverage
     from anki_miner.orchestration.episode_processor import EpisodeProcessor
+
+
+@dataclass
+class RetainedAIEnrichmentRun:
+    """Resumable AI sentence enrichment state retained for Activity/Console resume."""
+
+    config: AnkiMinerConfig
+    subtitle_file: Path
+    video_file: Path | None
+    episode_name: str
+    source_label: str
+    subtitle_offset: float | None
+    dialogue_entries: list[Any]
+    secondary_entries: Sequence[tuple[float, float, str]] | None
+    translation_offset: float
+    native_words: list[Any]
+    handoff_decision: PostCurationHandoffDecision
+    audio_track_override: int | None
+    sentences: tuple[SentenceEnrichment, ...]
+    candidates: list[LearningCandidate]
+    run_id: str
+    state: str
+    error_detail: str = ""
+    warning_codes: tuple[str, ...] = ()
+
+    @property
+    def total_sentences(self) -> int:
+        return len(self.sentences)
+
+    @property
+    def succeeded_sentences(self) -> int:
+        return sum(1 for item in self.sentences if item.result.state == "success" and item.error_code is None)
+
+    @property
+    def pending_or_retryable_sentences(self) -> int:
+        return max(0, self.total_sentences - self.succeeded_sentences)
+
+    @property
+    def is_resumable(self) -> bool:
+        return self.pending_or_retryable_sentences > 0 and self.state in {"partial", "failed", "cancelled"}
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +185,10 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
     # Worker→GUI curation bridge (shared by SingleEpisodeTab, BatchProcessingTab,
     # and YouTubeTab).
     _curation_requested = pyqtSignal(list)
+    _handoff_requested = pyqtSignal(object)
+    _ai_started_signal = pyqtSignal(object, str)
+    _ai_progress_signal = pyqtSignal(object)
+    _ai_finished_signal = pyqtSignal(object)
 
     # Inline run options edited on this screen (the curation checkbox).
     # Connected once, by discovery, in compose_main_window -- never per tab.
@@ -170,6 +222,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
     def bind_task_registry(self, registry: TaskRegistry) -> None:
         """Bind both global task views and this screen's elapsed display."""
         super().bind_task_registry(registry)
+        if self.TASK_ID:
+            registry.cancel_requested.connect(self._on_ai_task_cancel_requested)
+        self._bind_ai_console_signals()
         progress = getattr(self, "progress_widget", None)
         if progress is None:
             progress = getattr(self, "overall_progress_widget", None)
@@ -222,10 +277,11 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         ``(index - 1) / total`` is the only whole-run ratio the pipeline can
         prove. Work inside the stage moves the status line, never the bar —
         blending a guessed within-stage fraction into it is what made the bar
-        race and then sit.
+        race and then sit. Un-numbered post-curation operations (``index <= 0``
+        or ``total <= 0``) leave the bar alone without inventing percentages.
         """
         widget = self.progress_widget  # type: ignore[attr-defined]
-        if total > 0:
+        if index > 0 and total > 0:
             widget.set_percent(int((index - 1) / total * 100))
         self._stage_line.on_stage(index, total, name)
         self._publish_task_stage(index, total, name)
@@ -236,11 +292,17 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         Each pipeline stage opens its own ``on_start``, so touching the bar here
         would reset it several times per run.
         """
+        self._progress_stage_total = total if total > 0 else None
         self._stage_line.on_start(total, description)
+        if getattr(self, "TASK_ID", "") == "single_episode":
+            self._publish_task_count(0, self._progress_stage_total, description)
 
     def _on_progress_update(self, current: int, item_description: str) -> None:
         """Default update slot: report the true count inside the current stage."""
         self._stage_line.on_progress(current, item_description)
+        if getattr(self, "TASK_ID", "") == "single_episode":
+            total = getattr(self, "_progress_stage_total", None)
+            self._publish_task_count(current, total, item_description)
 
     def _on_progress_complete(self) -> None:
         """Default complete slot: silent.
@@ -1072,6 +1134,553 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         self._curation_offered = 0
         self._curation_requested.connect(self._on_curation_requested)
 
+        self._handoff_event = threading.Event()
+        self._handoff_result: PostCurationHandoffDecision | None = None
+        self._active_handoff_dialog: PostCurationHandoffDialog | None = None
+        self._handoff_dialog_seq = 0
+        self._handoff_pending_dialog = 0
+        self._handoff_requested.connect(self._on_handoff_requested)
+
+        self._ai_task_handle: TaskHandle | None = None
+        self._ai_cancel_requested = False
+        self._retained_ai_run: RetainedAIEnrichmentRun | None = None
+        self._ai_resume_worker: SingleCallWorker | None = None
+        self._ai_resume_dialog: WordCurationDialog | None = None
+        self._ai_console_wired = False
+        self._ai_started_signal.connect(self._gui_on_ai_started)
+        self._ai_progress_signal.connect(self._gui_on_ai_progress)
+        self._ai_finished_signal.connect(self._gui_on_ai_finished)
+        self._bind_ai_console_signals()
+
+    @property
+    def post_curation_handoff_callback(
+        self,
+    ) -> Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None] | None:
+        """Handoff bridge invoked after native curation confirmation when initialized."""
+        return self._handoff_bridge if hasattr(self, "_handoff_event") else None
+
+    def _bind_ai_console_signals(self) -> None:
+        if getattr(self, "_ai_console_wired", False):
+            return
+        log_widget = getattr(self, "log_widget", None)
+        if log_widget is None:
+            return
+        resume_sig = getattr(log_widget, "ai_resume_requested", None)
+        cancel_sig = getattr(log_widget, "ai_cancel_requested", None)
+        if resume_sig is not None:
+            resume_sig.connect(self._on_resume_ai_clicked)
+        if cancel_sig is not None:
+            cancel_sig.connect(self._on_cancel_ai_clicked)
+        self._ai_console_wired = True
+
+    def retained_ai_run_for_subtitle(self, subtitle_file: Path) -> RetainedAIEnrichmentRun | None:
+        """Return retained resumable AI state if it matches *subtitle_file*."""
+        retained = getattr(self, "_retained_ai_run", None)
+        if not isinstance(retained, RetainedAIEnrichmentRun) or not retained.is_resumable:
+            return None
+        try:
+            if retained.subtitle_file.resolve() == subtitle_file.resolve():
+                return retained
+        except OSError:
+            if retained.subtitle_file == subtitle_file:
+                return retained
+        return None
+
+    def _handoff_bridge(self, context: PostCurationHandoffContext) -> PostCurationHandoffDecision | None:
+        """Called ON THE WORKER THREAD: block until the user completes the post-curation handoff."""
+        self._handoff_event.clear()
+        self._handoff_result = None
+        if self._curation_gate_poisoned or self._curation_cancelled:
+            return None
+        self._handoff_requested.emit(context)
+        self._handoff_event.wait()
+        return self._handoff_result
+
+    def _on_handoff_requested(self, context: PostCurationHandoffContext) -> None:
+        if self._curation_cancelled or self._curation_gate_poisoned:
+            self._handoff_result = None
+            self._handoff_event.set()
+            return
+        self._bind_ai_console_signals()
+        retained = self.retained_ai_run_for_subtitle(context.subtitle_file)
+        retained_summary = ""
+        if retained is not None:
+            retained_summary = tr_format(
+                QCoreApplication.translate(
+                    "MiningTabBase", "Retained: %1/%2 succeeded (%3 pending/retryable)"
+                ),
+                retained.succeeded_sentences,
+                retained.total_sentences,
+                retained.pending_or_retryable_sentences,
+            )
+        dialog: PostCurationHandoffDialog | None = None
+        try:
+            dialog = PostCurationHandoffDialog(
+                context,
+                self.config,
+                self,
+                retained_ai_summary=retained_summary,
+            )
+            self._handoff_dialog_seq += 1
+            presentation = self._handoff_dialog_seq
+            self._handoff_pending_dialog = presentation
+            self._active_handoff_dialog = dialog
+            dialog.finished.connect(partial(self._resolve_handoff, dialog, presentation))
+            dialog.destroyed.connect(partial(self._on_handoff_dialog_destroyed, presentation))
+            dialog.show()
+            dialog.raise_()
+            dialog.activateWindow()
+            choosing_stage = QCoreApplication.translate("MiningTabBase", "Choosing output options")
+            if hasattr(self, "progress_widget"):
+                self._stage_line.on_stage(0, 0, choosing_stage)
+            handle = self._task_handle
+            if handle is not None:
+                handle.set_awaiting_user(True)
+                handle.stage(index=0, total=0, name=choosing_stage)
+        except Exception:  # noqa: BLE001 - ensure worker gate never deadlocks on UI build failure
+            self._handoff_pending_dialog = 0
+            self._active_handoff_dialog = None
+            self._handoff_result = None
+            self._handoff_event.set()
+            if dialog is not None:
+                with contextlib.suppress(RuntimeError):
+                    dialog.deleteLater()
+            raise
+
+    def _resolve_handoff(
+        self,
+        dialog: PostCurationHandoffDialog | None,
+        presentation: int,
+        code: int,
+    ) -> None:
+        if presentation != self._handoff_pending_dialog:
+            return
+        self._handoff_pending_dialog = 0
+        self._active_handoff_dialog = None
+        decision: PostCurationHandoffDecision | None = None
+        if dialog is not None and code == QDialog.DialogCode.Accepted:
+            decision = dialog.decision()
+        handle = self._task_handle
+        if handle is not None:
+            handle.set_awaiting_user(False)
+        if decision is None:
+            self._cancel_requested = True
+            worker = getattr(self, "worker_thread", None)
+            if worker is not None:
+                with contextlib.suppress(RuntimeError):
+                    worker.cancel()
+        else:
+            next_stage = (
+                QCoreApplication.translate("MiningTabBase", "Running AI sentence enrichment")
+                if decision.run_ai_enrichment
+                else QCoreApplication.translate("MiningTabBase", "Preparing export")
+                if decision.output_mode == "export_only"
+                else QCoreApplication.translate("MiningTabBase", "Preparing Anki cards")
+            )
+            if hasattr(self, "progress_widget"):
+                self._stage_line.on_stage(0, 0, next_stage)
+            if handle is not None:
+                handle.stage(index=0, total=0, name=next_stage)
+        self._handoff_result = decision
+        self._handoff_event.set()
+        if dialog is not None:
+            with contextlib.suppress(RuntimeError):
+                dialog.deleteLater()
+
+    def _on_handoff_dialog_destroyed(self, presentation: int, _obj: object = None) -> None:
+        self._resolve_handoff(None, presentation, QDialog.DialogCode.Rejected)
+
+    # ------------------------------------------------------------------
+    # Distinguishable AI Activity/Console task & resume
+    # ------------------------------------------------------------------
+
+    def is_ai_enrichment_cancelled(self) -> bool:
+        return bool(getattr(self, "_ai_cancel_requested", False))
+
+    def on_ai_enrichment_started(self, subtitle_file: Path, episode_name: str) -> None:
+        """Called on worker thread when AI enrichment starts."""
+        self._ai_cancel_requested = False
+        self._ai_started_signal.emit(subtitle_file, episode_name)
+
+    def on_ai_enrichment_progress(self, progress: EnrichmentProgress) -> None:
+        """Called on worker thread as AI sentence batches make progress."""
+        self._ai_progress_signal.emit(progress)
+
+    def on_ai_enrichment_finished(self, **payload: object) -> None:
+        """Called on worker thread when AI enrichment concludes."""
+        self._ai_finished_signal.emit(payload)
+
+    def _ai_task_id(self) -> str:
+        return f"{self.TASK_ID}.ai" if self.TASK_ID else "run.ai"
+
+    def _on_ai_task_cancel_requested(self, task_id: str) -> None:
+        if task_id != self._ai_task_id() or self._ai_task_handle is None:
+            return
+        self._on_cancel_ai_clicked()
+
+    def _on_cancel_ai_clicked(self) -> None:
+        self._ai_cancel_requested = True
+        handle = self._ai_task_handle
+        if handle is not None:
+            handle.cancelling()
+        worker = getattr(self, "_ai_resume_worker", None)
+        if worker is not None and still_running(worker):
+            worker.cancel()
+        log_widget = getattr(self, "log_widget", None)
+        if log_widget is not None:
+            log_widget.append_warning(QCoreApplication.translate("MiningTabBase", "[AI] Cancelling AI enrichment…"))
+
+    def _gui_on_ai_started(self, _subtitle_file: object, episode_name: str) -> None:
+        self._bind_ai_console_signals()
+        registry = self._task_registry
+        if registry is not None and self.TASK_OWNER is not None:
+            title = QCoreApplication.translate("MiningTabBase", "AI Enrichment")
+            if episode_name:
+                title = f"{title} — {episode_name}"
+            self._ai_task_handle = registry.start(
+                TaskSpec(task_id=self._ai_task_id(), title=title, owner=self.TASK_OWNER)
+            )
+        log_widget = getattr(self, "log_widget", None)
+        if log_widget is not None:
+            log_widget.update_ai_activity("queued", detail=episode_name)
+            log_widget.append_info(
+                tr_format(QCoreApplication.translate("MiningTabBase", "[AI] Queued enrichment for %1."), episode_name)
+            )
+
+    def _gui_on_ai_progress(self, progress: object) -> None:
+        if not isinstance(progress, EnrichmentProgress):
+            return
+        handle = self._ai_task_handle
+        if handle is not None and progress.state in ("queued", "in_progress"):
+            detail = (
+                tr_format(
+                    QCoreApplication.translate("MiningTabBase", "Batch %1/%2"),
+                    progress.completed_batches,
+                    progress.total_batches,
+                )
+                if progress.total_batches > 0
+                else ""
+            )
+            handle.count(
+                current=progress.completed_sentences,
+                total=progress.total_sentences or None,
+                detail=detail,
+            )
+        log_widget = getattr(self, "log_widget", None)
+        if log_widget is not None:
+            log_widget.update_ai_activity(
+                progress.state,
+                completed=progress.completed_sentences,
+                total=progress.total_sentences,
+                succeeded=progress.succeeded_sentences,
+                pending_or_retryable=progress.pending_sentences,
+                batches_done=progress.completed_batches,
+                batches_total=progress.total_batches,
+                error=progress.error_detail,
+                can_resume=progress.state in {"partial", "failed", "cancelled"} and progress.pending_sentences > 0,
+            )
+
+    def _gui_on_ai_finished(self, payload: object) -> None:
+        if not isinstance(payload, dict):
+            return
+        enrichment = payload.get("enrichment")
+        if not isinstance(enrichment, EpisodeEnrichment):
+            return
+        sentences = enrichment.sentences
+        total = len(sentences)
+        succeeded = sum(1 for item in sentences if item.result.state == "success" and item.error_code is None)
+        pending_or_retryable = max(0, total - succeeded)
+        state = enrichment.state
+        if state == "completed" and pending_or_retryable > 0:
+            state = "partial"
+        if "ai_enrichment_failed" in enrichment.warning_codes or "ai_not_configured" in enrichment.warning_codes or "ai_credential_unavailable" in enrichment.warning_codes:
+            if succeeded == 0:
+                state = "failed"
+            elif pending_or_retryable > 0:
+                state = "partial"
+        if self._ai_cancel_requested and state not in ("completed",):
+            state = "cancelled"
+
+        can_resume = pending_or_retryable > 0 and state in {"partial", "failed", "cancelled"}
+        subtitle_file = payload.get("subtitle_file")
+        handoff_decision = payload.get("handoff_decision")
+        if can_resume and isinstance(subtitle_file, Path) and isinstance(handoff_decision, PostCurationHandoffDecision):
+            raw_sub_offset = payload.get("subtitle_offset")
+            sub_offset = float(raw_sub_offset) if isinstance(raw_sub_offset, int | float) else None
+            raw_secondary = payload.get("secondary_entries")
+            secondary = raw_secondary if isinstance(raw_secondary, Sequence) else None
+            raw_trans_offset = payload.get("translation_offset")
+            trans_offset = float(raw_trans_offset) if isinstance(raw_trans_offset, int | float) else 0.0
+            raw_track = payload.get("audio_track_override")
+            track = int(raw_track) if isinstance(raw_track, int) and not isinstance(raw_track, bool) else None
+            self._retained_ai_run = RetainedAIEnrichmentRun(
+                config=self.config,
+                subtitle_file=subtitle_file,
+                video_file=payload.get("video_file") if isinstance(payload.get("video_file"), Path) else None,
+                episode_name=str(payload.get("episode_name") or ""),
+                source_label=str(payload.get("source_label") or ""),
+                subtitle_offset=sub_offset,
+                dialogue_entries=list(cast("Sequence[Any]", payload.get("dialogue_entries") or ())),
+                secondary_entries=secondary,
+                translation_offset=trans_offset,
+                native_words=list(cast("Sequence[Any]", payload.get("native_words") or ())),
+                handoff_decision=handoff_decision,
+                audio_track_override=track,
+                sentences=sentences,
+                candidates=list(enrichment.candidates),
+                run_id=enrichment.run_id,
+                state=state,
+                error_detail=enrichment.error_detail,
+                warning_codes=tuple(enrichment.warning_codes),
+            )
+        elif not can_resume:
+            self._retained_ai_run = None
+
+        error_text = redact_activity_error(enrichment.error_detail or "")
+        if not error_text and enrichment.warning_codes:
+            error_text = ", ".join(enrichment.warning_codes)
+
+        log_widget = getattr(self, "log_widget", None)
+        if log_widget is not None:
+            detail = tr_format(QCoreApplication.translate("MiningTabBase", "%1 candidate(s)"), len(enrichment.candidates))
+            log_widget.update_ai_activity(
+                state,
+                completed=succeeded,
+                total=total,
+                succeeded=succeeded,
+                pending_or_retryable=pending_or_retryable,
+                detail=detail,
+                error=error_text if state in {"partial", "failed"} else "",
+                can_resume=can_resume,
+            )
+            if state == "completed":
+                log_widget.append_success(
+                    tr_format(
+                        QCoreApplication.translate("MiningTabBase", "[AI] Completed: %1 candidate(s) from %2/%3 sentences."),
+                        len(enrichment.candidates),
+                        succeeded,
+                        total,
+                    )
+                )
+            elif state == "cancelled":
+                log_widget.append_warning(
+                    tr_format(
+                        QCoreApplication.translate(
+                            "MiningTabBase", "[AI] Cancelled — retained %1/%2 sentence(s); %3 pending/retryable."
+                        ),
+                        succeeded,
+                        total,
+                        pending_or_retryable,
+                    )
+                )
+            else:
+                log_widget.append_error(
+                    tr_format(
+                        QCoreApplication.translate(
+                            "MiningTabBase", "[AI] %1 — retained %2/%3 sentence(s); %4 pending/retryable. %5"
+                        ),
+                        state.capitalize(),
+                        succeeded,
+                        total,
+                        pending_or_retryable,
+                        error_text,
+                    )
+                )
+
+        handle = self._ai_task_handle
+        if handle is not None:
+            self._ai_task_handle = None
+            outcome = (
+                TaskOutcome.CANCELLED
+                if state == "cancelled"
+                else TaskOutcome.FAILED
+                if state in {"failed", "partial"}
+                else TaskOutcome.SUCCEEDED
+            )
+            handle.finish(outcome)
+
+    def _on_resume_ai_clicked(self) -> None:
+        """Resume retained AI enrichment work without re-requesting succeeded sentences."""
+        retained = self._retained_ai_run
+        if retained is None or not retained.is_resumable:
+            return
+        if self._ai_resume_worker is not None and still_running(self._ai_resume_worker):
+            return
+
+        self._ai_cancel_requested = False
+        self.on_ai_enrichment_started(retained.subtitle_file, retained.episode_name)
+
+        def _work(cancel_check: Callable[[], bool]) -> object:
+            return enrich_subtitle_entries(
+                retained.config,
+                subtitle_file=retained.subtitle_file,
+                episode=retained.episode_name,
+                source_language=config_language(retained.config),
+                entries=retained.dialogue_entries,
+                cancelled=lambda: cancel_check() or self.is_ai_enrichment_cancelled(),
+                merge_cues=not retained.config.merge_incomplete_cues,
+                progress_callback=self.on_ai_enrichment_progress,
+                prior_sentences=retained.sentences,
+                run_id=retained.run_id,
+            )
+
+        def _on_done(res: object) -> None:
+            self._ai_resume_worker = None
+            if not isinstance(res, EpisodeEnrichment):
+                return
+            self._gui_on_ai_finished(
+                {
+                    "enrichment": res,
+                    "subtitle_file": retained.subtitle_file,
+                    "video_file": retained.video_file,
+                    "episode_name": retained.episode_name,
+                    "source_label": retained.source_label,
+                    "subtitle_offset": retained.subtitle_offset,
+                    "dialogue_entries": retained.dialogue_entries,
+                    "secondary_entries": retained.secondary_entries,
+                    "translation_offset": retained.translation_offset,
+                    "native_words": retained.native_words,
+                    "handoff_decision": retained.handoff_decision,
+                    "audio_track_override": retained.audio_track_override,
+                }
+            )
+            if res.candidates:
+                self._present_resumed_ai_curation(res.candidates, retained)
+
+        def _on_error(msg: str) -> None:
+            self._ai_resume_worker = None
+            self._gui_on_ai_finished(
+                {
+                    "enrichment": EpisodeEnrichment(
+                        sentences=retained.sentences,
+                        candidates=retained.candidates,
+                        warning_codes=["ai_enrichment_failed"],
+                        state="failed",
+                        error_detail=msg,
+                        run_id=retained.run_id,
+                    ),
+                    "subtitle_file": retained.subtitle_file,
+                    "video_file": retained.video_file,
+                    "episode_name": retained.episode_name,
+                    "source_label": retained.source_label,
+                    "subtitle_offset": retained.subtitle_offset,
+                    "dialogue_entries": retained.dialogue_entries,
+                    "secondary_entries": retained.secondary_entries,
+                    "translation_offset": retained.translation_offset,
+                    "native_words": retained.native_words,
+                    "handoff_decision": retained.handoff_decision,
+                    "audio_track_override": retained.audio_track_override,
+                }
+            )
+
+        self._ai_resume_worker = run_off_thread(
+            self,
+            _work,
+            _on_done,
+            _on_error,
+            pass_cancel_check=True,
+        )
+
+    def _present_resumed_ai_curation(
+        self,
+        candidates: list[LearningCandidate],
+        retained: RetainedAIEnrichmentRun,
+    ) -> None:
+        """Open shared review for resumed AI candidates and deliver to the chosen output mode."""
+        media_context = self._make_curation_media_context(
+            retained.config,
+            retained.video_file,
+            retained.subtitle_file,
+            offset=retained.subtitle_offset or 0.0,
+            audio_track_override=retained.audio_track_override,
+        )
+        dialog = WordCurationDialog(
+            [],
+            self,
+            candidates=candidates,
+            media_context=media_context,
+            content_style=get_profile(config_language(retained.config)).content_style,
+            key_bindings=retained.config.key_bindings,
+        )
+        self._ai_resume_dialog = dialog
+
+        def _on_finished(code: int) -> None:
+            self._ai_resume_dialog = None
+            if code != QDialog.DialogCode.Accepted:
+                return
+            decisions = dialog.get_curation_decisions()
+            accepted = [c for c in decisions.candidates if c.curation_state != "rejected"]
+            if not accepted:
+                return
+            self._deliver_resumed_ai_candidates(accepted, decisions, retained)
+            with contextlib.suppress(RuntimeError):
+                dialog.deleteLater()
+
+        dialog.finished.connect(_on_finished)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def _deliver_resumed_ai_candidates(
+        self,
+        candidates: list[LearningCandidate],
+        decisions: CurationDecisions,
+        retained: RetainedAIEnrichmentRun,
+    ) -> None:
+        from anki_miner.gui.utils.service_factory import create_episode_processor
+        from anki_miner.presenters import NullPresenter
+
+        raw_presenter = getattr(self, "presenter", None) or getattr(self, "_presenter", None)
+        presenter = raw_presenter if raw_presenter is not None else NullPresenter()
+        stats_service = getattr(self, "stats_service", None) or getattr(self, "_stats_service", None)
+
+        def _deliver() -> ProcessingResult:
+            proc = create_episode_processor(retained.config, presenter, stats_service)
+            try:
+                return proc.deliver_candidates_for_handoff(
+                    candidates,
+                    retained.handoff_decision,
+                    subtitle_file=retained.subtitle_file,
+                    video_file=retained.video_file,
+                    episode_name=retained.episode_name,
+                    source_label=retained.source_label,
+                    decisions=decisions,
+                )
+            finally:
+                try:
+                    proc.close()
+                except Exception as exc:
+                    logger.debug("Ignoring close error after resumed AI delivery: %s", exc)
+
+        def _done(result: object) -> None:
+            log_widget = getattr(self, "log_widget", None)
+            if log_widget is not None and hasattr(result, "cards_created"):
+                res = cast("ProcessingResult", result)
+                if res.export_path:
+                    log_widget.append_success(
+                        tr_format(
+                            QCoreApplication.translate("MiningTabBase", "[AI] Exported %1 candidate(s) to %2."),
+                            res.exported_count,
+                            res.export_path,
+                        )
+                    )
+                if res.cards_created:
+                    log_widget.append_success(
+                        tr_format(
+                            QCoreApplication.translate("MiningTabBase", "[AI] Created %1 Anki card(s)."),
+                            res.cards_created,
+                        )
+                    )
+                for err in res.errors:
+                    log_widget.append_error(f"[AI] {err}")
+
+        def _err(message: str) -> None:
+            log_widget = getattr(self, "log_widget", None)
+            if log_widget is not None:
+                log_widget.append_error(f"[AI] {message}")
+
+        run_off_thread(self, _deliver, _done, _err)
+
     def last_curation_decisions(self) -> CurationDecisions | None:
         """Full accept/reject/edit decisions from the most recent resolved curation."""
         return getattr(self, "_last_curation_decisions", None)
@@ -1133,12 +1742,16 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         """
         self._curation_gate_poisoned = True
         self._curation_result = None
+        self._handoff_result = None
+        self._ai_cancel_requested = True
         # Invalidate the live run so any in-flight off-thread context build whose
         # callback fires after this teardown/shutdown is recognised as stale
         # (its token can no longer match) and dropped without touching the event.
         self._curation_live_token = 0
         self._cancel_curation_prefetch()
         self._curation_event.set()
+        if hasattr(self, "_handoff_event"):
+            self._handoff_event.set()
 
     def _reset_curation_gate(self) -> None:
         """Re-arm the curation gate after a previous run's worker was torn down.
@@ -1619,8 +2232,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         self._cancel_curation_prefetch()
         # A03: the run is no longer waiting on the user. The destroyed fallback
         # can land after this tab's widgets are gone (bucket C: cleanup).
+        accepted = dialog is not None and code == QDialog.DialogCode.Accepted
         with contextlib.suppress(RuntimeError):
-            self._end_review_wait()
+            self._end_review_wait(restore_stage=not accepted)
 
         selection: list | None = None
         decisions: CurationDecisions | None = None
@@ -1800,8 +2414,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             name=QCoreApplication.translate("MiningTabBase", "Waiting for your word review"),
         )
 
-    def _end_review_wait(self) -> None:
-        """Undo :meth:`_begin_review_wait`: the button goes, the stage comes back."""
+    def _end_review_wait(self, *, restore_stage: bool = True) -> None:
+        """Undo :meth:`_begin_review_wait`: hide the review button and clear wait state."""
         bar = self.action_bar
         button = self._show_review_button
         if bar is not None and button is not None:
@@ -1814,9 +2428,15 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         if handle is None:
             return
         handle.set_awaiting_user(False)
-        if previous is not None:
-            index, total, name = previous
-            handle.stage(index=index or 0, total=total or 0, name=name)
+        if restore_stage:
+            if previous is not None:
+                index, total, name = previous
+                handle.stage(index=index or 0, total=total or 0, name=name)
+        else:
+            confirmed_stage = QCoreApplication.translate("MiningTabBase", "Processing selection")
+            if hasattr(self, "progress_widget"):
+                self._stage_line.on_stage(0, 0, confirmed_stage)
+            handle.stage(index=0, total=0, name=confirmed_stage)
 
     def shutdown(self) -> None:
         """Cancel any open curation dialog and poison the gate (OVH-003).
@@ -1888,3 +2508,15 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             # bucket C: deleted-dialog rejection is a documented Qt teardown race.
             with contextlib.suppress(RuntimeError):
                 dialog.force_reject()
+        handoff_dialog = getattr(self, "_active_handoff_dialog", None)
+        if handoff_dialog is not None:
+            with contextlib.suppress(RuntimeError):
+                handoff_dialog.reject()
+        resume_dialog = getattr(self, "_ai_resume_dialog", None)
+        if resume_dialog is not None:
+            with contextlib.suppress(RuntimeError):
+                resume_dialog.force_reject()
+        resume_worker = getattr(self, "_ai_resume_worker", None)
+        if resume_worker is not None and still_running(resume_worker):
+            with contextlib.suppress(RuntimeError):
+                resume_worker.cancel()

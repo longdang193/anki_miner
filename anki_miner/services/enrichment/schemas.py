@@ -18,6 +18,7 @@ ALLOWED_CATEGORIES = (
     "sentence_structure",
     "modal_particle_usage",
 )
+_UNSPACED_LANGUAGES = frozenset({"ja", "zh", "yue", "th"})
 SentenceState = Literal["success", "partial", "missing"]
 
 
@@ -93,6 +94,7 @@ def validate_enrichment_response(
     sentences: Sequence[SentenceInput],
     *,
     max_items: int = 3,
+    source_language: str | None = None,
 ) -> EnrichmentResult:
     """Parse and validate model candidates, binding token ranges to supplied source text."""
     if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 0:
@@ -148,7 +150,7 @@ def validate_enrichment_response(
             item = _parse_item(raw_item, sentence, item_index)
             if isinstance(item, ValidationFlag):
                 flags.append(item)
-            else:
+            elif not _is_low_value_standalone_item(item, sentence, source_language=source_language):
                 valid.append(item)
         if len(valid) > max_items:
             flags.append(ValidationFlag("excess_items", f"Only the first {max_items} valid items are retained"))
@@ -216,3 +218,52 @@ def _parse_item(raw: object, sentence: SentenceInput, item_index: int) -> Enrich
         optional["learning_reason"],
         tuple(flags),
     )
+
+
+def _uses_unspaced_script(text: str) -> bool:
+    for ch in text:
+        code = ord(ch)
+        if (
+            0x3040 <= code <= 0x30FF
+            or 0x31F0 <= code <= 0x31FF
+            or 0x3400 <= code <= 0x4DBF
+            or 0x4E00 <= code <= 0x9FFF
+            or 0x0E00 <= code <= 0x0EFF
+            or 0x1000 <= code <= 0x109F
+            or 0x1780 <= code <= 0x17FF
+        ):
+            return True
+    return False
+
+
+def _expression_lexical_token_count(expression: str) -> int:
+    return sum(1 for part in expression.split() if any(ch.isalnum() for ch in part))
+
+
+def _evidence_lexical_token_count(item: EnrichmentItem, sentence: SentenceInput) -> int:
+    return sum(
+        1
+        for span in item.evidence
+        for idx in range(span.start, span.end + 1)
+        if any(ch.isalnum() for ch in sentence.tokens[idx].text)
+    )
+
+
+def _is_low_value_standalone_item(
+    item: EnrichmentItem,
+    sentence: SentenceInput,
+    *,
+    source_language: str | None = None,
+) -> bool:
+    """Suppress standalone single-word items and unsupported modal-particle entries."""
+    if item.category == "modal_particle_usage":
+        # A modal particle is only useful when the model explains both its meaning and pragmatic pattern.
+        return not (item.meaning and item.grammar_pattern)
+    is_unspaced = (
+        (source_language is not None and source_language.casefold() in _UNSPACED_LANGUAGES)
+        or _uses_unspaced_script(item.expression)
+        or _uses_unspaced_script(sentence.text)
+    )
+    if is_unspaced:
+        return False
+    return _expression_lexical_token_count(item.expression) < 2 or _evidence_lexical_token_count(item, sentence) < 2

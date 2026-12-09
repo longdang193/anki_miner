@@ -1,0 +1,614 @@
+"""Confirmed native-curation handoff dialog for output mode and optional AI pass."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PyQt6.QtCore import QEvent, QSize, Qt
+from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtWidgets import (
+    QButtonGroup,
+    QComboBox,
+    QFormLayout,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QRadioButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from anki_miner.config import AnkiMinerConfig
+from anki_miner.config.config import OUTPUT_MODES, RICH_EXPORT_FORMATS
+from anki_miner.gui.resources.styles import SPACING
+from anki_miner.gui.utils import file_dialogs
+from anki_miner.gui.utils.dialog_paths import resolve_start_dir
+from anki_miner.gui.widgets.base import EnhancedDialog, configure_expanding_container
+from anki_miner.gui.widgets.enhanced import ModernButton
+from anki_miner.models.curation import (
+    HANDOFF_AI_SENTENCE_SCOPES,
+    HandoffAISentenceScope,
+    PostCurationHandoffContext,
+    PostCurationHandoffDecision,
+)
+from anki_miner.utils.i18n import tr_format
+
+_FORMAT_EXTENSIONS: dict[str, str] = {
+    "markdown": ".md",
+    "csv": ".csv",
+    "json": ".json",
+}
+
+
+class _HandoffScrollContent(QWidget):
+    """Scroll body whose minimum height reflects its actual laid-out width."""
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        hint = super().minimumSizeHint()
+        if self.width() > hint.width() and (layout := self.layout()) is not None and layout.hasHeightForWidth():
+            height = layout.minimumHeightForWidth(self.width())
+            if height > 0:
+                return QSize(hint.width(), height)
+        return hint
+
+
+class _HandoffScrollArea(QScrollArea):
+    """Vertical scroller that preserves content width while allowing compact height."""
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        hint = super().minimumSizeHint()
+        content = self.widget()
+        if content is None:
+            return hint
+        bar = self.verticalScrollBar()
+        bar_width = bar.sizeHint().width() if bar is not None else 0
+        width = content.minimumSizeHint().width() + bar_width + 2 * self.frameWidth()
+        return QSize(max(hint.width(), width), hint.height())
+
+
+class PostCurationHandoffDialog(EnhancedDialog):
+    """Handoff shown after native word curation confirmation (or zero native words).
+
+    Lets the user select the destination mode (Anki-only default, export-only,
+    or Anki + Export with format and destination) and optionally start a
+    resumable AI sentence enrichment pass before final review and destination
+    side effects.
+    """
+
+    def __init__(
+        self,
+        context: PostCurationHandoffContext,
+        config: AnkiMinerConfig,
+        parent: QWidget | None = None,
+        *,
+        retained_ai_summary: str = "",
+    ) -> None:
+        super().__init__(parent, title=self.tr("Output & AI Enrichment"))
+        self._context = context
+        self._config = config
+        self._retained_ai_summary = retained_ai_summary
+        self._run_ai_enrichment = False
+        self._picker_open = False
+        self._decision: PostCurationHandoffDecision | None = None
+        self._build_ui()
+        self._seed_from_config()
+        self._sync_ui()
+        self._fit_dialog_to_content()
+
+    def _build_ui(self) -> None:
+        self._main_layout.addStrut(560)
+
+        if self._context.native_selected_count > 0:
+            subtitle = tr_format(
+                self.tr("%1 native word(s) confirmed from %2."),
+                self._context.native_selected_count,
+                self._context.episode_name or self._context.subtitle_file.name,
+            )
+            self.set_header("info", self.tr("Choose Output & Optional AI Pass"), subtitle)
+        else:
+            if self._context.native_total_count > 0:
+                subtitle = self.tr(
+                    "All native word candidates were excluded. You can still run AI enrichment "
+                    "on the subtitle dialogue or finish without creating cards."
+                )
+            else:
+                subtitle = self.tr(
+                    "No unknown native words were found. You can still run AI enrichment "
+                    "on the subtitle dialogue or finish without creating cards."
+                )
+            self.set_header("info", self.tr("No Native Words Selected"), subtitle)
+
+        self._scroll_content = _HandoffScrollContent()
+        self._scroll_content.setObjectName("handoff-scroll-content")
+        self._scroll_content_layout = QVBoxLayout(self._scroll_content)
+        self._scroll_content_layout.setContentsMargins(0, 0, 0, 0)
+        self._scroll_content_layout.setSpacing(SPACING.md)
+
+        # --- Output Destination card ---
+        output_card = QFrame()
+        output_card.setObjectName("card")
+        configure_expanding_container(output_card)
+        output_layout = QVBoxLayout(output_card)
+        output_layout.setContentsMargins(SPACING.md, SPACING.md, SPACING.md, SPACING.md)
+        output_layout.setSpacing(SPACING.sm)
+
+        output_title = QLabel(self.tr("Output Destination"))
+        output_title.setObjectName("heading3")
+        output_layout.addWidget(output_title)
+
+        radio_group_layout = QVBoxLayout()
+        radio_group_layout.setContentsMargins(0, 0, 0, 0)
+        radio_group_layout.setSpacing(SPACING.xs)
+
+        self.output_mode_group = QButtonGroup(self)
+        self.anki_only_radio = QRadioButton(self.tr("Anki only — create cards (default)"))
+        self.export_only_radio = QRadioButton(self.tr("Export only (Markdown / CSV / JSON — no Anki changes)"))
+        self.anki_and_export_radio = QRadioButton(self.tr("Anki + Export — create cards and export a file"))
+        for radio, mode in (
+            (self.anki_only_radio, "anki_only"),
+            (self.export_only_radio, "export_only"),
+            (self.anki_and_export_radio, "anki_and_export"),
+        ):
+            radio.setProperty("output_mode", mode)
+            self.output_mode_group.addButton(radio)
+            radio.toggled.connect(self._on_output_mode_changed)
+            radio_group_layout.addWidget(radio)
+        output_layout.addLayout(radio_group_layout)
+
+        if self._context.anki_available is False:
+            self.anki_status_note = QLabel(
+                self.tr("AnkiConnect is currently unreachable. Export-only works offline.")
+            )
+            self.anki_offline_note = self.anki_status_note
+            self.anki_status_note.setObjectName("helper-text")
+            self.anki_status_note.setWordWrap(True)
+            output_layout.addWidget(self.anki_status_note)
+        elif self._context.anki_available is None:
+            self.anki_status_note = QLabel(
+                self.tr(
+                    "Anki destination availability and note-type validation are checked only if you "
+                    "select an Anki output mode. Export-only works without Anki."
+                )
+            )
+            self.anki_status_note.setObjectName("helper-text")
+            self.anki_status_note.setWordWrap(True)
+            output_layout.addWidget(self.anki_status_note)
+
+        self.export_options_widget = QWidget()
+        configure_expanding_container(self.export_options_widget)
+        export_section_layout = QVBoxLayout(self.export_options_widget)
+        export_section_layout.setContentsMargins(0, SPACING.xxs, 0, 0)
+        export_section_layout.setSpacing(SPACING.sm)
+
+        export_divider = QFrame()
+        export_divider.setObjectName("divider")
+        export_divider.setFrameShape(QFrame.Shape.HLine)
+        export_section_layout.addWidget(export_divider)
+
+        export_form = QFormLayout()
+        export_form.setContentsMargins(0, 0, 0, 0)
+        export_form.setHorizontalSpacing(SPACING.sm)
+        export_form.setVerticalSpacing(SPACING.xs)
+        export_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        export_form.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        export_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+
+        self.rich_export_format_combo = QComboBox()
+        self.rich_export_format_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.rich_export_format_combo.addItem(self.tr("Markdown (.md)"), "markdown")
+        self.rich_export_format_combo.addItem(self.tr("CSV (.csv)"), "csv")
+        self.rich_export_format_combo.addItem(self.tr("JSON (.json)"), "json")
+        self.rich_export_format_combo.currentIndexChanged.connect(self._on_format_changed)
+        export_form.addRow(self.tr("Export Format:"), self.rich_export_format_combo)
+
+        dest_row_widget = QWidget()
+        configure_expanding_container(dest_row_widget)
+        dest_row = QHBoxLayout(dest_row_widget)
+        dest_row.setContentsMargins(0, 0, 0, 0)
+        dest_row.setSpacing(SPACING.xs)
+        self.rich_export_path_edit = QLineEdit()
+        self.rich_export_path_edit.setPlaceholderText(self.tr("Choose an export file path..."))
+        self.rich_export_path_edit.textChanged.connect(self._sync_ui)
+        self.rich_export_browse_button = ModernButton(self.tr("Browse..."), variant="secondary")
+        self.rich_export_browse_button.clicked.connect(self._on_browse_clicked)
+        dest_row.addWidget(self.rich_export_path_edit, 1)
+        dest_row.addWidget(self.rich_export_browse_button)
+        export_form.addRow(self.tr("Export Destination:"), dest_row_widget)
+
+        self.export_validation_label = QLabel("")
+        self.export_validation_label.setObjectName("validation-status")
+        self.export_validation_label.setProperty("status", "error")
+        self.export_validation_label.setWordWrap(True)
+        self.export_validation_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.export_validation_label.hide()
+        export_form.addRow("", self.export_validation_label)
+
+        export_section_layout.addLayout(export_form)
+        output_layout.addWidget(self.export_options_widget)
+        self._scroll_content_layout.addWidget(output_card)
+
+        # --- Optional AI Enrichment card ---
+        ai_card = QFrame()
+        ai_card.setObjectName("card")
+        configure_expanding_container(ai_card)
+        ai_layout = QVBoxLayout(ai_card)
+        ai_layout.setContentsMargins(SPACING.md, SPACING.md, SPACING.md, SPACING.md)
+        ai_layout.setSpacing(SPACING.xs)
+
+        ai_title = QLabel(self.tr("Optional AI Sentence Enrichment"))
+        ai_title.setObjectName("heading3")
+        ai_layout.addWidget(ai_title)
+
+        self.ai_description_label = QLabel("")
+        self.ai_description_label.setObjectName("helper-text")
+        self.ai_description_label.setWordWrap(True)
+        ai_layout.addWidget(self.ai_description_label)
+
+        ai_scope_layout = QVBoxLayout()
+        ai_scope_layout.setContentsMargins(0, SPACING.xxs, 0, SPACING.xxs)
+        ai_scope_layout.setSpacing(SPACING.xs)
+
+        self.ai_scope_group = QButtonGroup(self)
+        has_native_selected = self._context.native_selected_count > 0
+        self.selected_words_scope_radio = QRadioButton(
+            self.tr("Sentences with selected native words (default)")
+            if has_native_selected
+            else self.tr("Sentences with selected native words (none selected)")
+        )
+        self.all_sentences_scope_radio = QRadioButton(
+            self.tr("All eligible subtitle dialogue (broad pass)")
+            if has_native_selected
+            else self.tr("All eligible subtitle dialogue (broad AI-only pass)")
+        )
+        for radio, scope in (
+            (self.selected_words_scope_radio, "with_unknown"),
+            (self.all_sentences_scope_radio, "all"),
+        ):
+            radio.setProperty("ai_sentence_scope", scope)
+            self.ai_scope_group.addButton(radio)
+            radio.toggled.connect(self._on_ai_scope_changed)
+            ai_scope_layout.addWidget(radio)
+        ai_layout.addLayout(ai_scope_layout)
+
+        self.ai_status_label = QLabel("")
+        self.ai_status_label.setObjectName("validation-status")
+        self.ai_status_label.setProperty("status", "info")
+        self.ai_status_label.setWordWrap(True)
+        ai_layout.addWidget(self.ai_status_label)
+
+        self._scroll_content_layout.addWidget(ai_card)
+        self._scroll_content_layout.addStretch(1)
+
+        self._scroll_area = _HandoffScrollArea()
+        self._scroll_area.setObjectName("handoff-scroll")
+        self._scroll_area.setWidgetResizable(True)
+        self._scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll_area.setWidget(self._scroll_content)
+        if viewport := self._scroll_area.viewport():
+            viewport.setObjectName("handoff-scroll-viewport")
+        # Override common.qss's page-background scroll-area fill so the dialog's
+        # surface background shows behind the cards across all themes.
+        self._scroll_area.setStyleSheet(
+            "QScrollArea#handoff-scroll, QWidget#handoff-scroll-viewport, QWidget#handoff-scroll-content "
+            "{ background-color: transparent; }"
+        )
+        self.add_content(self._scroll_area, 1)
+
+        # --- Footer buttons ---
+        self.cancel_button = self.add_button(self.tr("Cancel"), "secondary", self.reject)
+        self.continue_without_ai_button = self.add_button(
+            self.tr("Continue without AI"),
+            "secondary",
+            self._on_continue_without_ai,
+        )
+        start_label = self.tr("Resume AI Enrichment") if self._retained_ai_summary else self.tr("Start AI Enrichment")
+        self.start_ai_button = self.add_button(start_label, "primary", self._on_start_ai)
+
+    def _seed_from_config(self) -> None:
+        mode = self._config.output_mode if self._config.output_mode in OUTPUT_MODES else "anki_only"
+        for radio in (self.anki_only_radio, self.export_only_radio, self.anki_and_export_radio):
+            if radio.property("output_mode") == mode:
+                radio.setChecked(True)
+                break
+        else:
+            self.anki_only_radio.setChecked(True)
+
+        fmt = self._config.rich_export_format if self._config.rich_export_format in RICH_EXPORT_FORMATS else "markdown"
+        idx = self.rich_export_format_combo.findData(fmt)
+        self.rich_export_format_combo.setCurrentIndex(idx if idx >= 0 else 0)
+
+        if self._config.rich_export_path is not None:
+            self.rich_export_path_edit.setText(str(self._config.rich_export_path))
+
+        if self._context.native_selected_count > 0:
+            self.selected_words_scope_radio.setChecked(True)
+        else:
+            self.all_sentences_scope_radio.setChecked(True)
+
+    def selected_output_mode(self) -> str:
+        for radio in (self.anki_only_radio, self.export_only_radio, self.anki_and_export_radio):
+            if radio.isChecked():
+                mode = radio.property("output_mode")
+                if mode in OUTPUT_MODES:
+                    return str(mode)
+        return "anki_only"
+
+    def set_output_mode(self, mode: str) -> None:
+        for radio in (self.anki_only_radio, self.export_only_radio, self.anki_and_export_radio):
+            if radio.property("output_mode") == mode:
+                radio.setChecked(True)
+                return
+
+    def selected_rich_export_format(self) -> str:
+        data = self.rich_export_format_combo.currentData()
+        return str(data) if data in RICH_EXPORT_FORMATS else "markdown"
+
+    def selected_rich_export_path(self) -> Path | None:
+        raw = self.rich_export_path_edit.text().strip()
+        return Path(raw) if raw else None
+
+    def selected_ai_sentence_scope(self) -> HandoffAISentenceScope:
+        for radio in (self.selected_words_scope_radio, self.all_sentences_scope_radio):
+            if radio.isChecked():
+                scope = radio.property("ai_sentence_scope")
+                if scope == "with_unknown":
+                    return "with_unknown"
+                if scope == "all":
+                    return "all"
+        return "with_unknown" if self._context.native_selected_count > 0 else "all"
+
+    def set_ai_sentence_scope(self, scope: str) -> None:
+        if scope not in HANDOFF_AI_SENTENCE_SCOPES:
+            raise ValueError(f"Unsupported handoff AI sentence scope: {scope}")
+        if scope == "with_unknown" and self._context.native_selected_count == 0:
+            return
+        for radio in (self.selected_words_scope_radio, self.all_sentences_scope_radio):
+            if radio.property("ai_sentence_scope") == scope:
+                radio.setChecked(True)
+                return
+
+    def _ai_description_text(self, scope: HandoffAISentenceScope) -> str:
+        if scope == "with_unknown":
+            return self.tr(
+                "Analyze full subtitle sentences overlapping your confirmed selected native word occurrences "
+                "to extract additional expressions and grammar. Unselected dialogue is skipped. "
+                "Results join shared review before output."
+            )
+        if self._context.native_selected_count > 0:
+            return self.tr(
+                "Broad pass: analyze all eligible subtitle dialogue—including sentences without selected "
+                "native words—to extract expressions and grammar. Results join shared review before output."
+            )
+        return self.tr(
+            "Broad AI-only pass: no native words are selected, so AI enrichment will analyze all eligible "
+            "subtitle dialogue as full sentences to extract expressions and grammar. "
+            "Results join shared review before output."
+        )
+
+    def _ai_ready_reason(self) -> tuple[bool, str]:
+        if not self._config.ai_enabled:
+            return False, self.tr("AI enrichment is disabled in Settings → AI.")
+        provider = self._config.ai_provider
+        model = (
+            self._config.ai_batch_model
+            or self._config.ai_default_model
+            or self._config.ai_provider_models.get(provider, "")
+        ).strip()
+        base_url = self._config.ai_provider_base_urls.get(provider, "").strip()
+        if not model or not base_url:
+            return False, self.tr("Configure an AI model and base URL in Settings → AI to run enrichment.")
+        parts = [tr_format(self.tr("Provider: %1 · Model: %2"), provider, model)]
+        scope = self.selected_ai_sentence_scope()
+        if scope == "with_unknown":
+            selected_count = self._context.ai_selected_word_sentences
+            if selected_count is not None and (selected_count > 0 or self._context.ai_eligible_sentences > 0):
+                if self._context.ai_eligible_sentences > 0:
+                    parts.append(
+                        tr_format(
+                            self.tr("%1 of %2 eligible unit(s) (selected native words)"),
+                            selected_count,
+                            self._context.ai_eligible_sentences,
+                        )
+                    )
+                else:
+                    parts.append(
+                        tr_format(self.tr("%1 eligible unit(s) (selected native words)"), selected_count)
+                    )
+        elif self._context.ai_eligible_sentences > 0:
+            parts.append(
+                tr_format(self.tr("%1 eligible unit(s) (all dialogue)"), self._context.ai_eligible_sentences)
+            )
+        if self._retained_ai_summary:
+            parts.append(self._retained_ai_summary)
+        return True, " · ".join(parts)
+
+    def _validate_export_destination(self) -> str:
+        mode = self.selected_output_mode()
+        if mode == "anki_only":
+            return ""
+        raw = self.rich_export_path_edit.text().strip()
+        if not raw:
+            return self.tr("Choose an export destination file path.")
+        if "\x00" in raw:
+            return self.tr("Export destination path is invalid.")
+        path = Path(raw)
+        try:
+            if path.is_dir():
+                return self.tr("Destination is a folder; choose a file path.")
+            if not path.parent.is_dir():
+                return self.tr("Destination folder does not exist.")
+        except OSError:
+            return self.tr("Export destination path cannot be accessed.")
+        return ""
+
+    def _on_output_mode_changed(self, _checked: bool) -> None:
+        self._sync_ui()
+
+    def _on_ai_scope_changed(self, _checked: bool) -> None:
+        self._sync_ui()
+
+    def _on_format_changed(self, _index: int) -> None:
+        raw = self.rich_export_path_edit.text().strip()
+        if raw:
+            ext = _FORMAT_EXTENSIONS.get(self.selected_rich_export_format(), ".md")
+            current = Path(raw)
+            if current.suffix.lower() in {".md", ".markdown", ".csv", ".json"} and current.suffix.lower() != ext:
+                self.rich_export_path_edit.setText(str(current.with_suffix(ext)))
+        self._sync_ui()
+
+    def _sync_ui(self) -> None:
+        mode = self.selected_output_mode()
+        needs_export = mode in ("export_only", "anki_and_export")
+        self.export_options_widget.setVisible(needs_export)
+
+        export_error = self._validate_export_destination()
+        if needs_export and export_error:
+            self.export_validation_label.setText(export_error)
+            self.export_validation_label.show()
+        else:
+            self.export_validation_label.clear()
+            self.export_validation_label.hide()
+
+        destination_ok = not (needs_export and bool(export_error))
+        path_text = self.rich_export_path_edit.text().strip()
+        self.rich_export_path_edit.setToolTip(path_text)
+
+        ai_ok, ai_msg = self._ai_ready_reason()
+        scope = self.selected_ai_sentence_scope()
+        self.selected_words_scope_radio.setEnabled(ai_ok and self._context.native_selected_count > 0)
+        self.all_sentences_scope_radio.setEnabled(ai_ok)
+        self.ai_description_label.setText(self._ai_description_text(scope))
+        self.ai_status_label.setText(ai_msg)
+        ai_status = "success" if ai_ok else "info"
+        if self.ai_status_label.property("status") != ai_status:
+            self.ai_status_label.setProperty("status", ai_status)
+            if style := self.ai_status_label.style():
+                style.unpolish(self.ai_status_label)
+                style.polish(self.ai_status_label)
+
+        if self._context.native_selected_count == 0:
+            self.continue_without_ai_button.setText(self.tr("Finish (no output)"))
+            self.continue_without_ai_button.setEnabled(True)
+        else:
+            self.continue_without_ai_button.setText(self.tr("Continue without AI"))
+            self.continue_without_ai_button.setEnabled(destination_ok)
+
+        self.start_ai_button.setEnabled(ai_ok and destination_ok)
+
+        self._scroll_content.updateGeometry()
+        if self.isVisible():
+            self._fit_dialog_to_content(grow_only=True)
+
+    def _fit_dialog_to_content(self, *, grow_only: bool = False) -> None:
+        """Size the dialog to show its cards without clipping, clamped to screen bounds."""
+        self.ensurePolished()
+        self._scroll_content_layout.activate()
+        self._main_layout.activate()
+
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen is not None else None
+        max_w = int(avail.width() * 0.95) if avail is not None else 1200
+        max_h = int(avail.height() * 0.9) if avail is not None else 900
+
+        margins = self._main_layout.contentsMargins()
+        min_w = max(self._main_layout.minimumSize().width(), self.minimumSizeHint().width())
+        base_w = max(self.width(), min_w) if grow_only else min_w
+        target_w = min(base_w, max_w)
+
+        inner_w = max(1, target_w - margins.left() - margins.right() - 2 * self._scroll_area.frameWidth())
+        content_h = (
+            self._scroll_content_layout.heightForWidth(inner_w)
+            if self._scroll_content_layout.hasHeightForWidth()
+            else -1
+        )
+        if content_h < 0:
+            content_h = self._scroll_content.sizeHint().height()
+
+        main_h = self._main_layout.heightForWidth(target_w) if self._main_layout.hasHeightForWidth() else -1
+        if main_h < 0:
+            main_h = self._main_layout.sizeHint().height()
+        chrome_h = max(0, main_h - self._scroll_area.sizeHint().height())
+        wanted_h = chrome_h + content_h
+        target_h = max(self.minimumSizeHint().height(), min(wanted_h, max_h))
+
+        if grow_only:
+            if target_w > self.width() or target_h > self.height():
+                self.resize(max(self.width(), target_w), max(self.height(), target_h))
+        else:
+            self.resize(target_w, target_h)
+
+    def changeEvent(self, event: QEvent | None) -> None:  # noqa: N802 - Qt override
+        super().changeEvent(event)
+        if event is not None and event.type() == QEvent.Type.FontChange and self.isVisible():
+            self._fit_dialog_to_content(grow_only=True)
+
+    def _on_browse_clicked(self) -> None:
+        if self._picker_open:
+            return
+        fmt = self.selected_rich_export_format()
+        ext = _FORMAT_EXTENSIONS.get(fmt, ".md")
+        stem = self._context.episode_name or self._context.subtitle_file.stem or "candidates"
+        current = self.selected_rich_export_path()
+        if current is not None:
+            start_path = str(current)
+        else:
+            start_dir = resolve_start_dir(None, file_mode=True)
+            start_path = str(Path(start_dir) / f"{stem}{ext}")
+        file_filter = {
+            "markdown": self.tr("Markdown (*.md);;All Files (*)"),
+            "csv": self.tr("CSV (*.csv);;All Files (*)"),
+            "json": self.tr("JSON (*.json);;All Files (*)"),
+        }.get(fmt, self.tr("All Files (*)"))
+
+        def _on_picked(chosen: str) -> None:
+            self._picker_open = False
+            if chosen:
+                self.rich_export_path_edit.setText(chosen)
+
+        self._picker_open = True
+        try:
+            file_dialogs.pick_save_file(
+                self,
+                self.tr("Select Export Destination"),
+                start_path,
+                file_filter,
+                on_done=_on_picked,
+            )
+        except Exception:
+            self._picker_open = False
+            raise
+
+    def _on_continue_without_ai(self) -> None:
+        if self._context.native_selected_count > 0 and self._validate_export_destination():
+            self._sync_ui()
+            return
+        self._run_ai_enrichment = False
+        self._decision = self._build_decision()
+        self.accept()
+
+    def _on_start_ai(self) -> None:
+        ai_ok, _ = self._ai_ready_reason()
+        if not ai_ok or self._validate_export_destination():
+            self._sync_ui()
+            return
+        self._run_ai_enrichment = True
+        self._decision = self._build_decision()
+        self.accept()
+
+    def _build_decision(self) -> PostCurationHandoffDecision:
+        mode = self.selected_output_mode()
+        return PostCurationHandoffDecision(
+            output_mode=mode,
+            rich_export_format=self.selected_rich_export_format(),
+            rich_export_path=self.selected_rich_export_path() if mode != "anki_only" else None,
+            run_ai_enrichment=self._run_ai_enrichment,
+            ai_sentence_scope=self.selected_ai_sentence_scope(),
+        )
+
+    def decision(self) -> PostCurationHandoffDecision | None:
+        """Return the confirmed handoff decision, or None if cancelled."""
+        return self._decision

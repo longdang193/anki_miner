@@ -13,10 +13,12 @@ import pytest
 
 pytest.importorskip("PyQt6.QtWidgets")
 
-from PyQt6.QtWidgets import QLineEdit
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication, QLineEdit
 
 from anki_miner.config import AnkiMinerConfig, create_default_config
 from anki_miner.config.config import DEFAULT_AI_PROVIDER_BASE_URLS
+from anki_miner.gui.resources.styles.theme import Theme
 from anki_miner.gui.widgets.panels.ai_settings_panel import (
     AIConnectionRequest,
     AISettingsPanel,
@@ -350,6 +352,7 @@ class TestSettingsTabIntegration:
             assert "ai.ai_enabled_checkbox" in anchor_ids
             assert "ai.api_key" in anchor_ids
             assert "ai.default_model_combo" in anchor_ids
+            assert "ai.ai_target_cefr" in anchor_ids
 
             received: list[AnkiMinerConfig] = []
             tab.config_changed.connect(received.append)
@@ -396,3 +399,190 @@ class TestSettingsTabIntegration:
             qtbot.waitUntil(lambda: not tab.ai_panel._active_workers, timeout=3000)
             with contextlib.suppress(RuntimeError):
                 tab.deleteLater()
+
+
+class TestExplanationLanguageSizingAcrossThemes:
+    def test_explanation_language_readable_and_selectable_across_all_themes(self, qtbot) -> None:
+        app = QApplication.instance()
+        assert app is not None
+        orig_stylesheet = app.styleSheet()
+        Theme.initialize(active="light", favorites=("light", "dark"), user_dir=None, state_listener=None)
+        theme_keys = list(Theme.get_available_themes().keys())
+        assert theme_keys
+        try:
+            for theme_key in theme_keys:
+                Theme.apply_to_app(app, theme_key)
+                panel = AISettingsPanel(credential_backend=_FakeCredentialBackend(secure=True))
+                qtbot.addWidget(panel)
+                min_hint = panel.minimumSizeHint()
+                panel.resize(max(min_hint.width(), 1), max(min_hint.height(), 480))
+                panel.show()
+                qtbot.wait(10)
+
+                combo = panel.explanation_language_combo
+                assert combo.isVisible()
+                view = combo.view()
+                assert view is not None
+                assert view.textElideMode() == Qt.TextElideMode.ElideNone
+                fm = combo.fontMetrics()
+                # Minimum readable width accommodates standard preset option text + combo chrome.
+                assert combo.width() >= fm.horizontalAdvance("English (US)")
+
+                idx = combo.findText("ja")
+                assert idx >= 0
+                combo.setCurrentIndex(idx)
+                assert combo.currentText() == "ja"
+                committed = panel.contribute(create_default_config())
+                assert committed.ai_explanation_language == "ja"
+                panel.close()
+        finally:
+            Theme.initialize(active="light", favorites=("light", "dark"), user_dir=None, state_listener=None)
+            app.setStyleSheet(orig_stylesheet)
+
+    def test_explanation_language_popup_bounded_and_preserves_all_options(self, qtbot) -> None:
+        panel = AISettingsPanel(credential_backend=_FakeCredentialBackend(secure=True))
+        qtbot.addWidget(panel)
+        panel.resize(640, 480)
+        panel.show()
+        qtbot.wait(10)
+
+        combo = panel.explanation_language_combo
+        assert [combo.itemText(i) for i in range(combo.count())] == [
+            "en",
+            "ja",
+            "zh",
+            "ko",
+            "de",
+            "fr",
+            "es",
+            "pt",
+            "it",
+            "ru",
+            "vi",
+            "ar",
+        ]
+
+        combo.showPopup()
+        try:
+            qtbot.wait(10)
+            assert combo.maxVisibleItems() <= 6
+            assert combo.maxVisibleItems() < combo.count()
+            view = combo.view()
+            assert view is not None
+            assert view.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            popup = view.window()
+            assert popup is not None
+            screen = combo.screen() or QApplication.primaryScreen()
+            if screen is not None:
+                avail_height = screen.availableGeometry().height()
+                assert view.maximumHeight() <= avail_height
+                assert popup.height() <= avail_height
+        finally:
+            combo.hidePopup()
+            panel.close()
+
+
+class TestTargetCEFRMultiSelect:
+    def test_individual_levels_and_default_b2_c1_compatibility(self, qtbot) -> None:
+        panel = AISettingsPanel(credential_backend=_FakeCredentialBackend(secure=True))
+        qtbot.addWidget(panel)
+
+        assert list(panel.cefr_checkboxes.keys()) == ["A1", "A2", "B1", "B2", "C1", "C2"]
+
+        default_cfg = create_default_config()
+        panel.load_from_config(default_cfg)
+        assert panel.get_target_cefr_levels() == ("B2", "C1")
+        assert panel.get_target_cefr() == "B2-C1"
+        assert panel.contribute(default_cfg).ai_target_cefr == "B2-C1"
+
+        # B2 and C1 toggle independently.
+        panel.cefr_checkboxes["C1"].setChecked(False)
+        assert panel.get_target_cefr_levels() == ("B2",)
+        assert panel.get_target_cefr() == "B2"
+        assert panel.contribute(default_cfg).ai_target_cefr == "B2"
+
+        panel.cefr_checkboxes["B2"].setChecked(False)
+        panel.cefr_checkboxes["C1"].setChecked(True)
+        assert panel.get_target_cefr_levels() == ("C1",)
+        assert panel.get_target_cefr() == "C1"
+        assert panel.contribute(default_cfg).ai_target_cefr == "C1"
+
+        # Unchecking all represents Any level ("").
+        panel.cefr_checkboxes["C1"].setChecked(False)
+        assert panel.get_target_cefr_levels() == ()
+        assert panel.get_target_cefr() == ""
+        assert panel.contribute(default_cfg).ai_target_cefr == ""
+
+        panel.load_from_config(AnkiMinerConfig(ai_target_cefr=""))
+        assert panel.get_target_cefr_levels() == ()
+
+        panel.load_from_config(AnkiMinerConfig(ai_target_cefr="A2"))
+        assert panel.get_target_cefr_levels() == ("A2",)
+
+    def test_arbitrary_multi_select_tracks_ui_state_independently(self, qtbot) -> None:
+        panel = AISettingsPanel(credential_backend=_FakeCredentialBackend(secure=True))
+        qtbot.addWidget(panel)
+        panel.load_from_config(AnkiMinerConfig(ai_target_cefr=""))
+
+        panel.cefr_checkboxes["A1"].setChecked(True)
+        panel.cefr_checkboxes["B1"].setChecked(True)
+        panel.cefr_checkboxes["C2"].setChecked(True)
+        assert panel.get_target_cefr_levels() == ("A1", "B1", "C2")
+        assert panel.get_target_cefr() == "A1,B1,C2"
+
+
+class TestDisabledTestConnectionAndStaleResults:
+    def test_connection_works_while_ai_disabled_without_toggling_checkbox(self, qtbot) -> None:
+        creds = _FakeCredentialBackend(secure=True, initial={"openai": "sk-disabled-test-1234"})
+        client = _FakeClientBackend()
+        panel = AISettingsPanel(client_backend=client, credential_backend=creds)
+        qtbot.addWidget(panel)
+
+        cfg = AnkiMinerConfig(
+            ai_enabled=False,
+            ai_provider="openai",
+            ai_default_model="gpt-4o-mini",
+        )
+        panel.load_from_config(cfg)
+
+        assert panel.ai_enabled_checkbox.isChecked() is False
+        assert panel._compute_connection_state() == "disabled"
+        assert panel.test_connection_button.isEnabled() is True
+
+        panel.test_connection()
+        assert client.started.wait(timeout=2.0)
+        qtbot.waitUntil(lambda: panel._compute_connection_state() == "ready", timeout=3000)
+
+        assert panel.ai_enabled_checkbox.isChecked() is False
+        assert panel.contribute(cfg).ai_enabled is False
+
+    def test_stale_test_result_ignored_when_model_changes_while_disabled(self, qtbot) -> None:
+        gate = threading.Event()
+        creds = _FakeCredentialBackend(secure=True, initial={"openai": "sk-stale-disabled-1234"})
+        client = _FakeClientBackend(gate=gate)
+        panel = AISettingsPanel(client_backend=client, credential_backend=creds)
+        qtbot.addWidget(panel)
+
+        panel.load_from_config(
+            AnkiMinerConfig(
+                ai_enabled=False,
+                ai_provider="openai",
+                ai_default_model="gpt-4o-mini",
+            )
+        )
+        assert panel.ai_enabled_checkbox.isChecked() is False
+
+        try:
+            panel.test_connection()
+            assert client.started.wait(timeout=2.0)
+            assert panel._compute_connection_state() == "testing"
+
+            panel.default_model_combo.setEditText("gpt-4.1")
+            gate.set()
+            qtbot.waitUntil(lambda: not panel._active_workers, timeout=3000)
+
+            assert panel.ai_enabled_checkbox.isChecked() is False
+            assert panel._compute_connection_state() == "disabled"
+        finally:
+            gate.set()
+            qtbot.waitUntil(lambda: not panel._active_workers, timeout=3000)

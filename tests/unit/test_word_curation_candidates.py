@@ -150,9 +150,30 @@ def test_mixed_dialog_shows_candidate_columns_and_skips_word_only_assumptions(qt
     _focus_row(dlg, 2)
     assert lookup_calls == []
 
-    # Double-clicking / F2 on a phrase candidate does not run SentenceEditDialog parser.
+    # Double-clicking / F2 on a phrase candidate opens the lightweight field editor,
+    # never SentenceEditDialog's native-word parser.
     dlg._edit_word(1)
     assert parse_calls == []
+    assert dlg._candidate_editor is not None
+    dlg._candidate_editor.reject()
+
+
+def test_candidate_dialog_removes_details_and_collision_panels_and_shows_evidence(qtbot) -> None:
+    phrase = _phrase()
+    dlg = WordCurationDialog([phrase])
+    qtbot.addWidget(dlg)
+
+    assert not hasattr(dlg, "candidate_pane")
+    assert not hasattr(dlg, "collision_panel")
+    assert dlg._side_key == "sentences+dict"
+
+    _focus_row(dlg, 0)
+    view_text = dlg.definition_view.toPlainText()
+    assert "aufpassen" in view_text
+    assert "to pay attention" in view_text
+    assert "auf + Akk aufpassen" in view_text
+    assert "Du musst gut aufpassen." in view_text
+    assert "ep01" in view_text
 
 
 def test_editing_candidate_fields_preserves_source_evidence_and_occurs_selection(qtbot) -> None:
@@ -161,9 +182,16 @@ def test_editing_candidate_fields_preserves_source_evidence_and_occurs_selection
     qtbot.addWidget(dlg)
 
     _focus_row(dlg, 0)
-    dlg.candidate_expression_edit.setText("aufpassen (auf)")
-    dlg.candidate_meaning_edit.setPlainText("to watch out carefully")
+    dlg._edit_word(0)
+    editor = dlg._candidate_editor
+    assert editor is not None
+    editor.expression_edit.setText("aufpassen (auf)")
+    editor.meaning_edit.setPlainText("to watch out carefully")
+    editor.accept()
+
     dlg.sentence_list.setCurrentRow(1)
+    assert "to watch out carefully" in dlg.definition_view.toPlainText()
+    assert "Pass bitte auf dich auf!" in dlg.definition_view.toPlainText()
 
     selected = dlg.get_selected_words()
     assert len(selected) == 1
@@ -171,6 +199,7 @@ def test_editing_candidate_fields_preserves_source_evidence_and_occurs_selection
     assert isinstance(edited, LearningCandidate)
     assert edited.canonical_expression == "aufpassen (auf)"
     assert edited.definition == "to watch out carefully"
+    assert edited.category == "separable_verb"
     assert edited.curation_state == "accepted"
     # Representative occurrence updated, and full provenance list kept intact.
     assert edited.source_sentence == "Pass bitte auf dich auf!"
@@ -178,7 +207,7 @@ def test_editing_candidate_fields_preserves_source_evidence_and_occurs_selection
     assert len(edited.occurrences) == 2
 
     # Resetting edits restores original expression/meaning without touching occurrence choice.
-    dlg._on_candidate_reset()
+    dlg._reset_candidate_edit(0)
     selected_after_reset = dlg.get_selected_words()[0]
     assert isinstance(selected_after_reset, LearningCandidate)
     assert selected_after_reset.canonical_expression == "aufpassen"
@@ -262,3 +291,32 @@ def test_mining_tab_bridge_skips_audio_prefetch_for_candidates(qapp, qtbot) -> N
     assert isinstance(curation_worker.result, list)
     assert len(curation_worker.result) == 2
     assert tab.last_curation_decisions() is not None
+
+
+def test_word_curation_dialog_skips_colliding_anki_targets_and_retains_rich_export(qapp, qtbot) -> None:
+    native = _word(lemma="aufpassen", surface="aufpassen")
+    other = _word(lemma="lernen", surface="lernen")
+    phrase = _phrase()  # canonical_expression="aufpassen"
+    dialog = WordCurationDialog([native, other, phrase])
+    qtbot.addWidget(dialog)
+
+    assert not hasattr(dialog, "collision_panel")
+
+    # Cross-kind Anki collision skips only the colliding target ("aufpassen") for Anki,
+    # keeps non-colliding items ("lernen") for Anki, and retains all records for rich export.
+    decisions = dialog.get_curation_decisions()
+    assert len(decisions.accepted) == 3
+    assert [item.lemma if isinstance(item, TokenizedWord) else item.canonical_expression for item in decisions.items_for_anki] == [
+        "lernen"
+    ]
+    assert decisions.anki_conflict_targets == frozenset({"aufpassen"})
+    assert len(decisions.candidates) == 1
+    assert decisions.candidates[0].curation_state == "accepted"
+
+    # Unchecking one colliding side resolves the conflict for Anki automatically.
+    item0 = dialog.table.item(0, 0)
+    assert item0 is not None
+    item0.setCheckState(Qt.CheckState.Unchecked)
+    resolved = dialog.get_curation_decisions()
+    assert resolved.anki_conflict_targets == frozenset()
+    assert len(resolved.items_for_anki) == 2

@@ -837,3 +837,94 @@ def test_accept_all_with_ai_and_native_keeps_ai_out_of_known_words_db(
     known = db.get_known_words()
     assert "猫" in known
     assert "on the house" not in known
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("", ""),
+        ("B2-C1", "B2-C1"),
+        (" b2-c1 ", "B2-C1"),
+        ("B2", "B2"),
+        ("A1,B1,C2", "A1,B1,C2"),
+        (" c2 , b1 , a1 ", "A1,B1,C2"),
+        ("B2,C1", "B2,C1"),
+    ],
+)
+def test_validate_target_cefr_accepts_and_normalizes_valid_values(
+    booted, monkeypatch, out, tmp_path: Path, raw: str, expected: str
+) -> None:
+    assert discover._validate_extraction_value("ai_target_cefr", raw) == expected
+
+    sub = _sub(tmp_path)
+    export_file = tmp_path / "cefr.json"
+    _setup_pipeline(monkeypatch)
+    extract_file = tmp_path / "extract.json"
+    extract_file.write_text(json.dumps({"ai_target_cefr": raw}), encoding="utf-8")
+
+    parser = entry.build_parser()
+    flag_args = parser.parse_args(["discover", str(sub), "--output", str(export_file), "--target-cefr", raw])
+    flag_spec = discover.build_discover_spec(discover.validate_discover_inputs(flag_args), booted)
+    assert flag_spec.config.ai_target_cefr == expected
+
+    file_args = parser.parse_args(
+        ["discover", str(sub), "--output", str(export_file), "--extraction-settings", str(extract_file)]
+    )
+    file_spec = discover.build_discover_spec(discover.validate_discover_inputs(file_args), booted)
+    assert file_spec.config.ai_target_cefr == expected
+
+    rc_flag = entry.main(
+        ["discover", str(sub), "--output", str(export_file), "--target-cefr", raw]
+    )
+    assert rc_flag == 0
+    assert out()[-1]["status"] == "success"
+
+    rc_file = entry.main(
+        ["discover", str(sub), "--output", str(export_file), "--extraction-settings", str(extract_file)]
+    )
+    assert rc_file == 0
+    assert out()[-1]["status"] == "success"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "   ",
+        ",",
+        "A1,",
+        ",A1",
+        "A1,,B2",
+        "A1, ,B2",
+        "A1,A1",
+        "B2,a1,b2",
+        "A1 B2",
+        "A1-B2",
+        "B2-C1,A1",
+        "Z9",
+        "A1,Z9",
+        None,
+        123,
+        ["A1", "B2"],
+    ],
+)
+def test_validate_target_cefr_rejects_malformed_duplicate_and_unsupported_values(
+    booted, capfd, tmp_path: Path, bad: object
+) -> None:
+    with pytest.raises(discover.DiscoverUsageError):
+        discover._validate_extraction_value("ai_target_cefr", bad)
+
+    sub = _sub(tmp_path)
+    extract_file = tmp_path / "bad_cefr.json"
+    extract_file.write_text(json.dumps({"ai_target_cefr": bad}), encoding="utf-8")
+    rc = entry.main(
+        ["discover", str(sub), "--output", str(tmp_path / "out.json"), "--extraction-settings", str(extract_file)]
+    )
+    assert rc == 2
+    assert json.loads(capfd.readouterr().out.splitlines()[-1])["status"] == "usage_error"
+
+    if isinstance(bad, str):
+        rc_flag = entry.main(
+            ["discover", str(sub), "--output", str(tmp_path / "out2.json"), "--target-cefr", bad]
+        )
+        assert rc_flag == 2
+        assert json.loads(capfd.readouterr().out.splitlines()[-1])["status"] == "usage_error"

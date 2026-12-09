@@ -16,10 +16,10 @@ from anki_miner.cli.runner import SetupFailure, check_card_target, check_environ
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.config.config import (
     AI_CATEGORIES,
-    AI_CEFR_LEVELS,
     AI_SENTENCE_SCOPES,
     OUTPUT_MODES,
     RICH_EXPORT_FORMATS,
+    normalize_ai_target_cefr,
 )
 from anki_miner.exceptions import AnkiBusyError, AnkiConnectionError
 from anki_miner.gui.utils.config_manager import GUIConfigManager
@@ -255,9 +255,10 @@ def _load_extraction_overrides(path: Path) -> dict[str, Any]:
 
 def _validate_extraction_value(key: str, value: Any) -> Any:
     if key == "ai_target_cefr":
-        if not isinstance(value, str) or value not in AI_CEFR_LEVELS:
-            raise DiscoverUsageError(f"Invalid ai_target_cefr value: {value!r}")
-        return value
+        try:
+            return normalize_ai_target_cefr(value)
+        except ValueError as exc:
+            raise DiscoverUsageError(f"Invalid ai_target_cefr value: {value!r}") from exc
     if key == "ai_explanation_language":
         if not isinstance(value, str) or not value.strip():
             raise DiscoverUsageError("ai_explanation_language must be a non-empty string.")

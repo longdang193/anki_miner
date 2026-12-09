@@ -9,8 +9,9 @@ from dataclasses import dataclass, replace
 from typing import Literal, Protocol, runtime_checkable
 from urllib.parse import urlparse
 
-from PyQt6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication
+from PyQt6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, QPoint, QRect, Qt
 from PyQt6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -18,6 +19,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -25,7 +27,6 @@ from PyQt6.QtWidgets import (
 
 from anki_miner.config.config import (
     AI_CATEGORIES,
-    AI_CEFR_LEVELS,
     AI_PROVIDERS,
     AI_SENTENCE_SCOPES,
     DEFAULT_AI_PROVIDER_BASE_URLS,
@@ -93,6 +94,108 @@ _COMMON_EXPLANATION_LANGUAGES: tuple[str, ...] = (
     "vi",
     "ar",
 )
+
+_INDIVIDUAL_CEFR_LEVELS: tuple[str, ...] = ("A1", "A2", "B1", "B2", "C1", "C2")
+_CEFR_LEVEL_INDEX: dict[str, int] = {level: idx for idx, level in enumerate(_INDIVIDUAL_CEFR_LEVELS)}
+
+
+def _parse_cefr_levels(raw: str) -> frozenset[str]:
+    """Parse a single, range (e.g. ``B2-C1``), or comma-separated CEFR string."""
+    cleaned = raw.strip().upper()
+    if not cleaned:
+        return frozenset()
+    selected: set[str] = set()
+    for token in re.split(r"[\s,]+", cleaned):
+        if not token:
+            continue
+        if token in _CEFR_LEVEL_INDEX:
+            selected.add(token)
+        elif "-" in token:
+            parts = [part.strip() for part in token.split("-", 1)]
+            if len(parts) == 2 and parts[0] in _CEFR_LEVEL_INDEX and parts[1] in _CEFR_LEVEL_INDEX:
+                start_idx = _CEFR_LEVEL_INDEX[parts[0]]
+                end_idx = _CEFR_LEVEL_INDEX[parts[1]]
+                if start_idx <= end_idx:
+                    selected.update(_INDIVIDUAL_CEFR_LEVELS[start_idx : end_idx + 1])
+    return frozenset(selected)
+
+
+def _format_cefr_levels(levels: Sequence[str]) -> str:
+    """Format selected individual CEFR levels while preserving ``B2-C1`` compatibility."""
+    ordered = tuple(level for level in _INDIVIDUAL_CEFR_LEVELS if level in levels)
+    if not ordered:
+        return ""
+    if len(ordered) == 1:
+        return ordered[0]
+    if ordered == ("B2", "C1"):
+        return "B2-C1"
+    return ",".join(ordered)
+
+
+class _BoundedPopupComboBox(QComboBox):
+    """Combo box whose popup height scrolls within available screen space."""
+
+    _MAX_VISIBLE_ITEMS = 6
+    _MIN_POPUP_HEIGHT = 96
+    _SCREEN_HEIGHT_RATIO = 0.4
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setMaxVisibleItems(self._MAX_VISIBLE_ITEMS)
+        view = self.view()
+        if view is not None:
+            view.setTextElideMode(Qt.TextElideMode.ElideNone)
+            view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+
+    def showPopup(self) -> None:  # noqa: N802 - Qt override
+        max_height, max_rows, available = self._popup_bounds()
+        self.setMaxVisibleItems(max_rows)
+        view = self.view()
+        if view is not None:
+            view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            view.setMaximumHeight(max_height)
+
+        super().showPopup()
+
+        if view is None:
+            return
+        popup = view.window()
+        if popup is None or popup is self.window():
+            return
+        popup.setMaximumHeight(max_height)
+        if popup.height() > max_height:
+            new_y = popup.y()
+            top_y = self.mapToGlobal(QPoint(0, 0)).y()
+            if new_y < top_y:
+                new_y = top_y - max_height
+            if available is not None:
+                new_y = max(available.top(), min(new_y, available.bottom() - max_height + 1))
+            popup.setGeometry(popup.x(), new_y, popup.width(), max_height)
+
+    def _popup_bounds(self) -> tuple[int, int, QRect | None]:
+        screen = self.screen() or QApplication.primaryScreen()
+        available = screen.availableGeometry() if screen is not None else None
+        view = self.view()
+        row_height = view.sizeHintForRow(0) if view is not None and self.count() > 0 else -1
+        if row_height <= 0:
+            row_height = max(24, self.fontMetrics().height() + 10)
+        frame_margin = 12
+
+        if available is None:
+            max_height = self._MAX_VISIBLE_ITEMS * row_height + frame_margin
+            return max_height, self._MAX_VISIBLE_ITEMS, None
+
+        top_y = self.mapToGlobal(QPoint(0, 0)).y()
+        bottom_y = self.mapToGlobal(QPoint(0, self.height())).y()
+        space_below = max(0, available.bottom() - bottom_y)
+        space_above = max(0, top_y - available.top())
+        available_space = max(space_below, space_above) or available.height()
+
+        screen_cap = max(self._MIN_POPUP_HEIGHT, int(available.height() * self._SCREEN_HEIGHT_RATIO))
+        max_height = min(screen_cap, available_space, available.height())
+        max_height = max(min(self._MIN_POPUP_HEIGHT, available.height()), max_height)
+        max_rows = max(2, min(self._MAX_VISIBLE_ITEMS, (max_height - frame_margin) // row_height))
+        return max_height, max_rows, available
 
 _LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
 _SECRET_TOKEN_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -458,18 +561,42 @@ class AISettingsPanel(FormPanel):
         # --- Extraction & Performance section ---
         self.add_section(self.tr("Extraction & Performance"))
 
-        self.target_cefr_combo = QComboBox()
-        for level in AI_CEFR_LEVELS:
-            self.target_cefr_combo.addItem(level if level else self.tr("Any level"), level)
+        cefr_container = QWidget()
+        cefr_container.setAccessibleName(self.tr("Target CEFR"))
+        cefr_layout = QHBoxLayout(cefr_container)
+        cefr_layout.setContentsMargins(0, 0, 0, 0)
+        cefr_layout.setSpacing(SPACING.md)
+        self.cefr_checkboxes: dict[str, QCheckBox] = {}
+        for level in _INDIVIDUAL_CEFR_LEVELS:
+            checkbox = QCheckBox(level)
+            checkbox.setAccessibleName(tr_format(self.tr("Target CEFR %1"), level))
+            self.cefr_checkboxes[level] = checkbox
+            cefr_layout.addWidget(checkbox)
+        cefr_layout.addStretch()
         self.add_field(
             self.tr("Target CEFR"),
-            self.target_cefr_combo,
-            helper=self.tr("Target learner level used as guidance when selecting expressions and grammar."),
+            cefr_container,
+            helper=self.tr(
+                "Target learner CEFR levels used as guidance when selecting expressions and grammar. "
+                "Leave all unchecked for any level."
+            ),
+            anchor="ai_target_cefr",
+            anchor_focus=self.cefr_checkboxes[_INDIVIDUAL_CEFR_LEVELS[0]],
+            anchor_text=lambda: (
+                "Target CEFR",
+                *(cb.text() for cb in self.cefr_checkboxes.values()),
+            ),
         )
 
-        self.explanation_language_combo = QComboBox()
+        self.explanation_language_combo = _BoundedPopupComboBox()
         self.explanation_language_combo.setEditable(True)
         self.explanation_language_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.explanation_language_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.explanation_language_combo.setMinimumContentsLength(14)
+        self.explanation_language_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.explanation_language_combo.setAccessibleName(self.tr("Explanation Language"))
         for lang in _COMMON_EXPLANATION_LANGUAGES:
             self.explanation_language_combo.addItem(lang)
         self.add_field(
@@ -609,8 +736,9 @@ class AISettingsPanel(FormPanel):
             self._load_provider_credential(provider)
             self._sync_storage_availability_ui()
 
-            cefr_idx = self.target_cefr_combo.findData(config.ai_target_cefr)
-            self.target_cefr_combo.setCurrentIndex(cefr_idx if cefr_idx >= 0 else 0)
+            selected_cefr = _parse_cefr_levels(config.ai_target_cefr)
+            for level, checkbox in self.cefr_checkboxes.items():
+                checkbox.setChecked(level in selected_cefr)
 
             self.explanation_language_combo.setCurrentText(config.ai_explanation_language or "en")
 
@@ -659,7 +787,7 @@ class AISettingsPanel(FormPanel):
             ai_provider_models=models,
             ai_default_model=default_model,
             ai_batch_model=self.get_batch_model(),
-            ai_target_cefr=str(self.target_cefr_combo.currentData() or ""),
+            ai_target_cefr=self.get_target_cefr(),
             ai_explanation_language=explanation_lang,
             ai_sentence_scope=str(self.sentence_scope_combo.currentData() or "all"),
             ai_categories=categories,
@@ -688,6 +816,14 @@ class AISettingsPanel(FormPanel):
     def get_batch_model(self) -> str:
         return self.batch_model_combo.currentText().strip()
 
+    def get_target_cefr_levels(self) -> tuple[str, ...]:
+        """Return selected individual CEFR levels in canonical order."""
+        return tuple(level for level in _INDIVIDUAL_CEFR_LEVELS if self.cefr_checkboxes[level].isChecked())
+
+    def get_target_cefr(self) -> str:
+        """Return the formatted Target CEFR string for the selected levels."""
+        return _format_cefr_levels(self.get_target_cefr_levels())
+
     def get_effective_api_key(self) -> str:
         """Return the API key eligible for in-memory requests, or empty string."""
         if not self._credential_backend.is_secure_storage_available() and not self.session_only_checkbox.isChecked():
@@ -703,10 +839,13 @@ class AISettingsPanel(FormPanel):
     # Provider & credential slots
     # ------------------------------------------------------------------
 
-    def _on_enabled_toggled(self, _checked: bool) -> None:
+    def _on_enabled_toggled(self, checked: bool) -> None:
         if self._loading:
             return
-        self._invalidate_connection_state()
+        if not checked:
+            self._invalidate_connection_state()
+        else:
+            self._sync_connection_status()
 
     def _on_provider_changed(self, _index: int) -> None:
         if self._loading:
@@ -902,17 +1041,17 @@ class AISettingsPanel(FormPanel):
         return not (provider != "custom" and not self.get_effective_api_key())
 
     def _compute_connection_state(self) -> ConnectionState:
-        if not self.ai_enabled_checkbox.isChecked():
-            return "disabled"
-        if not self._has_required_config():
-            return "not_configured"
         if self._testing_in_flight:
             return "testing"
+        if not self._has_required_config():
+            return "disabled" if not self.ai_enabled_checkbox.isChecked() else "not_configured"
         fp = self._connection_fingerprint()
         if self._verified_fingerprint == fp:
             return "ready"
         if self._error_fingerprint == fp and self._last_error:
             return "error"
+        if not self.ai_enabled_checkbox.isChecked():
+            return "disabled"
         return "untested"
 
     def _invalidate_connection_state(self) -> None:
@@ -929,8 +1068,16 @@ class AISettingsPanel(FormPanel):
         state = self._compute_connection_state()
         if state == "disabled":
             self.connection_status_badge.set_name(self.tr("Disabled"))
-            self.connection_status_badge.set_status("info", self.tr("AI enrichment is disabled."))
-            self.set_status_text(self.connection_status_detail, "", status="info")
+            if self._has_required_config():
+                disabled_msg = self.tr("AI enrichment is disabled. You can still test the configured connection.")
+            else:
+                disabled_msg = self.tr("AI enrichment is disabled.")
+            self.connection_status_badge.set_status("info", disabled_msg)
+            self.set_status_text(
+                self.connection_status_detail,
+                disabled_msg if self._has_required_config() else "",
+                status="info",
+            )
         elif state == "not_configured":
             self.connection_status_badge.set_name(self.tr("Not configured"))
             if self.get_base_url() and self.get_default_model() and not self._valid_base_url():
@@ -953,6 +1100,8 @@ class AISettingsPanel(FormPanel):
         elif state == "ready":
             self.connection_status_badge.set_name(self.tr("Ready"))
             detail = self._ready_detail or tr_format(self.tr("Verified (%1)"), self.get_default_model())
+            if not self.ai_enabled_checkbox.isChecked():
+                detail = tr_format(self.tr("%1 (enrichment disabled)"), detail)
             self.connection_status_badge.set_status("success", detail)
             self.set_status_text(self.connection_status_detail, detail, status="success")
         elif state == "error":
@@ -982,7 +1131,7 @@ class AISettingsPanel(FormPanel):
             and (provider == "custom" or bool(self.get_effective_api_key()))
         )
         self.fetch_models_button.setEnabled(can_discover)
-        self.test_connection_button.setEnabled(state not in ("disabled", "not_configured", "testing"))
+        self.test_connection_button.setEnabled(self._has_required_config() and not self._testing_in_flight)
 
     # ------------------------------------------------------------------
     # Off-thread actions (Fetch models / Test connection)
@@ -1125,7 +1274,7 @@ class AISettingsPanel(FormPanel):
 
     def test_connection(self) -> None:
         """Run a real completion test off the UI thread and verify the active settings."""
-        if not self.ai_enabled_checkbox.isChecked() or not self._has_required_config():
+        if not self._has_required_config():
             self._sync_connection_status()
             return
         if self._client_backend is None:
