@@ -59,7 +59,7 @@ from typing import TYPE_CHECKING, Generic, TypeVar
 
 from PyQt6.QtCore import Qt, pyqtSignal
 
-from anki_miner.exceptions import SetupError
+from anki_miner.exceptions import AnkiConnectionError, SetupError
 from anki_miner.exceptions.youtube import (
     BotDetectionError,
     CookieDatabaseLockedError,
@@ -146,6 +146,35 @@ _DETERMINISTIC_FETCH_ERRORS: tuple[type[BaseException], ...] = (
     TranscriptionFailedError,
     TranscriptionProducedNothingError,
 )
+
+
+def card_target_preflight(
+    output_mode: str,
+    card_target_check: Callable[[], None],
+) -> Callable[[], None]:
+    """Adapt a queue or CLI card-target preflight to ``output_mode``.
+
+    - ``export_only``: skip Anki target checks completely.
+    - ``anki_and_export``: run ``card_target_check`` so ``SetupError`` still
+      refuses a misconfigured target when Anki is reachable, while
+      ``AnkiConnectionError`` degrades with a warning so offline export survives.
+    - ``anki_only``: run ``card_target_check`` directly.
+    """
+    if output_mode == "export_only":
+        return lambda: None
+    if output_mode == "anki_and_export":
+
+        def _degrade_offline() -> None:
+            try:
+                card_target_check()
+            except AnkiConnectionError as exc:
+                logger.warning(
+                    "Anki target preflight unavailable in anki_and_export mode: %s",
+                    type(exc).__name__,
+                )
+
+        return _degrade_offline
+    return card_target_check
 
 
 def queue_preflight_error(
@@ -587,8 +616,12 @@ class SequentialQueueWorker(RunBoundaryControls, ProcessorOwningWorker, Generic[
         if self.is_cancelled:
             self.queue_finished.emit()
             return
-        preflight_error = queue_preflight_error(
+        card_target_check = card_target_preflight(
+            self._config.output_mode,
             self._processor._preflight_card_target,
+        )
+        preflight_error = queue_preflight_error(
+            card_target_check,
             self._processor.check_offline_dictionary,
         )
         if preflight_error is not None:

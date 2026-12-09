@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from anki_miner.models.curation import resolve_candidate
+from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
 from anki_miner.models.stats import MiningSession
 from anki_miner.models.word import TokenizedWord
 from anki_miner.services.stats_service import StatsService
@@ -9,6 +11,7 @@ from anki_miner.services.word_filter import best_sentence_key
 from anki_miner.services.word_pool import (
     CaptureCurationCallback,
     MinePassStats,
+    merge_candidate_pools,
     merge_pools,
     split_selection,
     stamp_episode,
@@ -275,3 +278,80 @@ class TestMergePoolsBestSentence:
 
         cat = next(w for w in merge_pools(pools(), best_sentence=_KEY) if w.mined_form == "猫")
         assert cat.sentence == "犬と猫", "without the rule the clearest line still wins"
+
+
+def _candidate(
+    kind: str,
+    expression: str,
+    *,
+    sentence: str = "Satz",
+    source: str | None = None,
+    cue_start: float = 1.0,
+    curation_state: str = "pending",
+) -> LearningCandidate:
+    occ = CandidateOccurrence(
+        source=source,
+        source_sentence=sentence,
+        cue_start=cue_start,
+        cue_end=cue_start + 1.0,
+    )
+    return LearningCandidate(
+        kind=kind,  # type: ignore[arg-type]
+        canonical_expression=expression,
+        surface=expression,
+        category=kind,
+        source_sentence=sentence,
+        source=source,
+        cue_start=cue_start,
+        cue_end=cue_start + 1.0,
+        extraction_method="ai",
+        curation_state=curation_state,  # type: ignore[arg-type]
+        occurrences=[occ],
+    )
+
+
+class TestLearningCandidatePooling:
+    def test_capture_preserves_and_stamps_learning_candidates(self):
+        capture = CaptureCurationCallback(keep_candidates=False)
+        assert CaptureCurationCallback.curates_learning_candidates is True
+        word = _word("猫", candidates=[_word("犬")])
+        cand = _candidate("phrase", "aufpassen", source="ep1.ass")
+
+        capture.set_episode(EP1)
+        assert capture([word], candidates=[cand]) == []
+
+        assert word.sentence_candidates == []
+        assert word.video_file == EP1
+        assert cand.video_file == EP1
+        assert cand.occurrences[0].video_file == EP1
+        assert capture.candidate_pools == [[cand]]
+
+    def test_merge_candidate_pools_merges_occurrences_and_keeps_kinds_separate(self):
+        c_ep1 = _candidate("phrase", "aufpassen", sentence="S1", source="ep1.ass", cue_start=1.0)
+        c_ep2 = _candidate("phrase", "aufpassen!", sentence="S2", source="ep2.ass", cue_start=20.0)
+        c_word = _candidate("word", "aufpassen", sentence="S3", source="ep1.ass", cue_start=2.0)
+
+        c_ep1.video_file = EP1
+        c_ep1.occurrences[0] = CandidateOccurrence(
+            source="ep1.ass", source_sentence="S1", cue_start=1.0, cue_end=2.0, video_file=EP1
+        )
+        c_ep2.video_file = EP2
+        c_ep2.occurrences[0] = CandidateOccurrence(
+            source="ep2.ass", source_sentence="S2", cue_start=20.0, cue_end=21.0, video_file=EP2
+        )
+        c_word.video_file = EP1
+
+        merged = merge_candidate_pools([[c_ep1, c_word], [c_ep2]])
+        assert len(merged) == 2
+        phrase = next(c for c in merged if c.kind == "phrase")
+        assert len(phrase.occurrences) == 2
+        assert [occ.video_file for occ in phrase.occurrences] == [EP1, EP2]
+
+        # Picking occurrence 1 routes candidate to EP2
+        chosen_ep2 = resolve_candidate(phrase, occurrence_index=1, curation_state="accepted")
+        rejected = _candidate("grammar", "je ... desto", curation_state="rejected")
+        rejected.video_file = EP1
+        subsets = split_selection([chosen_ep2, c_word, rejected])
+        assert subsets[EP2] == [chosen_ep2]
+        assert subsets[EP1] == [c_word]
+        assert rejected not in subsets.get(EP1, [])

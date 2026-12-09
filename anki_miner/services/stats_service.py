@@ -1,6 +1,7 @@
 """Service for recording and querying mining statistics."""
 
 import csv
+import json
 import logging
 import sqlite3
 import threading
@@ -178,6 +179,14 @@ class StatsService:
                 cards INTEGER NOT NULL
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS pending_anki_candidate_adds (
+                candidate_id TEXT NOT NULL,
+                target TEXT NOT NULL,
+                note_ids TEXT NOT NULL,
+                PRIMARY KEY (candidate_id, target)
+            )
+        """)
         # ST-05: one known-words count per day and mining language. Not
         # derivable from known_words.added_at, which a rebuild resets.
         conn.execute("""
@@ -189,6 +198,43 @@ class StatsService:
             )
         """)
         self._migrate_language_column(conn)
+
+    def save_pending_anki_candidate_add(self, candidate_id: str, target: str, note_ids: Sequence[int]) -> None:
+        """Durably save the pre-add note IDs for one secret-free candidate target."""
+        if not self._ensure_loaded():
+            raise RuntimeError("Stats database is unavailable")
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT INTO pending_anki_candidate_adds (candidate_id, target, note_ids)
+                   VALUES (?, ?, ?) ON CONFLICT(candidate_id, target) DO UPDATE SET note_ids=excluded.note_ids""",
+                (candidate_id, target, json.dumps([int(note_id) for note_id in note_ids])),
+            )
+
+    def get_pending_anki_candidate_add(self, candidate_id: str, target: str) -> list[int] | None:
+        """Return a pending baseline, raising on corrupt persistence instead of retrying blindly."""
+        if not self._ensure_loaded():
+            raise RuntimeError("Stats database is unavailable")
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT note_ids FROM pending_anki_candidate_adds WHERE candidate_id=? AND target=?",
+                (candidate_id, target),
+            ).fetchone()
+        if row is None:
+            return None
+        values = json.loads(row["note_ids"])
+        if not isinstance(values, list) or any(type(value) is not int for value in values):
+            raise ValueError("Invalid pending Anki candidate state")
+        return values
+
+    def clear_pending_anki_candidate_add(self, candidate_id: str, target: str) -> None:
+        """Clear a candidate's pending add after a definite outcome."""
+        if not self._ensure_loaded():
+            raise RuntimeError("Stats database is unavailable")
+        with self._connect() as conn:
+            conn.execute(
+                "DELETE FROM pending_anki_candidate_adds WHERE candidate_id=? AND target=?",
+                (candidate_id, target),
+            )
 
     @staticmethod
     def _migrate_language_column(conn: sqlite3.Connection) -> None:

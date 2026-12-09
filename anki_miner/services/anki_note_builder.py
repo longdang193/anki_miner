@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.languages.profile import CARD_FRONT_KEY
 from anki_miner.models import CardPayload
+from anki_miner.models.learning_candidate import LearningCandidate
+from anki_miner.models.word import TokenizedWord
 from anki_miner.utils.text_utils import strip_format_chars
 
 logger = logging.getLogger(__name__)
@@ -452,25 +454,50 @@ def build_note(
     # Empty precomputed string means "fall back to escape" — this
     # is the path for entries that came from a code path that
     # did not honor the bold flag (defensive).
+    candidate = word if isinstance(word, LearningCandidate) else None
+    native_word = word if isinstance(word, TokenizedWord) else None
     used_precomputed_bold = False
     used_bold_fallback = False
-    if config.bold_target_in_sentence and word.sentence_bolded:
-        sentence_field = word.sentence_bolded
+    if candidate is not None:
+        sentence = candidate.source_sentence or ""
+        sentence_furigana = ""
+        sentence_reading = ""
+        sentence_translation = candidate.sentence_translation or ""
+        expression_furigana = ""
+        expression_reading = ""
+        card_expression = candidate.canonical_expression
+        definition_field = "<br>".join(
+            html.escape(value)
+            for value in (candidate.definition, candidate.grammar_pattern, candidate.example)
+            if value
+        )
+    else:
+        assert isinstance(word, TokenizedWord)
+        sentence = word.sentence
+        sentence_furigana = word.sentence_furigana
+        sentence_reading = word.sentence_reading
+        sentence_translation = word.sentence_translation or ""
+        expression_furigana = word.expression_furigana
+        expression_reading = word.expression_reading
+        card_expression = word.mined_form
+        definition_field = definition or ""
+    if native_word is not None and config.bold_target_in_sentence and native_word.sentence_bolded:
+        sentence_field = native_word.sentence_bolded
         used_precomputed_bold = True
     else:
-        sentence_field = html.escape(word.sentence)
-        if config.bold_target_in_sentence:
+        sentence_field = html.escape(sentence)
+        if native_word is not None and config.bold_target_in_sentence:
             used_bold_fallback = True
-    if config.bold_target_in_sentence and word.sentence_furigana_bolded:
-        sentence_furigana_field = word.sentence_furigana_bolded
+    if native_word is not None and config.bold_target_in_sentence and native_word.sentence_furigana_bolded:
+        sentence_furigana_field = native_word.sentence_furigana_bolded
     else:
-        sentence_furigana_field = html.escape(word.sentence_furigana)
+        sentence_furigana_field = html.escape(sentence_furigana)
 
     # The note type's own language tag (Anki Miner Note's root lang=, hyphenation):
     # the Han profiles' sentence tag (zh-Hans/zh-Hant) when they declare one, else
     # the profile code; "" on the three-argument call, which maps no such field.
     language_tag = content_lang
-    word_field = html.escape(card_front or word.mined_form)
+    word_field = html.escape(card_front or card_expression)
     if content_direction == "rtl":
         word_field = _rtl_wrap(word_field, content_lang)
         sentence_field = _rtl_wrap(sentence_field, content_lang)
@@ -486,7 +513,7 @@ def build_note(
         # carry markup no script rule can read.
         # "" tags no sentence; the card still has a language, so Language
         # falls back to the profile code.
-        sentence_tag = card_lang(word.sentence, config)
+        sentence_tag = card_lang(sentence, config)
         sentence_field = _lang_wrap(sentence_field, sentence_tag)
         language_tag = sentence_tag or content_lang
 
@@ -494,7 +521,7 @@ def build_note(
     field_data = {
         "word": word_field,
         "sentence": sentence_field,
-        "definition": definition or "",
+        "definition": definition_field,
         "glossary": glossary_html,
         "frequency": raw_html_values["frequency"],
         "pitch_graph": raw_html_values["pitch_graph"],
@@ -503,11 +530,11 @@ def build_note(
         "picture": picture_html,
         "audio": audio_ref,
         "expression_audio": expression_audio_ref,
-        "expression_furigana": html.escape(word.expression_furigana),
-        "expression_reading": html.escape(word.expression_reading),
+        "expression_furigana": html.escape(expression_furigana),
+        "expression_reading": html.escape(expression_reading),
         "sentence_furigana": sentence_furigana_field,
-        "sentence_reading": html.escape(word.sentence_reading),
-        "sentence_translation": html.escape(word.sentence_translation),
+        "sentence_reading": html.escape(sentence_reading),
+        "sentence_translation": html.escape(sentence_translation),
         "language": html.escape(language_tag),
     }
     # Profile-declared raw-HTML keys only; the four above are already in place
@@ -551,6 +578,12 @@ def build_note(
     # the note outright (see _CLOZE_RE). Mining never writes clozes itself.
     fields = {name: defuse_cloze(value) for name, value in fields.items()}
 
+    note_tags = card_tags.split() if card_tags is not None else render_card_tags(config.anki_tags, {})
+    if isinstance(word, LearningCandidate):
+        candidate_kind_tag = f"kind::{word.kind}"
+        if candidate_kind_tag not in note_tags:
+            note_tags.append(candidate_kind_tag)
+
     note: dict = {
         "deckName": config.anki_deck_name,
         "modelName": config.anki_note_type,
@@ -558,7 +591,7 @@ def build_note(
         # A payload without rendered tags (Deck Builder probes, goldens, any
         # caller that never knew the source) drops unfilled tokens; a tag string
         # without tokens splits exactly as before.
-        "tags": card_tags.split() if card_tags is not None else render_card_tags(config.anki_tags, {}),
+        "tags": note_tags,
     }
     # allow_duplicate_cards: re-card words that already exist elsewhere in the
     # collection. duplicateScope="deck" keeps cross-episode curation's

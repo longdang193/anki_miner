@@ -51,6 +51,7 @@ htmlcov/
 *~
 
 # Project specific
+.env
 temp_media/
 *.log
 rename_log.txt

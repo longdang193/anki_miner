@@ -2407,6 +2407,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
     def _candidate_video_file(self, candidate: LearningCandidate) -> Path | None:
         """Resolve a candidate's video path for scene preview without passing subtitle files."""
         ctx = self._media_context
+        if candidate.video_file is not None:
+            if ctx is not None and ctx.video_file == candidate.video_file:
+                return ctx.video_file
+            if candidate.video_file in self._media_ctx_cache or (ctx is not None and ctx.context_resolver is not None):
+                return candidate.video_file
         if candidate.source:
             source_path = Path(candidate.source)
             if (
@@ -4087,7 +4092,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 i
                 for i in self._unstamped_picks
                 if isinstance(self._words[i], TokenizedWord)
-                and self._chosen.get(i, self._words[i]).video_file == video_file  # type: ignore[union-attr]
+                and self._chosen.get(i, self._words[i]).video_file == video_file
             ]:
                 self._restamp_auto_expansion(self._chosen[pick], pick)
             self._repaint_expanded_rows(video_file)
@@ -4175,7 +4180,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             for idx in range(len(self._words))
             if self._line_expansions.get(idx, (0, 0)) != (0, 0)
             and isinstance(self._words[idx], TokenizedWord)
-            and self._chosen.get(idx, self._words[idx]).video_file == video_file  # type: ignore[union-attr]
+            and self._chosen.get(idx, self._words[idx]).video_file == video_file
         ]
         if not targets:
             return

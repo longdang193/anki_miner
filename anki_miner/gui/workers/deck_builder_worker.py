@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -32,6 +32,7 @@ from anki_miner.interfaces.presenter import PresenterProtocol
 from anki_miner.interfaces.progress import ProgressCallback
 from anki_miner.models.batch_queue import BatchQueue
 from anki_miner.models.deck_build import DeckBuildRequest, DeckCorpus, DeckSelectionMode
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.word import TokenizedWord
 from anki_miner.orchestration.episode_processor import EpisodeProcessor
 from anki_miner.services.anki_service import AnkiService
@@ -62,16 +63,26 @@ def _deck_key(name: str) -> str:
     return "::".join(part.strip() for part in name.split("::")).casefold()
 
 
-def _accept_all(words: list) -> list:
-    return words
+def _accept_all(words: list, *, candidates: Sequence[LearningCandidate] = ()) -> list:
+    accepted = [
+        replace(item, curation_state="accepted") if isinstance(item, LearningCandidate) else item
+        for item in words
+        if not (isinstance(item, LearningCandidate) and item.curation_state == "rejected")
+    ]
+    accepted.extend(
+        replace(candidate, curation_state="accepted")
+        for candidate in candidates
+        if candidate.curation_state != "rejected"
+    )
+    return accepted
 
 
 class DeckBuilderWorker(BatchQueueWorkerThread):
     """Builds one show's deck on Batch's season pipeline, gated on a preview.
 
-    Inherits ``item_started``, ``item_pairs_progress``, ``item_completed``,
-    ``item_failed``, ``queue_finished``, ``error``, ``finished`` and
-    ``curation_processor`` from :class:`BatchQueueWorkerThread`.
+    Inherits ``item_started``, ``item_pairs_progress``, ``item_result``,
+    ``item_completed``, ``item_failed``, ``queue_finished``, ``error``,
+    ``finished`` and ``curation_processor`` from :class:`BatchQueueWorkerThread`.
     """
 
     #: A build ignores Word Filters / Sentences (bypass), but definition
@@ -149,6 +160,8 @@ class DeckBuilderWorker(BatchQueueWorkerThread):
         self._confirm_event.set()
 
     def _before_queue(self) -> None:
+        if self.config.output_mode == "export_only":
+            return
         # The deck must exist before the card-target preflight and each
         # episode's own preflight. Called only once the base's stale-index
         # gate has passed, so a stale run creates nothing; a failure here ends
@@ -156,11 +169,19 @@ class DeckBuilderWorker(BatchQueueWorkerThread):
         anki = AnkiService(self.config)
         # A collection always holds a deck, so an empty answer is a failed
         # probe: the deck may exist, and the build must never remove it.
-        names = anki.get_deck_names()
-        target = _deck_key(self.request.deck_name)
-        is_new = bool(names) and all(_deck_key(name) != target for name in names)
-        anki.ensure_deck(self.request.deck_name)
-        self._created_deck = is_new
+        try:
+            names = anki.get_deck_names()
+            target = _deck_key(self.request.deck_name)
+            is_new = bool(names) and all(_deck_key(name) != target for name in names)
+            anki.ensure_deck(self.request.deck_name)
+            self._created_deck = is_new
+        except AnkiConnectionError as exc:
+            if self.config.output_mode != "anki_and_export":
+                raise
+            logger.warning(
+                "Anki deck setup unavailable in anki_and_export mode: %s",
+                type(exc).__name__,
+            )
 
     def _run_queue(self, total_cards: int) -> int:
         cards = total_cards
@@ -212,6 +233,7 @@ class DeckBuilderWorker(BatchQueueWorkerThread):
         # capture lists would otherwise stay alive through the whole mine pass.
         if self._capture is not None:
             self._capture.pools.clear()
+            self._capture.candidate_pools.clear()
         self.corpus = DeckCorpus(counts=dict(counts), row_lemmas=tuple(rows), episodes=len(prepass_ok))
         log_summary(
             logger,

@@ -11,6 +11,7 @@ from anki_miner.config import AnkiMinerConfig
 from anki_miner.gui.workers._queue_worker_base import CurationEpisode
 from anki_miner.gui.workers.batch_queue_worker import BatchQueueWorkerThread
 from anki_miner.models.batch_queue import BatchQueue, QueueItemStatus
+from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
 from anki_miner.models.processing import ProcessingResult
 from anki_miner.models.word import TokenizedWord
 from anki_miner.services.anki_service import AnkiService
@@ -591,3 +592,103 @@ class TestSeasonBestSentence:
     def test_a_bypass_run_keeps_the_first_episode(self):
         (cat,) = self._pool(replace(AnkiMinerConfig(), bypass_optional_filters=True))
         assert cat.video_file == EP1
+
+
+class TestSeasonLearningCandidates:
+    @staticmethod
+    def _cand(kind: str, expr: str, source: str, cue_start: float) -> LearningCandidate:
+        occ = CandidateOccurrence(
+            source=source, source_sentence=f"S:{expr}", cue_start=cue_start, cue_end=cue_start + 1
+        )
+        return LearningCandidate(
+            kind=kind,  # type: ignore[arg-type]
+            canonical_expression=expr,
+            surface=expr,
+            category=kind,
+            source_sentence=occ.source_sentence,
+            source=source,
+            cue_start=cue_start,
+            cue_end=cue_start + 1,
+            extraction_method="ai",
+            occurrences=[occ],
+        )
+
+    def test_season_mode_routes_accepted_candidates_including_candidate_only_episodes(self):
+        from anki_miner.models.curation import resolve_candidate
+
+        cand1 = self._cand("phrase", "aufpassen", str(SUB1), 5.0)
+        cand2 = self._cand("phrase", "aufpassen", str(SUB2), 25.0)
+        rejected = self._cand("grammar", "je ... desto", str(SUB1), 8.0)
+        words_by_video = {EP1: [_word("猫")], EP2: []}
+        cands_by_video = {EP1: [cand1, rejected], EP2: [cand2]}
+
+        proc = MagicMock()
+        proc.stats_service = None
+        mined_calls: list[tuple[Path, list]] = []
+
+        def fake_process(video, subtitle, progress_callback=None, curation_callback=None, **kwargs):
+            words = list(words_by_video.get(video, []))
+            cands = list(cands_by_video.get(video, []))
+            if getattr(curation_callback, "suppress_curation_messages", False):
+                curated = curation_callback(words, candidates=cands)
+                return ProcessingResult(total_words_found=1, new_words_found=len(curated), cards_created=0)
+            subset = list(curation_callback.fixed_subset)
+            mined_calls.append((video, subset))
+            return ProcessingResult(total_words_found=1, new_words_found=len(subset), cards_created=len(subset))
+
+        proc.process_episode.side_effect = fake_process
+
+        def bridge(pool):
+            selected = []
+            for item in pool:
+                if isinstance(item, LearningCandidate):
+                    if item.canonical_expression == "aufpassen":
+                        # Switch representative occurrence from EP1 -> EP2 and accept
+                        selected.append(resolve_candidate(item, occurrence_index=1, curation_state="accepted"))
+                    # rejected is omitted
+                else:
+                    selected.append(item)
+            return selected
+
+        _worker, item, progress = _run_worker(proc, bridge)
+        assert item.status == QueueItemStatus.COMPLETED
+        assert len(item.committed_pair_keys) == 2
+        assert item.cards_created == 2
+        assert progress[-1] == (2, 2)
+
+        assert len(mined_calls) == 2
+        by_video = dict(mined_calls)
+        assert [w.mined_form for w in by_video[EP1]] == ["猫"]
+        assert len(by_video[EP2]) == 1
+        routed = by_video[EP2][0]
+        assert isinstance(routed, LearningCandidate)
+        assert routed.canonical_expression == "aufpassen"
+        assert routed.curation_state == "accepted"
+        assert routed.cue_start == 25.0
+
+    def test_season_mode_candidate_only_season_reaches_curator(self):
+        cand = self._cand("phrase", "alles klar", str(SUB2), 12.0)
+        proc = MagicMock()
+        proc.stats_service = None
+        mined_calls: list[tuple[Path, list]] = []
+
+        def fake_process(video, subtitle, progress_callback=None, curation_callback=None, **kwargs):
+            cands = [cand] if video == EP2 else []
+            if getattr(curation_callback, "suppress_curation_messages", False):
+                curation_callback([], candidates=cands)
+                return ProcessingResult(total_words_found=0, new_words_found=0, cards_created=0)
+            subset = list(curation_callback.fixed_subset)
+            mined_calls.append((video, subset))
+            return ProcessingResult(total_words_found=0, new_words_found=0, cards_created=len(subset))
+
+        proc.process_episode.side_effect = fake_process
+        bridge = MagicMock(side_effect=lambda pool: [replace(pool[0], curation_state="accepted")])
+
+        _worker, item, _progress = _run_worker(proc, bridge)
+        bridge.assert_called_once()
+        assert len(bridge.call_args.args[0]) == 1
+        assert len(mined_calls) == 1
+        assert mined_calls[0][0] == EP2
+        assert len(mined_calls[0][1]) == 1
+        assert item.cards_created == 1
+        assert item.status == QueueItemStatus.COMPLETED

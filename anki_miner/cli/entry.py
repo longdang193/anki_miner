@@ -28,10 +28,11 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, NoReturn
 
 from anki_miner import __version__
-from anki_miner.cli import runner
+from anki_miner.cli import discover, runner
 from anki_miner.cli.events import SCHEMA_VERSION, EventSink, fd_writer
 from anki_miner.cli.runner import MiningRun
 from anki_miner.config import paths as config_paths
+from anki_miner.config.config import OUTPUT_MODES, RICH_EXPORT_FORMATS
 from anki_miner.exceptions import AnkiBusyError
 from anki_miner.gui.utils.config_manager import GUIConfigManager
 from anki_miner.services.anki_service import sync_after_run
@@ -48,7 +49,7 @@ API_FLAG = "--api"
 #: First-argument words that select the CLI. Mirrored as a literal in
 #: ``gui/launch.py`` (which must not import this package at boot); a test pins
 #: the two equal.
-COMMANDS = frozenset({"mine", "version", API_FLAG})
+COMMANDS = frozenset({"mine", "discover", "version", API_FLAG})
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -134,6 +135,101 @@ def build_parser() -> argparse.ArgumentParser:
     youtube = sources.add_parser("youtube", help="Download and mine YouTube videos.")
     youtube.add_argument("urls", nargs="+")
     add_deck(youtube)
+
+    disc = commands.add_parser(
+        "discover",
+        help="Discover native and optional AI candidates from subtitles with rich export (defaults to export-only).",
+    )
+    disc.add_argument("subtitle", type=Path, help="Subtitle file to analyze.")
+    disc.add_argument("--video", type=Path, default=None, help="Associated video file (when media is needed).")
+    disc.add_argument("--profile", default=None, help="Saved profile ID (default: the active profile).")
+    disc.add_argument("--language", default=None, help="Mining language override for this run.")
+    add_deck(disc)
+    disc.add_argument(
+        "--output-mode",
+        choices=OUTPUT_MODES,
+        default="export_only",
+        help="Destination mode (default: export_only).",
+    )
+    disc.add_argument("-o", "--output", type=Path, default=None, help="Rich export output file path.")
+    disc.add_argument(
+        "--format",
+        choices=RICH_EXPORT_FORMATS,
+        default=None,
+        help="Rich export format (markdown, csv, or json).",
+    )
+    disc.add_argument(
+        "--fields",
+        nargs="+",
+        action="extend",
+        default=None,
+        help="Rich export fields to include (comma- or space-separated).",
+    )
+    disc.add_argument(
+        "--accept-all",
+        action="store_true",
+        help="Explicitly accept all discovered candidates for Anki output.",
+    )
+    disc.add_argument(
+        "--accept-manifest",
+        type=Path,
+        default=None,
+        help="JSON acceptance manifest bound to candidate IDs from this discovery result.",
+    )
+    disc.add_argument(
+        "--accept-id",
+        action="append",
+        default=None,
+        help="Candidate ID(s) to accept for Anki output (repeatable or comma-separated).",
+    )
+    disc.add_argument(
+        "--extraction-settings",
+        type=Path,
+        default=None,
+        help="JSON file of command-level extraction settings overrides (never provider/model/credentials).",
+    )
+    disc.add_argument("--target-cefr", default=None, help="Target CEFR level override for AI extraction.")
+    disc.add_argument(
+        "--explanation-language",
+        default=None,
+        help="Explanation language override for AI extraction.",
+    )
+    disc.add_argument("--sentence-scope", default=None, help="AI sentence scope (all, with_unknown, without_unknown).")
+    disc.add_argument(
+        "--categories",
+        nargs="+",
+        action="extend",
+        default=None,
+        help="AI candidate categories to extract (comma- or space-separated).",
+    )
+    disc.add_argument(
+        "--max-items-per-sentence",
+        type=int,
+        default=None,
+        help="Maximum AI candidates extracted per sentence (1-10).",
+    )
+    disc.add_argument("--subtitle-offset", type=float, default=None, help="Primary subtitle offset in seconds.")
+    disc.add_argument("--secondary-subtitle", type=Path, default=None, help="Optional secondary translation subtitle.")
+    disc.add_argument(
+        "--secondary-subtitle-offset",
+        type=float,
+        default=0.0,
+        help="Secondary subtitle offset in seconds (default: 0.0).",
+    )
+    disc.add_argument(
+        "--merge-incomplete-cues",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Override incomplete cue merging for this run.",
+    )
+    disc.add_argument(
+        "--include-known-words",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Include known words during native discovery.",
+    )
+    disc.add_argument("--min-frequency-rank", type=int, default=None, help="Minimum frequency rank filter.")
+    disc.add_argument("--max-frequency-rank", type=int, default=None, help="Maximum frequency rank filter.")
     return parser
 
 
@@ -156,8 +252,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def _dispatch(args_list: list[str], sink: EventSink) -> int:
     try:
+        if args_list[:1] == ["discover"]:
+            discover.reject_forbidden_cli_flags(args_list[1:])
         args = build_parser().parse_args(args_list)
-    except _UsageError as exc:
+    except (_UsageError, discover.DiscoverUsageError) as exc:
         return _finish(sink, "usage_error", str(exc))
     except SystemExit as exc:
         # --help printed to (redirected) stdout, i.e. stderr, and asked to exit.
@@ -166,7 +264,66 @@ def _dispatch(args_list: list[str], sink: EventSink) -> int:
         raise
     if args.command == "version":
         return _finish(sink, "success", app_version=__version__)
+    if args.command == "discover":
+        return _discover(args, sink)
     return _mine(args, sink)
+
+
+def _discover(args: argparse.Namespace, sink: EventSink) -> int:
+    try:
+        validated = discover.validate_discover_inputs(args)
+    except discover.DiscoverUsageError as exc:
+        return _finish(sink, "usage_error", str(exc))
+
+    _prepare_process()
+    try:
+        lock = acquire_run_lock()
+    except Busy as exc:
+        return _finish(sink, "busy", str(exc))
+    try:
+        try:
+            profile_config = discover.resolve_profile_config(
+                validated["profile_id"],
+                settings_exist=_settings_exist,
+                load_live=GUIConfigManager.load_config,
+            )
+            spec = discover.build_discover_spec(validated, profile_config)
+        except discover.DiscoverUsageError as exc:
+            return _finish(sink, "usage_error", str(exc))
+        except discover.DiscoverSetupError as exc:
+            return _finish(sink, "setup_error", str(exc))
+
+        _start_log(spec.config.log_path)
+        cancel = threading.Event()
+        sink.emit("start", schema=SCHEMA_VERSION, app_version=__version__, command="discover", items=1)
+        logger.info("CLI discover start: mode=%s", spec.output_mode)
+        with _cancel_on_signals(cancel):
+            try:
+                summary = discover.DiscoverRun(spec, sink, cancel).run()
+            except discover.DiscoverUsageError as exc:
+                return _finish(sink, "usage_error", str(exc))
+            except runner.SetupFailure as exc:
+                return _finish(sink, "setup_error", str(exc))
+            except AnkiBusyError as exc:
+                return _finish(sink, "busy", str(exc))
+            if spec.output_mode in {"anki_only", "anki_and_export"} and summary.cards_created > 0:
+                sync_after_run(spec.config, summary.cards_created, cancel.is_set)
+        logger.info("CLI discover end: status=%s", summary.status)
+        return _finish(
+            sink,
+            summary.status,
+            error=summary.error,
+            cards_created=summary.cards_created,
+            items=[summary.item_report],
+            output_mode=summary.output_mode,
+            discovery_id=summary.discovery_id,
+            ai_status=summary.ai_status,
+            duplicate_check=summary.duplicate_check,
+            destinations=summary.destinations,
+            artifacts=summary.artifacts,
+        )
+    finally:
+        lock.unlock()
 
 
 def _mine(args: argparse.Namespace, sink: EventSink) -> int:

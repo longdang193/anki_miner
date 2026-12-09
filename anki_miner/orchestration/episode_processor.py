@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import json
 import logging
 import os
 import re
@@ -13,7 +15,7 @@ import threading
 import time
 import uuid
 import zipfile
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -21,7 +23,13 @@ from typing import TYPE_CHECKING, Any, cast
 from PyQt6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication
 
 from anki_miner.config import AnkiMinerConfig
-from anki_miner.exceptions import AnkiMinerException, SetupError, SubtitleParseError
+from anki_miner.exceptions import (
+    AnkiActionError,
+    AnkiConnectionError,
+    AnkiMinerException,
+    SetupError,
+    SubtitleParseError,
+)
 from anki_miner.interfaces import PresenterProtocol, ProgressCallback
 from anki_miner.languages.registry import config_language, get_profile
 from anki_miner.models import (
@@ -35,7 +43,7 @@ from anki_miner.models import (
     TokenizedWord,
     WhitelistCoverage,
 )
-from anki_miner.models.learning_candidate import LearningCandidate, from_tokenized_word
+from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate, from_tokenized_word
 from anki_miner.models.reading import ReadingUnit
 from anki_miner.models.youtube import FetchedMedia, SubMode
 from anki_miner.orchestration.audio_stage import AudioStage
@@ -51,10 +59,14 @@ from anki_miner.services.anki_service import is_transient_anki_transport_error
 from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seconds
 from anki_miner.services.definition_service import preferred_dictionaries
 from anki_miner.services.dictionary.card_style_block import attach_card_style_block
-from anki_miner.services.enrichment.pipeline import enrich_subtitle_entries, select_sentence_entries
+from anki_miner.services.enrichment.pipeline import (
+    enrich_subtitle_entries,
+    merge_dialogue_entries,
+    select_sentence_entries,
+)
 from anki_miner.services.frequency.multi_frequency_service import harmonic_rank, min_rank
 from anki_miner.services.frequency.render import render_frequency_html
-from anki_miner.services.known_word_db import collect_knowledge_forms
+from anki_miner.services.known_word_db import collect_knowledge_forms, collect_known_forms
 from anki_miner.services.pitch_accent.render import (
     render_pitch_graph_field,
     render_pitch_text_field,
@@ -62,8 +74,8 @@ from anki_miner.services.pitch_accent.render import (
 from anki_miner.services.pitch_accent_service import pitch_position_field_value
 from anki_miner.services.reading.images import ReadingImageArchiveError, ReadingImageMemberError, prepare_card_image
 from anki_miner.services.resource_staleness import stale_resource_reimport_error
-from anki_miner.services.rich_export import write_rich_export
-from anki_miner.services.secondary_subtitles import attach_translations, load_auto_translation
+from anki_miner.services.rich_export import DEFAULT_FIELDS, write_rich_export
+from anki_miner.services.secondary_subtitles import attach_translations, load_auto_translation, match_secondary_line
 from anki_miner.services.sentence_edit import resolve_sentence_edit
 from anki_miner.services.subtitle_cleaner import op_ed_skip_ranges
 from anki_miner.services.subtitle_parser import _differs_by_okurigana_only
@@ -405,6 +417,33 @@ def _build_pos_context(words: list[TokenizedWord]) -> dict[str, str]:
     return context
 
 
+class DiscoveryAcceptanceError(ValueError):
+    """Raised when CLI discovery acceptance decisions are missing, unknown, or stale."""
+
+
+@dataclass
+class DiscoveryOutcome:
+    """Structured result of ``EpisodeProcessor.discover_subtitles``."""
+
+    result: ProcessingResult
+    discovery_id: str = ""
+    candidates: list[LearningCandidate] = field(default_factory=list)
+    anki_check_incomplete: bool = False
+    export_error: str | None = None
+    anki_error: str | None = None
+
+
+def compute_discovery_id(subtitle_file: Path, candidate_ids: Sequence[str]) -> str:
+    """Compute a deterministic fingerprint binding an export/manifest to one discovery result."""
+    resolved = str(subtitle_file.expanduser().resolve())
+    payload = json.dumps(
+        {"subtitle": resolved, "candidate_ids": sorted(candidate_ids)},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 @dataclass
 class _EpisodeContext:
     """Mutable accumulator carried through the five phase helpers.
@@ -485,6 +524,8 @@ class _EpisodeContext:
     learning_candidates: list[LearningCandidate] = field(default_factory=list)
     ai_warning_codes: list[str] = field(default_factory=list)
     ai_sentence_counts: dict[str, int] = field(default_factory=dict)
+    anki_check_incomplete: bool = False
+    anki_destination_error: str | None = None
     exported_count: int = 0
     export_path: str = ""
 
@@ -1325,7 +1366,7 @@ class EpisodeProcessor:
             2,
             QCoreApplication.translate("EpisodeProcessor", "Filtering against known vocabulary"),
         )
-        unknown_words = self._phase2_known_words(all_words, counts, drops=ctx.not_mined)
+        unknown_words = self._phase2_known_words(all_words, counts, drops=ctx.not_mined, ctx=ctx)
         _note_dropped(ctx.not_mined, NotMinedReason.KNOWN, all_words, unknown_words)
         self.presenter.show_success(
             QCoreApplication.translate("EpisodeProcessor", "%n new word(s) to mine", "", len(unknown_words))
@@ -1388,7 +1429,7 @@ class EpisodeProcessor:
         # has been reviewed" on, a word whose card is still new counts as
         # unknown here (i+1, the curator's unknowns column) while the exclusion
         # above still keeps it from being mined again.
-        scoring_words = self._phase2_scoring_unknown(all_words, unknown_words)
+        scoring_words = self._phase2_scoring_unknown(all_words, unknown_words, ctx=ctx)
         all_unknown_lemmas = {w.lemma for w in scoring_words}
         # Parsed lines are counted by card front (P4): known-ness was decided
         # per front, so a known 取る must not count as unknown beside 撮る.
@@ -1476,12 +1517,48 @@ class EpisodeProcessor:
         )
         return unknown_words
 
+    def _mark_anki_check_incomplete(self, ctx: _EpisodeContext, *, warn: bool = True) -> None:
+        """Record and surface that Anki duplicate/known checks could not complete."""
+        if not ctx.anki_check_incomplete:
+            ctx.anki_check_incomplete = True
+            if "anki_check_incomplete" not in ctx.ai_warning_codes:
+                ctx.ai_warning_codes.append("anki_check_incomplete")
+            if warn:
+                self.presenter.show_warning(
+                    QCoreApplication.translate(
+                        "EpisodeProcessor",
+                        "Anki is unavailable — duplicate check is incomplete.",
+                    )
+                )
+
+    def _get_existing_vocabulary_for_phase2(self, ctx: _EpisodeContext | None = None) -> set[str] | None:
+        """Fetch existing Anki vocabulary, degrading gracefully in export_only and anki_and_export modes."""
+        if self.config.output_mode not in {"export_only", "anki_and_export"}:
+            return self.anki_service.get_existing_vocabulary()
+        if ctx is not None and ctx.anki_destination_error is not None:
+            self._mark_anki_check_incomplete(ctx)
+            return None
+        try:
+            return self.anki_service.get_existing_vocabulary()
+        except (AnkiConnectionError, AnkiActionError) as exc:
+            logger.warning(
+                "Anki vocabulary lookup unavailable in %s mode: %s",
+                self.config.output_mode,
+                type(exc).__name__,
+            )
+            if ctx is not None:
+                self._mark_anki_check_incomplete(ctx)
+                if self.config.output_mode == "anki_and_export" and ctx.anki_destination_error is None:
+                    ctx.anki_destination_error = str(exc)
+            return None
+
     def _phase2_known_words(
         self,
         all_words: list[TokenizedWord],
         counts: _Phase2Counts,
         *,
         drops: dict[str, NotMinedReason] | None = None,
+        ctx: _EpisodeContext | None = None,
     ) -> list[TokenizedWord]:
         """Phase 2: drop the words the learner already knows; return the rest.
 
@@ -1526,30 +1603,36 @@ class EpisodeProcessor:
                     # Sync with Anki to keep DB up to date. Pass the pre-fetched
                     # ``known_words`` so the DB skips its internal scan; merge the
                     # diff in-memory below to avoid a post-sync re-read.
-                    anki_vocab = self.anki_service.get_existing_vocabulary()
-                    added, total = self.known_word_db.sync_with_anki(anki_vocab, existing=known_words)
-                    counts.known_db_added = added
-                    counts.known_db_total = total
-                    if added > 0:
-                        self.presenter.show_info(
-                            tr_format(
-                                QCoreApplication.translate(
-                                    "EpisodeProcessor", "Known word DB synced: %1 new words (%2 total)"
-                                ),
-                                added,
-                                total,
-                            )
-                        )
-                        known_words = known_words | (anki_vocab - known_words)
+                    anki_vocab = self._get_existing_vocabulary_for_phase2(ctx)
+                    if anki_vocab is not None:
+                        if self.config.output_mode == "export_only":
+                            known_words = known_words | anki_vocab
+                        else:
+                            added, total = self.known_word_db.sync_with_anki(anki_vocab, existing=known_words)
+                            counts.known_db_added = added
+                            counts.known_db_total = total
+                            if added > 0:
+                                self.presenter.show_info(
+                                    tr_format(
+                                        QCoreApplication.translate(
+                                            "EpisodeProcessor", "Known word DB synced: %1 new words (%2 total)"
+                                        ),
+                                        added,
+                                        total,
+                                    )
+                                )
+                                known_words = known_words | (anki_vocab - known_words)
                 except (sqlite3.Error, OSError) as e:
                     logger.warning(
                         "Could not access known_words.db (%s); falling back to Anki's "
                         "existing vocabulary for this run.",
                         e,
                     )
-                    known_words = self.anki_service.get_existing_vocabulary()
+                    anki_vocab = self._get_existing_vocabulary_for_phase2(ctx)
+                    known_words = set() if anki_vocab is None else anki_vocab
             else:
-                known_words = self.anki_service.get_existing_vocabulary()
+                anki_vocab = self._get_existing_vocabulary_for_phase2(ctx)
+                known_words = set() if anki_vocab is None else anki_vocab
 
             vocabulary = known_words | user_words
             unknown_words = self._drop_known_card_fronts(
@@ -1563,7 +1646,11 @@ class EpisodeProcessor:
         return unknown_words
 
     def _phase2_scoring_unknown(
-        self, all_words: list[TokenizedWord], unknown_words: list[TokenizedWord]
+        self,
+        all_words: list[TokenizedWord],
+        unknown_words: list[TokenizedWord],
+        *,
+        ctx: _EpisodeContext | None = None,
     ) -> list[TokenizedWord]:
         """The words that count as unknown when scoring lines (F-01, owner ruling R3).
 
@@ -1577,13 +1664,47 @@ class EpisodeProcessor:
         """
         if not self.config.known_from_reviewed_cards or self.config.include_known_words:
             return unknown_words
-        knowledge = collect_knowledge_forms(
-            self.known_word_db,
-            self.config,
-            self.anki_service.get_existing_vocabulary(),
-            self.anki_service.get_reviewed_vocabulary,
-            record_reviews=True,
-        )
+        if self.config.output_mode == "export_only":
+            if ctx is not None and ctx.anki_check_incomplete:
+                knowledge = collect_known_forms(self.known_word_db, self.config, set())
+            else:
+                anki_vocab = self._get_existing_vocabulary_for_phase2(ctx)
+                knowledge = collect_known_forms(self.known_word_db, self.config, anki_vocab or set())
+        elif self.config.output_mode == "anki_and_export":
+            if ctx is not None and (ctx.anki_check_incomplete or ctx.anki_destination_error is not None):
+                knowledge = collect_known_forms(self.known_word_db, self.config, set())
+            else:
+                anki_vocab = self._get_existing_vocabulary_for_phase2(ctx)
+                if anki_vocab is None:
+                    knowledge = collect_known_forms(self.known_word_db, self.config, set())
+                else:
+                    try:
+                        knowledge = collect_knowledge_forms(
+                            self.known_word_db,
+                            self.config,
+                            anki_vocab,
+                            self.anki_service.get_reviewed_vocabulary,
+                            record_reviews=True,
+                        )
+                    except (AnkiConnectionError, AnkiActionError) as exc:
+                        logger.warning(
+                            "Anki reviewed vocabulary unavailable in %s mode: %s",
+                            self.config.output_mode,
+                            type(exc).__name__,
+                        )
+                        if ctx is not None:
+                            self._mark_anki_check_incomplete(ctx)
+                            if self.config.output_mode == "anki_and_export" and ctx.anki_destination_error is None:
+                                ctx.anki_destination_error = str(exc)
+                        knowledge = collect_known_forms(self.known_word_db, self.config, anki_vocab)
+        else:
+            knowledge = collect_knowledge_forms(
+                self.known_word_db,
+                self.config,
+                self.anki_service.get_existing_vocabulary(),
+                self.anki_service.get_reviewed_vocabulary,
+                record_reviews=True,
+            )
         return self._drop_known_card_fronts(self.word_filter.filter_unknown(all_words, knowledge), knowledge)
 
     def _drop_known_card_fronts(self, words: list[TokenizedWord], known: set[str]) -> list[TokenizedWord]:
@@ -2468,6 +2589,7 @@ class EpisodeProcessor:
         glossaries: list[str | None],
         pitch_data: list[tuple[str | None, str | None]],
         progress_callback: ProgressCallback | None,
+        candidates: Sequence[LearningCandidate] = (),
     ) -> tuple[int, list[int], list[str]]:
         """Phase 5: build CardPayloads and submit them to Anki.
 
@@ -2603,6 +2725,22 @@ class EpisodeProcessor:
                     media=media,
                     definition=card_definition,
                     extra_fields=extra_fields if extra_fields else None,
+                )
+            )
+
+        for candidate in candidates:
+            position = (
+                f" @ {_position_label(candidate.cue_start, ctx.unit_labels)}" if candidate.cue_start is not None else ""
+            )
+            candidate_fields = {"source": f"{ctx.source_label}{position}"}
+            if card_tags is not None:
+                candidate_fields[CARD_TAGS_KEY] = card_tags
+            card_data.append(
+                CardPayload(
+                    word=candidate,
+                    media=MediaData(),
+                    definition="",
+                    extra_fields=candidate_fields,
                 )
             )
 
@@ -2915,7 +3053,17 @@ class EpisodeProcessor:
         self.check_resource_staleness()
         try:
             if self.config.output_mode != "export_only":
-                self._preflight_card_target()
+                try:
+                    self._preflight_card_target()
+                except AnkiConnectionError as exc:
+                    if self.config.output_mode != "anki_and_export":
+                        raise
+                    logger.warning(
+                        "Anki target preflight unavailable in anki_and_export mode: %s",
+                        type(exc).__name__,
+                    )
+                    ctx.anki_destination_error = str(exc)
+                    self._mark_anki_check_incomplete(ctx)
             self.check_offline_dictionary()
             run_temp_folder = self._allocate_run_temp_folder()
         except AnkiMinerException:
@@ -2924,7 +3072,7 @@ class EpisodeProcessor:
             # test-pinned contract above: they propagate raw out of
             # _run_pipeline instead of collapsing into a ProcessingResult.
             raise
-        except MemoryError:
+        except (MemoryError, DiscoveryAcceptanceError):
             raise
         except Exception as e:
             # _preflight_card_target reaches AnkiConnect and
@@ -2968,10 +3116,14 @@ class EpisodeProcessor:
             return self._stamp_not_mined(
                 ctx,
                 self._stamp_whitelist_coverage(
-                    ctx, self._stamp_write_provenance(self._partial_failure_result(ctx, partial_ids), failure=e)
+                    ctx,
+                    self._stamp_write_provenance(
+                        self._partial_failure_result(ctx, partial_ids),
+                        failure=None if ctx.export_path else e,
+                    ),
                 ),
             )
-        except MemoryError:
+        except (MemoryError, DiscoveryAcceptanceError):
             raise
         except Exception as e:
             return self._unexpected_exception_result(ctx, e)
@@ -3084,17 +3236,35 @@ class EpisodeProcessor:
         # only mislead. The worker narrates the season flow itself.
         quiet = getattr(curation_callback, "suppress_curation_messages", False)
         owner = getattr(curation_callback, "__self__", None)
+        supports_candidates = bool(
+            getattr(curation_callback, "curates_learning_candidates", False)
+            or getattr(owner, "curates_learning_candidates", False)
+        )
         curated = (
             cast(Callable[..., list | None], curation_callback)(unknown_words, candidates=candidates)
-            if candidates and getattr(owner, "curates_learning_candidates", False)
+            if candidates and supports_candidates
             else curation_callback(unknown_words)
         )
         if curated is None:
             # The user cancelled/rejected the curation dialog.
             return self._cancelled_result_from_ctx(ctx)
         selected_words = [item for item in curated if isinstance(item, TokenizedWord)]
-        if candidates:
-            ctx.learning_candidates = [item for item in curated if isinstance(item, LearningCandidate)]
+        if candidates and supports_candidates:
+            ctx.learning_candidates = [
+                item
+                for item in curated
+                if isinstance(item, LearningCandidate) and item.curation_state != "rejected"
+            ]
+        elif candidates:
+            ctx.learning_candidates = self._accept_pending_candidates(candidates)
+        elif not candidates:
+            mixed_candidates = [
+                item
+                for item in curated
+                if isinstance(item, LearningCandidate) and item.curation_state != "rejected"
+            ]
+            if mixed_candidates:
+                ctx.learning_candidates = mixed_candidates
         ctx.new_words_found = len(selected_words)
         if not selected_words and not ctx.learning_candidates:
             if not quiet:
@@ -3107,6 +3277,17 @@ class EpisodeProcessor:
                 QCoreApplication.translate("EpisodeProcessor", "Mining %n selected word(s)", "", len(selected_words))
             )
         return selected_words
+
+    @staticmethod
+    def _accept_pending_candidates(candidates: Sequence[LearningCandidate]) -> list[LearningCandidate]:
+        """Treat unreviewed candidates as selected when no candidate curator is available."""
+        return [
+            replace(candidate, curation_state="accepted")
+            if candidate.curation_state == "pending"
+            else candidate
+            for candidate in candidates
+            if candidate.curation_state != "rejected"
+        ]
 
     def _auto_stamp_line_expansions(
         self,
@@ -3593,35 +3774,55 @@ class EpisodeProcessor:
             # word from its named line, so an empty parse, phase 2 or merge stamp
             # does not end its run: it gets whatever is left, possibly nothing.
             makes_words = getattr(curation_callback, "makes_words", False)
+            fixed_subset = getattr(curation_callback, "fixed_subset", None)
             if not all_words:
-                entries = self.subtitle_parser.parse_raw_entries(subtitle_file, subtitle_offset)
-                self.presenter.show_warning(self._no_words_message(text for _start, _end, text in entries))
+                if fixed_subset is None:
+                    entries = self.subtitle_parser.parse_raw_entries(subtitle_file, subtitle_offset)
+                    self.presenter.show_warning(self._no_words_message(text for _start, _end, text in entries))
                 unknown_words: list[TokenizedWord] = []
             else:
                 # MS-28: before phase 2, so the warning leads the filter lines.
                 # Not on the season mine pass: its pre-pass already checked this file.
-                if getattr(curation_callback, "fixed_subset", None) is None:
+                if fixed_subset is None:
                     self._warn_if_wrong_language(all_words)
                 with timed_phase("filter", logger):
                     unknown_words = self._phase2_filter(ctx, all_words, line_index, progress_callback, collapse=False)
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
-            if self.config.ai_enabled:
-                self._enrich_episode_sentences(ctx, subtitle_file, subtitle_offset, unknown_words)
+            if self.config.ai_enabled and fixed_subset is None:
+                self._enrich_episode_sentences(
+                    ctx,
+                    subtitle_file,
+                    subtitle_offset,
+                    unknown_words,
+                    secondary_entries,
+                    translation_offset,
+                )
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
-            fixed_subset = getattr(curation_callback, "fixed_subset", None)
+            if curation_callback is None and fixed_subset is None and ctx.learning_candidates:
+                ctx.learning_candidates = self._accept_pending_candidates(ctx.learning_candidates)
             if fixed_subset is not None:
                 # The season mine pass: the season curator already chose these
-                # words, sentences and merges, so this re-parse's coverage picks
-                # (and an empty phase 2) do not override them. Only the known
-                # check (T3) applies, on this pass's own snapshot: an earlier
-                # episode's mine pass may have just carded one of them.
-                # The pre-pass already reported this file's parse and filter drops;
-                # this pass's own phase 2 picked nothing (the season curator did).
+                # words, sentences, merges, and learning candidates, so this
+                # re-parse's coverage picks (and an empty phase 2) do not
+                # override them. Only the known check (T3) applies to native
+                # words, on this pass's own snapshot: an earlier episode's mine
+                # pass may have just carded one of them. The pre-pass already
+                # reported this file's parse and filter drops; this pass's own
+                # phase 2 picked nothing (the season curator did).
                 ctx.not_mined.clear()
-                unknown_words = self._season_subset_still_unknown(ctx, fixed_subset)
-                if not unknown_words:
+                subset_words = [item for item in fixed_subset if isinstance(item, TokenizedWord)]
+                ctx.learning_candidates = [
+                    replace(
+                        item,
+                        curation_state="accepted" if item.curation_state == "pending" else item.curation_state,
+                    )
+                    for item in fixed_subset
+                    if isinstance(item, LearningCandidate) and item.curation_state != "rejected"
+                ]
+                unknown_words = self._season_subset_still_unknown(ctx, subset_words) if subset_words else []
+                if not unknown_words and not ctx.learning_candidates:
                     return ctx.build_result(new_words_found=0)
             elif not unknown_words:
                 if all_words:  # an empty parse has said so already
@@ -3661,13 +3862,15 @@ class EpisodeProcessor:
                 )
                 if not unknown_words:
                     self._report_no_mineable_words(ctx)
-                    if not makes_words and self.config.output_mode == "anki_only":
+                    if not makes_words and not ctx.learning_candidates and self.config.output_mode == "anki_only":
                         return ctx.build_result(new_words_found=0)
                 # The merge's caps and dedup can drop words; a curator re-stamps
                 # this from its selection, a run without one reports it as is.
                 ctx.new_words_found = len(unknown_words)
 
-            if curation_callback is not None and fixed_subset is None and (unknown_words or ctx.learning_candidates):
+            if curation_callback is not None and fixed_subset is None and (
+                unknown_words or ctx.learning_candidates or makes_words
+            ):
                 # count_fronts reuses the phase-1 parse cache, so no second MeCab pass.
                 outcome = self._run_curation(
                     ctx,
@@ -3687,23 +3890,51 @@ class EpisodeProcessor:
             unknown_words = self._materialize_line_expansions(unknown_words, subtitle_file, subtitle_offset)
             unknown_words = self._materialize_sentence_edits(unknown_words)
 
+            if secondary_entries is not None:
+                # Apply after curation and sentence edits, before either destination.
+                attach_translations(unknown_words, secondary_entries, offset=translation_offset)
+
             if self.config.output_mode in {"export_only", "anki_and_export"}:
                 try:
-                    self._write_learning_export(ctx, unknown_words)
+                    try:
+                        definitions = self._lookup_export_definitions(unknown_words, progress_callback)
+                    except Exception as exc:
+                        logger.warning("Rich export definition lookup failed: error_type=%s", type(exc).__name__)
+                        definitions = [None] * len(unknown_words)
+                    self._write_learning_export(ctx, unknown_words, definitions)
                 except Exception as exc:
                     ctx.errors.append(f"Candidate export failed ({type(exc).__name__})")
 
+            if self.config.output_mode == "anki_and_export" and ctx.anki_destination_error is not None:
+                ctx.errors.append(ctx.anki_destination_error)
+                self.presenter.show_error(
+                    tr_format(QCoreApplication.translate("EpisodeProcessor", "%1"), ctx.anki_destination_error)
+                )
+                return ctx.build_result(
+                    new_words_found=len(unknown_words),
+                    cards_created=0,
+                    card_ids=[],
+                )
+
             if not unknown_words:
-                result = ctx.build_result(new_words_found=0, cards_created=0)
+                accepted_candidates = [
+                    candidate for candidate in ctx.learning_candidates if candidate.curation_state == "accepted"
+                ]
+                if not accepted_candidates or self.config.output_mode == "export_only":
+                    result = ctx.build_result(new_words_found=0, cards_created=0)
+                    self._record_session(ctx, result)
+                    return result
+                cards_created, created_note_ids, mined_forms = self._phase5_create(
+                    ctx, [], [], [], [], progress_callback, candidates=accepted_candidates
+                )
+                result = ctx.build_result(
+                    new_words_found=0,
+                    cards_created=cards_created,
+                    card_ids=created_note_ids,
+                    mined_forms=mined_forms,
+                )
                 self._record_session(ctx, result)
                 return result
-
-            if secondary_entries is not None:
-                # After curation and expansion materialisation on purpose: a
-                # sentence pick or a +line has already moved the window this
-                # matches against. The curator painted its column from the same
-                # cues with the same function, so the card agrees with it.
-                attach_translations(unknown_words, secondary_entries, offset=translation_offset)
 
             unknown_words = self._apply_strict_card_order(unknown_words, all_words)
 
@@ -3742,7 +3973,15 @@ class EpisodeProcessor:
 
             with timed_phase("cards", logger):
                 cards_created, created_note_ids, mined_forms = self._phase5_create(
-                    ctx, media_results, definitions, glossaries, pitch_data, progress_callback
+                    ctx,
+                    media_results,
+                    definitions,
+                    glossaries,
+                    pitch_data,
+                    progress_callback,
+                    candidates=[
+                        candidate for candidate in ctx.learning_candidates if candidate.curation_state == "accepted"
+                    ],
                 )
             result = ctx.build_result(
                 cards_created=cards_created,
@@ -3755,7 +3994,376 @@ class EpisodeProcessor:
 
         return self._run_pipeline(ctx, cancel_event, _body)
 
-    def _write_learning_export(self, ctx: _EpisodeContext, words: Sequence[TokenizedWord]) -> None:
+    def _discover_cancelled_result(self, ctx: _EpisodeContext) -> ProcessingResult:
+        """Build a cancelled ProcessingResult preserving completed artifacts and partial notes."""
+        partial_ids = list(self.anki_service.last_created_note_ids)
+        errors = list(ctx.errors)
+        if CANCELLED_ERROR not in errors:
+            errors.append(CANCELLED_ERROR)
+        return ProcessingResult(
+            total_words_found=ctx.total_words_found if ctx.known_share_assessed else 0,
+            new_words_found=ctx.new_words_found if ctx.known_share_assessed else 0,
+            cards_created=len(partial_ids),
+            errors=errors,
+            elapsed_time=time.time() - ctx.start_time,
+            comprehension_percentage=ctx.comprehension_percentage,
+            card_ids=partial_ids,
+            video_file=ctx.video_file_str,
+            subtitle_file=ctx.subtitle_file_str,
+            learning_candidates=list(ctx.learning_candidates),
+            ai_warning_codes=list(ctx.ai_warning_codes),
+            ai_sentence_counts=dict(ctx.ai_sentence_counts),
+            exported_count=ctx.exported_count,
+            export_path=ctx.export_path,
+        )
+
+    def discover_subtitles(
+        self,
+        subtitle_file: Path,
+        *,
+        video_file: Path | None = None,
+        progress_callback: ProgressCallback | None = None,
+        cancel_event: threading.Event | None = None,
+        subtitle_offset: float | None = None,
+        secondary_subtitle_file: Path | None = None,
+        secondary_subtitle_offset: float = 0.0,
+        export_fields: Sequence[str] = DEFAULT_FIELDS,
+        accept_all: bool = False,
+        accept_ids: Collection[str] | None = None,
+        expected_discovery_id: str | None = None,
+        record_stats: bool = True,
+    ) -> DiscoveryOutcome:
+        """Discover native/AI candidates from *subtitle_file* and route them to configured destinations.
+
+        Validates candidate acceptance decisions before writing to either destination.
+        Raises :class:`DiscoveryAcceptanceError` when acceptance IDs or manifest binding
+        are invalid or stale.
+        """
+        self._sentence_parse_cleanup = True
+        series_name = video_file.parent.name if video_file is not None else subtitle_file.parent.name
+        episode_name = video_file.stem if video_file is not None else subtitle_file.stem
+        ctx = _EpisodeContext(
+            start_time=time.time(),
+            video_file_str=str(video_file) if video_file is not None else "",
+            subtitle_file_str=str(subtitle_file),
+            episode_name=episode_name,
+            series_name=series_name,
+            source_label=_source_label(series_name, episode_name),
+            kind="discover",
+            tag_values=_episode_tag_values(series_name, episode_name),
+            receipt=self._run_receipt_fields(
+                kind="discover",
+                episode=episode_name,
+                series=series_name,
+                video=str(video_file) if video_file is not None else "",
+                subtitle=str(subtitle_file),
+                secondary=str(secondary_subtitle_file) if secondary_subtitle_file is not None else "",
+                offset=self.config.subtitle_offset if subtitle_offset is None else subtitle_offset,
+                curation=False,
+            ),
+        )
+        discovered_candidates: list[LearningCandidate] = []
+        discovery_id = ""
+        export_error: str | None = None
+        anki_error: str | None = None
+
+        def _body(run_temp_folder: Path) -> ProcessingResult:
+            nonlocal discovered_candidates, discovery_id, export_error, anki_error
+            if video_file is not None:
+                self.media_extractor.invalidate_audio_stream_cache(video_file)
+                self._register_op_ed_chapters(video_file, subtitle_file, subtitle_offset)
+
+            want_line_index = self._wants_line_index()
+            with timed_phase("parse", logger):
+                all_words, line_index = self._phase1_parse(
+                    ctx,
+                    subtitle_file,
+                    progress_callback,
+                    want_line_index=want_line_index,
+                    subtitle_offset=subtitle_offset,
+                )
+            if self.cancelled:
+                return self._discover_cancelled_result(ctx)
+
+            secondary_entries = self._load_secondary_entries(secondary_subtitle_file)
+            translation_offset = secondary_subtitle_offset
+            if secondary_entries is None and self.config.secondary_subtitle_enabled and video_file is not None:
+                secondary_entries = self._auto_secondary_entries(video_file, run_temp_folder)
+                translation_offset = 0.0
+
+            if not all_words:
+                entries = self.subtitle_parser.parse_raw_entries(subtitle_file, subtitle_offset)
+                self.presenter.show_warning(self._no_words_message(text for _start, _end, text in entries))
+                unknown_words: list[TokenizedWord] = []
+            else:
+                self._warn_if_wrong_language(all_words)
+                with timed_phase("filter", logger):
+                    unknown_words = self._phase2_filter(ctx, all_words, line_index, progress_callback, collapse=False)
+                if self.cancelled:
+                    return self._discover_cancelled_result(ctx)
+
+            if self.config.ai_enabled:
+                self._enrich_episode_sentences(
+                    ctx,
+                    subtitle_file,
+                    subtitle_offset,
+                    unknown_words,
+                    secondary_entries,
+                    translation_offset,
+                )
+                if self.cancelled:
+                    return self._discover_cancelled_result(ctx)
+
+            if unknown_words:
+                unknown_words = self._auto_stamp_line_expansions(
+                    unknown_words,
+                    subtitle_file,
+                    subtitle_offset,
+                    line_index=line_index,
+                    unknown_lemmas=ctx.unknown_lemmas,
+                    unknown_fronts=ctx.unknown_fronts,
+                    drops=ctx.not_mined,
+                )
+                collapse_counts = _Phase2Counts()
+                collapsed = self._phase2_collapse_duplicates(unknown_words, collapse_counts)
+                _note_dropped(ctx.not_mined, NotMinedReason.SAME_CARD, unknown_words, collapsed)
+                unknown_words = collapsed
+                unknown_words = self._materialize_line_expansions(unknown_words, subtitle_file, subtitle_offset)
+                unknown_words = self._materialize_sentence_edits(unknown_words)
+                if secondary_entries is not None:
+                    attach_translations(unknown_words, secondary_entries, offset=translation_offset)
+                unknown_words = self._apply_strict_card_order(unknown_words, all_words)
+                ctx.new_words_found = len(unknown_words)
+
+            definitions: list[str | None] = [None] * len(unknown_words)
+            if self.config.output_mode in {"export_only", "anki_and_export"} and unknown_words:
+                try:
+                    definitions = self._lookup_export_definitions(unknown_words, progress_callback)
+                except Exception as exc:
+                    logger.warning("Rich export definition lookup failed: error_type=%s", type(exc).__name__)
+                    definitions = [None] * len(unknown_words)
+            if self.cancelled:
+                return self._discover_cancelled_result(ctx)
+
+            native_candidates: list[LearningCandidate] = []
+            for word, definition in zip(unknown_words, definitions, strict=True):
+                candidate = from_tokenized_word(word)
+                candidate.definition = candidate.definition or definition
+                if candidate.source is None:
+                    candidate.source = str(subtitle_file)
+                    candidate.episode = ctx.episode_name
+                    candidate.occurrences = [
+                        replace(
+                            occ,
+                            source=occ.source or str(subtitle_file),
+                            episode=occ.episode or ctx.episode_name,
+                        )
+                        for occ in candidate.occurrences
+                    ]
+                native_candidates.append(candidate)
+
+            discovered_candidates = [*ctx.learning_candidates, *native_candidates]
+            if ctx.anki_check_incomplete:
+                for candidate in discovered_candidates:
+                    candidate.review_flags.add("anki_check_incomplete")
+            discovery_id = compute_discovery_id(subtitle_file, [c.candidate_id for c in discovered_candidates])
+
+            if self.config.output_mode == "export_only":
+                accepted_words: list[TokenizedWord] = []
+                accepted_ai_candidates: list[LearningCandidate] = []
+            else:
+                if expected_discovery_id is not None and expected_discovery_id != discovery_id:
+                    raise DiscoveryAcceptanceError("Acceptance manifest does not match the current discovery result.")
+                known_ids = {c.candidate_id for c in discovered_candidates}
+                if accept_all:
+                    accepted_id_set = known_ids
+                else:
+                    requested_ids = set(accept_ids or ())
+                    unknown_ids = sorted(requested_ids - known_ids)
+                    if unknown_ids:
+                        raise DiscoveryAcceptanceError(
+                            f"Acceptance decision contains unknown or stale candidate ID(s): {', '.join(unknown_ids[:5])}"
+                        )
+                    accepted_id_set = requested_ids
+
+                for candidate in discovered_candidates:
+                    candidate.curation_state = "accepted" if candidate.candidate_id in accepted_id_set else "pending"
+                accepted_words = [
+                    word
+                    for word, cand in zip(unknown_words, native_candidates, strict=True)
+                    if cand.candidate_id in accepted_id_set
+                ]
+                accepted_ai_candidates = [
+                    cand for cand in ctx.learning_candidates if cand.curation_state == "accepted"
+                ]
+
+            if self.config.output_mode in {"export_only", "anki_and_export"}:
+                try:
+                    path = self.config.rich_export_path
+                    if path is None:
+                        raise ValueError("An export destination is required")
+                    if path.exists():
+                        suffix = 2
+                        while path.with_name(f"{path.stem} ({suffix}){path.suffix}").exists():
+                            suffix += 1
+                        path = path.with_name(f"{path.stem} ({suffix}){path.suffix}")
+                    metadata = {"discovery_id": discovery_id} if self.config.rich_export_format == "json" else None
+                    ctx.exported_count = write_rich_export(
+                        path,
+                        discovered_candidates,
+                        format=self.config.rich_export_format,
+                        fields=export_fields,
+                        title=ctx.episode_name,
+                        metadata=metadata,
+                    )
+                    ctx.export_path = str(path)
+                except Exception as exc:
+                    export_error = f"Candidate export failed ({type(exc).__name__})"
+                    ctx.errors.append(export_error)
+
+            if self.config.output_mode == "export_only":
+                return ctx.build_result(new_words_found=len(unknown_words), cards_created=0)
+
+            if self.cancelled:
+                return self._discover_cancelled_result(ctx)
+
+            if ctx.anki_destination_error is not None:
+                anki_error = ctx.anki_destination_error
+                ctx.errors.append(anki_error)
+                self.presenter.show_error(tr_format(QCoreApplication.translate("EpisodeProcessor", "%1"), anki_error))
+                return ctx.build_result(new_words_found=len(unknown_words), cards_created=0, card_ids=[])
+
+            if ctx.anki_check_incomplete and (accepted_words or accepted_ai_candidates):
+                anki_error = "Anki duplicate check is incomplete; refusing to write notes without duplicate protection."
+                ctx.errors.append(anki_error)
+                self.presenter.show_error(tr_format(QCoreApplication.translate("EpisodeProcessor", "%1"), anki_error))
+                return ctx.build_result(new_words_found=len(unknown_words), cards_created=0, card_ids=[])
+
+            if not accepted_words and not accepted_ai_candidates:
+                result = ctx.build_result(new_words_found=len(unknown_words), cards_created=0, card_ids=[])
+                if record_stats:
+                    self._record_session(ctx, result)
+                return result
+
+            if not accepted_words:
+                cards_created, created_note_ids, mined_forms = self._phase5_create(
+                    ctx, [], [], [], [], progress_callback, candidates=accepted_ai_candidates
+                )
+                result = ctx.build_result(
+                    new_words_found=len(unknown_words),
+                    cards_created=cards_created,
+                    card_ids=created_note_ids,
+                    mined_forms=mined_forms,
+                    mined_forms_language=config_language(self.config),
+                )
+                if record_stats:
+                    self._record_session(ctx, result)
+                return result
+
+            with timed_phase("extract", logger):
+                if video_file is not None:
+                    media_results = self._phase3_extract(
+                        ctx,
+                        video_file,
+                        accepted_words,
+                        progress_callback,
+                        run_temp_folder,
+                    )
+                else:
+                    media_results = [(word, MediaData()) for word in accepted_words]
+                    self._audio_stage.fetch_expression_audio(media_results, progress_callback)
+            if self.cancelled:
+                return self._discover_cancelled_result(ctx)
+            if not media_results:
+                anki_error = "Media extraction failed for all words"
+                ctx.errors.append(anki_error)
+                self.presenter.show_warning(
+                    QCoreApplication.translate(
+                        "EpisodeProcessor", "Could not extract media for any word — no cards created"
+                    )
+                )
+                return ctx.build_result(new_words_found=len(unknown_words), cards_created=0, card_ids=[])
+
+            with timed_phase("lookup", logger):
+                definitions, glossaries, pitch_data = self._phase4_lookup(ctx, media_results, progress_callback)
+            if self.cancelled:
+                return self._discover_cancelled_result(ctx)
+
+            with timed_phase("cards", logger):
+                cards_created, created_note_ids, mined_forms = self._phase5_create(
+                    ctx,
+                    media_results,
+                    definitions,
+                    glossaries,
+                    pitch_data,
+                    progress_callback,
+                    candidates=accepted_ai_candidates,
+                )
+            result = ctx.build_result(
+                new_words_found=len(unknown_words),
+                cards_created=cards_created,
+                card_ids=created_note_ids,
+                mined_forms=mined_forms,
+                mined_forms_language=config_language(self.config),
+            )
+            if record_stats:
+                self._record_session(ctx, result)
+            return result
+
+        result = self._run_pipeline(ctx, cancel_event, _body)
+        if self.config.output_mode in {"anki_only", "anki_and_export"} and anki_error is None:
+            other_errors = [err for err in result.errors if err != export_error and err != CANCELLED_ERROR]
+            if other_errors:
+                anki_error = "; ".join(other_errors)
+        return DiscoveryOutcome(
+            result=result,
+            discovery_id=discovery_id,
+            candidates=discovered_candidates,
+            anki_check_incomplete=ctx.anki_check_incomplete,
+            export_error=export_error,
+            anki_error=anki_error,
+        )
+
+    def _lookup_export_definitions(
+        self, words: Sequence[TokenizedWord], progress_callback: ProgressCallback | None
+    ) -> list[str | None]:
+        """Look up rich-export definitions without depending on media preparation."""
+        if not words:
+            return []
+        lookup_pairs: list[tuple[str, str | None]] = [
+            (word.mined_form, katakana_to_hiragana(word.expression_reading or word.lemma_reading or word.reading))
+            for word in words
+        ]
+        fallback_context: dict[str, tuple[str, str | None]] = {}
+        for word in words:
+            fallback_context.setdefault(word.mined_form, (self._lookup_alternate(word), None))
+        lemma_context = _build_lemma_context(list(words))
+        pos_context = _build_pos_context(list(words))
+        kwargs: dict[str, dict[str, str]] = {}
+        if lemma_context:
+            kwargs["lemma_context"] = lemma_context
+        if pos_context:
+            kwargs["pos_context"] = pos_context
+        stacked = self.profile.stacked_definition
+        lookup = self.definition_service.get_glossaries_batch if stacked else self.definition_service.get_definitions_batch
+        if not stacked:
+            picks = preferred_dictionaries(list(words))
+            if picks:
+                kwargs["preferred_dictionaries"] = picks
+        return lookup(
+            lookup_pairs,
+            progress_callback,
+            fallback_context,
+            is_cancelled=lambda: self.cancelled,
+            **kwargs,
+        )
+
+    def _write_learning_export(
+        self,
+        ctx: _EpisodeContext,
+        words: Sequence[TokenizedWord],
+        definitions: Sequence[str | None],
+    ) -> None:
         path = self.config.rich_export_path
         if path is None:
             raise ValueError("An export destination is required")
@@ -3764,7 +4372,32 @@ class EpisodeProcessor:
             while path.with_name(f"{path.stem} ({suffix}){path.suffix}").exists():
                 suffix += 1
             path = path.with_name(f"{path.stem} ({suffix}){path.suffix}")
-        candidates = [*ctx.learning_candidates, *(from_tokenized_word(word) for word in words)]
+        native_candidates = [from_tokenized_word(word) for word in words]
+        for candidate, definition in zip(native_candidates, definitions, strict=True):
+            candidate.definition = candidate.definition or definition
+        candidates = [
+            *[candidate for candidate in ctx.learning_candidates if candidate.curation_state != "rejected"],
+            *native_candidates,
+        ]
+        if ctx.anki_check_incomplete:
+            for candidate in candidates:
+                candidate.review_flags.add("anki_check_incomplete")
+        if ctx.kind == "reading":
+            for candidate, word in zip(native_candidates, words, strict=True):
+                page = (ctx.unit_labels or {}).get(int(word.start_time))
+                candidate.source = f"{ctx.source_label} @ {page}" if page else ctx.source_label
+                candidate.episode = ctx.episode_name
+                candidate.cue_start = candidate.cue_end = None
+                candidate.occurrences = [
+                    replace(
+                        occurrence,
+                        source=candidate.source,
+                        episode=ctx.episode_name,
+                        cue_start=None,
+                        cue_end=None,
+                    )
+                    for occurrence in candidate.occurrences
+                ]
         ctx.exported_count = write_rich_export(
             path,
             candidates,
@@ -3779,14 +4412,29 @@ class EpisodeProcessor:
         subtitle_file: Path,
         subtitle_offset: float | None,
         unknown_words: Sequence[TokenizedWord],
+        secondary_entries: Sequence[tuple[float, float, str]] | None,
+        translation_offset: float,
     ) -> None:
         """Run the optional AI branch on cleaned source cues, independently of mined words."""
         try:
+            source_entries = self.subtitle_parser.parse_raw_entries_with_source(subtitle_file, subtitle_offset)
+            dialogue_entries = (
+                merge_dialogue_entries(
+                    source_entries,
+                    source_language=config_language(self.config),
+                    audio_padding=self.config.audio_padding,
+                )
+                if self.config.merge_incomplete_cues
+                else source_entries
+            )
             entries = select_sentence_entries(
-                self.subtitle_parser.parse_raw_entries(subtitle_file, subtitle_offset),
+                dialogue_entries,
                 [(word.start_time, word.end_time) for word in unknown_words],
                 self.config.ai_sentence_scope,
             )
+            enrich_kwargs: dict[str, Any] = {}
+            if self.config.merge_incomplete_cues:
+                enrich_kwargs["merge_cues"] = False
             enrichment = enrich_subtitle_entries(
                 self.config,
                 subtitle_file=subtitle_file,
@@ -3794,12 +4442,36 @@ class EpisodeProcessor:
                 source_language=config_language(self.config),
                 entries=entries,
                 cancelled=lambda: self.cancelled,
+                **enrich_kwargs,
             )
             ctx.learning_candidates = enrichment.candidates
+            if secondary_entries:
+                source_windows = {(entry[0], entry[1]) for entry in dialogue_entries}
+                for candidate in ctx.learning_candidates:
+                    occurrences = candidate.occurrences or [
+                        CandidateOccurrence(cue_start=candidate.cue_start, cue_end=candidate.cue_end)
+                    ]
+                    translations = []
+                    for occurrence in occurrences:
+                        window = (occurrence.cue_start, occurrence.cue_end)
+                        if window[0] is None or window[1] is None or window not in source_windows:
+                            continue
+                        translation = match_secondary_line(
+                            secondary_entries, window[0], window[1], offset=translation_offset
+                        )
+                        if translation and translation not in translations:
+                            translations.append(translation)
+                    if translations:
+                        candidate.sentence_translation = " ".join(translations)
             ctx.ai_warning_codes.extend(enrichment.warning_codes)
             ctx.ai_sentence_counts = enrichment.sentence_counts
             matcher = getattr(self.anki_service, "match_existing_candidates", None)
-            if ctx.learning_candidates and callable(matcher):
+            if ctx.learning_candidates and ctx.anki_destination_error is not None:
+                for candidate in ctx.learning_candidates:
+                    candidate.review_flags.add("anki_check_incomplete")
+                    candidate.review_flags.add("anki_unavailable")
+                self._mark_anki_check_incomplete(ctx)
+            elif ctx.learning_candidates and callable(matcher):
                 expression_field = self.config.anki_fields.get("word", "")
                 try:
                     checks = matcher(
@@ -3807,14 +4479,39 @@ class EpisodeProcessor:
                         dict.fromkeys(("word", "phrase", "grammar"), expression_field),
                     )
                     if isinstance(checks, list) and len(checks) == len(ctx.learning_candidates):
+                        has_incomplete = False
+                        anki_offline = False
                         for candidate, check in zip(ctx.learning_candidates, checks, strict=True):
                             candidate.review_flags.update(check.review_flags)
                             if check.status.value == "match":
                                 candidate.review_flags.add("anki_expression_match")
+                            elif check.status.value == "incomplete":
+                                candidate.review_flags.add("anki_check_incomplete")
+                                has_incomplete = True
+                                if "anki_unavailable" in check.review_flags:
+                                    anki_offline = True
+                        if has_incomplete:
+                            self._mark_anki_check_incomplete(ctx)
+                        if (
+                            anki_offline
+                            and self.config.output_mode == "anki_and_export"
+                            and self.config.anki_note_type
+                            and ctx.anki_destination_error is None
+                        ):
+                            ctx.anki_destination_error = "AnkiConnect is unavailable"
+                except AnkiConnectionError as exc:
+                    logger.warning("AI candidate duplicate check failed: error_type=%s", type(exc).__name__)
+                    for candidate in ctx.learning_candidates:
+                        candidate.review_flags.add("anki_check_incomplete")
+                        candidate.review_flags.add("anki_unavailable")
+                    self._mark_anki_check_incomplete(ctx)
+                    if self.config.output_mode == "anki_and_export" and ctx.anki_destination_error is None:
+                        ctx.anki_destination_error = str(exc)
                 except Exception as exc:
                     logger.warning("AI candidate duplicate check failed: error_type=%s", type(exc).__name__)
                     for candidate in ctx.learning_candidates:
                         candidate.review_flags.add("anki_check_incomplete")
+                    self._mark_anki_check_incomplete(ctx)
         except Exception as exc:
             # Provider failures are reported as codes so exception text cannot leak credentials.
             logger.warning("AI sentence enrichment failed: error_type=%s", type(exc).__name__)
@@ -4327,7 +5024,7 @@ class EpisodeProcessor:
                 self.presenter.show_warning(
                     self._no_words_message((unit.text for unit in document.units), reading=True)
                 )
-                if not makes_words:
+                if not makes_words and self.config.output_mode == "anki_only":
                     return ctx.build_result()
                 unknown_words: list[TokenizedWord] = []
             else:
@@ -4346,7 +5043,7 @@ class EpisodeProcessor:
                     return self._cancelled_result_from_ctx(ctx)
                 if not unknown_words:
                     self._report_no_mineable_words(ctx)
-                    if not makes_words:
+                    if not makes_words and self.config.output_mode == "anki_only":
                         return ctx.build_result(new_words_found=0)
 
             if curation_callback is not None:
@@ -4357,6 +5054,33 @@ class EpisodeProcessor:
                 unknown_words = self._materialize_sentence_edits(unknown_words)
 
             unknown_words = self._apply_strict_card_order(unknown_words, all_words)
+
+            if self.config.output_mode in {"export_only", "anki_and_export"}:
+                try:
+                    try:
+                        definitions = self._lookup_export_definitions(unknown_words, progress_callback)
+                    except Exception as exc:
+                        logger.warning("Reading rich export definition lookup failed: error_type=%s", type(exc).__name__)
+                        definitions = [None] * len(unknown_words)
+                    self._write_learning_export(ctx, unknown_words, definitions)
+                except Exception as exc:
+                    ctx.errors.append(f"Candidate export failed ({type(exc).__name__})")
+
+            if self.config.output_mode == "anki_and_export" and ctx.anki_destination_error is not None:
+                ctx.errors.append(ctx.anki_destination_error)
+                self.presenter.show_error(
+                    tr_format(QCoreApplication.translate("EpisodeProcessor", "%1"), ctx.anki_destination_error)
+                )
+                return ctx.build_result(new_words_found=len(unknown_words), cards_created=0, card_ids=[])
+
+            if self.config.output_mode == "export_only":
+                result = ctx.build_result(new_words_found=len(unknown_words), cards_created=0)
+                self._record_session(ctx, result)
+                return result
+            if not unknown_words and self.config.output_mode == "anki_and_export":
+                result = ctx.build_result(new_words_found=0, cards_created=0)
+                self._record_session(ctx, result)
+                return result
 
             with timed_phase("reading-media", logger):
                 media_results = self._phase3_reading_media(
@@ -4669,7 +5393,12 @@ class EpisodeProcessor:
             # The staleness backstop is likewise cheap and fails before the
             # download when an enabled index needs reimport.
             self.check_resource_staleness()
-            self._preflight_card_target()
+            if self.config.output_mode != "export_only":
+                try:
+                    self._preflight_card_target()
+                except AnkiConnectionError:
+                    if self.config.output_mode != "anki_and_export":
+                        raise
             self.check_offline_dictionary()
 
             # The fetch stage consults cancel_event directly (fetch_video gets it

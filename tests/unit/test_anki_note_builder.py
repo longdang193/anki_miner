@@ -15,6 +15,7 @@ import pytest
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.languages.profile import CARD_FRONT_KEY
 from anki_miner.models import CardPayload, MediaData, TokenizedWord
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.services.anki_note_builder import (
     _strip_for_dedup,
     build_note,
@@ -72,6 +73,69 @@ def test_configured_target_field_names_uses_nonempty_mappings_and_active_marker(
     config = AnkiMinerConfig(anki_fields=fields, card_type="click")
 
     assert configured_target_field_names(config) == {"Expression", "MiningSource", "IsClickCard"}
+
+
+@pytest.mark.parametrize("kind", ["phrase", "grammar"])
+def test_ai_candidate_projects_available_meaning_and_pattern_through_shared_fields(kind):
+    candidate = LearningCandidate(
+        kind=kind,
+        canonical_expression="sich auf etwas freuen",
+        surface="sich darauf freut",
+        category=kind,
+        definition="to look forward to",
+        source_sentence="Sie freut sich auf den Urlaub.",
+        grammar_pattern="sich auf + Akk.",
+        example=None,
+        extraction_method="ai",
+    )
+    fields = build_note(
+        CardPayload(word=candidate, media=MediaData(), definition=""),
+        _config(word="Expression", definition="Meaning", sentence="Sentence"),
+        set(),
+    ).note["fields"]
+
+    assert fields["Expression"] == "sich auf etwas freuen"
+    assert fields["Meaning"] == "to look forward to<br>sich auf + Akk."
+    assert fields["Sentence"] == "Sie freut sich auf den Urlaub."
+
+
+def test_ai_candidate_with_no_linguistic_extras_still_has_a_safe_note_front():
+    candidate = LearningCandidate(
+        kind="phrase",
+        canonical_expression="<und> & mehr",
+        surface="<und> & mehr",
+        category="phrase",
+        source_sentence="Sie sagt: <und> & mehr.",
+        extraction_method="ai",
+    )
+
+    fields = build_note(
+        CardPayload(word=candidate, media=MediaData(), definition=""),
+        _config(word="Expression", definition="Meaning", sentence="Sentence"),
+        set(),
+    ).note["fields"]
+
+    assert fields["Expression"] == "&lt;und&gt; &amp; mehr"
+    assert fields["Meaning"] == ""
+    assert fields["Sentence"] == "Sie sagt: &lt;und&gt; &amp; mehr."
+
+
+@pytest.mark.parametrize("kind", ["word", "phrase", "grammar"])
+def test_ai_candidate_kind_is_a_tag_without_extra_fields(kind):
+    candidate = LearningCandidate(
+        kind=kind,
+        canonical_expression="Lernziel",
+        surface="Lernziel",
+        category="collocation",
+    )
+
+    note = build_note(
+        CardPayload(word=candidate, media=MediaData(), definition=""),
+        _config(word="Expression"),
+        set(),
+    ).note
+
+    assert [tag for tag in note["tags"] if tag.startswith("kind::")] == [f"kind::{kind}"]
 
 
 class TestMissingNoteTypeMessage:

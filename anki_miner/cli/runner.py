@@ -31,6 +31,7 @@ from anki_miner.gui.utils.service_factory import (
 )
 from anki_miner.gui.workers._queue_worker_base import (
     anki_write_state_of,
+    card_target_preflight,
     exception_retry_eligible,
     queue_preflight_error,
 )
@@ -254,8 +255,9 @@ def check_card_target(
     config: AnkiMinerConfig, anki_service: AnkiService, definition_service: DefinitionService
 ) -> None:
     """Card target, then a usable offline dictionary. AnkiConnectionError propagates unwrapped."""
+    card_target_check = card_target_preflight(config.output_mode, anki_service.verify_card_target)
     preflight = queue_preflight_error(
-        anki_service.verify_card_target,
+        card_target_check,
         partial(require_usable_offline_provider, config, definition_service),
     )
     if preflight is not None:

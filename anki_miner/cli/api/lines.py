@@ -215,6 +215,9 @@ class _Picked:
 class WordSelection:
     """A mine run's curation callback: the named words only, each on its line with its merge (API.md, "A word")."""
 
+    # The API has no candidate approval surface, so pending candidates must remain unaccepted.
+    curates_learning_candidates = True
+
     def __init__(
         self,
         requests: Sequence[WordRequest],
@@ -273,7 +276,7 @@ class WordSelection:
         """How fronts compare for repeats: the collapse key while the merge is on, else the exact front."""
         return _nfc(front) if self._allow_duplicates else self._key(front)
 
-    def __call__(self, words: list[TokenizedWord]) -> list[TokenizedWord]:
+    def __call__(self, words: list[TokenizedWord], *, candidates: Sequence[object] = ()) -> list[TokenizedWord]:
         self.ran = True
         by_form: dict[str, TokenizedWord] = {}
         by_lemma: dict[str, list[TokenizedWord]] = {}

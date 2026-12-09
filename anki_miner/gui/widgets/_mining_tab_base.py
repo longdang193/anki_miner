@@ -407,6 +407,11 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         if self._receipt_accumulator is not None:
             self._receipt_accumulator.record_counts(notes_added=notes_added, failed=failed, interrupted=interrupted)
 
+    def _record_receipt_detail(self, result: object) -> None:
+        """Keep an episode detail from a counts-only worker in the run receipt."""
+        if self._receipt_accumulator is not None:
+            self._receipt_accumulator.record_detail(result)
+
     def _record_receipt_whitelist(self, coverage: object) -> None:
         """Fold a run-level whitelist coverage a counts-only worker reported."""
         if self._receipt_accumulator is not None:

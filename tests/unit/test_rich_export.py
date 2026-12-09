@@ -38,6 +38,7 @@ def test_csv_is_bom_encoded_quoted_ordered_and_formula_protected(tmp_path: Path)
         "expression",
         "definition",
         "source_sentence",
+        "sentence_translation",
         "category",
         "grammar_pattern",
         "example",

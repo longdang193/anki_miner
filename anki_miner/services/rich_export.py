@@ -16,6 +16,7 @@ DEFAULT_FIELDS = (
     "expression",
     "definition",
     "source_sentence",
+    "sentence_translation",
     "category",
     "grammar_pattern",
     "example",
@@ -25,7 +26,6 @@ DEFAULT_FIELDS = (
 SUPPORTED_FIELDS = (
     *DEFAULT_FIELDS,
     "kind",
-    "sentence_translation",
     "learning_reason",
     "frequency_rank",
     "pos",
@@ -85,6 +85,7 @@ def write_rich_export(
     format: str,  # noqa: A002 - the public contract names this argument `format`.
     fields: Sequence[str] = DEFAULT_FIELDS,
     title: str | None = None,
+    metadata: Mapping[str, Any] | None = None,
 ) -> int:
     """Atomically serialize candidates and return the number of records written.
 
@@ -114,7 +115,13 @@ def write_rich_export(
             }
             for candidate in records
         ]
-        data = (json.dumps({"schema_version": 1, "records": json_records}, ensure_ascii=False, indent=2) + "\n").encode(
+        document: dict[str, Any] = {"schema_version": 1}
+        if metadata:
+            for key, value in metadata.items():
+                if key not in {"schema_version", "records"}:
+                    document[key] = value
+        document["records"] = json_records
+        data = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode(
             "utf-8"
         )
     else:

@@ -1,8 +1,9 @@
 # Implementation Tasks
 
 Core AI transport, enrichment, candidate, curation, Anki output, and rich-export
-paths are implemented. Remaining unchecked tasks identify baseline, full-suite,
-and live-provider/media verification that has not been completed.
+paths are implemented. CLI discovery, enrichment, and export are implemented.
+Remaining unchecked tasks identify baseline, full-suite, exact live request
+count, human-review, and deferred P1/P2 work that has not been completed.
 
 ## Phase 0 — Baseline and integration boundaries
 
@@ -58,16 +59,22 @@ and live-provider/media verification that has not been completed.
 - [x] Verify batch output retains per-item candidate outcomes and confirmed note IDs in the applicable run history/Undo surfaces.
 - [x] Verify credential redaction, atomic-write behavior, spreadsheet-safe CSV, Unicode, Markdown escaping, and JSON provenance.
 - [ ] Run upstream regression suite with AI disabled and representative GUI/API integration checks.
-- [ ] Perform opt-in local provider smoke test and representative lawful German subtitle workflow; record counts, errors, request counts, and review sample without unsupported quality claims.
+- [x] Perform the opt-in local custom-provider workflow on the supplied German subtitle using at most ten source cues; record 21 discovered candidates (13 AI), select at most ten, and verify independent export plus Anki writes to `German_Vocab::TEST`.
+- [ ] Record the exact provider HTTP request count for the live run; the CLI did not expose or capture this metric.
+- [ ] Human-review a small B2–C1 extraction sample for usefulness; automated schema validation and a model-generated result do not count as human review.
 
 ## Deferred after MVP
 
 - [ ] P1 usage dashboard/daily AI limits, prompt editing, and feature-specific model overrides.
-- [ ] Add an opt-in CLI command for automatic subtitle discovery, optional AI enrichment, and rich export by reusing the shared pipeline.
-- [ ] Resolve AI provider/model settings from the selected saved profile and credentials through the existing OS credential store, without accepting API secrets in command arguments or run files.
-- [ ] Default the new CLI command to export-only; require explicit output mode and candidate acceptance before any Anki note writes.
-- [ ] Emit machine-readable progress, per-item status, failures, cancellation state, and output artifact paths while preserving existing CLI contracts.
-- [ ] Add CLI tests for native-only fallback, AI enrichment, expression filtering, export-only zero Anki mutations, explicit accepted Anki output, partial destination failure, cancellation, and secret redaction.
-- [ ] Update CLI/API documentation with the new command input schema, output modes, and acceptance behavior.
+- [x] Add an opt-in CLI command for automatic subtitle discovery, optional AI enrichment, and rich export by reusing the shared pipeline.
+- [x] Resolve AI provider/model settings from the selected saved profile and credentials through the existing OS credential store, without accepting API secrets in command arguments or run files.
+- [x] Use the selected profile as the authority for AI enablement, provider, and model; test profile-disabled behavior and prevent command extraction settings from overriding connection settings.
+- [x] Default the new CLI command to export-only; export eligible candidates with review status and require explicit candidate-ID acceptance or explicit accept-all for Anki writes.
+- [x] Reject unknown/stale candidate IDs and missing acceptance before any destination write; test that unaccepted candidates never reach Anki.
+- [x] Emit machine-readable progress and one terminal result with per-item status, AI status, duplicate-check status, independent destination outcomes, artifact paths, established status values, and exit codes while preserving existing CLI contracts.
+- [x] Define and test mode-specific arguments, including file options only when export is selected and video requirements only for selected video-derived media.
+- [x] Test unavailable OS credential storage and incomplete Anki duplicate checks: AI sends no request without a credential, export-only remains available with incomplete duplicate status, and Anki output never bypasses duplicate protection.
+- [x] Add CLI tests for native-only fallback, AI enrichment, expression filtering, export-only zero Anki mutations, explicit accepted Anki output, partial destination failure, cancellation, secret redaction, invalid acceptance decisions, terminal statuses/exit codes, and existing `mine`/`--api` compatibility.
+- [x] Update CLI/API documentation with the new command input schema, output modes, and acceptance behavior.
 - [ ] P2 independent linguistic validator only if human review shows a quality need.
 - [ ] Separate word-level timestamp enhancement.

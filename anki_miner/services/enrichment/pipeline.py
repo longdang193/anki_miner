@@ -7,25 +7,32 @@ import ipaddress
 import logging
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from anki_miner.models.learning_candidate import LearningCandidate
+from anki_miner.languages.registry import get_profile
+from anki_miner.models.learning_candidate import CandidateOccurrence, ExtractionMethod, LearningCandidate
 from anki_miner.services.ai.client import ConnectionData, Provider
 from anki_miner.services.ai.integration import OSKeyringCredentialBackend
 from anki_miner.services.candidate_matching import merge_occurrences
+from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seconds
 from anki_miner.services.enrichment.cache import EnrichmentCache, EnrichmentCacheError
 from anki_miner.services.enrichment.candidates import learning_candidates
-from anki_miner.services.enrichment.schemas import make_sentence
+from anki_miner.services.enrichment.schemas import make_sentence, tokenize_whitespace
 from anki_miner.services.enrichment.service import EnrichmentRunOptions, enrich_sentences
+from anki_miner.services.word_filter import CUE_JOINER, merge_cue_window
 
 if TYPE_CHECKING:
     from anki_miner.config.config import AnkiMinerConfig
 
 logger = logging.getLogger(__name__)
 SubtitleEntry = tuple[float, float, str]
+SourceSubtitleEntry = tuple[float, float, str, str]
+_CueCharRange = tuple[int, int, int]  # (cue_index, char_start, char_end_exclusive)
+_CueEvidenceSpan = tuple[int, int, int]  # (cue_index, cue_char_start, cue_char_end_inclusive)
 
 
 @dataclass
@@ -35,15 +42,187 @@ class EpisodeEnrichment:
     sentence_counts: dict[str, int] = field(default_factory=dict)
 
 
+def _sentence_rules(source_language: str):
+    try:
+        return get_profile(source_language).sentence_rules
+    except ValueError:
+        return get_profile("ja").sentence_rules
+
+
+def _build_dialogue_units(
+    entries: Sequence[SubtitleEntry | SourceSubtitleEntry],
+    *,
+    merge_incomplete_cues: bool,
+    source_language: str,
+    audio_padding: float = 0.0,
+) -> list[tuple[SubtitleEntry | SourceSubtitleEntry, tuple[_CueCharRange, ...] | None]]:
+    """Build deterministic dialogue units, merging incomplete cues when enabled."""
+    if not entries:
+        return []
+    if not merge_incomplete_cues:
+        return [(entry, None) for entry in entries]
+
+    raw_entries: list[SubtitleEntry] = [(entry[0], entry[1], entry[2]) for entry in entries]
+    has_source = any(len(entry) == 4 for entry in entries)
+    source_entries: list[SubtitleEntry] = [
+        (entry[0], entry[1], entry[3] if len(entry) == 4 else entry[2]) for entry in entries
+    ]
+    rules = _sentence_rules(source_language)
+    budget = merge_budget_seconds(audio_padding)
+
+    windows: list[tuple[int, int]] = []
+    seen_windows: set[tuple[int, int]] = set()
+    for index in range(len(raw_entries)):
+        prev_count, next_count = auto_line_expansion(raw_entries, index, rules, max_seconds=budget)
+        window = (max(0, index - prev_count), min(len(raw_entries) - 1, index + next_count))
+        if window not in seen_windows:
+            seen_windows.add(window)
+            windows.append(window)
+
+    maximal_windows = [
+        (lo, hi)
+        for lo, hi in windows
+        if not any(
+            other_lo <= lo and hi <= other_hi and (other_lo, other_hi) != (lo, hi)
+            for other_lo, other_hi in windows
+        )
+    ]
+
+    units: list[tuple[SubtitleEntry | SourceSubtitleEntry, tuple[_CueCharRange, ...] | None]] = []
+    for lo, hi in maximal_windows:
+        cleaned_window = merge_cue_window(raw_entries, lo, 0, hi - lo)
+        offset = 0
+        cue_ranges: list[_CueCharRange] = []
+        for cue_idx in range(lo, hi + 1):
+            cue_text = raw_entries[cue_idx][2]
+            cue_ranges.append((cue_idx, offset, offset + len(cue_text)))
+            offset += len(cue_text) + len(CUE_JOINER)
+        merged_entry: SubtitleEntry | SourceSubtitleEntry
+        if has_source:
+            source_window = merge_cue_window(source_entries, lo, 0, hi - lo)
+            merged_entry = (cleaned_window.start, cleaned_window.end, cleaned_window.text, source_window.text)
+        else:
+            merged_entry = (cleaned_window.start, cleaned_window.end, cleaned_window.text)
+        units.append((merged_entry, tuple(cue_ranges)))
+    return units
+
+
+def merge_dialogue_entries(
+    entries: Sequence[SubtitleEntry | SourceSubtitleEntry],
+    *,
+    source_language: str,
+    audio_padding: float = 0.0,
+) -> list[SubtitleEntry | SourceSubtitleEntry]:
+    """Merge incomplete adjacent subtitle cues into complete dialogue units."""
+    return [
+        unit_entry
+        for unit_entry, _ranges in _build_dialogue_units(
+            entries,
+            merge_incomplete_cues=True,
+            source_language=source_language,
+            audio_padding=audio_padding,
+        )
+    ]
+
+
+def _cue_evidence_spans(
+    analysis_text: str,
+    analysis_char_spans: Sequence[tuple[int, int]],
+    cue_ranges: Sequence[_CueCharRange] | None,
+) -> tuple[_CueEvidenceSpan, ...] | None:
+    if cue_ranges is None:
+        return None
+    evidence: list[_CueEvidenceSpan] = []
+    for span_start, span_end in analysis_char_spans:
+        for cue_idx, cue_start, cue_end_excl in cue_ranges:
+            if span_start >= cue_end_excl or span_end < cue_start:
+                continue
+            overlap_start = max(span_start, cue_start)
+            overlap_end_incl = min(span_end, cue_end_excl - 1)
+            if any(not analysis_text[pos].isspace() for pos in range(overlap_start, overlap_end_incl + 1)):
+                evidence.append((cue_idx, overlap_start - cue_start, overlap_end_incl - cue_start))
+    return tuple(evidence)
+
+
+def _token_overlap_matches(
+    occ1: CandidateOccurrence,
+    occ2: CandidateOccurrence,
+) -> bool:
+    if occ1 == occ2:
+        return True
+    if occ1.sentence_id == occ2.sentence_id:
+        return any(s1 <= e2 and s2 <= e1 for s1, e1 in occ1.source_spans for s2, e2 in occ2.source_spans)
+    tokens1 = [token.text for token in tokenize_whitespace(occ1.source_sentence or "")]
+    tokens2 = [token.text for token in tokenize_whitespace(occ2.source_sentence or "")]
+    if not tokens1 or not tokens2:
+        return False
+
+    def _spans_overlap_in_suffix_prefix(
+        left_tokens: list[str],
+        left_spans: tuple[tuple[int, int], ...],
+        right_tokens: list[str],
+        right_spans: tuple[tuple[int, int], ...],
+    ) -> bool:
+        max_k = min(len(left_tokens), len(right_tokens))
+        overlap_k = 0
+        for k in range(max_k, 0, -1):
+            if left_tokens[-k:] == right_tokens[:k]:
+                overlap_k = k
+                break
+        if overlap_k == 0:
+            return False
+        left_offset = len(left_tokens) - overlap_k
+        projected_left = [
+            (max(0, start - left_offset), min(overlap_k - 1, end - left_offset))
+            for start, end in left_spans
+            if end >= left_offset and start < len(left_tokens)
+        ]
+        projected_right = [
+            (max(0, start), min(overlap_k - 1, end))
+            for start, end in right_spans
+            if start < overlap_k
+        ]
+        return any(s1 <= e2 and s2 <= e1 for s1, e1 in projected_left for s2, e2 in projected_right)
+
+    return _spans_overlap_in_suffix_prefix(tokens1, occ1.source_spans, tokens2, occ2.source_spans) or (
+        _spans_overlap_in_suffix_prefix(tokens2, occ2.source_spans, tokens1, occ1.source_spans)
+    )
+
+
+def _occurrences_overlap_same_evidence(
+    existing_occ: CandidateOccurrence,
+    incoming_occ: CandidateOccurrence,
+    existing_cue_evidence: tuple[_CueEvidenceSpan, ...] | None,
+    incoming_cue_evidence: tuple[_CueEvidenceSpan, ...] | None,
+) -> bool:
+    if (
+        existing_occ.cue_start is None
+        or existing_occ.cue_end is None
+        or incoming_occ.cue_start is None
+        or incoming_occ.cue_end is None
+    ):
+        return existing_occ == incoming_occ
+    if existing_occ.cue_start > incoming_occ.cue_end or incoming_occ.cue_start > existing_occ.cue_end:
+        return False
+    if existing_cue_evidence is not None and incoming_cue_evidence is not None:
+        return any(
+            cue1 == cue2 and s1 <= e2 and s2 <= e1
+            for cue1, s1, e1 in existing_cue_evidence
+            for cue2, s2, e2 in incoming_cue_evidence
+        )
+    return _token_overlap_matches(existing_occ, incoming_occ)
+
+
 def enrich_subtitle_entries(
     config: AnkiMinerConfig,
     *,
     subtitle_file: Path,
     episode: str,
     source_language: str,
-    entries: Sequence[SubtitleEntry],
+    entries: Sequence[SubtitleEntry | SourceSubtitleEntry],
     cancelled: Callable[[], bool] = lambda: False,
     credential_backend: OSKeyringCredentialBackend | None = None,
+    merge_cues: bool = True,
 ) -> EpisodeEnrichment:
     """Enrich cleaned subtitle cues while preserving source identity and timing."""
     result = EpisodeEnrichment()
@@ -60,15 +239,28 @@ def enrich_subtitle_entries(
         if not api_key and (provider is not Provider.CUSTOM or not _is_local_gateway(base_url)):
             result.warning_codes.append("ai_credential_unavailable")
             return result
+        units = _build_dialogue_units(
+            entries,
+            merge_incomplete_cues=merge_cues and config.merge_incomplete_cues,
+            source_language=source_language,
+            audio_padding=config.audio_padding,
+        )
         source_hash = hashlib.sha256(str(subtitle_file.resolve()).casefold().encode("utf-8")).hexdigest()[:16]
         sentences = []
         timings: dict[str, tuple[float | None, float | None]] = {}
-        for index, (start, end, text) in enumerate(entries):
+        source_texts: dict[str, str] = {}
+        analysis_texts: dict[str, str] = {}
+        cue_ranges_by_id: dict[str, tuple[_CueCharRange, ...] | None] = {}
+        for index, (entry, cue_ranges) in enumerate(units):
+            start, end, text = entry[:3]
             if not any(char.isalnum() for char in text):
                 continue
             sentence_id = f"{episode}:{source_hash}:{index}"
             sentences.append(make_sentence(sentence_id, text))
             timings[sentence_id] = (start, end)
+            source_texts[sentence_id] = entry[3] if len(entry) == 4 else text
+            analysis_texts[sentence_id] = text
+            cue_ranges_by_id[sentence_id] = cue_ranges
         if not sentences:
             return result
         cache: EnrichmentCache | None = None
@@ -99,13 +291,93 @@ def enrich_subtitle_entries(
             episode=episode,
             timings=timings,
         )
-        by_id: dict[str, LearningCandidate] = {}
+        candidate_cue_evidence: dict[int, tuple[_CueEvidenceSpan, ...] | None] = {}
         for candidate in additions:
+            candidate_sentence_id = candidate.sentence_id
+            if candidate_sentence_id is None:
+                continue
+            analysis_text = analysis_texts[candidate_sentence_id]
+            analysis_tokens = tokenize_whitespace(analysis_text)
+            analysis_char_spans = tuple(
+                (analysis_tokens[start].start, analysis_tokens[end].end)
+                for start, end in candidate.source_spans
+                if 0 <= start <= end < len(analysis_tokens)
+            )
+            if len(analysis_char_spans) != len(candidate.source_spans):
+                result.warning_codes.append("source_mapping_unavailable")
+                continue
+            cue_evidence = _cue_evidence_spans(
+                analysis_text, analysis_char_spans, cue_ranges_by_id.get(candidate_sentence_id)
+            )
+            source_text = source_texts[candidate_sentence_id]
+            if source_text == candidate.source_sentence:
+                candidate_cue_evidence[id(candidate)] = cue_evidence
+                continue
+            mapped_char_spans = _map_source_character_spans(
+                analysis_text,
+                source_text,
+                analysis_char_spans,
+            )
+            if mapped_char_spans is None:
+                result.warning_codes.append("source_mapping_unavailable")
+                continue
+            source_tokens = tokenize_whitespace(source_text)
+            mapped_spans = []
+            for start, end in mapped_char_spans:
+                token_indexes = [
+                    index for index, token in enumerate(source_tokens)
+                    if token.start <= end and token.end >= start
+                ]
+                if not token_indexes:
+                    break
+                mapped_spans.append((token_indexes[0], token_indexes[-1]))
+            if len(mapped_spans) != len(mapped_char_spans):
+                result.warning_codes.append("source_mapping_unavailable")
+                continue
+            mapped_token_spans = tuple(mapped_spans)
+            candidate.source_sentence = source_text
+            candidate.source_spans = mapped_token_spans
+            candidate.surface = " … ".join(
+                source_text[start:end + 1]
+                for start, end in mapped_char_spans
+            )
+            candidate.occurrences = [
+                replace(occurrence, source_sentence=source_text, source_spans=mapped_token_spans)
+                for occurrence in candidate.occurrences
+            ]
+            candidate_cue_evidence[id(candidate)] = cue_evidence
+        by_id: dict[str, LearningCandidate] = {}
+        seen_evidence: dict[str, list[tuple[CandidateOccurrence, tuple[_CueEvidenceSpan, ...] | None]]] = {}
+        for candidate in additions:
+            if candidate.sentence_id is None or candidate.source_sentence != source_texts[candidate.sentence_id]:
+                continue
+            if id(candidate) not in candidate_cue_evidence:
+                continue
+            incoming_evidence = candidate_cue_evidence[id(candidate)]
             existing = by_id.get(candidate.candidate_id)
-            if existing is not None:
-                by_id[candidate.candidate_id] = merge_occurrences(existing, candidate)
-            else:
+            if existing is None:
                 by_id[candidate.candidate_id] = candidate
+                seen_evidence[candidate.candidate_id] = [
+                    (occ, incoming_evidence) for occ in candidate.occurrences
+                ]
+                continue
+            incoming_occ = candidate.occurrences[0] if candidate.occurrences else None
+            if incoming_occ is not None and any(
+                _occurrences_overlap_same_evidence(prev_occ, incoming_occ, prev_ev, incoming_evidence)
+                for prev_occ, prev_ev in seen_evidence[candidate.candidate_id]
+            ):
+                methods = {existing.extraction_method, candidate.extraction_method}
+                method: ExtractionMethod = "both" if len(methods) > 1 else existing.extraction_method
+                by_id[candidate.candidate_id] = replace(
+                    existing,
+                    extraction_method=method,
+                    review_flags=existing.review_flags | candidate.review_flags,
+                )
+            else:
+                by_id[candidate.candidate_id] = merge_occurrences(existing, candidate)
+                seen_evidence[candidate.candidate_id].extend(
+                    (occ, incoming_evidence) for occ in candidate.occurrences
+                )
         result.candidates = list(by_id.values())
         for item in run.sentences:
             result.sentence_counts[item.cache_state] = result.sentence_counts.get(item.cache_state, 0) + 1
@@ -132,10 +404,10 @@ def _is_local_gateway(base_url: str) -> bool:
 
 
 def select_sentence_entries(
-    entries: Sequence[SubtitleEntry],
+    entries: Sequence[SubtitleEntry | SourceSubtitleEntry],
     unknown_windows: Sequence[tuple[float, float]],
     scope: str,
-) -> list[SubtitleEntry]:
+) -> list[SubtitleEntry | SourceSubtitleEntry]:
     """Apply the configured subtitle scope using cue windows of unknown words."""
     if scope == "all":
         return list(entries)
@@ -143,8 +415,29 @@ def select_sentence_entries(
         raise ValueError(f"Unsupported AI sentence scope: {scope}")
     selected = []
     for entry in entries:
-        start, end, _text = entry
+        start, end = entry[:2]
         has_unknown = any(word_start <= end and word_end >= start for word_start, word_end in unknown_windows)
         if has_unknown == (scope == "with_unknown"):
             selected.append(entry)
     return selected
+
+
+def _map_source_character_spans(
+    cleaned: str,
+    source: str,
+    spans: Sequence[tuple[int, int]],
+) -> tuple[tuple[int, int], ...] | None:
+    """Project validated inclusive character spans through equal text runs."""
+    mapping: dict[int, int] = {}
+    for block in SequenceMatcher(None, cleaned, source, autojunk=False).get_matching_blocks():
+        mapping.update((block.a + offset, block.b + offset) for offset in range(block.size))
+    projected = []
+    for start, end in spans:
+        positions = [mapping.get(index) for index in range(start, end + 1) if not cleaned[index].isspace()]
+        if not positions or any(position is None for position in positions):
+            return None
+        mapped = [position for position in positions if position is not None]
+        if mapped != sorted(mapped) or len(set(mapped)) != len(mapped):
+            return None
+        projected.append((mapped[0], mapped[-1]))
+    return tuple(projected)

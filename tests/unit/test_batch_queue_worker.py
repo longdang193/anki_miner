@@ -10,6 +10,7 @@ from anki_miner.config import AnkiMinerConfig
 from anki_miner.exceptions import SetupError
 from anki_miner.gui.workers.batch_queue_worker import BatchQueueWorkerThread
 from anki_miner.models.batch_queue import BatchQueue, QueueItem, QueueItemStatus
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.processing import NotMinedReason, NotMinedReport, ProcessingResult, WhitelistCoverage
 from anki_miner.services.anki_service import AnkiService
 from anki_miner.services.definition_service import DefinitionService
@@ -1891,3 +1892,157 @@ def test_cancel_after_a_finished_pair_reports_its_cards_as_interrupted(tmp_path)
     assert results["completed"] == []
     assert results["failed"] == []
     assert interrupted == [(item.id, 2)]
+
+
+def test_export_only_skips_card_target_preflight(qapp, tmp_path):
+    queue = BatchQueue()
+    item = queue.add_item(tmp_path / "video", tmp_path / "subs", "Show")
+    pair = SimpleNamespace(video=tmp_path / "ep1.mkv", subtitle=tmp_path / "ep1.ass", secondary=None)
+    proc = MagicMock()
+    proc.process_episode.return_value = ProcessingResult(
+        total_words_found=1,
+        new_words_found=1,
+        cards_created=0,
+        exported_count=1,
+        export_path=str(tmp_path / "out.json"),
+    )
+    bundle = _bundle_mock()
+    bundle.definition_service.has_usable_offline_provider.return_value = True
+    config = AnkiMinerConfig(output_mode="export_only", rich_export_path=tmp_path / "out.json")
+    worker = BatchQueueWorkerThread(queue, config, MagicMock(), None)
+    errors: list[str] = []
+    worker.error.connect(errors.append)
+
+    with (
+        patch("anki_miner.gui.workers.batch_queue_worker.create_shared_lookup_services", return_value=bundle),
+        patch("anki_miner.gui.workers.batch_queue_worker.create_episode_processor", return_value=proc),
+        patch("anki_miner.utils.file_pairing.FilePairMatcher.find_pairs_by_episode_number", return_value=[pair]),
+        patch.object(
+            AnkiService,
+            "verify_card_target",
+            autospec=True,
+            side_effect=AssertionError("must not check Anki in export_only"),
+        ) as verify,
+    ):
+        worker.run()
+
+    assert errors == []
+    verify.assert_not_called()
+    assert item.status == QueueItemStatus.COMPLETED
+
+
+def test_batch_worker_emits_episode_processing_result_with_candidate_note_ids(qapp, tmp_path):
+    queue = BatchQueue()
+    item = queue.add_item(tmp_path / "video", tmp_path / "subs", "Show")
+    pair = SimpleNamespace(video=tmp_path / "ep1.mkv", subtitle=tmp_path / "ep1.ass", secondary=None)
+    candidate = LearningCandidate(
+        kind="phrase",
+        canonical_expression="aufpassen",
+        surface="aufpassen",
+        category="phrase",
+        extraction_method="ai",
+        curation_state="accepted",
+    )
+    episode_result = ProcessingResult(
+        total_words_found=1,
+        new_words_found=1,
+        cards_created=1,
+        card_ids=[734],
+        learning_candidates=[candidate],
+    )
+    proc = MagicMock()
+    proc.process_episode.return_value = episode_result
+    worker = BatchQueueWorkerThread(queue, AnkiMinerConfig(), MagicMock(), None)
+    emitted: list[tuple[str, ProcessingResult]] = []
+    worker.item_result.connect(lambda item_id, result: emitted.append((item_id, result)))
+
+    with (
+        patch("anki_miner.gui.workers.batch_queue_worker.create_shared_lookup_services", return_value=_bundle_mock()),
+        patch("anki_miner.gui.workers.batch_queue_worker.create_episode_processor", return_value=proc),
+        patch("anki_miner.utils.file_pairing.FilePairMatcher.find_pairs_by_episode_number", return_value=[pair]),
+    ):
+        worker.run()
+
+    assert emitted == [(item.id, episode_result)]
+    assert emitted[0][1].card_ids == [734]
+    assert emitted[0][1].learning_candidates[0].curation_state == "accepted"
+
+
+def test_anki_and_export_offline_writes_export_file(qapp, tmp_path, monkeypatch):
+    import json
+
+    from anki_miner.exceptions import AnkiConnectionError
+    from anki_miner.models import TokenizedWord
+    from anki_miner.orchestration.episode_processor import EpisodeProcessor
+    from anki_miner.services.word_filter import WordFilterService
+
+    export_dest = tmp_path / "batch_offline.json"
+    config = AnkiMinerConfig(
+        output_mode="anki_and_export",
+        rich_export_path=export_dest,
+        rich_export_format="json",
+        include_known_words=False,
+        use_i_plus_one_filter=False,
+        known_words_db_path=tmp_path / "known.db",
+        stats_db_path=tmp_path / "stats.db",
+    )
+    queue = BatchQueue()
+    item = queue.add_item(tmp_path / "video", tmp_path / "subs", "Show")
+    pair = SimpleNamespace(video=tmp_path / "ep1.mkv", subtitle=tmp_path / "ep1.ass", secondary=None)
+    word = TokenizedWord(
+        surface="猫",
+        lemma="猫",
+        reading="ネコ",
+        sentence="猫がいる。",
+        start_time=1.0,
+        end_time=2.0,
+        duration=1.0,
+        pos="名詞",
+    )
+    parser = MagicMock()
+    parser.last_parse_rejects = {}
+    parser.ambiguous_reading_count = 0
+    parser.parse_subtitle_file.return_value = [word]
+    parser.parse_subtitle_file_with_index.return_value = ([word], [])
+    bundle = _bundle_mock()
+    bundle.definition_service.has_usable_offline_provider.return_value = True
+    bundle.definition_service.has_offline_definitions.return_value = {"猫": True}
+    bundle.definition_service.offline_term_identities.return_value = {}
+    bundle.definition_service.get_definitions_batch.return_value = ["cat"]
+    anki = AnkiService(config)
+    monkeypatch.setattr(anki, "verify_card_target", MagicMock(side_effect=AnkiConnectionError("offline")))
+    monkeypatch.setattr(
+        anki, "create_cards_batch", MagicMock(side_effect=AssertionError("must not add notes offline"))
+    )
+    proc = EpisodeProcessor(
+        config=config,
+        subtitle_parser=parser,
+        word_filter=WordFilterService(config),
+        media_extractor=MagicMock(),
+        definition_service=bundle.definition_service,
+        anki_service=anki,
+        presenter=MagicMock(),
+    )
+    worker = BatchQueueWorkerThread(queue, config, MagicMock(), None)
+    errors: list[str] = []
+    emitted: list[tuple[str, ProcessingResult]] = []
+    worker.error.connect(errors.append)
+    worker.item_result.connect(lambda item_id, res: emitted.append((item_id, res)))
+
+    with (
+        patch("anki_miner.gui.workers.batch_queue_worker.AnkiService", return_value=anki),
+        patch("anki_miner.gui.workers.batch_queue_worker.create_shared_lookup_services", return_value=bundle),
+        patch("anki_miner.gui.workers.batch_queue_worker.create_episode_processor", return_value=proc),
+        patch("anki_miner.utils.file_pairing.FilePairMatcher.find_pairs_by_episode_number", return_value=[pair]),
+    ):
+        worker.run()
+
+    assert errors == []
+    records = json.loads(export_dest.read_text(encoding="utf-8"))["records"]
+    assert [r["expression"] for r in records] == ["猫"]
+    assert records[0]["review_flags"] == ["anki_check_incomplete"]
+    assert len(emitted) == 1
+    assert emitted[0][1].exported_count == 1
+    assert emitted[0][1].export_path == str(export_dest)
+    assert emitted[0][1].success is False
+    assert item.status == QueueItemStatus.ERROR

@@ -12,10 +12,13 @@ from __future__ import annotations
 import dataclasses
 import logging
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from anki_miner.models.curation import CurationItem
+from anki_miner.models.learning_candidate import LearningCandidate, candidate_identity
 from anki_miner.models.word import TokenizedWord
+from anki_miner.services.candidate_matching import merge_occurrences
 from anki_miner.services.stats_service import StatsService
 from anki_miner.services.word_filter import _normalize_sentence
 
@@ -32,6 +35,13 @@ def stamp_episode(words: list[TokenizedWord], video: Path) -> None:
         word.video_file = video
         for candidate in word.sentence_candidates:
             candidate.video_file = video
+
+
+def stamp_episode_candidates(candidates: Sequence[LearningCandidate], video: Path) -> None:
+    """Mark ``candidates`` and their occurrences as sourced from ``video``."""
+    for candidate in candidates:
+        candidate.video_file = video
+        candidate.occurrences = [dataclasses.replace(occ, video_file=video) for occ in candidate.occurrences]
 
 
 def _leaf_copy(word: TokenizedWord) -> TokenizedWord:
@@ -151,27 +161,47 @@ def merge_pools(
     return list(merged.values())
 
 
-def split_selection(
-    selected: list[TokenizedWord],
-) -> dict[Path | None, list[TokenizedWord]]:
-    """Partition curated words by their episode (``video_file``).
+def merge_candidate_pools(pools: Sequence[Sequence[LearningCandidate]]) -> list[LearningCandidate]:
+    """Fold per-episode ``LearningCandidate`` lists into one kind-aware pool."""
+    merged: dict[str, LearningCandidate] = {}
+    for pool in pools:
+        for candidate in pool:
+            key = candidate.candidate_id or candidate_identity(candidate.kind, candidate.canonical_expression)
+            if key not in merged:
+                merged[key] = dataclasses.replace(
+                    candidate,
+                    review_flags=set(candidate.review_flags),
+                    occurrences=list(candidate.occurrences),
+                )
+            else:
+                merged[key] = merge_occurrences(merged[key], candidate)
+    return list(merged.values())
 
-    ``get_selected_words`` substitutes the chosen sentence variant, so
-    each word's ``video_file`` names the episode it mines from. A word
-    with no stamp (defensive; should not occur) joins the first group.
+
+def split_selection(
+    selected: Sequence[CurationItem],
+) -> dict[Path | None, list[CurationItem]]:
+    """Partition curated words and learning candidates by their episode (``video_file``).
+
+    ``get_selected_words`` substitutes the chosen sentence variant or
+    representative occurrence, so each item's ``video_file`` names the episode
+    it mines from. An item with no stamp (defensive; should not occur) joins
+    the first group. Rejected candidates are excluded.
     """
-    subsets: dict[Path | None, list[TokenizedWord]] = {}
-    strays: list[TokenizedWord] = []
-    for word in selected:
-        if word.video_file is None:
-            strays.append(word)
+    subsets: dict[Path | None, list[CurationItem]] = {}
+    strays: list[CurationItem] = []
+    for item in selected:
+        if isinstance(item, LearningCandidate) and item.curation_state == "rejected":
+            continue
+        if item.video_file is None:
+            strays.append(item)
         else:
-            subsets.setdefault(word.video_file, []).append(word)
+            subsets.setdefault(item.video_file, []).append(item)
     if strays:
         if subsets:
             first_key = next(iter(subsets))
             logger.warning(
-                "%d curated word(s) missing episode stamp; mining from %s",
+                "%d curated item(s) missing episode stamp; mining from %s",
                 len(strays),
                 first_key,
             )
@@ -184,30 +214,47 @@ def split_selection(
 class CaptureCurationCallback:
     """Curation callback for the season pre-pass.
 
-    Stamps the incoming words with the current episode, records them,
-    and returns ``[]`` so ``process_episode`` completes as a zero-card
-    success (phases 3-5 skipped). ``suppress_curation_messages`` tells
-    ``_run_curation`` to keep its per-episode info lines quiet — the
-    worker narrates the pre-pass itself.
+    Stamps the incoming words and learning candidates with the current episode,
+    records them, and returns ``[]`` so ``process_episode`` completes as a
+    zero-card success (phases 3-5 skipped). ``suppress_curation_messages`` tells
+    ``_run_curation`` to keep its per-episode info lines quiet — the worker
+    narrates the pre-pass itself.
     """
 
     suppress_curation_messages = True
+    curates_learning_candidates = True
 
     def __init__(self, keep_candidates: bool = True) -> None:
         self.pools: list[list[TokenizedWord]] = []
+        self.candidate_pools: list[list[LearningCandidate]] = []
         self._episode: Path | None = None
         self.keep_candidates = keep_candidates
 
     def set_episode(self, video: Path) -> None:
         self._episode = video
 
-    def __call__(self, words: list[TokenizedWord]) -> list[TokenizedWord]:
+    def __call__(
+        self,
+        words: list,
+        *,
+        candidates: Sequence[LearningCandidate] = (),
+    ) -> list:
+        word_items = (
+            words
+            if isinstance(words, list) and all(isinstance(item, TokenizedWord) for item in words)
+            else [item for item in words if isinstance(item, TokenizedWord)]
+        )
+        candidate_items = [*[item for item in words if isinstance(item, LearningCandidate)], *candidates]
         if not self.keep_candidates:
-            for word in words:
+            for word in word_items:
                 word.sentence_candidates = []
         if self._episode is not None:
-            stamp_episode(words, self._episode)
-        self.pools.append(words)
+            stamp_episode(word_items, self._episode)
+            if candidate_items:
+                stamp_episode_candidates(candidate_items, self._episode)
+        self.pools.append(word_items)
+        if candidate_items:
+            self.candidate_pools.append(candidate_items)
         return []
 
 
@@ -216,21 +263,28 @@ class FixedSelection:
 
     ``EpisodeProcessor.process_episode`` mines ``fixed_subset`` in place of the
     re-parse's own coverage picks, so the curated objects (chosen sentence,
-    merge, ``clip_override``, episode timings) pass to phases 3-5 untouched;
-    only the known check of this pass applies to them (an earlier episode's
-    mine pass may have just carded one). Called directly it returns the
-    subset verbatim.
+    merge, ``clip_override``, episode timings, and accepted AI candidates) pass
+    to phases 3-5 untouched; only the known check of this pass applies to native
+    words (an earlier episode's mine pass may have just carded one). Called
+    directly it returns the subset verbatim.
     """
 
-    def __init__(self, subset: list[TokenizedWord]) -> None:
-        self.fixed_subset = subset
+    curates_learning_candidates = True
 
-    def __call__(self, words: list) -> list:
-        del words
+    def __init__(self, subset: Sequence[CurationItem]) -> None:
+        self.fixed_subset = list(subset)
+
+    def __call__(
+        self,
+        words: list,
+        *,
+        candidates: Sequence[LearningCandidate] = (),
+    ) -> list:
+        del words, candidates
         return self.fixed_subset
 
 
-def fixed_selection(subset: list[TokenizedWord]) -> FixedSelection:
+def fixed_selection(subset: Sequence[CurationItem]) -> FixedSelection:
     """The season mine pass's curation callback over ``subset``."""
     return FixedSelection(subset)
 

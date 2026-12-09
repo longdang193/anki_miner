@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 from anki_miner.gui.controllers.run_receipt import RunReceiptAccumulator
 from anki_miner.gui.utils.progress_telemetry import SUSPEND_GAP_S
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.processing import (
     CANCELLED_ERROR,
     NotMinedReason,
@@ -264,6 +265,69 @@ class TestDetails:
 
         assert aggregate is not None
         assert aggregate.mined_forms == ["食べる"]
+
+    def test_batch_episode_details_keep_ai_ids_and_candidate_outcomes_without_recounting(self):
+        acc = _accumulator(1)
+        candidate = LearningCandidate(
+            kind="phrase",
+            canonical_expression="aufpassen",
+            surface="aufpassen",
+            category="phrase",
+            extraction_method="ai",
+            curation_state="accepted",
+        )
+        rejected = LearningCandidate(
+            kind="grammar",
+            canonical_expression="je ... desto",
+            surface="je ... desto",
+            category="grammar",
+            extraction_method="ai",
+            curation_state="rejected",
+        )
+        episode = _result(1, ids=[42])
+        episode.learning_candidates = [candidate, rejected]
+        episode.mined_forms = ["laufen"]
+        acc.record_detail(episode)
+        acc.record_counts(notes_added=1, failed=False)
+
+        receipt = _finish(acc)
+        aggregate = receipt.aggregate_result()
+
+        assert receipt.note_ids == (42,)
+        assert (receipt.items_completed, receipt.notes_added) == (1, 1)
+        assert aggregate is not None
+        assert aggregate.card_ids == [42]
+        assert aggregate.learning_candidates == [candidate, rejected]
+        assert aggregate.mined_forms == ["laufen"]
+
+    def test_batch_details_aggregate_export_metadata_without_recounting_notes(self, tmp_path):
+        acc = _accumulator(2)
+        first = _result(1, ids=[42])
+        first.exported_count = 3
+        first.export_path = str(tmp_path / "one.json")
+        first.ai_warning_codes = ["provider_unavailable"]
+        first.ai_sentence_counts = {"succeeded": 2, "failed": 1}
+        second = _result(1, ids=[43])
+        second.exported_count = 4
+        second.export_path = str(tmp_path / "two.json")
+        second.ai_warning_codes = ["provider_unavailable", "cache_unavailable"]
+        second.ai_sentence_counts = {"succeeded": 1, "cached": 2}
+        acc.record_detail(first)
+        acc.record_counts(notes_added=2, failed=False)
+        acc.record_detail(second)
+        acc.record_counts(notes_added=1, failed=False)
+
+        receipt = _finish(acc)
+        aggregate = receipt.aggregate_result()
+
+        assert receipt.notes_added == 3
+        assert receipt.note_ids == (42, 43)
+        assert aggregate is not None
+        assert aggregate.cards_created == 3
+        assert aggregate.exported_count == 7
+        assert aggregate.export_path == f"{first.export_path}\n{second.export_path}"
+        assert aggregate.ai_warning_codes == ["provider_unavailable", "cache_unavailable"]
+        assert aggregate.ai_sentence_counts == {"succeeded": 3, "failed": 1, "cached": 2}
 
     def test_the_aggregate_result_keeps_the_runs_mining_language(self):
         acc = _accumulator(2)

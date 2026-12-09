@@ -1,6 +1,8 @@
 """Service for interacting with Anki via AnkiConnect."""
 
+import hashlib
 import html
+import json
 import logging
 import math
 import re
@@ -11,6 +13,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit, urlunsplit
 
 import requests
 from PyQt6.QtCore import QCoreApplication
@@ -21,6 +24,7 @@ from anki_miner.interfaces import ProgressCallback
 from anki_miner.languages.profile import CARD_FRONT_KEY
 from anki_miner.models import AnkiWriteState, CardPayload
 from anki_miner.models.learning_candidate import LearningCandidate
+from anki_miner.models.word import TokenizedWord
 from anki_miner.services._ankiconnect import _expect_list, escape_anki_search, post_action, post_multi
 from anki_miner.services.anki_media_store import (
     _MEDIA_FIELD_ATTRS,
@@ -48,6 +52,7 @@ from anki_miner.services.anki_note_builder import (
 from anki_miner.services.anki_note_cache import NOTE_CACHE_FILENAME, AnkiNoteCache, CachedNote, fields_digest
 from anki_miner.services.candidate_matching import DuplicateCheck, DuplicateCheckStatus, match_existing_expression
 from anki_miner.services.expression_field import ExpressionFieldResolver, scan_field_names
+from anki_miner.services.stats_service import StatsService
 from anki_miner.utils.i18n import tr_format
 from anki_miner.utils.logging_ext import capped, log_summary
 
@@ -59,6 +64,17 @@ if TYPE_CHECKING:
     from anki_miner.languages.profile import ScriptSupport
 
 logger = logging.getLogger(__name__)
+
+
+def _payload_expression(item: CardPayload) -> str:
+    return item.word.canonical_expression if isinstance(item.word, LearningCandidate) else item.word.mined_form
+
+
+def _payload_outcome_key(item: CardPayload) -> str:
+    if isinstance(item.word, LearningCandidate):
+        return f"candidate:{item.word.candidate_id}"
+    return item.word.mined_form
+
 
 # Matches any hiragana, katakana, or CJK ideograph (kanji)
 _JAPANESE_RE = re.compile(r"[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF\u3400-\u4DBF]")
@@ -322,6 +338,7 @@ class AnkiService:
             ValueError: If required field keys are missing from config
         """
         self.config = config
+        self._stats_service = StatsService(config.stats_db_path)
         # Resolved here, not at the call sites: fifteen constructions exist and
         # only one is a composition root, so a caller-supplied default would
         # leave fourteen scanning for Japanese under a Korean config. The lookup
@@ -724,6 +741,72 @@ class AnkiService:
         """Read the note type's field order for this run and drop the last run's word-field scan."""
         self._first_field = self._note_type_first_field()
         self._carded_word_forms = None
+
+    def _candidate_write_target(self) -> str:
+        url = urlsplit(self.config.ankiconnect_url)
+        endpoint = urlunsplit((url.scheme, url.netloc.rsplit("@", 1)[-1], url.path, "", ""))
+        return json.dumps(
+            [
+                hashlib.sha256(endpoint.encode("utf-8")).hexdigest(),
+                self.config.anki_deck_name,
+                self.config.anki_note_type,
+                self.config.anki_fields["word"],
+                self.config.allow_duplicate_cards,
+            ],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+
+    def _matching_candidate_note_ids(self, candidate: LearningCandidate) -> list[int]:
+        query = (
+            f'note:"{escape_anki_search(self.config.anki_note_type)}" '
+            f'"{escape_anki_search(candidate.canonical_expression)}"'
+        )
+        if self.config.allow_duplicate_cards:
+            deck = escape_anki_search(self.config.anki_deck_name)
+            query += f' deck:"{deck}" -deck:"{deck}::*"'
+        matched: list[int] = []
+        word_field = self.config.anki_fields["word"]
+        for note_id in self._find_note_ids(query):
+            for model, fields in self._notes_fields([note_id]):
+                value = fields.get(word_field)
+                if (
+                    model == self.config.anki_note_type
+                    and isinstance(value, dict)
+                    and self._dedup_key(str(value.get("value", "")))
+                    == self._dedup_key(candidate.canonical_expression)
+                ):
+                    matched.append(note_id)
+        return matched
+
+    def _reconcile_candidate_add(self, candidate: LearningCandidate) -> tuple[str, int | None]:
+        """Return new/confirmed/unresolved for a durable candidate write."""
+        target = self._candidate_write_target()
+        try:
+            before = self._stats_service.get_pending_anki_candidate_add(candidate.candidate_id, target)
+            if before is None:
+                return "new", None
+            after = self._matching_candidate_note_ids(candidate)
+            added = set(after) - set(before)
+            if len(added) == 1:
+                self._stats_service.clear_pending_anki_candidate_add(candidate.candidate_id, target)
+                return "confirmed", next(iter(added))
+            if not added:
+                return "retry", None
+        except Exception:
+            logger.warning("Could not reconcile pending Anki candidate add; leaving it unresolved", exc_info=True)
+        return "unresolved", None
+
+    def _save_candidate_add_snapshots(self, payloads: list[CardPayload]) -> None:
+        target = self._candidate_write_target()
+        candidates = [item.word for item in payloads if isinstance(item.word, LearningCandidate)]
+        if not candidates:
+            return
+        snapshots = {candidate.candidate_id: self._matching_candidate_note_ids(candidate) for candidate in candidates}
+        for candidate in candidates:
+            self._stats_service.save_pending_anki_candidate_add(
+                candidate.candidate_id, target, snapshots[candidate.candidate_id]
+            )
 
     def _checks_word_itself(self) -> bool:
         """Whether this run judges duplicates by the word field, with Anki's own check off.
@@ -1466,9 +1549,23 @@ class AnkiService:
 
         not_created: dict[str, str] = {}
         if self._scan_is_narrowed():
-            candidate_payloads, refused, scan_admitted = self._admit_against_scanned_vocabulary(word_data_list)
-            skipped_duplicates = len(refused)
-            not_created.update(dict.fromkeys(refused, "duplicate"))
+            native_payloads = [item for item in word_data_list if isinstance(item.word, TokenizedWord)]
+            admitted_native, _, native_admitted = (
+                self._admit_against_scanned_vocabulary(native_payloads) if native_payloads else ([], [], [])
+            )
+            admitted_by_id = dict(zip((id(item) for item in admitted_native), native_admitted, strict=True))
+            refused_native = [item for item in native_payloads if id(item) not in admitted_by_id]
+            skipped_duplicates = len(refused_native)
+            not_created.update({_payload_outcome_key(item): "duplicate" for item in refused_native})
+            candidate_payloads = []
+            scan_admitted = []
+            for item in word_data_list:
+                if isinstance(item.word, LearningCandidate):
+                    candidate_payloads.append(item)
+                    scan_admitted.append(False)
+                elif id(item) in admitted_by_id:
+                    candidate_payloads.append(item)
+                    scan_admitted.append(admitted_by_id[id(item)])
         else:
             candidate_payloads = list(word_data_list)
             scan_admitted = [False] * len(candidate_payloads)
@@ -1524,21 +1621,23 @@ class AnkiService:
             nonlocal skipped_duplicates, total_created
             total_created += sum(1 for nid in note_ids if nid is not None)
             for item, note, nid in zip(payloads, built, note_ids, strict=True):
-                form = item.word.mined_form
+                form = _payload_expression(item)
+                outcome_key = _payload_outcome_key(item)
                 if nid is not None:
                     all_created_ids.append(nid)
-                    created_forms.append(form)
-                    created_lemmas.append(item.word.lemma)
+                    if isinstance(item.word, TokenizedWord):
+                        created_forms.append(form)
+                        created_lemmas.append(item.word.lemma)
                     if front := (item.extra_fields or {}).get(CARD_FRONT_KEY):
                         created_fronts.append(front)
                 elif reason is not None and _DUPLICATE_ERROR_SUBSTRING in reason:
                     skipped_duplicates += 1
-                    not_created[form] = "duplicate"
+                    not_created[outcome_key] = "duplicate"
                 else:
                     failed_words.append(form)
-                    not_created[form] = "refused"
+                    not_created[outcome_key] = "refused"
                     if reason is not None:
-                        refusal_reasons[form] = reason
+                        refusal_reasons[outcome_key] = reason
                     else:
                         skipped_duplicates += 1
                         if len(null_notes) < _NULL_SLOT_PROBE_NOTES:
@@ -1566,6 +1665,24 @@ class AnkiService:
                 # duplicates, but still validates every locally admitted note with
                 # duplicates allowed so bad fields fail before media side effects.
                 probe_notes = [self._build_note(item, set()).note for item in candidate_batch]
+                remaining: list[CardPayload] = []
+                remaining_admitted: list[bool] = []
+                remaining_notes: list[dict] = []
+                for item, admitted, note in zip(candidate_batch, batch_scan_admitted, probe_notes, strict=True):
+                    if isinstance(item.word, LearningCandidate):
+                        outcome, note_id = self._reconcile_candidate_add(item.word)
+                        if outcome == "confirmed":
+                            settle([item], [note], [note_id])
+                            continue
+                        if outcome == "unresolved":
+                            not_created[_payload_outcome_key(item)] = "uncertain"
+                            continue
+                    remaining.append(item)
+                    remaining_admitted.append(admitted)
+                    remaining_notes.append(note)
+                candidate_batch, batch_scan_admitted, probe_notes = remaining, remaining_admitted, remaining_notes
+                if not candidate_batch:
+                    continue
                 self._validate_notes_addible(
                     [note for note, admitted in zip(probe_notes, batch_scan_admitted, strict=True) if admitted]
                 )
@@ -1576,7 +1693,7 @@ class AnkiService:
                 )
                 is_duplicate = [False if admitted else next(probe_flags) for admitted in batch_scan_admitted]
                 not_created.update(
-                    (item.word.mined_form, "duplicate")
+                    (_payload_outcome_key(item), "duplicate")
                     for item, duplicate in zip(candidate_batch, is_duplicate, strict=True)
                     if duplicate
                 )
@@ -1632,8 +1749,9 @@ class AnkiService:
                     notes.append(note)
 
                 # The request's words stay "uncertain" if it escapes (D30).
-                in_flight = [item.word.mined_form for item in batch]
                 try:
+                    self._save_candidate_add_snapshots(batch)
+                    in_flight = [_payload_outcome_key(item) for item in batch]
                     note_ids = self._submit_add_notes(notes)
                 except AnkiActionError as e:
                     # Anki answered with an error and rolled the whole request
@@ -1649,16 +1767,26 @@ class AnkiService:
                         error=e.anki_error[:_NULL_REASON_CHARS],
                     )
                     for item, note in zip(batch, notes, strict=True):
-                        in_flight = [item.word.mined_form]
+                        self._save_candidate_add_snapshots([item])
+                        in_flight = [_payload_outcome_key(item)]
                         note_id, reason = self._add_note_alone(note)
                         in_flight = []
                         settle([item], [note], [note_id], reason)
+                        if isinstance(item.word, LearningCandidate):
+                            self._stats_service.clear_pending_anki_candidate_add(
+                                item.word.candidate_id, self._candidate_write_target()
+                            )
                 else:
                     in_flight = []
                     # note_ids align positionally with `batch` (both derive from
                     # the same probe partition and addNotes is length-checked by
                     # _expect_list).
                     settle(batch, notes, note_ids)
+                    for item in batch:
+                        if isinstance(item.word, LearningCandidate):
+                            self._stats_service.clear_pending_anki_candidate_add(
+                                item.word.candidate_id, self._candidate_write_target()
+                            )
 
                 if progress_callback:
                     # Report the CUMULATIVE run total, never per-chunk figures:
@@ -1755,14 +1883,14 @@ class AnkiService:
         ``AnkiConnectionError`` when Anki does not answer.
         """
         self._start_duplicate_run()
-        if self._scan_is_narrowed():
+        if self._scan_is_narrowed() and all(isinstance(item.word, TokenizedWord) for item in word_data_list):
             candidates, refused, scan_admitted = self._admit_against_scanned_vocabulary(word_data_list)
         else:
             candidates, refused, scan_admitted = list(word_data_list), [], [False] * len(word_data_list)
         probed = [item for item, admitted in zip(candidates, scan_admitted, strict=True) if not admitted]
         notes = [self._build_note(item, set()).note for item in probed]
         flags = self._probe_duplicates(notes) if notes else []
-        return set(refused) | {item.word.mined_form for item, dup in zip(probed, flags, strict=True) if dup}
+        return set(refused) | {_payload_expression(item) for item, dup in zip(probed, flags, strict=True) if dup}
 
     def _reset_last_run(self) -> None:
         """Clear the per-call receipts before a new ``create_cards_batch`` run."""
@@ -1804,7 +1932,7 @@ class AnkiService:
             key = self._dedup_key(first_value if isinstance(first_value, str) else "")
             duplicate = bool(key and (key in existing or key in seen))
             if duplicate:
-                refused.append(item.word.mined_form)
+                refused.append(_payload_expression(item))
             else:
                 candidate_payloads.append(item)
                 scan_admitted.append(not key or self._is_target_script(key))

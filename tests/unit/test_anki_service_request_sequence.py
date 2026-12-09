@@ -22,6 +22,7 @@ import pytest
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.exceptions import AnkiConnectionError
 from anki_miner.models import AnkiWriteState, CardPayload, MediaData, TokenizedWord
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.services import _ankiconnect
 from anki_miner.services.anki_service import AnkiService
 from tests.e2e.fake_ankiconnect import FakeAnkiConnect
@@ -124,6 +125,106 @@ def _payload(tmp_path: Path, i: int, word: str | None = None, *, media: bool = F
             screenshot_path=shot, audio_path=clip, screenshot_filename=shot.name, audio_filename=clip.name
         )
     return CardPayload(word=token, media=files, definition=f"<div>{text}</div>")
+
+
+@pytest.mark.parametrize("include_native", [False, True])
+def test_ai_candidates_share_guarded_note_creation_and_only_native_words_enter_receipt(tmp_path, anki, include_native):
+    recorder = anki()
+    recorder.fake.seed_model(_MODEL, ["Expression", "Sentence", "MainDefinition"])
+    config = _config(tmp_path)
+    service = AnkiService(config)
+    candidate = LearningCandidate(
+        kind="grammar",
+        canonical_expression="sich auf etwas freuen",
+        surface="sich darauf freut",
+        category="grammar",
+        definition="to look forward to",
+        source_sentence="Sie freut sich auf den Urlaub.",
+        extraction_method="ai",
+    )
+    ai_payload = CardPayload(word=candidate, media=MediaData(), definition="")
+    payloads = ([_payload(tmp_path, 0)] if include_native else []) + [ai_payload]
+
+    ids = service.create_cards_batch(payloads, recorder)
+
+    notes = next(request["params"]["notes"] for request in recorder.requests if request["action"] == "addNotes")
+    ai_note = next(note for note in notes if note["fields"]["Expression"] == candidate.canonical_expression)
+    assert ai_note["fields"]["Sentence"] == candidate.source_sentence
+    assert ai_note["fields"]["MainDefinition"] == candidate.definition
+    assert ids == service.last_created_note_ids
+    assert len(ids) == len(payloads)
+    assert service.last_created_mined_forms == (["語000"] if include_native else [])
+    assert service.anki_write_state is AnkiWriteState.NOTE_WRITE_CONFIRMED
+
+
+def test_mixed_candidate_keeps_native_narrowed_admission_and_probes_complete_expression(tmp_path, anki):
+    recorder = anki()
+    recorder.fake.seed_model(_MODEL, ["Expression", "Sentence", "MainDefinition"])
+    service = AnkiService(_config(tmp_path, excluded_decks=("Archive",)))
+    candidate = LearningCandidate(
+        kind="phrase",
+        canonical_expression="in Betracht kommen",
+        surface="kommt in Betracht",
+        category="phrase",
+        extraction_method="ai",
+    )
+
+    ids = service.create_cards_batch(
+        [_payload(tmp_path, 0), CardPayload(word=candidate, media=MediaData(), definition="")],
+        recorder,
+    )
+
+    assert len(ids) == 2
+    assert service.last_created_mined_forms == ["語000"]
+    assert any(event[0] == "findNotes" for event in recorder.events)
+    assert any(event[0] == "canAddNotesWithErrorDetail" and event[1] == 1 for event in recorder.events)
+
+
+def test_ai_complete_expression_duplicate_is_resolved_at_the_note_target(tmp_path, anki):
+    expression = "in Betracht kommen"
+    recorder = anki(("Mining", expression))
+    recorder.fake.seed_model(_MODEL, ["Expression", "Sentence", "MainDefinition"])
+    service = AnkiService(_config(tmp_path))
+    candidates = [
+        LearningCandidate(
+            kind=kind, canonical_expression=expression, surface=expression, category=kind, extraction_method="ai"
+        )
+        for kind in ("phrase", "grammar")
+    ]
+
+    assert (
+        service.create_cards_batch(
+            [CardPayload(word=candidate, media=MediaData(), definition="") for candidate in candidates], recorder
+        )
+        == []
+    )
+
+    assert service.last_skipped_duplicates == 2
+    assert service.last_not_created == {f"candidate:{candidate.candidate_id}": "duplicate" for candidate in candidates}
+    assert not any(request["action"] in {"addNotes", "addNote"} for request in recorder.requests)
+
+
+def test_ai_collision_during_addnotes_keeps_each_candidate_settlement_key(tmp_path, anki, monkeypatch):
+    expression = "in Betracht kommen"
+    recorder = anki()
+    recorder.fake.seed_model(_MODEL, ["Expression", "Sentence", "MainDefinition"])
+    service = AnkiService(_config(tmp_path))
+    candidates = [
+        LearningCandidate(
+            kind=kind, canonical_expression=expression, surface=expression, category=kind, extraction_method="ai"
+        )
+        for kind in ("phrase", "grammar")
+    ]
+    monkeypatch.setattr(service, "_probe_duplicates", lambda notes: [False, False])
+
+    # First note is accepted; the second collides after both pre-add probes pass.
+    ids = service.create_cards_batch(
+        [CardPayload(word=candidate, media=MediaData(), definition="") for candidate in candidates], recorder
+    )
+
+    assert len(ids) == 1
+    assert set(service.last_not_created) == {f"candidate:{candidates[1].candidate_id}"}
+    assert set(service.last_not_created.values()) <= {"duplicate", "refused"}
 
 
 @pytest.mark.real_field_order

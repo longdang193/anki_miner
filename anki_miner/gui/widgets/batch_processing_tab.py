@@ -563,6 +563,7 @@ class BatchProcessingTab(FolderSeriesScreenBase):
             worker.queue_started.connect(self._on_queue_started)
             worker.item_started.connect(self._on_item_started)
             worker.item_pairs_progress.connect(self._on_item_pairs_progress)
+            worker.item_result.connect(self._record_receipt_detail)
             worker.item_completed.connect(self._on_item_completed)
             worker.item_failed.connect(self._on_item_failed)
             worker.item_interrupted.connect(self._on_item_interrupted)

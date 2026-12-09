@@ -708,6 +708,7 @@ class DeckBuilderTab(FolderSeriesScreenBase):
 
             worker.preview_ready.connect(self._on_preview_ready)
             worker.item_pairs_progress.connect(self._on_item_pairs_progress)
+            worker.item_result.connect(self._record_receipt_detail)
             worker.item_completed.connect(self._on_item_completed)
             worker.item_failed.connect(self._on_item_failed)
             # Run-level fatals (stale-dict gate, deck creation, preflight)

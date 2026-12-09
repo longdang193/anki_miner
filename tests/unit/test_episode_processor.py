@@ -515,19 +515,24 @@ class TestProcessEpisode:
         assert result.cards_created == 0
         mock_services["anki_service"].get_existing_vocabulary.assert_not_called()
 
-    def test_ai_enrichment_runs_when_native_parse_has_no_words(self, processor, mock_services, tmp_path, monkeypatch):
+    @pytest.mark.parametrize("with_candidate_curator", [True, False])
+    def test_ai_enrichment_runs_when_native_parse_has_no_words(
+        self, processor, mock_services, tmp_path, monkeypatch, with_candidate_curator
+    ):
         from anki_miner.models.learning_candidate import LearningCandidate
         from anki_miner.orchestration import episode_processor as processor_module
         from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
 
         processor.config = replace(processor.config, ai_enabled=True)
         mock_services["subtitle_parser"].parse_subtitle_file.return_value = []
+        mock_services["subtitle_parser"].parse_subtitle_file_with_index.return_value = ([], [])
         mock_services["subtitle_parser"].parse_raw_entries.return_value = [(1.0, 2.0, "Wie bitte?")]
         candidate = LearningCandidate(
             kind="phrase",
             canonical_expression="Wie bitte?",
             surface="Wie bitte?",
             category="conversational_chunk",
+            cue_start=1.0,
         )
         calls = []
 
@@ -535,11 +540,28 @@ class TestProcessEpisode:
             calls.append((config, kwargs))
             return EpisodeEnrichment(candidates=[candidate], sentence_counts={"succeeded": 1})
 
-        monkeypatch.setattr(processor_module, "enrich_subtitle_entries", enrich)
-        result = processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
+        class Curator:
+            curates_learning_candidates = True
 
-        assert result.learning_candidates == [candidate]
+            def curate(self, words, *, candidates):
+                for item in candidates:
+                    item.curation_state = "accepted"
+                return list(candidates)
+
+        monkeypatch.setattr(processor_module, "enrich_subtitle_entries", enrich)
+        mock_services["anki_service"].create_cards_batch.return_value = [44]
+        callback = Curator().curate if with_candidate_curator else None
+        result = processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass", curation_callback=callback)
+
+        assert [item.candidate_id for item in result.learning_candidates] == [candidate.candidate_id]
+        assert result.learning_candidates[0].curation_state == "accepted"
         assert result.ai_sentence_counts == {"succeeded": 1}
+        assert result.cards_created == 1
+        assert result.card_ids == [44]
+        submitted = mock_services["anki_service"].create_cards_batch.call_args.args[0]
+        assert [item.word.candidate_id for item in submitted] == [candidate.candidate_id]
+        assert submitted[0].media == MediaData()
+        assert submitted[0].extra_fields["source"].endswith("@ 00:00:01")
         assert len(calls) == 1
         mock_services["anki_service"].get_existing_vocabulary.assert_not_called()
 
@@ -592,6 +614,619 @@ class TestProcessEpisode:
         preflight.assert_not_called()
         media.assert_not_called()
         mock_services["anki_service"].create_cards_batch.assert_not_called()
+
+    def test_ai_candidate_translation_uses_validated_source_cue_overlap_and_offset(
+        self, processor, mock_services, tmp_path, monkeypatch
+    ):
+        import json
+
+        from anki_miner.models.learning_candidate import LearningCandidate
+        from anki_miner.orchestration import episode_processor as processor_module
+        from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+        destination = tmp_path / "translated.json"
+        processor.config = replace(
+            processor.config,
+            ai_enabled=True,
+            output_mode="anki_and_export",
+            rich_export_path=destination,
+            rich_export_format="json",
+        )
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = []
+        mock_services["subtitle_parser"].parse_raw_entries.return_value = [
+            (0.8, 1.3, "passt"),
+            (1.5, 2.0, "touches only"),
+        ]
+        mock_services["subtitle_parser"].parse_raw_entries_with_source.return_value = [
+            (1.0, 2.0, "Wie bitte?", "Wie bitte?"),
+        ]
+        candidate = LearningCandidate(
+            kind="phrase",
+            canonical_expression="Wie bitte?",
+            surface="Wie bitte?",
+            category="conversational_chunk",
+            cue_start=1.0,
+            cue_end=2.0,
+        )
+        monkeypatch.setattr(
+            processor_module,
+            "enrich_subtitle_entries",
+            lambda *_args, **_kwargs: EpisodeEnrichment(candidates=[candidate]),
+        )
+        mock_services["anki_service"].create_cards_batch.return_value = [91]
+
+        result = processor.process_episode(
+            tmp_path / "v.mkv",
+            tmp_path / "s.ass",
+            secondary_subtitle_file=tmp_path / "translation.srt",
+            secondary_subtitle_offset=0.5,
+        )
+
+        exported = json.loads(destination.read_text(encoding="utf-8"))["records"][0]
+        projected = mock_services["anki_service"].create_cards_batch.call_args.args[0][0].word
+        assert result.cards_created == 1
+        assert exported["sentence_translation"] == "passt"
+        assert projected.sentence_translation == "passt"
+        mock_services["media_extractor"].extract_media_batch.assert_not_called()
+
+    def test_export_only_native_word_exports_dictionary_definition_and_translation(
+        self, processor, mock_services, tmp_path, monkeypatch
+    ):
+        import json
+        from unittest.mock import Mock
+
+        destination = tmp_path / "native.json"
+        processor.config = replace(
+            processor.config,
+            output_mode="export_only",
+            rich_export_path=destination,
+            rich_export_format="json",
+        )
+        word = _make_word("食べる")
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [word]
+        mock_services["subtitle_parser"].parse_raw_entries.return_value = [(1.0, 2.0, "to eat")]
+        mock_services["definition_service"].get_definitions_batch.return_value = ["offline definition"]
+        known_db = Mock()
+        known_db.is_available.return_value = False
+        processor.known_word_db = known_db
+        monkeypatch.setattr(processor, "_phase3_extract", Mock(side_effect=AssertionError("media is not needed")))
+        mock_services["word_filter"].filter_unknown.return_value = [word]
+
+        result = processor.process_episode(
+            tmp_path / "v.mkv",
+            tmp_path / "s.ass",
+            secondary_subtitle_file=tmp_path / "translation.srt",
+        )
+
+        record = json.loads(destination.read_text(encoding="utf-8"))["records"][0]
+        assert result.exported_count == 1
+        assert record["definition"] == "offline definition"
+        assert record["sentence_translation"] == "to eat"
+        mock_services["anki_service"].create_cards_batch.assert_not_called()
+
+    def test_combined_export_survives_media_preparation_failure(self, test_config, mock_services, tmp_path):
+        import json
+        from unittest.mock import Mock
+
+        destination = tmp_path / "partial.json"
+        config = replace(
+            test_config,
+            output_mode="anki_and_export",
+            rich_export_path=destination,
+            rich_export_format="json",
+            include_known_words=False,
+        )
+        word = _make_word("食べる")
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [word]
+        mock_services["definition_service"].get_definitions_batch.return_value = ["offline definition"]
+        mock_services["word_filter"].filter_unknown.return_value = [word]
+        mock_services["media_extractor"].extract_media_batch.return_value = []
+        known_db = Mock()
+        known_db.is_available.return_value = False
+        processor = build_processor(
+            config=config,
+            **{**mock_services, "word_filter": WordFilterService(config), "known_word_db": known_db},
+        )
+
+        result = processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
+
+        assert not result.success
+        assert result.exported_count == 1
+        record = json.loads(destination.read_text(encoding="utf-8"))["records"][0]
+        assert record["definition"] == "offline definition"
+        mock_services["anki_service"].create_cards_batch.assert_not_called()
+
+    def test_export_only_continues_when_anki_offline_with_words_and_marks_incomplete(
+        self, test_config, mock_services, tmp_path, monkeypatch
+    ):
+        import json
+        from unittest.mock import Mock
+
+        from anki_miner.exceptions import AnkiConnectionError
+        from anki_miner.models.learning_candidate import LearningCandidate
+        from anki_miner.orchestration import episode_processor as processor_module
+        from anki_miner.services.candidate_matching import DuplicateCheck, DuplicateCheckStatus
+        from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+        destination = tmp_path / "offline.json"
+        config = replace(
+            test_config,
+            ai_enabled=True,
+            include_known_words=False,
+            output_mode="export_only",
+            rich_export_path=destination,
+            rich_export_format="json",
+        )
+        word = TokenizedWord(
+            surface="猫",
+            lemma="猫",
+            reading="ネコ",
+            sentence="猫がいる。",
+            start_time=1.0,
+            end_time=2.0,
+            duration=1.0,
+            pos="名詞",
+        )
+        candidate = LearningCandidate(
+            kind="phrase",
+            canonical_expression="Wie bitte?",
+            surface="Wie bitte?",
+            category="conversational_chunk",
+            cue_start=1.0,
+        )
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [word]
+        mock_services["subtitle_parser"].parse_raw_entries.return_value = [(1.0, 2.0, "猫がいる。")]
+        mock_services["definition_service"].get_definitions_batch.return_value = [None]
+        mock_services["definition_service"].has_offline_definitions.return_value = {"猫": True}
+        mock_services["definition_service"].offline_term_identities.return_value = {}
+        mock_services["anki_service"].verify_card_target.side_effect = AnkiConnectionError("offline")
+        mock_services["anki_service"].get_existing_vocabulary.side_effect = AnkiConnectionError("offline")
+        mock_services["anki_service"].match_existing_candidates.return_value = [
+            DuplicateCheck(DuplicateCheckStatus.INCOMPLETE, review_flags=frozenset({"anki_unavailable"}))
+        ]
+        monkeypatch.setattr(
+            processor_module,
+            "enrich_subtitle_entries",
+            lambda *_args, **_kwargs: EpisodeEnrichment(candidates=[candidate]),
+        )
+        known_db = Mock()
+        known_db.is_available.return_value = False
+        presenter = MagicMock()
+        processor = build_processor(
+            config=config,
+            **{
+                **mock_services,
+                "word_filter": WordFilterService(config),
+                "known_word_db": known_db,
+                "presenter": presenter,
+            },
+        )
+        media = Mock()
+        monkeypatch.setattr(processor, "_phase3_extract", media)
+
+        result = processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
+
+        assert result.success
+        assert result.cards_created == 0
+        assert result.exported_count == 2
+        assert "anki_check_incomplete" in result.ai_warning_codes
+        records = json.loads(destination.read_text(encoding="utf-8"))["records"]
+        assert [r["expression"] for r in records] == ["Wie bitte?", "猫"]
+        assert all("anki_check_incomplete" in r["review_flags"] for r in records)
+        assert "anki_unavailable" in records[0]["review_flags"]
+        mock_services["anki_service"].verify_card_target.assert_not_called()
+        mock_services["anki_service"].create_cards_batch.assert_not_called()
+        media.assert_not_called()
+        known_db.add_mined_words.assert_not_called()
+        presenter.show_warning.assert_called_once()
+
+    def test_youtube_export_only_skips_card_target_preflight(self, test_config, mock_services, tmp_path):
+        from anki_miner.exceptions import AnkiConnectionError
+        from anki_miner.models.youtube import FetchedMedia
+
+        config = replace(
+            test_config,
+            output_mode="export_only",
+            rich_export_path=tmp_path / "yt.json",
+            rich_export_format="json",
+        )
+        video = tmp_path / "yt.mp4"
+        sub = tmp_path / "yt.ja.vtt"
+        video.write_bytes(b"v")
+        sub.write_text("", encoding="utf-8")
+        mock_services["anki_service"].verify_card_target.side_effect = AnkiConnectionError("offline")
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = []
+        mock_services["subtitle_parser"].parse_raw_entries.return_value = []
+        fetcher = MagicMock()
+        fetcher.fetch_video.return_value = FetchedMedia(
+            video_file=video,
+            subtitle_file=sub,
+            sub_source="manual",
+        )
+        processor = build_processor(config=config, youtube_fetcher=fetcher, **mock_services)
+
+        result = processor.process_youtube_url(
+            "https://youtu.be/abc",
+            "abc",
+            tmp_path,
+            "manual_only",
+            cancel_event=threading.Event(),
+        )
+
+        assert result.success
+        mock_services["anki_service"].verify_card_target.assert_not_called()
+        fetcher.fetch_video.assert_called_once()
+
+    def test_anki_and_export_offline_preflight_writes_file_marks_incomplete_without_retry(
+        self, test_config, mock_services, tmp_path, monkeypatch
+    ):
+        import json
+        from unittest.mock import Mock
+
+        from anki_miner.exceptions import AnkiConnectionError
+        from anki_miner.models.learning_candidate import LearningCandidate
+        from anki_miner.orchestration import episode_processor as processor_module
+        from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+        destination = tmp_path / "combined_offline.json"
+        config = replace(
+            test_config,
+            ai_enabled=True,
+            include_known_words=False,
+            output_mode="anki_and_export",
+            rich_export_path=destination,
+            rich_export_format="json",
+        )
+        word = TokenizedWord(
+            surface="猫",
+            lemma="猫",
+            reading="ネコ",
+            sentence="猫がいる。",
+            start_time=1.0,
+            end_time=2.0,
+            duration=1.0,
+            pos="名詞",
+        )
+        candidate = LearningCandidate(
+            kind="phrase",
+            canonical_expression="Wie bitte?",
+            surface="Wie bitte?",
+            category="conversational_chunk",
+            cue_start=1.0,
+            cue_end=2.0,
+        )
+        offline_exc = AnkiConnectionError("AnkiConnect is offline")
+        offline_exc.__cause__ = ConnectionRefusedError("refused")
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [word]
+        mock_services["subtitle_parser"].parse_raw_entries_with_source.return_value = [
+            (1.0, 2.0, "猫がいる。", "猫がいる。")
+        ]
+        mock_services["definition_service"].get_definitions_batch.return_value = ["cat"]
+        mock_services["definition_service"].has_offline_definitions.return_value = {"猫": True}
+        mock_services["definition_service"].offline_term_identities.return_value = {}
+        mock_services["anki_service"].anki_write_state = AnkiWriteState.NO_NOTE_WRITE
+        mock_services["anki_service"].last_created_note_ids = []
+        mock_services["anki_service"].verify_card_target.side_effect = offline_exc
+        mock_services["anki_service"].get_existing_vocabulary.side_effect = AssertionError(
+            "must not blindly retry Anki read after offline preflight"
+        )
+        mock_services["anki_service"].match_existing_candidates.side_effect = AssertionError(
+            "must not blindly retry Anki candidate check after offline preflight"
+        )
+        monkeypatch.setattr(
+            processor_module,
+            "enrich_subtitle_entries",
+            lambda *_args, **_kwargs: EpisodeEnrichment(candidates=[candidate]),
+        )
+        known_db = Mock()
+        known_db.is_available.return_value = False
+        presenter = MagicMock()
+        processor = build_processor(
+            config=config,
+            **{
+                **mock_services,
+                "word_filter": WordFilterService(config),
+                "known_word_db": known_db,
+                "presenter": presenter,
+            },
+        )
+        media = Mock()
+        monkeypatch.setattr(processor, "_phase3_extract", media)
+
+        result = processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
+
+        assert result.success is False
+        assert "AnkiConnect is offline" in result.errors
+        assert result.cards_created == 0
+        assert result.exported_count == 2
+        assert result.export_path == str(destination)
+        assert "anki_check_incomplete" in result.ai_warning_codes
+        assert result.anki_write_state is AnkiWriteState.NO_NOTE_WRITE
+        assert result.failure_is_transient is False
+        assert result.auto_retry_eligible is False
+        records = json.loads(destination.read_text(encoding="utf-8"))["records"]
+        assert [r["expression"] for r in records] == ["Wie bitte?", "猫"]
+        assert all("anki_check_incomplete" in r["review_flags"] for r in records)
+        assert "anki_unavailable" in records[0]["review_flags"]
+        mock_services["anki_service"].create_cards_batch.assert_not_called()
+        media.assert_not_called()
+        presenter.show_warning.assert_called_once()
+        presenter.show_error.assert_called_once()
+
+    def test_anki_and_export_offline_phase2_read_writes_file_and_reports_failure(
+        self, test_config, mock_services, tmp_path, monkeypatch
+    ):
+        import json
+        from unittest.mock import Mock
+
+        from anki_miner.exceptions import AnkiConnectionError
+
+        destination = tmp_path / "phase2_offline.json"
+        config = replace(
+            test_config,
+            include_known_words=False,
+            output_mode="anki_and_export",
+            rich_export_path=destination,
+            rich_export_format="json",
+        )
+        word = TokenizedWord(
+            surface="猫",
+            lemma="猫",
+            reading="ネコ",
+            sentence="猫がいる。",
+            start_time=1.0,
+            end_time=2.0,
+            duration=1.0,
+            pos="名詞",
+        )
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [word]
+        mock_services["definition_service"].get_definitions_batch.return_value = ["cat"]
+        mock_services["definition_service"].has_offline_definitions.return_value = {"猫": True}
+        mock_services["definition_service"].offline_term_identities.return_value = {}
+        mock_services["anki_service"].anki_write_state = AnkiWriteState.NO_NOTE_WRITE
+        mock_services["anki_service"].last_created_note_ids = []
+        mock_services["anki_service"].get_existing_vocabulary.side_effect = AnkiConnectionError("Anki dropped offline")
+        known_db = Mock()
+        known_db.is_available.return_value = False
+        processor = build_processor(
+            config=config,
+            **{
+                **mock_services,
+                "word_filter": WordFilterService(config),
+                "known_word_db": known_db,
+            },
+        )
+        media = Mock()
+        monkeypatch.setattr(processor, "_phase3_extract", media)
+
+        result = processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
+
+        assert result.success is False
+        assert "Anki dropped offline" in result.errors
+        assert result.cards_created == 0
+        assert result.exported_count == 1
+        assert result.auto_retry_eligible is False
+        assert "anki_check_incomplete" in result.ai_warning_codes
+        records = json.loads(destination.read_text(encoding="utf-8"))["records"]
+        assert records[0]["expression"] == "猫"
+        assert "anki_check_incomplete" in records[0]["review_flags"]
+        mock_services["anki_service"].create_cards_batch.assert_not_called()
+        media.assert_not_called()
+
+    def test_anki_only_preflight_still_raises_when_offline(self, test_config, mock_services, tmp_path):
+        from anki_miner.exceptions import AnkiConnectionError
+
+        config = replace(test_config, output_mode="anki_only")
+        mock_services["anki_service"].verify_card_target.side_effect = AnkiConnectionError("offline")
+        processor = build_processor(config=config, **mock_services)
+
+        with pytest.raises(AnkiConnectionError, match="offline"):
+            processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
+        mock_services["subtitle_parser"].parse_subtitle_file.assert_not_called()
+
+    def test_export_only_does_not_mutate_known_words_db_on_episode(
+        self, test_config, mock_services, tmp_path
+    ):
+        import json
+
+        from anki_miner.services.known_word_db import KnownWordDB
+
+        db_path = tmp_path / "known_words.db"
+        real_db = KnownWordDB(db_path, language="ja")
+        real_db.initialize()
+        real_db.add_words({"犬"}, source="anki")
+        real_db.add_words({"本"}, source="user")
+        before_rows = [(row.lemma, row.source) for row in real_db.list_rows()]
+
+        destination = tmp_path / "episode_export.json"
+        config = replace(
+            test_config,
+            output_mode="export_only",
+            use_known_words_db=True,
+            known_from_reviewed_cards=True,
+            include_known_words=False,
+            known_words_db_path=db_path,
+            rich_export_path=destination,
+            rich_export_format="json",
+        )
+        words = [_make_word("猫", 1.0), _make_word("鳥", 3.0)]
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = words
+        mock_services["definition_service"].get_definitions_batch.return_value = ["bird"]
+        mock_services["definition_service"].has_offline_definitions.return_value = {"猫": True, "鳥": True}
+        mock_services["definition_service"].offline_term_identities.return_value = {}
+        mock_services["anki_service"].get_existing_vocabulary.return_value = {"猫"}
+        mock_services["anki_service"].get_reviewed_vocabulary.return_value = {"犬"}
+
+        processor = build_processor(
+            config=config,
+            **{
+                **mock_services,
+                "word_filter": WordFilterService(config),
+                "known_word_db": real_db,
+            },
+        )
+        with (
+            patch.object(real_db, "sync_with_anki", wraps=real_db.sync_with_anki) as sync_spy,
+            patch.object(real_db, "mark_reviewed", wraps=real_db.mark_reviewed) as review_spy,
+            patch.object(real_db, "add_words_with_receipt", wraps=real_db.add_words_with_receipt) as add_spy,
+        ):
+            result = processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
+
+        assert result.success
+        assert result.exported_count == 1
+        records = json.loads(destination.read_text(encoding="utf-8"))["records"]
+        assert [r["expression"] for r in records] == ["鳥"]
+        sync_spy.assert_not_called()
+        review_spy.assert_not_called()
+        add_spy.assert_not_called()
+        assert [(row.lemma, row.source) for row in real_db.list_rows()] == before_rows
+        assert real_db.get_reviewed_words() == set()
+
+    def test_export_only_does_not_mutate_known_words_db_on_youtube(
+        self, test_config, mock_services, tmp_path
+    ):
+        import json
+
+        from anki_miner.services.known_word_db import KnownWordDB
+
+        db_path = tmp_path / "known_words.db"
+        real_db = KnownWordDB(db_path, language="ja")
+        real_db.initialize()
+        real_db.add_words({"犬"}, source="anki")
+        before_rows = [(row.lemma, row.source) for row in real_db.list_rows()]
+
+        destination = tmp_path / "yt_export.json"
+        config = replace(
+            test_config,
+            output_mode="export_only",
+            use_known_words_db=True,
+            known_from_reviewed_cards=True,
+            include_known_words=False,
+            known_words_db_path=db_path,
+            rich_export_path=destination,
+            rich_export_format="json",
+        )
+        video = tmp_path / "yt.mp4"
+        sub = tmp_path / "yt.ja.vtt"
+        video.write_bytes(b"v")
+        sub.write_text("", encoding="utf-8")
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [_make_word("猫", 1.0), _make_word("鳥", 3.0)]
+        mock_services["definition_service"].get_definitions_batch.return_value = ["bird"]
+        mock_services["definition_service"].has_offline_definitions.return_value = {"猫": True, "鳥": True}
+        mock_services["definition_service"].offline_term_identities.return_value = {}
+        mock_services["anki_service"].get_existing_vocabulary.return_value = {"猫"}
+        mock_services["anki_service"].get_reviewed_vocabulary.return_value = {"犬"}
+        fetcher = MagicMock()
+        fetcher.fetch_video.return_value = FetchedMedia(video_file=video, subtitle_file=sub, sub_source="manual")
+
+        processor = build_processor(
+            config=config,
+            youtube_fetcher=fetcher,
+            **{
+                **mock_services,
+                "word_filter": WordFilterService(config),
+                "known_word_db": real_db,
+            },
+        )
+        with (
+            patch.object(real_db, "sync_with_anki", wraps=real_db.sync_with_anki) as sync_spy,
+            patch.object(real_db, "mark_reviewed", wraps=real_db.mark_reviewed) as review_spy,
+            patch.object(real_db, "add_words_with_receipt", wraps=real_db.add_words_with_receipt) as add_spy,
+        ):
+            result = processor.process_youtube_url(
+                "https://youtu.be/abc",
+                "abc",
+                tmp_path,
+                "manual_only",
+                cancel_event=threading.Event(),
+            )
+
+        assert result.success
+        assert result.exported_count == 1
+        records = json.loads(destination.read_text(encoding="utf-8"))["records"]
+        assert [r["expression"] for r in records] == ["鳥"]
+        sync_spy.assert_not_called()
+        review_spy.assert_not_called()
+        add_spy.assert_not_called()
+        assert [(row.lemma, row.source) for row in real_db.list_rows()] == before_rows
+        assert real_db.get_reviewed_words() == set()
+
+    @pytest.mark.parametrize("merge_enabled", [True, False])
+    def test_episode_enrichment_merge_incomplete_cues_scope_and_native_preservation(
+        self, test_config, mock_services, tmp_path, monkeypatch, merge_enabled
+    ):
+        from anki_miner.models.learning_candidate import LearningCandidate
+        from anki_miner.orchestration import episode_processor as processor_module
+        from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+        config = replace(
+            test_config,
+            language="de",
+            ai_enabled=True,
+            ai_sentence_scope="with_unknown",
+            merge_incomplete_cues=merge_enabled,
+            include_known_words=True,
+        )
+        word = TokenizedWord(
+            surface="Mühe",
+            lemma="Mühe",
+            reading="Mühe",
+            sentence="Mühe geben.",
+            start_time=1.2,
+            end_time=2.0,
+            duration=0.8,
+            pos="NOUN",
+        )
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [word]
+        mock_services["subtitle_parser"].parse_raw_entries.return_value = [
+            (0.0, 1.0, "Ich werde mir"),
+            (1.2, 2.0, "Mühe geben."),
+        ]
+        mock_services["subtitle_parser"].parse_raw_entries_with_source.return_value = [
+            (0.0, 1.0, "Ich werde mir", "<i>Ich werde mir</i>"),
+            (1.2, 2.0, "Mühe geben.", "<i>Mühe geben.</i>"),
+        ]
+        mock_services["word_filter"].filter_unknown.return_value = [word]
+        mock_services["media_extractor"].extract_media_batch.side_effect = (
+            lambda _video, words, *_args, **_kwargs: [(w, _make_media("muhe")) for w in words]
+        )
+        mock_services["definition_service"].get_definitions_batch.return_value = ["effort"]
+        mock_services["anki_service"].create_cards_batch.return_value = [1, 2]
+
+        seen_entries = []
+
+        def fake_enrich(cfg, *, entries, **_kwargs):
+            del cfg
+            seen_entries.extend(entries)
+            start, end, cleaned = entries[0][:3]
+            return EpisodeEnrichment(
+                candidates=[
+                    LearningCandidate(
+                        kind="phrase",
+                        canonical_expression="sich Mühe geben",
+                        surface=cleaned,
+                        category="collocation",
+                        cue_start=start,
+                        cue_end=end,
+                    )
+                ]
+            )
+
+        monkeypatch.setattr(processor_module, "enrich_subtitle_entries", fake_enrich)
+        processor = build_processor(config=config, **{**mock_services, "word_filter": WordFilterService(config)})
+
+        result = processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
+
+        assert result.cards_created == 2
+        submitted = mock_services["anki_service"].create_cards_batch.call_args.args[0]
+        if merge_enabled:
+            assert seen_entries == [
+                (0.0, 2.0, "Ich werde mir Mühe geben.", "<i>Ich werde mir</i> <i>Mühe geben.</i>")
+            ]
+            assert submitted[0].word.sentence == "Ich werde mir Mühe geben."
+        else:
+            assert seen_entries == [(1.2, 2.0, "Mühe geben.", "<i>Mühe geben.</i>")]
+            assert submitted[0].word.sentence == "Mühe geben."
 
     def test_empty_parse_after_cancel_is_cancelled(self, processor, mock_services, tmp_path):
         cancel_event = threading.Event()
@@ -8032,6 +8667,52 @@ class TestSeasonMinePass:
         )
 
         assert mined == [("エックス", short_line)]
+
+    def test_season_mine_pass_routes_candidates_without_reenriching_or_submitting_rejected(
+        self, test_config, mock_services, tmp_path, monkeypatch
+    ):
+        from anki_miner.models.learning_candidate import LearningCandidate
+        from anki_miner.orchestration import episode_processor as processor_module
+        from anki_miner.services.word_pool import fixed_selection
+
+        config = replace(test_config, ai_enabled=True, include_known_words=False)
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = []
+        mock_services["subtitle_parser"].parse_subtitle_file_with_index.return_value = ([], [])
+        mock_services["subtitle_parser"].parse_raw_entries.return_value = [(1.0, 2.0, "Wie bitte?")]
+        mock_services["anki_service"].create_cards_batch.return_value = [77]
+
+        enrich = MagicMock(side_effect=AssertionError("mine pass must not re-run enrichment"))
+        monkeypatch.setattr(processor_module, "enrich_subtitle_entries", enrich)
+
+        accepted = LearningCandidate(
+            kind="phrase",
+            canonical_expression="Wie bitte?",
+            surface="Wie bitte?",
+            category="conversational_chunk",
+            cue_start=1.0,
+            curation_state="accepted",
+        )
+        rejected = LearningCandidate(
+            kind="grammar",
+            canonical_expression="je ... desto",
+            surface="je ... desto",
+            category="grammar",
+            cue_start=2.0,
+            curation_state="rejected",
+        )
+        processor = build_processor(config=config, **{**mock_services, "word_filter": WordFilterService(config)})
+
+        result = processor.process_episode(
+            tmp_path / "b.mkv",
+            tmp_path / "b.srt",
+            curation_callback=fixed_selection([accepted, rejected]),
+        )
+
+        enrich.assert_not_called()
+        assert result.cards_created == 1
+        assert result.card_ids == [77]
+        submitted = mock_services["anki_service"].create_cards_batch.call_args.args[0]
+        assert [item.word for item in submitted] == [accepted]
 
 
 class TestAutoMergeKeepsIPlusOne:

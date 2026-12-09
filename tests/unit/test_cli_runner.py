@@ -408,6 +408,36 @@ def test_check_card_target_setup_error_is_setup_failure(test_config) -> None:
         runner.check_card_target(test_config, anki, MagicMock())
 
 
+def test_check_card_target_skipped_in_export_only_mode(test_config) -> None:
+    anki = MagicMock()
+    anki.verify_card_target.side_effect = AnkiConnectionError("Cannot connect to AnkiConnect")
+    export_config = replace(test_config, output_mode="export_only")
+
+    runner.check_card_target(export_config, anki, MagicMock())
+
+    anki.verify_card_target.assert_not_called()
+
+
+def test_check_card_target_allows_offline_anki_in_anki_and_export_mode(test_config) -> None:
+    anki = MagicMock()
+    anki.verify_card_target.side_effect = AnkiConnectionError("Cannot connect to AnkiConnect")
+    combined_config = replace(test_config, output_mode="anki_and_export")
+    with patch.object(runner, "require_usable_offline_provider") as req_dict:
+        runner.check_card_target(combined_config, anki, MagicMock())
+
+    anki.verify_card_target.assert_called_once_with()
+    req_dict.assert_called_once()
+
+
+def test_check_card_target_setup_error_still_fails_in_anki_and_export_mode(test_config) -> None:
+    anki = MagicMock()
+    anki.verify_card_target.side_effect = SetupError("Deck 'X' is not in Anki")
+    combined_config = replace(test_config, output_mode="anki_and_export")
+
+    with pytest.raises(runner.SetupFailure, match="Deck 'X'"):
+        runner.check_card_target(combined_config, anki, MagicMock())
+
+
 # ---- web articles (F-14) ------------------------------------------------------
 
 ARTICLE_URL = "https://www.example.com/neko"
@@ -478,3 +508,71 @@ def test_a_failed_fetch_fails_only_its_item(services, test_config, reason: str, 
 
     assert (first.status, first.errors, first.retryable) == ("failed", [f"{reason} at {ARTICLE_URL}"], transient)
     assert second.status == "success"
+
+
+def test_mining_run_anki_and_export_offline_writes_export_file(test_config, tmp_path: Path) -> None:
+    from anki_miner.models import TokenizedWord
+    from anki_miner.orchestration.episode_processor import EpisodeProcessor
+    from anki_miner.presenters import NullPresenter
+    from anki_miner.services.anki_service import AnkiService
+    from anki_miner.services.word_filter import WordFilterService
+
+    export_dest = tmp_path / "cli_offline.json"
+    config = replace(
+        test_config,
+        output_mode="anki_and_export",
+        rich_export_path=export_dest,
+        rich_export_format="json",
+        include_known_words=False,
+    )
+    word = TokenizedWord(
+        surface="猫",
+        lemma="猫",
+        reading="ネコ",
+        sentence="猫がいる。",
+        start_time=1.0,
+        end_time=2.0,
+        duration=1.0,
+        pos="名詞",
+    )
+    parser = MagicMock()
+    parser.last_parse_rejects = {}
+    parser.ambiguous_reading_count = 0
+    parser.parse_subtitle_file.return_value = [word]
+    defs = MagicMock()
+    defs.has_usable_offline_provider.return_value = True
+    defs.has_offline_definitions.return_value = {"猫": True}
+    defs.offline_term_identities.return_value = {}
+    defs.get_definitions_batch.return_value = ["cat"]
+    shared = MagicMock()
+    shared.definition_service = defs
+    shared.load_result.info = []
+    shared.load_result.warnings = []
+    anki = AnkiService(config)
+    anki.verify_card_target = MagicMock(side_effect=AnkiConnectionError("Anki offline"))  # type: ignore[method-assign]
+    anki.create_cards_batch = MagicMock(side_effect=AssertionError("must not add notes offline"))  # type: ignore[method-assign]
+    proc = EpisodeProcessor(
+        config=config,
+        subtitle_parser=parser,
+        word_filter=WordFilterService(config),
+        media_extractor=MagicMock(),
+        definition_service=defs,
+        anki_service=anki,
+        presenter=NullPresenter(),
+    )
+
+    with (
+        patch.object(runner, "stale_resource_reimport_error", return_value=None),
+        patch.object(runner, "AnkiService", return_value=anki),
+        patch.object(runner, "create_shared_lookup_services", return_value=shared),
+        patch.object(runner, "StatsService"),
+        patch.object(runner, "create_episode_processor", return_value=proc),
+    ):
+        [report] = runner.MiningRun(config, _sink()[0], threading.Event()).run([_episode(tmp_path)])
+
+    records = json.loads(export_dest.read_text(encoding="utf-8"))["records"]
+    assert [r["expression"] for r in records] == ["猫"]
+    assert records[0]["review_flags"] == ["anki_check_incomplete"]
+    assert report.status == "failed"
+    assert report.cards_created == 0
+    assert "Anki offline" in report.errors

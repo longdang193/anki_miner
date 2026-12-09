@@ -10,6 +10,7 @@ attach_occurrence_counts run their production logic.
 from __future__ import annotations
 
 import collections
+import json
 import zipfile
 from dataclasses import replace
 from pathlib import Path
@@ -1576,6 +1577,111 @@ class TestReadingAnkiWriteProvenance:
             proc.process_reading(_document([_unit(0)]))
 
         assert anki.anki_write_state is AnkiWriteState.NO_NOTE_WRITE
+
+
+def test_reading_export_only_writes_native_records_without_media_or_anki_mutation(test_config, tmp_path):
+    words = [_word("犬", 4), _word("猫", 4)]
+    parser = MagicMock(name="SubtitleParser")
+    parser.parse_text_units.side_effect = _parse_returning(words, None, collections.Counter({"犬": 1, "猫": 1}))
+    anki = _make_anki_service()
+    anki.get_existing_vocabulary.return_value = {"猫"}
+    config = replace(
+        test_config,
+        output_mode="export_only",
+        use_known_words_db=True,
+        known_from_reviewed_cards=True,
+        rich_export_format="json",
+        rich_export_path=tmp_path / "reading.json",
+    )
+    proc = _make_processor(config, subtitle_parser=parser, anki_service=anki)
+    known_word_db = MagicMock(name="KnownWordDB")
+    known_word_db.is_available.return_value = True
+    known_word_db.get_words_by_source.return_value = set()
+    known_word_db.get_known_words.return_value = set()
+    known_word_db.get_reviewed_words.return_value = set()
+    proc.known_word_db = known_word_db
+
+    with patch.object(proc, "_phase3_reading_media", side_effect=AssertionError("media must be skipped")):
+        result = proc.process_reading(_document([_unit(4, label="p.42")]))
+
+    records = json.loads(config.rich_export_path.read_text(encoding="utf-8"))["records"]
+    assert result.exported_count == 1
+    assert result.export_path == str(config.rich_export_path)
+    assert records[0]["expression"] == "犬"
+    assert records[0]["source"] == "My Manga — vol01 @ p.42"
+    assert records[0]["episode"] == "vol01"
+    assert records[0]["cue_start"] is None and records[0]["cue_end"] is None
+    anki.create_cards_batch.assert_not_called()
+    anki.upload_media.assert_not_called()
+    proc.media_extractor.extract_media_batch.assert_not_called()
+    anki.get_existing_vocabulary.assert_called()
+    known_word_db.sync_with_anki.assert_not_called()
+    known_word_db.mark_reviewed.assert_not_called()
+
+
+def test_empty_reading_export_only_does_not_create_anki_notes(test_config, tmp_path):
+    parser = MagicMock(name="SubtitleParser")
+    parser.parse_text_units.side_effect = _parse_returning([], None, collections.Counter())
+    anki = _make_anki_service()
+    config = replace(
+        test_config,
+        output_mode="export_only",
+        rich_export_format="json",
+        rich_export_path=tmp_path / "empty.json",
+    )
+    proc = _make_processor(config, subtitle_parser=parser, anki_service=anki)
+
+    with patch.object(proc, "_phase3_reading_media", side_effect=AssertionError("media must be skipped")):
+        result = proc.process_reading(_document([_unit(0)]))
+
+    assert result.exported_count == 0
+    assert json.loads(config.rich_export_path.read_text(encoding="utf-8"))["records"] == []
+    anki.create_cards_batch.assert_not_called()
+    anki.upload_media.assert_not_called()
+
+
+def test_reading_anki_and_export_preserves_file_when_anki_preflight_is_offline(test_config, tmp_path):
+    word = _word("犬", 0)
+    parser = MagicMock(name="SubtitleParser")
+    parser.parse_text_units.side_effect = _parse_returning([word], None, collections.Counter({"犬": 1}))
+    anki = _make_anki_service()
+    anki.verify_card_target.side_effect = AnkiConnectionError("offline")
+    config = replace(
+        test_config,
+        output_mode="anki_and_export",
+        rich_export_format="json",
+        rich_export_path=tmp_path / "reading.json",
+    )
+    proc = _make_processor(config, subtitle_parser=parser, anki_service=anki)
+
+    with patch.object(proc, "_phase3_reading_media", side_effect=AssertionError("media must be skipped")):
+        result = proc.process_reading(_document([_unit(0, label="p.1")]))
+
+    records = json.loads(config.rich_export_path.read_text(encoding="utf-8"))["records"]
+    assert result.success is False
+    assert result.exported_count == 1
+    assert result.export_path == str(config.rich_export_path)
+    assert records[0]["review_flags"] == ["anki_check_incomplete"]
+    assert "offline" in result.errors
+    assert "anki_check_incomplete" in result.ai_warning_codes
+    anki.create_cards_batch.assert_not_called()
+
+
+def test_reading_anki_only_still_creates_cards_without_export(test_config, tmp_path):
+    word = _word("犬", 0)
+    parser = MagicMock(name="SubtitleParser")
+    parser.parse_text_units.side_effect = _parse_returning([word], None, collections.Counter({"犬": 1}))
+    anki = _make_anki_service()
+    config = replace(test_config, output_mode="anki_only", rich_export_path=tmp_path / "reading.json")
+    proc = _make_processor(config, subtitle_parser=parser, anki_service=anki)
+
+    result = proc.process_reading(_document([_unit(0, label="p.1")]))
+
+    assert result.cards_created == 1
+    assert result.exported_count == 0
+    assert result.export_path == ""
+    anki.create_cards_batch.assert_called_once()
+    assert not config.rich_export_path.exists()
 
 
 def test_reading_curation_materializes_a_sentence_edit(test_config):

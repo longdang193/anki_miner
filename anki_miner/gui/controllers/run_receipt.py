@@ -55,8 +55,7 @@ class RunReceipt:
     #: Confirmed Anki note ids, in the order the run created them.
     note_ids: tuple[int, ...]
     duration: ActiveDuration
-    #: Per-item results, when the screen's worker produced any. The Batch queue
-    #: worker reports counts only, so this is legitimately empty there.
+    #: Processing results retained from individual run items or batch episodes.
     results: tuple[ProcessingResult, ...] = ()
     #: What the run's whitelist reached, folded over every item that reported
     #: one; None when no whitelist was in effect.
@@ -83,10 +82,18 @@ class RunReceipt:
         errors: list[str] = []
         mined_forms: list[str] = []
         note_ids: list[int] = []
+        export_paths: list[str] = []
+        ai_warning_codes: list[str] = []
+        ai_sentence_counts: dict[str, int] = {}
         for result in self.results:
             errors.extend(result.errors)
             mined_forms.extend(result.mined_forms)
             note_ids.extend(result.card_ids)
+            if result.export_path and result.export_path not in export_paths:
+                export_paths.append(result.export_path)
+            ai_warning_codes.extend(code for code in result.ai_warning_codes if code not in ai_warning_codes)
+            for name, count in result.ai_sentence_counts.items():
+                ai_sentence_counts[name] = ai_sentence_counts.get(name, 0) + count
         # Each item's own share of words already known (phase 2's figure), not
         # total minus the words left after the filters and the curator: a
         # filtered or deselected word is not a known one.
@@ -101,6 +108,11 @@ class RunReceipt:
             comprehension_percentage=(known / total_words * 100) if total_words else 0.0,
             card_ids=note_ids,
             mined_forms=mined_forms,
+            learning_candidates=[candidate for r in self.results for candidate in r.learning_candidates],
+            exported_count=sum(r.exported_count for r in self.results),
+            export_path="\n".join(export_paths),
+            ai_warning_codes=ai_warning_codes,
+            ai_sentence_counts=ai_sentence_counts,
             # A run mines one language; the first item that wrote rows names it.
             mined_forms_language=next((r.mined_forms_language for r in self.results if r.mined_forms), ""),
             terminal_outcome=self.outcome,
@@ -115,8 +127,8 @@ class RunReceiptAccumulator:
     Constructed at run start with the two clocks, then fed by whichever per-item
     signal the owning screen already handles. It is deliberately tolerant about
     what an item *is*: some workers hand back a
-    :class:`~anki_miner.models.processing.ProcessingResult`, the Batch queue
-    worker hands back counts, and both have to end up in the same receipt.
+    :class:`~anki_miner.models.processing.ProcessingResult`, while the Batch
+    queue worker reports item counts and episode details separately.
     """
 
     def __init__(self, items_total: int, *, monotonic_start: float, wall_start: float) -> None:
@@ -187,6 +199,14 @@ class RunReceiptAccumulator:
             self._failed += 1
             return
         self._completed += 1
+
+    def record_detail(self, result: object) -> None:
+        """Keep an episode result from a counts-only worker without recounting its item."""
+        if not isinstance(result, ProcessingResult):
+            return
+        self._results.append(result)
+        if isinstance(result.card_ids, list):
+            self._note_ids.extend(int(i) for i in result.card_ids)
 
     def record_whitelist(self, coverage: object) -> None:
         """Fold one item's whitelist coverage into the run's.

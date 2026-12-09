@@ -10,6 +10,7 @@ from pathlib import Path
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.interfaces import ProgressCallback
 from anki_miner.models import CardPayload
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.services.anki_media_store import _MEDIA_FIELD_ATTRS, AnkiMediaStore, _build_store_media_action
 from anki_miner.services.anki_service import AnkiService
 
@@ -75,7 +76,10 @@ class RenderService(AnkiService):
         for item in word_data_list:
             note = self._build_note(item, stored).note
             names = [getattr(item.media, name_attr) for _key, name_attr, _path_attr in _MEDIA_FIELD_ATTRS]
-            self.rendered[item.word.mined_form] = Rendered(
+            expression = (
+                item.word.canonical_expression if isinstance(item.word, LearningCandidate) else item.word.mined_form
+            )
+            self.rendered[expression] = Rendered(
                 fields=dict(note["fields"]), files=[name for name in names if name and name in stored]
             )
         logger.info("Render: %d note(s), %d file(s) stored", len(self.rendered), len(stored))

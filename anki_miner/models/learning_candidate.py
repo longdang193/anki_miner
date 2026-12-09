@@ -43,6 +43,7 @@ class CandidateOccurrence:
     cue_end: float | None = None
     audio_ref: str | None = None
     screenshot_ref: str | None = None
+    video_file: Path | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -73,6 +74,7 @@ class LearningCandidate:
     curation_state: CurationStatus = "pending"
     occurrences: list[CandidateOccurrence] = field(default_factory=list)
     candidate_id: str = ""
+    video_file: Path | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not self.candidate_id:

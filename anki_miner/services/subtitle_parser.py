@@ -3441,6 +3441,31 @@ class SubtitleParserService:
         Raises:
             SubtitleParseError: If subtitle file cannot be parsed
         """
+        return [(start, end, text) for start, end, text, _source in self._parse_raw_entries_with_source(
+            subtitle_file, subtitle_offset, encodings=encodings, translation=translation
+        )]
+
+    def parse_raw_entries_with_source(
+        self,
+        subtitle_file: Path,
+        subtitle_offset: float | None = None,
+        *,
+        encodings: tuple[str, ...] | None = None,
+        translation: bool = False,
+    ) -> list[tuple[float, float, str, str]]:
+        """Return cleaned cue text together with the original text from each cue."""
+        return self._parse_raw_entries_with_source(
+            subtitle_file, subtitle_offset, encodings=encodings, translation=translation
+        )
+
+    def _parse_raw_entries_with_source(
+        self,
+        subtitle_file: Path,
+        subtitle_offset: float | None = None,
+        *,
+        encodings: tuple[str, ...] | None = None,
+        translation: bool = False,
+    ) -> list[tuple[float, float, str, str]]:
         offset = self._resolve_offset(subtitle_offset)
         subs = self._load_subs(subtitle_file, encodings=encodings)
         skip = self._skip_ranges.get(subtitle_file.resolve(), ())
@@ -3459,7 +3484,7 @@ class SubtitleParserService:
 
             start_time = max(0.0, (line.start / 1000.0) + offset)
             end_time = max(start_time, (line.end / 1000.0) + offset)
-            entries.append((start_time, end_time, text))
+            entries.append((start_time, end_time, text, line.text))
 
         return entries
 

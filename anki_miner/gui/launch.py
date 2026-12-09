@@ -29,7 +29,7 @@ FFSUBSYNC_CHILD_FLAG = "--ffsubsync-child"
 # here for the same reason as the ffsubsync flag: this is the bundle's only entry
 # script. A literal, not an import (the cli package pulls in services and Qt);
 # a test pins it equal to anki_miner.cli.entry.COMMANDS.
-CLI_COMMANDS = frozenset({"mine", "version", "--api"})
+CLI_COMMANDS = frozenset({"mine", "discover", "version", "--api"})
 
 _CA_ENV_VARS = ("REQUESTS_CA_BUNDLE", "SSL_CERT_FILE", "CURL_CA_BUNDLE")
 # Module + line number form an exact source coordinate against the version in

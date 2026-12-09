@@ -2108,6 +2108,24 @@ class TestParseRawEntries:
         assert end == pytest.approx(3.0)
         assert text == "こんにちは"
 
+    def test_source_aware_entries_keep_cleaned_and_original_cue_text(self, test_config, tmp_path):
+        sub_file = tmp_path / "test.ass"
+        sub_file.write_text("placeholder", encoding="utf-8")
+        mock_line = MagicMock()
+        mock_line.text = "<i>猫   です</i>"
+        mock_line.start = 1000
+        mock_line.end = 3000
+        mock_subs = MagicMock()
+        mock_subs.__iter__ = MagicMock(return_value=iter([mock_line]))
+
+        with (
+            patch("anki_miner.services.subtitle_parser.get_shared_tagger"),
+            patch("anki_miner.services.subtitle_parser.pysubs2.load", return_value=mock_subs),
+        ):
+            entries = SubtitleParserService(test_config).parse_raw_entries_with_source(sub_file)
+
+        assert entries == [(1.0, 3.0, "猫 です", "<i>猫   です</i>")]
+
     def test_skips_empty_lines(self, test_config, tmp_path):
         """Should skip subtitle lines with empty text."""
         sub_file = tmp_path / "test.ass"

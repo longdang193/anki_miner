@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.media import MediaData
 from anki_miner.models.word import TokenizedWord
 
@@ -10,7 +11,7 @@ from anki_miner.models.word import TokenizedWord
 class CardPayload:
     """One card's data ready for AnkiConnect submission."""
 
-    word: TokenizedWord
+    word: TokenizedWord | LearningCandidate
     media: MediaData
     definition: str
     extra_fields: dict[str, str] | None = None

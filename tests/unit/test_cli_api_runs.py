@@ -129,6 +129,17 @@ def test_mine_writes_a_result_file_per_run(services, tmp_path, video) -> None:
     assert (tmp_path / "ep-01" / "result-1.json").exists()
 
 
+def test_created_native_note_ids_ignore_extra_candidate_ids(services, tmp_path, video) -> None:
+    anki = services.processor.anki_service
+    anki.last_created_mined_forms = ["約束"]
+    anki.last_created_note_ids = [1727000000001, 1727000000002]
+
+    runs.mine_runs(_run_file(tmp_path, video), threading.Event())
+
+    row = _result_file(tmp_path)["words"][0]
+    assert (row["status"], row["note_id"]) == ("created", 1727000000001)
+
+
 def test_a_dropped_connection_makes_the_run_verdict_transient(services, tmp_path, video) -> None:
     def drops(*_args, **kwargs):
         kwargs["curation_callback"](services.words())

@@ -943,3 +943,79 @@ def test_failed_result_with_partial_notes_is_forwarded(make_worker, mock_process
     assert items[0].cards_created == 2
     assert caps["finished"].calls[0][1] is partial
     assert caps["finished"].calls[0][2] is None
+
+
+def test_anki_and_export_offline_writes_export_file_through_reading_queue(qapp, test_config, tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from anki_miner.exceptions import AnkiConnectionError
+    from anki_miner.models import TokenizedWord
+    from anki_miner.models.reading import ReadingDocument, ReadingUnit
+    from anki_miner.orchestration.episode_processor import EpisodeProcessor
+    from anki_miner.presenters import NullPresenter
+    from anki_miner.services.word_filter import WordFilterService
+
+    export_dest = tmp_path / "reading_offline.json"
+    config = replace(
+        test_config,
+        output_mode="anki_and_export",
+        rich_export_format="json",
+        rich_export_path=export_dest,
+        include_known_words=False,
+    )
+    word = TokenizedWord(
+        surface="犬",
+        lemma="犬",
+        reading="イヌ",
+        sentence="犬がいる。",
+        start_time=0.0,
+        end_time=0.0,
+        duration=0.0,
+        pos="名詞",
+    )
+    parser = MagicMock(name="SubtitleParser")
+    parser.last_parse_rejects = {}
+    parser.ambiguous_reading_count = 0
+    parser.parse_text_units.return_value = ([word], None, {"犬": 1})
+    defs = MagicMock(name="DefinitionService")
+    defs.has_usable_offline_provider.return_value = True
+    defs.has_offline_definitions.return_value = {"犬": True}
+    defs.offline_term_identities.return_value = {}
+    defs.get_definitions_batch.return_value = ["dog"]
+    anki = MagicMock(name="AnkiService")
+    anki.verify_card_target.side_effect = AnkiConnectionError("offline")
+    anki.get_existing_vocabulary.side_effect = AnkiConnectionError("offline")
+    proc = EpisodeProcessor(
+        config=config,
+        subtitle_parser=parser,
+        word_filter=WordFilterService(config),
+        media_extractor=MagicMock(name="MediaExtractor"),
+        definition_service=defs,
+        anki_service=anki,
+        presenter=NullPresenter(),
+    )
+    item = _make_item("vol01")
+    doc = ReadingDocument(
+        title="Book",
+        kind="epub",
+        series="Book",
+        episode="vol01",
+        units=[ReadingUnit(text="犬がいる。", index=0, location_label="p.1")],
+    )
+    monkeypatch.setattr("anki_miner.gui.workers.reading_queue_worker.detector.load", lambda *_a, **_k: doc)
+
+    worker = ReadingQueueWorker(items=[item], config=config, processor=proc, curation_callback=None)
+    errors: list[str] = []
+    worker.error.connect(errors.append)
+    caps = _connect_all(worker)
+    worker.run()
+
+    assert errors == []
+    records = json.loads(export_dest.read_text(encoding="utf-8"))["records"]
+    assert [r["expression"] for r in records] == ["犬"]
+    assert records[0]["review_flags"] == ["anki_check_incomplete"]
+    result = caps["finished"].calls[0][1]
+    assert result.exported_count == 1
+    assert result.export_path == str(export_dest)
+    assert result.success is False
+    anki.create_cards_batch.assert_not_called()

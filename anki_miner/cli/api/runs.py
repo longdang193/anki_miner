@@ -291,7 +291,8 @@ def _mine(
             result=result,
             selection=selection,
             fates=Fates(
-                created=dict(zip(anki.last_created_mined_forms, anki.last_created_note_ids, strict=True)),
+                # Candidate notes have IDs but no native mined form; IDs for native notes come first.
+                created=dict(zip(anki.last_created_mined_forms, anki.last_created_note_ids, strict=False)),
                 not_created=dict(anki.last_not_created),
                 reasons=dict(anki.last_refusal_reasons),
                 dropped=dict(processor.last_word_drops),

@@ -148,6 +148,7 @@ def resolve_candidate(
     cue_end = occ.cue_end if occ is not None else candidate.cue_end
     audio_ref = occ.audio_ref if occ is not None else candidate.audio_ref
     screenshot_ref = occ.screenshot_ref if occ is not None else candidate.screenshot_ref
+    video_file = occ.video_file if occ is not None and occ.video_file is not None else candidate.video_file
 
     canonical_expression = (
         _clean_required_text(edit.canonical_expression, candidate.canonical_expression)
@@ -191,6 +192,7 @@ def resolve_candidate(
         cue_end=cue_end,
         audio_ref=audio_ref,
         screenshot_ref=screenshot_ref,
+        video_file=video_file,
         review_flags=set(candidate.review_flags),
         occurrences=list(candidate.occurrences),
         curation_state=curation_state if curation_state is not None else candidate.curation_state,

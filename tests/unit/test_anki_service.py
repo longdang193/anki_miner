@@ -12,6 +12,7 @@ import requests
 from anki_miner.exceptions import AnkiBusyError, AnkiConnectionError, SetupError
 from anki_miner.languages.profile import CARD_FRONT_KEY
 from anki_miner.models import AnkiWriteState, CardPayload, MediaData, TokenizedWord
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.services import _ankiconnect
 from anki_miner.services._ankiconnect import _expect_list, post_action, post_multi
 from anki_miner.services.anki_media_store import _content_addressed_name
@@ -4190,9 +4191,9 @@ class TestVerifyCardTarget:
         """Fields mapped to '' (unmapped) should not be required in the model."""
         # test_config already has expression_reading='', sentence_reading='', source=''
         # so _FIELDS (which omits those) should be sufficient
-        assert (
-            "" in test_config.anki_fields.values()
-        ), "fixture must have at least one empty-string field mapping for this test to be meaningful"
+        assert "" in test_config.anki_fields.values(), (
+            "fixture must have at least one empty-string field mapping for this test to be meaningful"
+        )
         service = AnkiService(test_config)
         with patch(
             "anki_miner.services.anki_service.post_action",
@@ -4938,6 +4939,32 @@ class TestAnkiWriteState:
             service.create_cards_batch(items)
 
         assert service.anki_write_state is AnkiWriteState.NOTE_WRITE_UNCERTAIN
+
+    def test_connection_drop_during_ai_candidate_add_is_uncertain(self, test_config):
+        candidate = LearningCandidate(
+            kind="phrase",
+            canonical_expression="in Betracht kommen",
+            surface="kommt in Betracht",
+            category="phrase",
+            extraction_method="ai",
+        )
+        service = AnkiService(test_config)
+        item = CardPayload(word=candidate, media=MediaData(), definition="")
+
+        with (
+            patch.object(AnkiService, "_probe_duplicates", return_value=[False]),
+            patch.object(AnkiService, "_matching_candidate_note_ids", return_value=[]),
+            patch(
+                "anki_miner.services._ankiconnect.requests.post",
+                side_effect=requests.exceptions.ConnectionError("reset by peer"),
+            ),
+            pytest.raises(AnkiConnectionError),
+        ):
+            service.create_cards_batch([item])
+
+        assert service.anki_write_state is AnkiWriteState.NOTE_WRITE_UNCERTAIN
+        assert service.last_not_created == {f"candidate:{candidate.candidate_id}": "uncertain"}
+        assert service.last_created_mined_forms == []
 
     def test_malformed_addnotes_response_is_uncertain(self, test_config, make_tokenized_word):
         """The request reached Anki; we just cannot read the answer."""

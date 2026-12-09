@@ -18,6 +18,7 @@ from anki_miner.exceptions import AnkiConnectionError, SetupError
 from anki_miner.gui.workers.deck_builder_worker import DeckBuilderWorker, deck_build_config
 from anki_miner.models.batch_queue import QueueItemStatus
 from anki_miner.models.deck_build import DeckBuildRequest, DeckCorpus, DeckSelectionMode
+from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
 from anki_miner.models.processing import ProcessingResult
 from anki_miner.models.word import TokenizedWord
 from anki_miner.services.anki_service import AnkiService
@@ -559,3 +560,260 @@ def test_run_logs_one_item(caplog):
     assert "mode=top_n" in build
     assert "value=2.0" in build
     assert "cards=1" in build
+
+
+def test_deck_builder_preserves_learning_candidates_while_keeping_native_selection():
+    cand = LearningCandidate(
+        kind="phrase",
+        canonical_expression="aufpassen",
+        surface="aufpassen",
+        category="verb",
+        source_sentence="Pass auf!",
+        source=str(SUB2),
+        cue_start=10.0,
+        cue_end=11.0,
+        extraction_method="ai",
+        occurrences=[CandidateOccurrence(source=str(SUB2), source_sentence="Pass auf!", cue_start=10.0, cue_end=11.0)],
+    )
+    proc = _FakeProcessor(_words())
+    orig_process = proc._process
+
+    def process_with_candidates(video, subtitle, progress_callback=None, curation_callback=None, **kwargs):
+        if isinstance(curation_callback, CaptureCurationCallback):
+            words = copy.deepcopy(proc.words_by_video.get(video, []))
+            cands = [copy.deepcopy(cand)] if video == EP2 else []
+            curation_callback(words, candidates=cands)
+            return ProcessingResult(total_words_found=10, new_words_found=0, cards_created=0)
+        if curation_callback is not None and hasattr(curation_callback, "fixed_subset"):
+            subset = list(curation_callback.fixed_subset)
+            proc.mined.append(
+                (video, [w.mined_form if isinstance(w, TokenizedWord) else w.canonical_expression for w in subset])
+            )
+            return ProcessingResult(total_words_found=10, new_words_found=len(subset), cards_created=len(subset))
+        return orig_process(video, subtitle, progress_callback=progress_callback, curation_callback=curation_callback)
+
+    proc.process_episode.side_effect = process_with_candidates
+    worker = _worker(_request(review=False))
+    worker.confirm(DeckSelectionMode.TOP_N, 2)  # Top 2 native lemmas: {私, 猫} -> only 猫 from EP1
+
+    seen = _run(worker, proc)
+
+    assert worker.corpus is not None
+    assert worker.corpus.counts == {"私": 5, "猫": 3, "犬": 1, "鳥": 1}
+    assert sorted(worker.corpus.row_lemmas, key=sorted) == [
+        frozenset({"犬"}),
+        frozenset({"猫"}),
+        frozenset({"鳥"}),
+    ]
+    assert proc.mined == [(EP1, ["猫"]), (EP2, ["aufpassen"])]
+    assert seen["finished"] == [2]
+
+
+def test_deck_builder_export_only_skips_deck_mutations_and_exports_candidates(tmp_path, monkeypatch, anki_calls):
+    import json
+
+    from anki_miner.orchestration import episode_processor as processor_module
+    from anki_miner.orchestration.episode_processor import EpisodeProcessor
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+    from anki_miner.services.word_filter import WordFilterService
+
+    monkeypatch.setattr(
+        AnkiService,
+        "get_deck_names",
+        lambda _service: (_ for _ in ()).throw(AssertionError("export_only must not inspect Anki decks")),
+    )
+    export_dest = tmp_path / "deck_export.json"
+    config = AnkiMinerConfig(
+        ai_enabled=True,
+        include_known_words=True,
+        output_mode="export_only",
+        rich_export_path=export_dest,
+        rich_export_format="json",
+        known_words_db_path=tmp_path / "known.db",
+        stats_db_path=tmp_path / "stats.db",
+    )
+    ep1_word = _word("猫")
+    ep2_cand = LearningCandidate(
+        kind="phrase",
+        canonical_expression="aufpassen",
+        surface="aufpassen",
+        category="collocation",
+        source_sentence="Pass auf!",
+        source=str(SUB2),
+        cue_start=10.0,
+        cue_end=11.0,
+        extraction_method="ai",
+        occurrences=[CandidateOccurrence(source=str(SUB2), source_sentence="Pass auf!", cue_start=10.0, cue_end=11.0)],
+    )
+
+    subtitle_parser = MagicMock()
+    subtitle_parser.last_parse_rejects = {}
+    subtitle_parser.ambiguous_reading_count = 0
+    subtitle_parser.count_lemmas.side_effect = lambda sub: Counter(COUNTS[sub])
+    subtitle_parser.count_fronts.return_value = {}
+    subtitle_parser.parse_subtitle_file.side_effect = lambda sub, _off=None: [ep1_word] if sub == SUB1 else []
+    subtitle_parser.parse_subtitle_file_with_index.side_effect = lambda sub, _off=None: (
+        ([ep1_word], []) if sub == SUB1 else ([], [])
+    )
+    subtitle_parser.parse_raw_entries.return_value = []
+    subtitle_parser.parse_raw_entries_with_source.side_effect = lambda sub, _off=None: (
+        [(10.0, 11.0, "Pass auf!", "Pass auf!")] if sub == SUB2 else [(1.0, 3.0, "文", "文")]
+    )
+    definition_service = MagicMock()
+    definition_service.has_usable_offline_provider.return_value = True
+    definition_service.has_offline_definitions.return_value = {"猫": True}
+    definition_service.offline_term_identities.return_value = {}
+    definition_service.get_definitions_batch.return_value = ["cat"]
+    media_extractor = MagicMock()
+    media_extractor.extract_media_batch.side_effect = AssertionError("export_only must not extract media")
+    anki_service = AnkiService(config)
+    monkeypatch.setattr(
+        anki_service,
+        "create_cards_batch",
+        MagicMock(side_effect=AssertionError("export_only must not create Anki cards")),
+    )
+    monkeypatch.setattr(
+        anki_service,
+        "match_existing_candidates",
+        MagicMock(return_value=[]),
+    )
+
+    def _enrich(_cfg, *, subtitle_file, **_kwargs):
+        if subtitle_file == SUB2:
+            return EpisodeEnrichment(candidates=[dataclasses.replace(ep2_cand)])
+        return EpisodeEnrichment(candidates=[])
+
+    monkeypatch.setattr(processor_module, "enrich_subtitle_entries", _enrich)
+
+    real_proc = EpisodeProcessor(
+        config=config,
+        subtitle_parser=subtitle_parser,
+        media_extractor=media_extractor,
+        definition_service=definition_service,
+        anki_service=anki_service,
+        word_filter=WordFilterService(config),
+        presenter=MagicMock(name="Presenter"),
+    )
+    bundle = SimpleNamespace(
+        definition_service=definition_service,
+        load_result=SimpleNamespace(info=[], warnings=[]),
+        close=MagicMock(),
+    )
+    worker = DeckBuilderWorker(_request(review=False), config, MagicMock(name="Presenter"))
+    worker.confirm(DeckSelectionMode.TOP_N, 2)  # Top 2 native lemmas: {私, 猫} -> 猫 from EP1 + AI cand from EP2
+
+    emitted_results: list[ProcessingResult] = []
+    errors: list[str] = []
+    finished: list[int] = []
+    worker.item_result.connect(lambda _item_id, res: emitted_results.append(res))
+    worker.error.connect(errors.append)
+    worker.queue_finished.connect(lambda cards, _cov, _nm: finished.append(cards))
+
+    with (
+        patch("anki_miner.gui.workers.batch_queue_worker.create_shared_lookup_services", return_value=bundle),
+        patch("anki_miner.gui.workers.batch_queue_worker.create_episode_processor", return_value=real_proc),
+        patch(
+            "anki_miner.utils.file_pairing.FilePairMatcher.find_pairs_by_episode_number",
+            return_value=PAIRS,
+        ),
+    ):
+        worker.run()
+
+    assert errors == []
+    assert anki_calls == []
+    assert finished == [0]
+    assert worker.item.status == QueueItemStatus.COMPLETED
+    assert len(emitted_results) == 2
+    assert [res.exported_count for res in emitted_results] == [1, 1]
+    ep1_records = json.loads(export_dest.read_text(encoding="utf-8"))["records"]
+    ep2_records = json.loads((tmp_path / "deck_export (2).json").read_text(encoding="utf-8"))["records"]
+    assert [r["expression"] for r in ep1_records] == ["猫"]
+    assert ep1_records[0]["definition"] == "cat"
+    assert [r["expression"] for r in ep2_records] == ["aufpassen"]
+    media_extractor.extract_media_batch.assert_not_called()
+
+
+def test_deck_builder_anki_and_export_offline_writes_export_file(tmp_path, monkeypatch):
+    import json
+
+    from anki_miner.orchestration.episode_processor import EpisodeProcessor
+    from anki_miner.services.word_filter import WordFilterService
+
+    monkeypatch.setattr(AnkiService, "get_deck_names", lambda _service: [])
+    monkeypatch.setattr(
+        AnkiService,
+        "ensure_deck",
+        lambda _service, _deck: (_ for _ in ()).throw(AnkiConnectionError("offline")),
+    )
+    monkeypatch.setattr(
+        AnkiService,
+        "verify_card_target",
+        lambda _service: (_ for _ in ()).throw(AnkiConnectionError("offline")),
+    )
+    export_dest = tmp_path / "deck_combined_offline.json"
+    config = AnkiMinerConfig(
+        include_known_words=False,
+        output_mode="anki_and_export",
+        rich_export_path=export_dest,
+        rich_export_format="json",
+        known_words_db_path=tmp_path / "known.db",
+        stats_db_path=tmp_path / "stats.db",
+    )
+    ep1_word = _word("猫")
+    subtitle_parser = MagicMock()
+    subtitle_parser.last_parse_rejects = {}
+    subtitle_parser.ambiguous_reading_count = 0
+    subtitle_parser.count_lemmas.side_effect = lambda _sub: Counter({"猫": 2})
+    subtitle_parser.count_fronts.return_value = {}
+    subtitle_parser.parse_subtitle_file.return_value = [ep1_word]
+    subtitle_parser.parse_subtitle_file_with_index.return_value = ([ep1_word], [])
+    definition_service = MagicMock()
+    definition_service.has_usable_offline_provider.return_value = True
+    definition_service.has_offline_definitions.return_value = {"猫": True}
+    definition_service.offline_term_identities.return_value = {}
+    definition_service.get_definitions_batch.return_value = ["cat"]
+    anki_service = AnkiService(config)
+    monkeypatch.setattr(
+        anki_service,
+        "create_cards_batch",
+        MagicMock(side_effect=AssertionError("must not add notes offline")),
+    )
+    real_proc = EpisodeProcessor(
+        config=config,
+        subtitle_parser=subtitle_parser,
+        media_extractor=MagicMock(),
+        definition_service=definition_service,
+        anki_service=anki_service,
+        word_filter=WordFilterService(config),
+        presenter=MagicMock(name="Presenter"),
+    )
+    bundle = SimpleNamespace(
+        definition_service=definition_service,
+        load_result=SimpleNamespace(info=[], warnings=[]),
+        close=MagicMock(),
+    )
+    worker = DeckBuilderWorker(_request(review=False), config, MagicMock(name="Presenter"))
+    worker.confirm(DeckSelectionMode.ALL, 0)
+
+    emitted_results: list[ProcessingResult] = []
+    errors: list[str] = []
+    worker.item_result.connect(lambda _item_id, res: emitted_results.append(res))
+    worker.error.connect(errors.append)
+
+    with (
+        patch("anki_miner.gui.workers.batch_queue_worker.create_shared_lookup_services", return_value=bundle),
+        patch("anki_miner.gui.workers.batch_queue_worker.create_episode_processor", return_value=real_proc),
+        patch(
+            "anki_miner.utils.file_pairing.FilePairMatcher.find_pairs_by_episode_number",
+            return_value=[PAIRS[0]],
+        ),
+    ):
+        worker.run()
+
+    assert errors == []
+    records = json.loads(export_dest.read_text(encoding="utf-8"))["records"]
+    assert [r["expression"] for r in records] == ["猫"]
+    assert records[0]["review_flags"] == ["anki_check_incomplete"]
+    assert emitted_results[-1].exported_count == 1
+    assert emitted_results[-1].export_path == str(export_dest)
+    assert emitted_results[-1].success is False

@@ -55,7 +55,7 @@ def test_episode_enrichment_binds_candidates_to_cleaned_cues_and_times(tmp_path,
             sentences,
         ).sentences[0]
         return SimpleNamespace(
-            sentences=[SimpleNamespace(sentence_id=sentences[0].sentence_id, result=item, cache_state="succeeded")],
+            sentences=[SimpleNamespace(sentence_id=sentences[0].sentence_id, result=item, cache_state="succeeded", error_code=None, warning_codes=[])],
             warning_codes=[],
         )
 
@@ -76,6 +76,86 @@ def test_episode_enrichment_binds_candidates_to_cleaned_cues_and_times(tmp_path,
     assert candidate.source_spans == ((0, 2),)
     assert (candidate.cue_start, candidate.cue_end) == (1.25, 2.5)
     assert candidate.source == str(source)
+
+
+def test_episode_enrichment_maps_cleaned_ranges_to_original_markup_and_spacing(tmp_path, monkeypatch):
+    source = tmp_path / "episode.srt"
+    source.write_text("placeholder", encoding="utf-8")
+
+    def enrich(sentences, *_args, **_kwargs):
+        validated = validate_enrichment_response(
+            {
+                "sentences": [{
+                    "sentence_id": sentences[0].sentence_id,
+                    "items": [{
+                        "expression": "Wie bitte",
+                        "category": "conversational_chunk",
+                        "evidence_ranges": [{"start": 0, "end": 1}],
+                    }],
+                }]
+            },
+            sentences,
+        ).sentences
+        return SimpleNamespace(
+            sentences=[SimpleNamespace(sentence_id=sentences[0].sentence_id, result=validated[0], cache_state="succeeded", error_code=None, warning_codes=[])],
+            warning_codes=[],
+        )
+
+    monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
+    result = pipeline.enrich_subtitle_entries(
+        configured(tmp_path),
+        subtitle_file=source,
+        episode="S01E01",
+        source_language="de",
+        entries=[(1.25, 2.5, "Wie bitte?", "<i>Wie   bitte?</i>")],
+        credential_backend=CredentialBackend(),
+    )
+
+    [candidate] = result.candidates
+    assert candidate.source_sentence == "<i>Wie   bitte?</i>"
+    assert candidate.surface == "Wie   bitte?"
+    assert candidate.source_spans == ((0, 1),)
+    assert candidate.occurrences[0].source_sentence == candidate.source_sentence
+    assert candidate.occurrences[0].source_spans == candidate.source_spans
+    assert (candidate.cue_start, candidate.cue_end) == (1.25, 2.5)
+    assert candidate.source == str(source)
+
+
+def test_unmappable_evidence_rejects_only_its_candidate(tmp_path, monkeypatch):
+    source = tmp_path / "episode.srt"
+    source.write_text("placeholder", encoding="utf-8")
+
+    def enrich(sentences, *_args, **_kwargs):
+        validated = validate_enrichment_response(
+            {
+                "sentences": [{
+                    "sentence_id": sentences[0].sentence_id,
+                    "items": [
+                        {"expression": "alpha", "category": "idiom", "evidence_ranges": [{"start": 0, "end": 0}]},
+                        {"expression": "beta", "category": "idiom", "evidence_ranges": [{"start": 1, "end": 1}]},
+                        {"expression": "invalid", "category": "idiom", "evidence_ranges": [{"start": 2, "end": 2}]},
+                    ],
+                }]
+            },
+            sentences,
+        ).sentences
+        return SimpleNamespace(
+            sentences=[SimpleNamespace(sentence_id=sentences[0].sentence_id, result=validated[0], cache_state="succeeded", error_code=None, warning_codes=[])],
+            warning_codes=[],
+        )
+
+    monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
+    result = pipeline.enrich_subtitle_entries(
+        configured(tmp_path), subtitle_file=source, episode="S01E01", source_language="en",
+        entries=[(0.0, 1.0, "alpha beta", "alpha Ω")], credential_backend=CredentialBackend(),
+    )
+
+    [candidate] = result.candidates
+    assert candidate.canonical_expression == "alpha"
+    assert candidate.source_sentence == "alpha Ω"
+    assert candidate.surface == "alpha"
+    assert candidate.source_spans == ((0, 0),)
+    assert result.warning_codes == ["source_mapping_unavailable"]
 
 
 def test_hosted_provider_without_key_is_skipped_with_safe_warning(tmp_path, monkeypatch):
@@ -124,3 +204,190 @@ def test_sentence_scope_filters_by_unknown_word_cue_windows():
     assert pipeline.select_sentence_entries(entries, [(1.25, 1.75)], "all") == entries
     assert pipeline.select_sentence_entries(entries, [(1.25, 1.75)], "with_unknown") == [entries[1]]
     assert pipeline.select_sentence_entries(entries, [(1.25, 1.75)], "without_unknown") == [entries[0], entries[2]]
+
+
+def test_merge_incomplete_cues_merges_dialogue_and_preserves_source_and_timing(tmp_path, monkeypatch):
+    source = tmp_path / "episode.srt"
+    source.write_text("placeholder", encoding="utf-8")
+    inputs_seen = []
+
+    def enrich(sentences, _options, _cache, *, cancelled):
+        del cancelled
+        inputs_seen.extend(sentences)
+        first = validate_enrichment_response(
+            {
+                "sentences": [
+                    {
+                        "sentence_id": sentences[0].sentence_id,
+                        "items": [
+                            {
+                                "expression": "Zeit haben",
+                                "category": "collocation",
+                                "evidence_ranges": [{"start": 1, "end": 3}],
+                            }
+                        ],
+                    }
+                ]
+            },
+            [sentences[0]],
+        ).sentences[0]
+        second = validate_enrichment_response(
+            {"sentences": [{"sentence_id": sentences[1].sentence_id, "items": []}]},
+            [sentences[1]],
+        ).sentences[0]
+        return SimpleNamespace(
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=sentences[0].sentence_id,
+                    result=first,
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=[],
+                ),
+                SimpleNamespace(
+                    sentence_id=sentences[1].sentence_id,
+                    result=second,
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=[],
+                ),
+            ],
+            warning_codes=[],
+        )
+
+    monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
+    result = pipeline.enrich_subtitle_entries(
+        configured(tmp_path, merge_incomplete_cues=True),
+        subtitle_file=source,
+        episode="S01E01",
+        source_language="de",
+        entries=[
+            (0.5, 1.5, "Wenn du", "<i>Wenn   du</i>"),
+            (1.7, 3.0, "Zeit hast.", "<i>Zeit hast.</i>"),
+            (3.5, 4.5, "Bis bald.", "Bis bald."),
+        ],
+        credential_backend=CredentialBackend(),
+    )
+
+    assert [sentence.text for sentence in inputs_seen] == ["Wenn du Zeit hast.", "Bis bald."]
+    [candidate] = result.candidates
+    assert candidate.source_sentence == "<i>Wenn   du</i> <i>Zeit hast.</i>"
+    assert candidate.surface == "du</i> <i>Zeit hast."
+    assert candidate.source_spans == ((1, 3),)
+    assert (candidate.cue_start, candidate.cue_end) == (0.5, 3.0)
+    assert candidate.occurrences[0].source_sentence == candidate.source_sentence
+    assert candidate.occurrences[0].source_spans == candidate.source_spans
+    assert (candidate.occurrences[0].cue_start, candidate.occurrences[0].cue_end) == (0.5, 3.0)
+
+
+def test_merge_incomplete_cues_deduplicates_overlapping_analyses_without_losing_occurrences(tmp_path, monkeypatch):
+    source = tmp_path / "episode.srt"
+    source.write_text("placeholder", encoding="utf-8")
+    inputs_seen = []
+
+    def enrich(sentences, _options, _cache, *, cancelled):
+        del cancelled
+        inputs_seen.extend(sentences)
+        # Sentences[0] covers cues 0..4, sentences[1] covers cues 1..5 (overlap on cue 2 "auf der Hand"),
+        # and sentences[2] is a distinct later cue with a second real occurrence.
+        sentence_results = []
+        payloads = []
+        for idx, sentence in enumerate(sentences):
+            if idx == 0:
+                ranges = [{"start": 2, "end": 4}]
+            elif idx == 1:
+                ranges = [{"start": 1, "end": 3}]
+            else:
+                ranges = [{"start": 1, "end": 3}]
+            payloads.append(
+                {
+                    "sentence_id": sentence.sentence_id,
+                    "items": [
+                        {
+                            "expression": "auf der Hand",
+                            "category": "idiom",
+                            "evidence_ranges": ranges,
+                        }
+                    ],
+                }
+            )
+        validated = validate_enrichment_response({"sentences": payloads}, sentences).sentences
+        for sentence, item_result in zip(sentences, validated, strict=True):
+            sentence_results.append(
+                SimpleNamespace(
+                    sentence_id=sentence.sentence_id,
+                    result=item_result,
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=[],
+                )
+            )
+        return SimpleNamespace(sentences=sentence_results, warning_codes=[])
+
+    monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
+    result = pipeline.enrich_subtitle_entries(
+        configured(tmp_path, merge_incomplete_cues=True),
+        subtitle_file=source,
+        episode="S01E01",
+        source_language="de",
+        entries=[
+            (0.0, 1.0, "eins", "eins"),
+            (1.1, 2.0, "zwei", "zwei"),
+            (2.1, 3.0, "auf der Hand", "auf der Hand"),
+            (3.1, 4.0, "vier", "vier"),
+            (4.1, 5.0, "fünf", "fünf"),
+            (5.1, 6.0, "sechs.", "sechs."),
+            (20.0, 21.5, "Das auf der Hand liegt.", "Das auf der Hand liegt."),
+        ],
+        credential_backend=CredentialBackend(),
+    )
+
+    assert len(inputs_seen) == 3
+    assert [sentence.text for sentence in inputs_seen] == [
+        "eins zwei auf der Hand vier fünf",
+        "zwei auf der Hand vier fünf sechs.",
+        "Das auf der Hand liegt.",
+    ]
+    [candidate] = result.candidates
+    assert candidate.canonical_expression == "auf der Hand"
+    assert len(candidate.occurrences) == 2
+    assert (candidate.occurrences[0].cue_start, candidate.occurrences[0].cue_end) == (0.0, 5.0)
+    assert (candidate.occurrences[1].cue_start, candidate.occurrences[1].cue_end) == (20.0, 21.5)
+
+
+def test_merge_incomplete_cues_disabled_keeps_cues_unmerged(tmp_path, monkeypatch):
+    source = tmp_path / "episode.srt"
+    source.write_text("placeholder", encoding="utf-8")
+    inputs_seen = []
+
+    def enrich(sentences, _options, _cache, *, cancelled):
+        del cancelled
+        inputs_seen.extend(sentences)
+        return SimpleNamespace(
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=s.sentence_id,
+                    result=validate_enrichment_response({"sentences": [{"sentence_id": s.sentence_id, "items": []}]}, [s]).sentences[0],
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=[],
+                )
+                for s in sentences
+            ],
+            warning_codes=[],
+        )
+
+    monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
+    pipeline.enrich_subtitle_entries(
+        configured(tmp_path, merge_incomplete_cues=False),
+        subtitle_file=source,
+        episode="S01E01",
+        source_language="de",
+        entries=[
+            (0.5, 1.5, "Wenn du"),
+            (1.7, 3.0, "Zeit hast."),
+        ],
+        credential_backend=CredentialBackend(),
+    )
+
+    assert [sentence.text for sentence in inputs_seen] == ["Wenn du", "Zeit hast."]

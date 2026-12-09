@@ -779,3 +779,22 @@ def test_the_line_parser_loads_no_tokenizer(base_config, code, monkeypatch):
         monkeypatch.setattr(module, name, _no_tokenizer)
     parser = service_factory.create_line_parser(switch_language(base_config, code))
     assert parser.tagger is None
+
+
+def test_create_services_export_only_does_not_initialize_known_words_db(tmp_path: Path):
+    db_path = tmp_path / "known_words.db"
+    cfg = dataclasses.replace(
+        AnkiMinerConfig(),
+        dicts_root=tmp_path / "dicts",
+        known_words_db_path=db_path,
+        stats_db_path=tmp_path / "stats.db",
+        use_known_words_db=True,
+        output_mode="export_only",
+    )
+    services = service_factory.create_services(cfg)
+    try:
+        assert not db_path.exists()
+    finally:
+        services.definition_service.close()
+        if services.frequency_service is not None:
+            services.frequency_service.close()

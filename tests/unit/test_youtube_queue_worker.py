@@ -1079,6 +1079,54 @@ def test_missing_offline_dictionary_aborts_queue_once(make_worker, mock_processo
     assert len(caps["queue_finished"].calls) == 1
 
 
+def test_export_only_skips_card_target_preflight(make_worker, mock_processor, test_config):
+    item = _make_item(url="https://www.youtube.com/watch?v=a", video_id="a")
+    mock_processor._preflight_card_target.side_effect = AssertionError("must not check Anki in export_only")
+    export_config = replace(test_config, output_mode="export_only")
+    worker = make_worker(items=[item], config=export_config)
+    errors: list[str] = []
+    worker.error.connect(errors.append)
+
+    worker.run()
+
+    assert errors == []
+    mock_processor._preflight_card_target.assert_not_called()
+    mock_processor.check_offline_dictionary.assert_called_once_with()
+    mock_processor.process_youtube_url.assert_called_once()
+
+
+def test_anki_and_export_offline_preflight_allows_queue_to_run(make_worker, mock_processor, test_config):
+    from anki_miner.exceptions import AnkiConnectionError
+
+    item = _make_item(url="https://www.youtube.com/watch?v=a", video_id="a")
+    mock_processor._preflight_card_target.side_effect = AnkiConnectionError("offline")
+    combined_config = replace(test_config, output_mode="anki_and_export")
+    worker = make_worker(items=[item], config=combined_config)
+    errors: list[str] = []
+    worker.error.connect(errors.append)
+
+    worker.run()
+
+    assert errors == []
+    mock_processor._preflight_card_target.assert_called_once_with()
+    mock_processor.check_offline_dictionary.assert_called_once_with()
+    mock_processor.process_youtube_url.assert_called_once()
+
+
+def test_anki_and_export_setup_error_preflight_still_aborts_queue(make_worker, mock_processor, test_config):
+    item = _make_item(url="https://www.youtube.com/watch?v=a", video_id="a")
+    mock_processor._preflight_card_target.side_effect = SetupError("Deck 'Missing' is not in Anki")
+    combined_config = replace(test_config, output_mode="anki_and_export")
+    worker = make_worker(items=[item], config=combined_config)
+    errors: list[str] = []
+    worker.error.connect(errors.append)
+
+    worker.run()
+
+    assert errors == ["Deck 'Missing' is not in Anki"]
+    mock_processor.process_youtube_url.assert_not_called()
+
+
 class TestAsrPreflight:
     """The worker-side half of the transcription gate.
 

@@ -25,6 +25,7 @@ anki-miner mine batch VIDEO_DIR SUBTITLE_DIR [--deck NAME]
 anki-miner mine pairs --pair VIDEO SUBTITLE [--pair VIDEO SUBTITLE ...] [--deck NAME]
 anki-miner mine reading PATH_OR_URL [PATH_OR_URL ...] [--deck NAME]
 anki-miner mine youtube URL [URL ...] [--deck NAME]
+anki-miner discover SUBTITLE [--video VIDEO] [--profile ID] [--output-mode MODE] [--output PATH] [--format FMT] [--fields FIELD ...] [--accept-all | --accept-manifest PATH | --accept-id ID ...] [EXTRACTION_OPTIONS]
 anki-miner version
 ```
 
@@ -38,6 +39,12 @@ anki-miner version
 - `youtube` downloads and mines YouTube videos. Playlist links are refused; pass video links.
   `anki-miner mine youtube "https://www.youtube.com/watch?v=VIDEO_ID"`
 - `--deck NAME` adds the cards to NAME instead of the deck in the user's settings. The deck must exist.
+- `discover` runs automatic native discovery and optional AI sentence enrichment on `SUBTITLE`, defaulting safely to `export_only` (writes all eligible candidates with `pending` review status and never mutates Anki or marks candidates known).
+  `anki-miner discover ep01.ja.srt --output ep01.json --format json`
+  - **Profile authority & credentials**: `--profile ID` selects the saved profile (defaults to the active profile). The profile is authoritative for AI enabled state, provider, model, and provider settings; command-level extraction overrides (`--target-cefr`, `--explanation-language`, `--sentence-scope`, `--categories`, `--max-items-per-sentence`, `--extraction-settings PATH`, `--subtitle-offset`, `--secondary-subtitle`, `--merge-incomplete-cues`, `--include-known-words`, `--min-frequency-rank`, `--max-frequency-rank`, `--deck`) cannot override AI enablement, provider, model, or credentials. Credentials are resolved only from OS credential storage and are rejected in CLI arguments or run/settings files.
+  - **Output modes & mode-specific options**: `--output-mode` is `export_only` (default), `anki_only`, or `anki_and_export`. `--output PATH`, `--format` (`markdown`, `csv`, `json`), and `--fields` are used only when the mode includes file export; `anki_only` does not require file-export options and rejects `--output`. `--video VIDEO` is required only when selected export fields (`audio`, `screenshot`) or Anki field mappings (`audio`, `picture`) need video-derived media.
+  - **Non-interactive acceptance for Anki writes**: `anki_only` and `anki_and_export` require `--accept-all`, `--accept-manifest PATH` (`{"discovery_id": "...", "accepted_ids": ["..."]}` or an array of candidate IDs), or repeatable `--accept-id ID`. Unknown/stale candidate IDs or a manifest bound to another discovery result are rejected as `usage_error` (exit `2`) before any destination write.
+  - **Duplicate checking & degraded modes**: `export_only` may read Anki for duplicate checks and continues when Anki is unavailable (marking `duplicate_check.status` as `incomplete` and adding `anki_check_incomplete` to candidate `review_flags`). When Anki output is requested, an unavailable Anki or failed duplicate check reports the Anki destination as failed without suppressing a successful file export (`partial`, exit `1`) and never writes around a failed duplicate check.
 - `version` prints the app version.
 
 ## Output
@@ -48,14 +55,14 @@ Events:
 
 | event | fields |
 |---|---|
-| `start` | `schema`, `app_version`, `command` (`batch`, `pairs`, `reading`, `youtube`), `items` |
-| `item_start` | `item`, `kind` (`episode`, `reading`, `youtube`), `input` |
+| `start` | `schema`, `app_version`, `command` (`batch`, `pairs`, `reading`, `youtube`, `discover`), `items` |
+| `item_start` | `item`, `kind` (`episode`, `reading`, `youtube`, `discover`), `input` |
 | `stage` | `item`, `index`, `total`, `name` |
 | `progress` | `item`, `current`, `total`, `desc` |
 | `download` | `item`, `label`, `fraction` (0–1, or `null`) — YouTube only |
 | `message` | `item` (or `null`), `level` (`info`, `success`, `warning`, `error`), `text` |
-| `item_done` | an item report |
-| `result` | `schema`, `status`, `error`, `cards_created`, `items` (item reports); `version` adds `app_version` |
+| `item_done` | an item report (`discover` adds `discovery_id`, `output_mode`, `candidate_count`, `candidates`, `ai_status`, `duplicate_check`, `destinations`, `artifacts`) |
+| `result` | `schema`, `status`, `error`, `cards_created`, `items` (item reports); `version` adds `app_version`; `discover` adds `output_mode`, `discovery_id`, `ai_status`, `duplicate_check`, `destinations`, `artifacts` |
 
 An item report:
 
@@ -70,7 +77,7 @@ Item `status` is `success`, `failed`, `cancelled` or `skipped` (not reached afte
 | `result.status` | exit code | meaning |
 |---|---|---|
 | `success` | 0 | Every item succeeded. 0 cards is a success when nothing was new. |
-| `partial` | 1 | Some items succeeded, some failed. |
+| `partial` | 1 | Some items succeeded, some failed (or in `discover`, one requested destination succeeded and another failed). |
 | `failed` | 1 | Every item failed. |
 | `error` | 1 | Internal error; details are in Anki Miner's log. |
 | `usage_error` | 2 | Bad arguments, a missing file or folder, no pairs matched, or an unsupported URL. |

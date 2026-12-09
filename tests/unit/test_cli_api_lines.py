@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from anki_miner.cli.api import files, lines
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.reading import ImageRef, ReadingUnit
 from anki_miner.models.word import TokenizedWord
 from anki_miner.services.subtitle_parser import SubtitleParserService
@@ -517,6 +518,17 @@ def test_makes_words_when_a_request_names_a_line_it_can_be_made_from(requests, w
     line_words = _line_words() if with_line_words else None
     selection = lines.WordSelection(requests, ENTRIES, ENTRIES, MERGES, 30.0, line_words=line_words)
     assert selection.makes_words is makes
+
+
+def test_api_selection_does_not_accept_pending_learning_candidates() -> None:
+    selection = _selection([R("約束")])
+    pending = LearningCandidate(kind="word", canonical_expression="言葉", surface="言葉", category="word")
+
+    assert selection.curates_learning_candidates is True
+    selected = selection([_word("約束", 1)], candidates=[pending])
+    assert [word.mined_form for word in selected] == ["約束"]
+    assert pending not in selected
+    assert pending.curation_state == "pending"
 
 
 def test_find_folded_maps_back_to_the_lines_own_offsets() -> None:

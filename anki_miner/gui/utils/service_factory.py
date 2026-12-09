@@ -1084,7 +1084,7 @@ def create_services(
     known_word_db: KnownWordDB | None = None
     try:
         known_word_db = KnownWordDB(resolve_known_words_db_path(config), language=config_language(config))
-        if config.use_known_words_db:
+        if config.use_known_words_db and config.output_mode != "export_only":
             known_word_db.initialize()
     except MemoryError:
         raise  # never an optional-source miss; see the module note

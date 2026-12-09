@@ -14,12 +14,19 @@ from anki_miner.gui.utils.service_factory import (
     create_episode_processor,
     create_shared_lookup_services,
 )
-from anki_miner.gui.workers._queue_worker_base import CurationEpisode, RunBoundaryControls, queue_preflight_error
+from anki_miner.gui.workers._queue_worker_base import (
+    CurationEpisode,
+    RunBoundaryControls,
+    card_target_preflight,
+    queue_preflight_error,
+)
 from anki_miner.gui.workers.base_worker import ProcessorOwningWorker
 from anki_miner.interfaces.presenter import PresenterProtocol
 from anki_miner.interfaces.progress import ProgressCallback
 from anki_miner.languages.registry import config_language, get_profile, subtitle_language
 from anki_miner.models.batch_queue import BatchQueue, QueueItem, QueueItemStatus
+from anki_miner.models.curation import CurationItem
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.processing import NotMinedReport, ProcessingResult, WhitelistCoverage
 from anki_miner.models.word import TokenizedWord
 from anki_miner.orchestration.episode_processor import EpisodeProcessor, require_usable_offline_provider
@@ -30,6 +37,7 @@ from anki_miner.services.word_pool import (
     CaptureCurationCallback,
     MinePassStats,
     fixed_selection,
+    merge_candidate_pools,
     merge_pools,
     split_selection,
 )
@@ -58,6 +66,7 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
     # concluded their attempt. This is the only within-item number the bar may
     # draw — it is a count of finished episodes, not a stage-weight estimate.
     item_pairs_progress = pyqtSignal(str, int, int)  # item_id, pairs_done, pairs_total
+    item_result = pyqtSignal(str, object)  # item_id, episode ProcessingResult
     item_completed = pyqtSignal(str, int)  # item_id, run_cards_created
     item_failed = pyqtSignal(str, str, int)  # item_id, error_message, run_cards_created
     # Cancelled between pairs: the item returns to PENDING with no terminal
@@ -272,8 +281,12 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
         for msg in shared_lookup.load_result.warnings:
             self.presenter.show_warning(msg)
         try:
-            preflight_error = queue_preflight_error(
+            card_target_check = card_target_preflight(
+                self.config.output_mode,
                 shared_anki_service.verify_card_target,
+            )
+            preflight_error = queue_preflight_error(
+                card_target_check,
                 partial(
                     require_usable_offline_provider,
                     self.config,
@@ -343,6 +356,7 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
             return 0, False
         self._fold_whitelist(result)
         self._fold_not_mined(result)
+        self.item_result.emit(item.id, result)
         cards = result.cards_created
         if result.success:
             committed_pair_keys.add(pair_key)
@@ -642,12 +656,14 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
             # Phase 2's one-card-per-sentence condition: the season pick must not undo that dedup.
             one_per_sentence=self.config.deduplicate_sentences and not self.config.use_i_plus_one_filter,
         )
+        candidate_pool = merge_candidate_pools(capture.candidate_pools)
         if prepass_ok:
             selected = self._select_season_pool(pool, prepass_ok, episode_processor)
             if selected is None or self.check_cancelled():
                 return cards_for_item, failed_pairs, True
             pool = selected
-        if not pool or not prepass_ok:
+        curator_pool: list[CurationItem] = [*pool, *candidate_pool] if candidate_pool else list(pool)
+        if not curator_pool or not prepass_ok:
             # Nothing to review anywhere: the pre-passed episodes ARE this
             # item's outcome (zero-card successes), no curator to show.
             for _pair, pair_key in prepass_ok:
@@ -669,7 +685,7 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
         }
         try:
             assert self.curation_callback is not None  # season mode precondition
-            selection = self.curation_callback(pool)
+            selection = self.curation_callback(curator_pool)
         finally:
             self._curation_media_map = None
         if selection is None or self.check_cancelled():
@@ -678,7 +694,12 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
             return cards_for_item, failed_pairs, True
 
         # --- Mine pass: each episode gets its curated subset. ---
-        subsets = split_selection(selection)
+        selected_items = [
+            item_entry
+            for item_entry in selection
+            if not (isinstance(item_entry, LearningCandidate) and item_entry.curation_state == "rejected")
+        ]
+        subsets = split_selection(selected_items)
         strays = subsets.pop(None, None)
         if strays:
             # Defensive: unstamped words mine from the first episode.
