@@ -8,6 +8,7 @@
 - `anki_miner/services/word_export.py` already writes fixed-column UTF-8-BOM CSV and stages writes atomically. Keep those legacy exports compatible and reuse the atomic-write pattern.
 - `anki_miner/gui/widgets/dialogs/results_dialog.py` owns the existing run word export entry point. Subtitle parsing/cleaning, worker infrastructure, known-word storage, and curation paths exist and are integration points to inspect during implementation.
 - No OpenSpec artifacts or OpenSpec configuration were present at repository root when this proposal was prepared. No baseline test suite was run.
+- A later source review at `a070cc8489acda3aaf2d05d534e798de9f7d40ce` found that AI candidates are retained in the episode context but the final note-creation path still processes only native unknown words. That review proposes reusing the existing `anki_fields` contract for all candidate kinds; implementation and runtime verification remain pending.
 
 ## Goals
 
@@ -20,7 +21,7 @@
 ## Non-goals
 
 - Replacing tokenization, lemmatization, dictionaries, frequency filtering, media processing, or Anki integration.
-- Usage dashboards/daily caps, prompt editor, automatic CLI discovery/enrichment, second-pass AI validation, embeddings, or precise word timestamps.
+- Usage dashboards/daily caps, prompt editor, second-pass AI validation, embeddings, or precise word timestamps.
 - Copying LinguaClip implementation code or adding a framework, vector database, or NLP service.
 
 ## Decisions
@@ -49,13 +50,21 @@ The application tokenizes each analyzed sentence deterministically and sends ind
 
 Persist successful results incrementally, including valid empty results. Cache identity includes normalized input/context, language, prompt/schema/tokenizer versions, effective provider/model, and extraction settings, but never credentials. Reuse linguistic analysis only when token sequences are equivalent; rebind spans to each occurrence's source map, episode, timing, and media. Treat a changed token sequence as a cache miss. Merge partial retries idempotently by sentence, normalized candidate, and evidence identity. Recover stale running entries owned by inactive runs as retryable. Cache failures warn and fall back to uncached work.
 
-### D7. Treat outputs as independent destinations
+### D7. Reuse the existing Anki field mapping for every candidate kind
 
-Prepare curated candidates before destination side effects. Anki-only remains the default. File export itself must not add/update/delete notes, upload media, or mark items mined/known. Existing native word note settlement remains compatible. AI phrase/grammar checks read complete values from the configured/inferred expression fields for the selected note type; they do not treat the word-only known-word database as phrase storage. AI phrase/grammar notes require explicit mappings; incomplete mappings fail only those Anki candidates. Anki presence is a duplicate signal, not mastery. Combined mode reports Anki and file outcomes separately and preserves prepared data for retry. Persist each candidate's pre-add matching note IDs before sending Anki add; on retry, compare current IDs with that snapshot. Never blindly repeat an unresolved add. Use atomic writes and deterministic serializers; retain original values losslessly in JSON and protect CSV spreadsheet users from formula execution.
+Keep the internal learning candidate structured and kind-aware. At the Anki boundary, project every candidate into the existing common `anki_fields` mapping: the logical `word` field carries the canonical learning target (word, phrase, or grammar structure), `definition` carries available meaning plus optional grammar pattern/example, and `sentence` carries the original source sentence. Reuse existing translation, source, audio, and picture mappings only when their values are available and confirmed. Kind, category, CEFR, and extraction method may be Anki tags. Do not require per-kind mappings, extra note fields, or separate note types. Missing optional linguistic attributes do not block candidate note creation. Keep native word rendering unchanged.
 
-### D8. Defer optional P1/P2 work
+### D8. Treat outputs as independent destinations
 
-Usage dashboards, daily limits, prompt editing, feature overrides, CLI extension, and independent linguistic validation follow core workflow evidence and do not gate MVP.
+Prepare curated candidates before destination side effects. Anki-only remains the default. File export itself must not add/update/delete notes, upload media, or mark items mined/known. AI candidates must reach Anki through an adapter that reuses the existing logical field mapping, guarded transport, duplicate protection, and write settlement. Keep `TokenizedWord` and `CardPayload` on the native path; do not force phrase or grammar candidates through single-word eligibility. Compare complete normalized expressions at the final note target, including cross-kind collisions; resolve a target collision without deleting distinct internal candidates or rich-export records. Anki presence is a duplicate signal, not mastery. Combined mode reports Anki and file outcomes separately and preserves prepared data for retry. Reconcile uncertain adds against the pre-add matching note IDs before retry; never blindly repeat an unresolved add. Confirmed AI note IDs participate in existing history, counts, sync, and Undo receipts, but AI expressions do not enter the native word-only known-word database. Use atomic writes and deterministic serializers; retain original values losslessly in JSON and protect CSV spreadsheet users from formula execution.
+
+### D9. Deliver the CLI as a post-core P1 extension
+
+The CLI extension follows the stable GUI/core workflow and does not gate its delivery. It reuses existing discovery, subtitle enrichment, known-expression filtering, rich serializers, and result reporting rather than creating a parallel mining pipeline. Preserve existing `mine` and `--api` contracts.
+
+### D10. Make command-line file export safe by default
+
+The `discover` command accepts subtitle input, an optional associated video, a saved Anki Miner profile, enrichment settings, output format/fields, and an output path. It emits machine-readable progress/result events and artifact paths. The default destination is export-only and may read Anki for duplicate checks, but must not mutate Anki, upload media, or mark candidates known. Anki-only or combined output requires an explicit output-mode selection and explicit non-interactive candidate acceptance; the command never silently accepts candidates or creates notes. Credential values must not appear in argv, input files, logs, or artifacts; use the profile's AI provider/model settings and resolve its provider credential through the existing OS credential store. Cancellation and per-destination failures follow the shared run semantics.
 
 ## Failure and privacy boundaries
 
@@ -67,9 +76,11 @@ Usage dashboards, daily limits, prompt editing, feature overrides, CLI extension
 
 ## Open implementation questions
 
-- Identify the exact source-unit identity and occurrence representation exposed by the current mining/curation pipeline before defining adapters.
+- Use the source-unit identity and occurrence representation exposed by the current mining/curation pipeline for all CLI candidates.
 - Confirm the current config persistence/migration and OS credential-storage capabilities before choosing the concrete credential backend.
-- Confirm which current curated/prepared record can carry phrase and grammar candidates without changing native card contracts, and verify configured Anki expression fields support the duplicate lookup contract.
+- Confirm the candidate-to-note integration seam, how the existing common `anki_fields` mapping and native card contracts are preserved, and how the existing guarded write lifecycle records confirmed AI note IDs in history, counts, sync, and Undo.
+- Verify expression duplicate lookup against the configured Anki field and final note target, including cross-kind collisions, without treating component-word knowledge as expression knowledge.
+- Preserve existing CLI JSON Lines and `--api` file contracts while adding the opt-in automatic discovery/enrichment command; serialize failures and output paths with the established machine-readable status conventions.
 - Verify provider request parameters and response shapes against current provider documentation during implementation; do not assume all OpenAI-compatible endpoints accept identical parameters.
 - Determine safe CSV formula escaping and document the exact transformation while preserving original values in JSON.
 

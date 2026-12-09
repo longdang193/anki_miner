@@ -12,7 +12,7 @@ The earlier specification reported a 404 for `longdang193/anki_miner`. That find
 - Enrich eligible subtitle sentences independently of native unknown-word mining with source-grounded phrase and grammar candidates, validated response data, persistent resumable results, and cache invalidation.
 - Unify native words and AI expressions at filtering, curation, and output boundaries while preserving occurrence provenance and existing word behavior.
 - Add Markdown, CSV, and JSON rich export, including export-only and combined output modes with atomic file writes and independent destination results.
-- Keep usage dashboards, prompt editing, CLI discovery/enrichment, and independent linguistic validation outside this MVP.
+- After the GUI workflow is stable, extend the CLI with automatic discovery, optional AI enrichment, and rich export as a P1 follow-up. Usage dashboards, prompt editing, and independent linguistic validation remain outside this MVP.
 
 ## Capabilities
 
@@ -22,6 +22,7 @@ The earlier specification reported a 404 for `longdang193/anki_miner`. That find
 - `sentence-enrichment`: Source-grounded extraction, validation, batching, caching, resumption, and failure isolation.
 - `learning-candidates`: Shared word/phrase/grammar candidate identity, known-expression filtering, provenance, and curation.
 - `rich-export`: Loss-aware Markdown/CSV/JSON output and Anki/export destination modes.
+- `cli-enrichment`: Opt-in command-line discovery, enrichment, and rich export that reuses the GUI pipeline.
 
 ### Modified capabilities
 

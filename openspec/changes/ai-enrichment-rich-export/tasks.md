@@ -1,15 +1,15 @@
 # Implementation Tasks
 
-Core AI transport, candidate, enrichment, and serializer modules are integrated
-with the episode pipeline, shared curator, whole-expression duplicate review,
-and initial rich output modes. Unchecked tasks below remain incomplete.
+Core AI transport, enrichment, candidate, curation, Anki output, and rich-export
+paths are implemented. Remaining unchecked tasks identify baseline, full-suite,
+and live-provider/media verification that has not been completed.
 
 ## Phase 0 — Baseline and integration boundaries
 
 - [ ] Record the upstream baseline commit and establish/confirm fork and upstream remotes before implementation.
 - [ ] Run and record the existing regression suite baseline.
 - [ ] Trace config persistence/migrations, credential options, subtitle source identity, worker cancellation, known-word filtering, curation records, media preparation, and Anki mutation boundaries.
-- [ ] Confirm configured Anki vocabulary-field lookup, candidate-kind field mappings, and a stable reconciliation key for uncertain Anki add outcomes.
+- [ ] Confirm the existing common `anki_fields` contract, configured vocabulary-field lookup, candidate-to-note integration seam, and stable reconciliation key for uncertain Anki add outcomes; do not add per-kind mapping configuration.
 - [ ] Define how cleaned/merged analyzed spans map back to original subtitle cue text and timing.
 - [ ] Review AGPL/GPL implications; keep LinguaClip as reference unless code reuse is separately approved.
 
@@ -25,11 +25,16 @@ and initial rich output modes. Unchecked tasks below remain incomplete.
 - [x] Extend the existing prepared/curated record boundary for word, phrase, and grammar candidates with occurrence provenance.
 - [x] Add conservative whole-expression duplicate matching without changing native word matching.
 - [x] Check complete normalized expressions in the configured Anki expression field; keep word and expression identity separate and expose matches or incomplete checks for review.
-- [ ] Define explicit word/phrase/grammar mappings to selected Anki note fields; report unmapped items independently without blocking other candidates or file output.
+- [x] Add an AI candidate-to-Anki adapter that projects the canonical expression, available explanation/pattern/example, and original sentence through the existing `anki_fields` mapping; reuse optional mappings and existing safe rendering without changing native word rendering.
+- [x] Route accepted AI candidates through existing note validation, duplicate protection, guarded transport, write confirmation/reconciliation, and per-item settlement; keep phrase/grammar candidates out of single-word eligibility and word-only known storage.
+- [x] Ensure confirmed AI note IDs participate in existing history, counts, sync, and Undo receipts.
+- [x] Resolve cross-kind normalized target collisions at the Anki destination while retaining distinct internal candidates and rich-export records.
+- [x] Continue phrase-only and grammar-only runs through curation and output when native unknown-word results are empty.
 - [x] Extend the existing curator for candidate kinds and shared decisions.
 - [x] Add deterministic atomic Markdown, CSV, and JSON serializers; preserve legacy diagnostic and known-word CSV contracts.
 - [x] Add export-only and combined modes with independent destination results and prove file-only has no Anki mutations.
-- [ ] Verify Anki-plus-export reports each destination independently and reconciles uncertain Anki adds before retry, without duplicate notes.
+- [x] Allow export-only to complete when Anki is unavailable, including known-word checks and entry-point preflight; report duplicate-check status as incomplete.
+- [x] Verify Anki-plus-export reports each destination independently and reconciles uncertain Anki adds before retry, without duplicate notes.
 
 ## Phase 3 — Sentence enrichment and recovery
 
@@ -38,19 +43,31 @@ and initial rich output modes. Unchecked tasks below remain incomplete.
 - [x] Rebind cached token ranges only for equivalent token sequences; recover stale running entries and idempotently merge partial retries.
 - [x] Ensure enrichment runs even when native mining returns zero unknown words.
 - [x] Add deterministic mock-provider coverage for short sentences, discontinuous spans, empty success, malformed/partial responses, invalidation, and resume.
-- [x] Cover source spans, repeated normalized sentences with changed token boundaries, stale running recovery, and duplicate-free partial-result merge.
+- [x] Cover source token-span binding, repeated normalized sentences with changed token boundaries, stale running recovery, and duplicate-free partial-result merge.
+- [x] Verify cleaned or merged analyzed text maps validated spans back to original subtitle cue text and cue timing.
 
 ## Phase 4 — End-to-end integration
 
-- [ ] Integrate subtitle discovery, unified filtering, curation, selected media preparation, and output modes without changing AI-disabled defaults.
-- [ ] Cover complete-expression matches versus component-word matches, editable/rejected candidates across destinations, and missing optional grammar content remaining reviewable.
-- [ ] Cover phrase/grammar Anki mappings, unsupported per-item mappings, ambiguous add acknowledgment, and retry after each destination's partial success.
+- [x] Integrate subtitle discovery, unified filtering, curation, selected media preparation, and output modes without changing AI-disabled defaults.
+- [x] Cover complete-expression matches versus component-word matches, editable/rejected candidates across destinations, and missing optional grammar content remaining reviewable.
+- [x] Cover shared Anki field projection for words/phrases/grammar, missing optional linguistic values, AI-only and mixed runs, cross-kind target collisions, ambiguous add acknowledgment, and retry after each destination's partial success.
+- [x] Verify export-only performs no Anki add/update/delete or media upload and does not mark exported candidates known; verify combined mode preserves independent destination outcomes.
+- [x] Verify confirmed AI note IDs are included in history, counts, sync, and Undo, without inserting AI expressions into the native word-only known-word database.
+- [x] Exercise applicable single-episode, batch, season, Reading output, YouTube, and CLI entry points; subtitle AI enrichment remains unsupported for Reading sources.
+- [x] Preserve AI candidates through batch-season/deck curation and fixed selection, including AI-only episodes; rejected candidates must not reach destinations.
+- [x] Verify batch output retains per-item candidate outcomes and confirmed note IDs in the applicable run history/Undo surfaces.
 - [x] Verify credential redaction, atomic-write behavior, spreadsheet-safe CSV, Unicode, Markdown escaping, and JSON provenance.
 - [ ] Run upstream regression suite with AI disabled and representative GUI/API integration checks.
 - [ ] Perform opt-in local provider smoke test and representative lawful German subtitle workflow; record counts, errors, request counts, and review sample without unsupported quality claims.
 
 ## Deferred after MVP
 
-- [ ] P1 usage dashboard/daily AI limits, prompt editing, feature-specific overrides, and CLI extension.
+- [ ] P1 usage dashboard/daily AI limits, prompt editing, and feature-specific model overrides.
+- [ ] Add an opt-in CLI command for automatic subtitle discovery, optional AI enrichment, and rich export by reusing the shared pipeline.
+- [ ] Resolve AI provider/model settings from the selected saved profile and credentials through the existing OS credential store, without accepting API secrets in command arguments or run files.
+- [ ] Default the new CLI command to export-only; require explicit output mode and candidate acceptance before any Anki note writes.
+- [ ] Emit machine-readable progress, per-item status, failures, cancellation state, and output artifact paths while preserving existing CLI contracts.
+- [ ] Add CLI tests for native-only fallback, AI enrichment, expression filtering, export-only zero Anki mutations, explicit accepted Anki output, partial destination failure, cancellation, and secret redaction.
+- [ ] Update CLI/API documentation with the new command input schema, output modes, and acceptance behavior.
 - [ ] P2 independent linguistic validator only if human review shows a quality need.
 - [ ] Separate word-level timestamp enhancement.

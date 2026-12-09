@@ -44,6 +44,15 @@ Phrase and grammar matching MUST compare normalized complete expressions against
 - **THEN** the candidate is identified as present regardless of whether its component words are separately known
 - **AND** the user can reveal or intentionally override the match
 
+### Requirement: Anki target collisions preserve candidate records
+
+Because all kinds share an Anki note target, final duplicate protection MUST compare normalized complete targets across kinds. Resolving a collision MUST preserve distinct candidate records and occurrences for curation and rich export.
+
+#### Scenario: Anki target collides across candidate kinds
+
+- **WHEN** a word, phrase, or grammar candidate collides with another candidate's normalized target in the same Anki note target
+- **THEN** the Anki duplicate policy reports/resolves the collision while preserving each candidate record for review and file export
+
 ### Requirement: Presence and file export do not imply mastery
 
 An Anki match means the learning unit is present, not mastered. File export MUST NOT alter mined, known, or mastery state. Anki-unavailable checks MUST be reported incomplete; ambiguous matches MUST remain reviewable and overridable.
@@ -72,6 +81,16 @@ The existing Word Curator MUST support word, phrase, and grammar candidates with
 
 - **WHEN** a user rejects a candidate
 - **THEN** it is excluded from selected outputs without changing known-vocabulary state
+
+### Requirement: Unreviewed candidates follow the existing automatic selection behavior
+
+When no candidate-aware curator is configured, pending candidates MUST follow the existing non-curated mining path. Rejected candidates MUST remain excluded.
+
+#### Scenario: No candidate-aware curator is configured
+
+- **WHEN** AI candidates are processed through an existing non-curated mining path
+- **THEN** pending candidates follow that path's automatic selection behavior
+- **AND** candidates already rejected remain excluded
 
 #### Scenario: Curation edits apply to both destinations
 

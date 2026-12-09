@@ -27,12 +27,6 @@ Anki-only MUST remain the default. Users MUST be able to choose export-only or A
 - **THEN** the run compares current matching note IDs with the per-candidate pre-add ID snapshot persisted before the request
 - **AND** one newly appeared match resolves success, no new match permits retry, and an unavailable or ambiguous comparison remains unresolved without another add
 
-#### Scenario: One candidate has no compatible Anki mapping
-
-- **WHEN** a selected candidate's kind has no valid mapping to the selected note type
-- **THEN** only that candidate's Anki outcome is reported as unmapped
-- **AND** other candidates and file export proceed
-
 ### Requirement: Rich formats are deterministic and preserve source data
 
 The application MUST export selected logical candidate fields to Markdown, CSV, and versioned JSON. Defaults include expression, definition, source sentence, category, grammar, example, CEFR, and source. CSV MUST use UTF-8 with BOM, stable columns, correct quoting, and formula protection. Markdown MUST escape source markup. JSON MUST preserve exact values, spans, numeric cue timing, and distinguish source from generated text. Missing-field representation MUST be documented.
@@ -61,15 +55,34 @@ File writes MUST be atomic, use safe filenames, and avoid silently overwriting a
 - **WHEN** no media field is selected
 - **THEN** no unnecessary media generation or upload occurs
 
-### Requirement: Anki output maps candidate kinds explicitly
+### Requirement: All candidate kinds reuse existing Anki field mappings
 
-Selected word, phrase, and grammar candidates MUST use the selected Anki note type and an explicit mapping from logical candidate fields to note fields. Existing word mappings remain compatible. Missing or incompatible fields MUST be reported per candidate and MUST NOT silently discard candidate data. Anki presence is a duplicate signal, not a mastery claim; file serialization and Anki note creation MUST report their outcomes independently.
+All candidate kinds MUST use the existing selected note type and common `anki_fields`. `word` carries the canonical target; `definition` carries available meaning and optional pattern/example; `sentence` preserves original dialogue. Reuse existing optional mappings when values are available. Kind, category, CEFR, and extraction method MAY be tags. Do not require per-kind mappings, separate note types, or additional fields. Native word rendering MUST remain compatible.
 
-#### Scenario: Phrase and grammar candidates are sent to Anki
+#### Scenario: Phrase and grammar candidates use the common field mapping
 
-- **WHEN** selected phrase and grammar candidates have valid field mappings
-- **THEN** each is prepared using its mapped logical fields and added using the selected note type
-- **AND** native word candidates retain their existing mapping behavior
+- **WHEN** accepted phrase and grammar candidates are selected for Anki
+- **THEN** their canonical learning targets use the existing logical `word` mapping, their available explanations use `definition`, and their original dialogue uses `sentence`
+- **AND** native word candidates retain their existing rendering behavior
+
+### Requirement: AI candidates use the guarded Anki output path
+
+The adapter MUST project structured candidates only at output, reuse existing field resolution, safe rendering, note validation, duplicate protection, transport, and write settlement. Native words retain their existing `TokenizedWord`/`CardPayload` path. Phrases and grammar MUST NOT pass through single-word eligibility rules.
+
+#### Scenario: AI candidates are the only candidates
+
+- **WHEN** an episode has accepted AI candidates and no native unknown words
+- **THEN** the candidates continue through shared curation and selected output paths
+
+#### Scenario: Optional linguistic content is absent
+
+- **WHEN** an accepted candidate lacks an optional meaning, grammar pattern, example, CEFR, or media value
+- **THEN** the candidate remains eligible for note creation and no missing value is invented
+
+#### Scenario: Same normalized target appears under different kinds
+
+- **WHEN** two internal candidates with different kinds normalize to the same target in the selected Anki note type
+- **THEN** the final Anki target duplicate policy resolves their note outcomes without deleting either structured candidate from curation or rich export
 
 ### Requirement: Existing exports remain compatible
 
