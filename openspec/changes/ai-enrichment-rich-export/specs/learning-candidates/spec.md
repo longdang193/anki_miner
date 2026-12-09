@@ -109,3 +109,14 @@ When no candidate-aware curator is configured, pending candidates MUST follow th
 - **WHEN** an accepted candidate is edited before Anki-plus-export output
 - **THEN** both destinations use the edited learning fields
 - **AND** the stored source sentence and evidence remain unchanged
+
+### Requirement: AI review contains only AI-enriched candidates
+
+After native words have been confirmed, the AI-enrichment review list MUST contain only AI-generated candidates. Confirmed native selections MUST remain stored separately and be combined with accepted AI candidates for final output; they MUST NOT be duplicated in the AI review list or discarded when AI candidates are rejected.
+
+#### Scenario: Native selection is preserved without appearing in AI review
+
+- **WHEN** the user selects native words and then reviews AI enrichment results
+- **THEN** the AI review list displays only AI-generated candidates
+- **AND** the confirmed native words remain selected for final output
+- **AND** final output contains the confirmed native words plus accepted AI candidates

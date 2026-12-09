@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -11,6 +12,7 @@ import pytest
 
 pytest.importorskip("PyQt6.QtWidgets")
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPalette
 from PyQt6.QtWidgets import QApplication, QDialog, QVBoxLayout
 
@@ -19,9 +21,10 @@ from anki_miner.exceptions import AnkiConnectionError, SetupError
 from anki_miner.gui.capabilities import CapabilityTarget
 from anki_miner.gui.controllers.task_registry import TaskOutcome, TaskRegistry
 from anki_miner.gui.resources.styles.theme import Theme
-from anki_miner.gui.widgets._mining_tab_base import MiningTabBase
+from anki_miner.gui.widgets._mining_tab_base import MiningTabBase, RetainedAIEnrichmentRun
 from anki_miner.gui.widgets.base import WorkflowActionBar
 from anki_miner.gui.widgets.dialogs.post_curation_handoff_dialog import PostCurationHandoffDialog
+from anki_miner.gui.widgets.dialogs.word_curation_dialog import WordCurationDialog
 from anki_miner.gui.widgets.log_widget import LogWidget
 from anki_miner.gui.widgets.progress_widget import ProgressWidget
 from anki_miner.models.curation import (
@@ -119,6 +122,7 @@ class TestPostCurationHandoffDialog:
             ai_default_model="gpt-4o-mini",
             ai_provider_base_urls={"openai": "https://api.openai.com/v1"},
         )
+        # 1) Post-native handoff with AI ready hides output destination until AI review or AI decline.
         ctx = PostCurationHandoffContext(
             subtitle_file=sub,
             episode_name="ep01",
@@ -131,24 +135,29 @@ class TestPostCurationHandoffDialog:
         qtbot.addWidget(dlg)
         dlg.show()
 
-        assert dlg.anki_only_radio.isChecked()
-        assert dlg.selected_output_mode() == "anki_only"
-        assert dlg.anki_offline_note.isVisible()
+        assert not dlg.output_card.isVisible()
+        assert dlg.ai_card.isVisible()
         assert dlg.start_ai_button.isEnabled()
         assert not dlg.selected_words_scope_radio.isEnabled()
         assert dlg.all_sentences_scope_radio.isChecked()
         assert dlg.selected_ai_sentence_scope() == "all"
         assert "ai-only" in dlg.ai_description_label.text().lower()
         assert "5 eligible unit(s) (all dialogue)" in dlg.ai_status_label.text()
-
-        # Zero native words: Finish (no output) stays enabled; Start AI requires valid export path.
-        dlg.set_output_mode("export_only")
         assert dlg.continue_without_ai_button.text() == "Finish (no output)"
         assert dlg.continue_without_ai_button.isEnabled()
-        assert not dlg.start_ai_button.isEnabled()
-        assert not dlg.export_validation_label.isHidden()
 
-        # When native words were selected, Continue without AI also requires a valid export destination.
+        dlg.start_ai_button.click()
+        decision = dlg.decision()
+        assert decision == PostCurationHandoffDecision(
+            output_mode="anki_only",
+            rich_export_format="markdown",
+            rich_export_path=None,
+            run_ai_enrichment=True,
+            ai_sentence_scope="all",
+            output_selected=False,
+        )
+
+        # 2) Declining AI when native words are confirmed transitions to output destination choice.
         native_ctx = PostCurationHandoffContext(
             subtitle_file=sub,
             episode_name="ep01",
@@ -160,26 +169,59 @@ class TestPostCurationHandoffDialog:
         native_dlg = PostCurationHandoffDialog(native_ctx, cfg)
         qtbot.addWidget(native_dlg)
         native_dlg.show()
+        assert not native_dlg.output_card.isVisible()
+        assert native_dlg.continue_without_ai_button.text() == "Continue without AI"
+        native_dlg.continue_without_ai_button.click()
+        assert native_dlg.output_card.isVisible()
+        assert not native_dlg.ai_card.isVisible()
+        assert native_dlg.anki_only_radio.isChecked()
+        assert native_dlg.confirm_output_button.isEnabled()
         native_dlg.set_output_mode("export_only")
-        assert not native_dlg.continue_without_ai_button.isEnabled()
-        assert not native_dlg.start_ai_button.isEnabled()
+        assert not native_dlg.confirm_output_button.isEnabled()
+        assert not native_dlg.export_validation_label.isHidden()
+        native_dlg.back_button.click()
+        assert native_dlg.ai_card.isVisible()
+        assert not native_dlg.output_card.isVisible()
         native_dlg.close()
 
-        export_path = tmp_path / "out.csv"
-        dlg.rich_export_format_combo.setCurrentIndex(dlg.rich_export_format_combo.findData("csv"))
-        dlg.rich_export_path_edit.setText(str(export_path))
-        assert dlg.continue_without_ai_button.isEnabled()
-        assert dlg.start_ai_button.isEnabled()
-        assert dlg.export_validation_label.isHidden()
+        # 3) Post-AI output stage presents Anki-only default and export format/path validation.
+        output_ctx = PostCurationHandoffContext(
+            subtitle_file=sub,
+            episode_name="ep01",
+            native_selected_count=2,
+            native_total_count=4,
+            anki_available=False,
+            stage="output",
+            ai_selected_count=3,
+        )
+        out_dlg = PostCurationHandoffDialog(output_ctx, cfg)
+        qtbot.addWidget(out_dlg)
+        out_dlg.show()
+        assert out_dlg.output_card.isVisible()
+        assert not out_dlg.ai_card.isVisible()
+        assert out_dlg.anki_only_radio.isChecked()
+        assert out_dlg.selected_output_mode() == "anki_only"
+        assert out_dlg.anki_offline_note.isVisible()
+        assert out_dlg.confirm_output_button.isEnabled()
 
-        dlg.start_ai_button.click()
-        decision = dlg.decision()
-        assert decision == PostCurationHandoffDecision(
+        out_dlg.set_output_mode("export_only")
+        assert not out_dlg.confirm_output_button.isEnabled()
+        assert not out_dlg.export_validation_label.isHidden()
+
+        export_path = tmp_path / "out.csv"
+        out_dlg.rich_export_format_combo.setCurrentIndex(out_dlg.rich_export_format_combo.findData("csv"))
+        out_dlg.rich_export_path_edit.setText(str(export_path))
+        assert out_dlg.confirm_output_button.isEnabled()
+        assert out_dlg.export_validation_label.isHidden()
+
+        out_dlg.confirm_output_button.click()
+        assert out_dlg.decision() == PostCurationHandoffDecision(
             output_mode="export_only",
             rich_export_format="csv",
             rich_export_path=export_path,
-            run_ai_enrichment=True,
-            ai_sentence_scope="all",
+            run_ai_enrichment=False,
+            ai_sentence_scope="with_unknown",
+            output_selected=True,
         )
 
     def test_ai_scope_defaults_to_selected_words_and_updates_counts_and_descriptions(
@@ -483,7 +525,7 @@ class TestHandoffOrchestrationWorkflow:
         assert mock_services["anki_service"].verify_card_target.call_count == 2
         mock_services["anki_service"].create_cards_batch.assert_not_called()
 
-    def test_zero_native_words_still_opens_handoff_and_can_run_ai_into_shared_curation(
+    def test_zero_native_words_still_opens_handoff_and_can_run_ai_into_ai_only_curation(
         self, processor, mock_services, tmp_path: Path, monkeypatch
     ) -> None:
         sub = tmp_path / "ep01.srt"
@@ -515,20 +557,26 @@ class TestHandoffOrchestrationWorkflow:
 
         def curate(words, *, candidates=None):
             seen_phases.append(f"curate:{len(words)}:{len(candidates or [])}")
+            assert words == []
+            assert not out_json.exists(), "export must not write before output handoff"
             for item in candidates or ():
                 item.curation_state = "accepted"
-            return list(words) + list(candidates or ())
+            return list(candidates or ())
 
         curate.curates_learning_candidates = True  # type: ignore[attr-defined]
 
         def handoff(ctx: PostCurationHandoffContext) -> PostCurationHandoffDecision:
-            seen_phases.append(f"handoff:{ctx.native_selected_count}")
-            assert not ai_called_yet()
+            seen_phases.append(f"handoff:{ctx.stage}:{ctx.native_selected_count}:{ctx.ai_selected_count}")
+            if ctx.stage == "post_native":
+                assert not ai_called_yet()
+                return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+            assert ai_called_yet()
+            assert not out_json.exists()
             return PostCurationHandoffDecision(
                 output_mode="export_only",
                 rich_export_format="json",
                 rich_export_path=out_json,
-                run_ai_enrichment=True,
+                run_ai_enrichment=False,
             )
 
         def ai_called_yet() -> bool:
@@ -541,7 +589,7 @@ class TestHandoffOrchestrationWorkflow:
             handoff_callback=handoff,
         )
 
-        assert seen_phases == ["handoff:0", "curate:0:1"]
+        assert seen_phases == ["handoff:post_native:0:0", "curate:0:1", "handoff:output:0:1"]
         assert result.cards_created == 0
         assert result.exported_count == 1
         data = json.loads(out_json.read_text(encoding="utf-8"))
@@ -736,11 +784,14 @@ class TestHandoffOrchestrationWorkflow:
 
         monkeypatch.setattr(ep_mod, "enrich_subtitle_entries", fake_enrich)
 
+        seen_curate_calls: list[tuple[list[object], list[object]]] = []
+
         def curate(words, *, candidates=None):
+            seen_curate_calls.append((list(words), list(candidates or ())))
             if candidates:
                 for cand in candidates:
                     cand.curation_state = "accepted"
-                return list(words) + list(candidates)
+                return list(candidates)
             return [selected_word]
 
         curate.curates_learning_candidates = True  # type: ignore[attr-defined]
@@ -748,11 +799,13 @@ class TestHandoffOrchestrationWorkflow:
 
         def handoff(ctx: PostCurationHandoffContext) -> PostCurationHandoffDecision:
             seen_contexts.append(ctx)
+            if ctx.stage == "post_native":
+                return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
             return PostCurationHandoffDecision(
                 output_mode="export_only",
                 rich_export_format="json",
                 rich_export_path=out_json,
-                run_ai_enrichment=True,
+                run_ai_enrichment=False,
             )
 
         result = processor.process_episode(
@@ -762,10 +815,16 @@ class TestHandoffOrchestrationWorkflow:
             handoff_callback=handoff,
         )
 
-        assert len(seen_contexts) == 1
+        assert len(seen_contexts) == 2
+        assert seen_contexts[0].stage == "post_native"
         assert seen_contexts[0].native_selected_count == 1
         assert seen_contexts[0].ai_selected_word_sentences == 1
         assert seen_contexts[0].ai_eligible_sentences == 3
+        assert seen_contexts[1].stage == "output"
+        assert seen_contexts[1].native_selected_count == 1
+        assert seen_contexts[1].ai_selected_count == 1
+        assert seen_curate_calls[1][0] == []
+        assert len(seen_curate_calls[1][1]) == 1
         assert seen_entries == [[raw_entries[1]]]
         assert result.cards_created == 0
         assert result.exported_count == 2
@@ -1244,9 +1303,10 @@ class TestProgressStageTransitions:
         assert rec_ai.stages == [
             (1, 5, rec_ai.stages[0][2]),
             (2, 5, "Filtering against known vocabulary"),
+            (0, 0, "Optional AI enrichment"),
+            (0, 0, "Running AI sentence enrichment"),
             (0, 0, "Choosing output options"),
             (0, 0, "Output selected: Export only (no Anki changes)"),
-            (0, 0, "Running AI sentence enrichment"),
             (0, 0, "Looking up export definitions"),
             (0, 0, "Writing export file"),
         ]
@@ -1384,3 +1444,571 @@ class TestProgressStageTransitions:
             assert "2/5" not in task_end_lines[0]
         finally:
             registry.shutdown()
+
+
+class TestPostAIOutputAndAIOnlyReviewRegressions:
+    def test_gui_bridge_ai_review_excludes_confirmed_native_words_and_output_follows_review(
+        self, processor, mock_services, tmp_path: Path, qtbot, monkeypatch
+    ) -> None:
+        sub = tmp_path / "ep01.srt"
+        vid = tmp_path / "ep01.mkv"
+        sub.write_text("", encoding="utf-8")
+        vid.write_text("", encoding="utf-8")
+        out_json = tmp_path / "post_ai_output.json"
+
+        processor.config = replace(
+            processor.config,
+            language="de",
+            ai_enabled=True,
+            ai_provider="openai",
+            ai_default_model="gpt-4o-mini",
+            ai_provider_base_urls={"openai": "https://api.openai.com/v1"},
+            output_mode="anki_only",
+            merge_incomplete_cues=False,
+        )
+        w1 = make_word(lemma="Ahnung", surface="Ahnung", start_time=1.0, pos="NOUN")
+        w2 = make_word(lemma="Fehler", surface="Fehler", start_time=3.0, pos="NOUN")
+        raw_entries = [
+            (1.0, 2.5, "Ich habe keine Ahnung.", "Ich habe keine Ahnung."),
+            (3.0, 4.5, "Das war ein Fehler.", "Das war ein Fehler."),
+        ]
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [w1, w2]
+        mock_services["subtitle_parser"].parse_subtitle_file_with_index.return_value = ([w1, w2], [])
+        mock_services["subtitle_parser"].parse_raw_entries_with_source.return_value = raw_entries
+        mock_services["anki_service"].get_existing_vocabulary.return_value = set()
+        mock_services["anki_service"].create_cards_batch.side_effect = AssertionError("export-only must not write Anki")
+        mock_services["word_filter"].filter_unknown.return_value = [w1, w2]
+        mock_services["definition_service"].get_definitions_batch.return_value = ["idea"]
+
+        ai1 = _sample_candidate("keine Ahnung haben")
+        ai2 = _sample_candidate("sich irren")
+        monkeypatch.setattr(
+            ep_mod,
+            "enrich_subtitle_entries",
+            lambda *a, **kw: EpisodeEnrichment(
+                candidates=[ai1, ai2],
+                sentence_counts={"succeeded": 1},
+                state="completed",
+                run_id="gui-bridge-r1",
+            ),
+        )
+
+        tab = _WorkflowTab()
+        qtbot.addWidget(tab)
+        tab.config = processor.config
+
+        dialog_payloads: list[list[object]] = []
+        handoff_stages: list[tuple[str, int, int, bool, bool]] = []
+        original_dialog_cls = WordCurationDialog
+
+        class _CapturingCurationDialog(original_dialog_cls):
+            def __init__(self, words, parent=None, **kwargs) -> None:
+                super().__init__(words, parent, **kwargs)
+                dialog_payloads.append(list(self._words))
+
+        run_results: list[object] = []
+
+        def _run_episode() -> None:
+            res = processor.process_episode(
+                vid,
+                sub,
+                curation_callback=tab._curation_bridge,
+            )
+            run_results.append(res)
+
+        try:
+            with patch("anki_miner.gui.widgets._mining_tab_base.WordCurationDialog", _CapturingCurationDialog):
+                worker = threading.Thread(target=_run_episode, daemon=True)
+                worker.start()
+
+                # 1) Native curation dialog: keep w1, uncheck w2.
+                qtbot.waitUntil(lambda: tab._active_curation_dialog is not None, timeout=5000)
+                native_dlg = tab._active_curation_dialog
+                assert native_dlg is not None
+                native_dlg.table.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
+                native_dlg.accept()
+
+                # 2) Post-native handoff: output card hidden, AI choice shown -> Start AI.
+                qtbot.waitUntil(lambda: tab._active_handoff_dialog is not None, timeout=5000)
+                ai_handoff_dlg = tab._active_handoff_dialog
+                assert ai_handoff_dlg is not None
+                handoff_stages.append(
+                    (
+                        ai_handoff_dlg._context.stage,
+                        ai_handoff_dlg._context.native_selected_count,
+                        ai_handoff_dlg._context.ai_selected_count,
+                        ai_handoff_dlg.output_card.isVisible(),
+                        ai_handoff_dlg.ai_card.isVisible(),
+                    )
+                )
+                assert ai_handoff_dlg.start_ai_button.isEnabled()
+                ai_handoff_dlg.start_ai_button.click()
+
+                # 3) Post-AI review dialog: must display ONLY AI candidates, never confirmed native w1.
+                qtbot.waitUntil(lambda: tab._active_curation_dialog is not None, timeout=5000)
+                ai_dlg = tab._active_curation_dialog
+                assert ai_dlg is not None
+                ai_dlg.table.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
+                assert not out_json.exists(), "export must not write before output selection"
+                ai_dlg.accept()
+
+                # 4) Post-review output selection dialog: output card shown, AI card hidden -> export_only.
+                qtbot.waitUntil(lambda: tab._active_handoff_dialog is not None, timeout=5000)
+                out_handoff_dlg = tab._active_handoff_dialog
+                assert out_handoff_dlg is not None
+                handoff_stages.append(
+                    (
+                        out_handoff_dlg._context.stage,
+                        out_handoff_dlg._context.native_selected_count,
+                        out_handoff_dlg._context.ai_selected_count,
+                        out_handoff_dlg.output_card.isVisible(),
+                        out_handoff_dlg.ai_card.isVisible(),
+                    )
+                )
+                out_handoff_dlg.set_output_mode("export_only")
+                out_handoff_dlg.rich_export_format_combo.setCurrentIndex(
+                    out_handoff_dlg.rich_export_format_combo.findData("json")
+                )
+                out_handoff_dlg.rich_export_path_edit.setText(str(out_json))
+                assert not out_json.exists()
+                out_handoff_dlg.confirm_output_button.click()
+
+                qtbot.waitUntil(lambda: len(run_results) == 1, timeout=5000)
+                worker.join(timeout=2)
+        finally:
+            tab.registry.shutdown()
+
+        assert len(dialog_payloads) == 2
+        assert [getattr(item, "lemma", None) for item in dialog_payloads[0]] == ["Ahnung", "Fehler"]
+        assert all(isinstance(item, LearningCandidate) for item in dialog_payloads[1])
+        assert [c.canonical_expression for c in dialog_payloads[1]] == ["keine Ahnung haben", "sich irren"]
+
+        assert handoff_stages == [
+            ("post_native", 1, 0, False, True),
+            ("output", 1, 1, True, False),
+        ]
+
+        res = run_results[0]
+        assert res.cards_created == 0
+        assert res.exported_count == 2
+        assert out_json.is_file()
+        expressions = {r["expression"] for r in json.loads(out_json.read_text(encoding="utf-8"))["records"]}
+        assert expressions == {"Ahnung", "keine Ahnung haben"}
+
+    def test_rejecting_all_ai_candidates_preserves_native_selection_for_post_review_output(
+        self, processor, mock_services, tmp_path: Path, monkeypatch
+    ) -> None:
+        sub = tmp_path / "ep01.srt"
+        vid = tmp_path / "ep01.mkv"
+        sub.write_text("", encoding="utf-8")
+        vid.write_text("", encoding="utf-8")
+
+        processor.config = replace(processor.config, ai_enabled=True, output_mode="anki_only")
+        word = make_word(lemma="食べる", surface="食べた", pos="動詞")
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [word]
+        mock_services["subtitle_parser"].parse_subtitle_file_with_index.return_value = ([word], [])
+        mock_services["subtitle_parser"].parse_raw_entries_with_source.return_value = [
+            (1.0, 2.5, "食べた。", "食べた。")
+        ]
+        mock_services["anki_service"].get_existing_vocabulary.return_value = set()
+        mock_services["anki_service"].create_cards_batch.return_value = [101]
+        mock_services["word_filter"].filter_unknown.return_value = [word]
+        mock_services["media_extractor"].extract_media_batch.return_value = [(word, make_media("taberu"))]
+        mock_services["definition_service"].get_definitions_batch.return_value = ["to eat"]
+
+        candidate = _sample_candidate("Wie bitte")
+        monkeypatch.setattr(
+            ep_mod,
+            "enrich_subtitle_entries",
+            lambda *a, **kw: EpisodeEnrichment(
+                candidates=[candidate],
+                sentence_counts={"succeeded": 1},
+                state="completed",
+                run_id="reject-ai-keep-native",
+            ),
+        )
+
+        seen_curate_inputs: list[tuple[list[object], list[object]]] = []
+
+        def curate(words, *, candidates=None):
+            seen_curate_inputs.append((list(words), list(candidates or ())))
+            if candidates:
+                for cand in candidates:
+                    cand.curation_state = "rejected"
+                return []
+            return list(words)
+
+        curate.curates_learning_candidates = True  # type: ignore[attr-defined]
+        seen_handoff_stages: list[tuple[str, int, int]] = []
+
+        def handoff(ctx: PostCurationHandoffContext) -> PostCurationHandoffDecision:
+            seen_handoff_stages.append((ctx.stage, ctx.native_selected_count, ctx.ai_selected_count))
+            if ctx.stage == "post_native":
+                return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+            return PostCurationHandoffDecision(output_mode="anki_only", run_ai_enrichment=False)
+
+        result = processor.process_episode(
+            vid,
+            sub,
+            curation_callback=curate,
+            handoff_callback=handoff,
+        )
+
+        assert len(seen_curate_inputs) == 2
+        assert seen_curate_inputs[0] == ([word], [])
+        assert seen_curate_inputs[1] == ([], [candidate])
+        assert seen_handoff_stages == [("post_native", 1, 0), ("output", 1, 0)]
+        assert result.cards_created == 1
+        assert result.card_ids == [101]
+        submitted_payloads = mock_services["anki_service"].create_cards_batch.call_args.args[0]
+        assert len(submitted_payloads) == 1
+        assert submitted_payloads[0].word.lemma == "食べる"
+
+    def test_post_ai_output_choice_overrides_pre_ai_config_and_controls_destination(
+        self, processor, mock_services, tmp_path: Path, monkeypatch
+    ) -> None:
+        sub = tmp_path / "ep01.srt"
+        vid = tmp_path / "ep01.mkv"
+        sub.write_text("", encoding="utf-8")
+        vid.write_text("", encoding="utf-8")
+        pre_ai_path = tmp_path / "pre_ai_should_not_exist.json"
+        combined_path = tmp_path / "combined_after_ai.json"
+
+        processor.config = replace(
+            processor.config,
+            ai_enabled=True,
+            output_mode="export_only",
+            rich_export_format="json",
+            rich_export_path=pre_ai_path,
+        )
+        word = make_word(lemma="食べる", surface="食べた", pos="動詞")
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [word]
+        mock_services["subtitle_parser"].parse_subtitle_file_with_index.return_value = ([word], [])
+        mock_services["subtitle_parser"].parse_raw_entries_with_source.return_value = [
+            (1.0, 2.5, "食べた。", "食べた。")
+        ]
+        mock_services["anki_service"].get_existing_vocabulary.return_value = set()
+        mock_services["anki_service"].create_cards_batch.return_value = [201, 202]
+        mock_services["word_filter"].filter_unknown.return_value = [word]
+        mock_services["media_extractor"].extract_media_batch.return_value = [(word, make_media("taberu"))]
+        mock_services["definition_service"].get_definitions_batch.return_value = ["to eat"]
+
+        def _fake_enrich(*_a, **_kw):
+            return EpisodeEnrichment(
+                candidates=[_sample_candidate("Wie bitte")],
+                sentence_counts={"succeeded": 1},
+                state="completed",
+                run_id="dest-override",
+            )
+
+        monkeypatch.setattr(ep_mod, "enrich_subtitle_entries", _fake_enrich)
+
+        def curate(words, *, candidates=None):
+            if candidates:
+                for cand in candidates:
+                    cand.curation_state = "accepted"
+                return list(candidates)
+            return list(words)
+
+        curate.curates_learning_candidates = True  # type: ignore[attr-defined]
+
+        # (a) Pre-AI handoff returned export_only, but post-AI choice picks anki_only -> writes Anki only, not file.
+        def choose_anki_after_ai(ctx: PostCurationHandoffContext) -> PostCurationHandoffDecision:
+            if ctx.stage == "post_native":
+                return PostCurationHandoffDecision(
+                    output_mode="export_only",
+                    rich_export_format="json",
+                    rich_export_path=pre_ai_path,
+                    run_ai_enrichment=True,
+                    output_selected=False,
+                )
+            mock_services["anki_service"].create_cards_batch.assert_not_called()
+            return PostCurationHandoffDecision(output_mode="anki_only", run_ai_enrichment=False)
+
+        anki_res = processor.process_episode(vid, sub, curation_callback=curate, handoff_callback=choose_anki_after_ai)
+        assert anki_res.cards_created == 2
+        assert anki_res.exported_count == 0
+        assert not pre_ai_path.exists()
+
+        # (b) Choosing anki_and_export after AI review sends native + AI to BOTH destinations.
+        mock_services["anki_service"].create_cards_batch.reset_mock()
+        combo_res = processor.process_episode(
+            vid,
+            sub,
+            curation_callback=curate,
+            handoff_callback=lambda ctx: (
+                PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+                if ctx.stage == "post_native"
+                else PostCurationHandoffDecision(
+                    output_mode="anki_and_export",
+                    rich_export_format="json",
+                    rich_export_path=combined_path,
+                    run_ai_enrichment=False,
+                )
+            ),
+        )
+        assert combo_res.cards_created == 2
+        assert combo_res.exported_count == 2
+        assert combined_path.is_file()
+        assert {
+            r["expression"] for r in json.loads(combined_path.read_text(encoding="utf-8"))["records"]
+        } == {"食べる", "Wie bitte"}
+
+        # (c) Cancelling the post-AI output prompt writes neither Anki nor export file.
+        mock_services["anki_service"].create_cards_batch.reset_mock()
+        cancel_path = tmp_path / "cancelled_after_ai.json"
+        cancel_res = processor.process_episode(
+            vid,
+            sub,
+            curation_callback=curate,
+            handoff_callback=lambda ctx: (
+                PostCurationHandoffDecision(
+                    output_mode="export_only",
+                    rich_export_format="json",
+                    rich_export_path=cancel_path,
+                    run_ai_enrichment=True,
+                    output_selected=False,
+                )
+                if ctx.stage == "post_native"
+                else None
+            ),
+        )
+        assert cancel_res.cards_created == 0
+        assert cancel_res.exported_count == 0
+        assert not cancel_path.exists()
+        mock_services["anki_service"].create_cards_batch.assert_not_called()
+
+    def test_cross_kind_collision_between_confirmed_native_and_accepted_ai_skips_anki_but_keeps_export(
+        self, processor, mock_services, tmp_path: Path, monkeypatch
+    ) -> None:
+        sub = tmp_path / "ep01.srt"
+        vid = tmp_path / "ep01.mkv"
+        sub.write_text("", encoding="utf-8")
+        vid.write_text("", encoding="utf-8")
+        out_json = tmp_path / "collision_export.json"
+
+        processor.config = replace(processor.config, language="de", ai_enabled=True)
+        w_collide = make_word(lemma="aufpassen", surface="aufpassen", start_time=1.0, pos="VERB")
+        w_keep = make_word(lemma="lernen", surface="lernen", start_time=3.0, pos="VERB")
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [w_collide, w_keep]
+        mock_services["subtitle_parser"].parse_subtitle_file_with_index.return_value = ([w_collide, w_keep], [])
+        mock_services["subtitle_parser"].parse_raw_entries_with_source.return_value = [
+            (1.0, 2.5, "Du musst aufpassen.", "Du musst aufpassen."),
+            (3.0, 4.5, "Wir lernen Deutsch.", "Wir lernen Deutsch."),
+        ]
+        mock_services["anki_service"].get_existing_vocabulary.return_value = set()
+        mock_services["anki_service"].create_cards_batch.return_value = [301]
+        mock_services["word_filter"].filter_unknown.return_value = [w_collide, w_keep]
+        mock_services["media_extractor"].extract_media_batch.return_value = [(w_keep, make_media("lernen"))]
+        mock_services["definition_service"].get_definitions_batch.side_effect = [
+            ["to pay attention", "to learn"],
+            ["to learn"],
+        ]
+
+        ai_phrase = _sample_candidate("aufpassen")
+        monkeypatch.setattr(
+            ep_mod,
+            "enrich_subtitle_entries",
+            lambda *a, **kw: EpisodeEnrichment(
+                candidates=[ai_phrase],
+                sentence_counts={"succeeded": 1},
+                state="completed",
+                run_id="collision-r1",
+            ),
+        )
+
+        def curate(words, *, candidates=None):
+            if candidates:
+                for cand in candidates:
+                    cand.curation_state = "accepted"
+                return list(candidates)
+            return list(words)
+
+        curate.curates_learning_candidates = True  # type: ignore[attr-defined]
+
+        result = processor.process_episode(
+            vid,
+            sub,
+            curation_callback=curate,
+            handoff_callback=lambda ctx: (
+                PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+                if ctx.stage == "post_native"
+                else PostCurationHandoffDecision(
+                    output_mode="anki_and_export",
+                    rich_export_format="json",
+                    rich_export_path=out_json,
+                    run_ai_enrichment=False,
+                )
+            ),
+        )
+
+        assert result.exported_count == 3
+        records = json.loads(out_json.read_text(encoding="utf-8"))["records"]
+        assert [(r["kind"], r["expression"]) for r in records] == [
+            ("phrase", "aufpassen"),
+            ("word", "aufpassen"),
+            ("word", "lernen"),
+        ]
+        assert result.cards_created == 1
+        submitted = mock_services["anki_service"].create_cards_batch.call_args.args[0]
+        assert [p.word.lemma for p in submitted] == ["lernen"]
+        assert any("aufpassen" in err for err in result.errors)
+
+    def test_resume_ai_prompts_for_output_destination_when_output_not_yet_selected(
+        self, tmp_path: Path, qtbot
+    ) -> None:
+        sub = tmp_path / "ep01.srt"
+        sub.write_text("", encoding="utf-8")
+        export_path = tmp_path / "resumed_chosen_after_review.json"
+
+        tab = _WorkflowTab()
+        qtbot.addWidget(tab)
+        tab.show()
+
+        s1_done = SentenceEnrichment("s1", SentenceResult("s1", "success", (), ()), "succeeded")
+        s2_failed = SentenceEnrichment(
+            "s2", SentenceResult("s2", "missing", (), ()), "failed", error_code="connection_error"
+        )
+        tab._retained_ai_run = RetainedAIEnrichmentRun(
+            config=tab.config,
+            subtitle_file=sub,
+            video_file=None,
+            episode_name="ep01",
+            source_label="Show — ep01",
+            subtitle_offset=None,
+            dialogue_entries=[(1.0, 2.5, "Wie bitte?")],
+            secondary_entries=None,
+            translation_offset=0.0,
+            native_words=[],
+            handoff_decision=PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False),
+            audio_track_override=None,
+            sentences=(s1_done, s2_failed),
+            candidates=[],
+            run_id="run-resume-select-output",
+            state="partial",
+        )
+        tab.log_widget.update_ai_activity("partial", completed=1, total=2, succeeded=1, pending_or_retryable=1, can_resume=True)
+
+        resumed_candidate = _sample_candidate("Wie bitte")
+
+        def fake_resume_enrich(_config, **_kwargs):
+            return EpisodeEnrichment(
+                sentences=(s1_done, SentenceEnrichment("s2", SentenceResult("s2", "success", (), ()), "succeeded")),
+                candidates=[resumed_candidate],
+                sentence_counts={"succeeded": 2},
+                state="completed",
+                run_id="run-resume-select-output",
+            )
+
+        seen_review_items: list[list[object]] = []
+
+        class _AutoAcceptCurator(QDialog):
+            def __init__(self, items, parent=None, **kwargs) -> None:
+                super().__init__(parent)
+                self._items = list(items) + list(kwargs.get("candidates") or ())
+                seen_review_items.append(list(self._items))
+
+            def show(self) -> None:
+                super().show()
+                self.accept()
+
+            def get_curation_decisions(self):
+                from anki_miner.models.curation import build_curation_decisions
+
+                return build_curation_decisions([(i, item, True) for i, item in enumerate(self._items)])
+
+            def force_reject(self) -> None:
+                self.reject()
+
+        fake_proc = MagicMock()
+
+        def fake_deliver(candidates, handoff_dec, **_kw):
+            from anki_miner.models import ProcessingResult
+            from anki_miner.services.rich_export import write_rich_export
+
+            count = write_rich_export(handoff_dec.rich_export_path, candidates, handoff_dec.rich_export_format)
+            return ProcessingResult(
+                total_words_found=0,
+                new_words_found=0,
+                cards_created=0,
+                exported_count=count,
+                export_path=str(handoff_dec.rich_export_path),
+                learning_candidates=list(candidates),
+            )
+
+        fake_proc.deliver_candidates_for_handoff.side_effect = fake_deliver
+
+        try:
+            with (
+                patch("anki_miner.gui.widgets._mining_tab_base.enrich_subtitle_entries", fake_resume_enrich),
+                patch("anki_miner.gui.widgets._mining_tab_base.WordCurationDialog", _AutoAcceptCurator),
+                patch("anki_miner.gui.utils.service_factory.create_episode_processor", return_value=fake_proc),
+            ):
+                tab.log_widget.ai_resume_button.click()
+                qtbot.waitUntil(lambda: tab._ai_resume_output_dialog is not None, timeout=4000)
+                output_dlg = tab._ai_resume_output_dialog
+                assert output_dlg is not None
+                assert output_dlg._context.stage == "output"
+                assert output_dlg.output_card.isVisible()
+                assert not output_dlg.ai_card.isVisible()
+                assert not export_path.exists()
+
+                output_dlg.set_output_mode("export_only")
+                output_dlg.rich_export_format_combo.setCurrentIndex(
+                    output_dlg.rich_export_format_combo.findData("json")
+                )
+                output_dlg.rich_export_path_edit.setText(str(export_path))
+                output_dlg.confirm_output_button.click()
+
+                qtbot.waitUntil(lambda: export_path.is_file(), timeout=4000)
+                qtbot.waitUntil(lambda: "[AI] Exported" in tab.log_widget.text_edit.toPlainText(), timeout=4000)
+        finally:
+            tab.registry.shutdown()
+
+        assert len(seen_review_items) == 1
+        assert seen_review_items[0] == [resumed_candidate]
+        payload = json.loads(export_path.read_text(encoding="utf-8"))
+        assert [r["expression"] for r in payload["records"]] == ["Wie bitte"]
+
+    @pytest.mark.parametrize("theme_key", ["dark", "light"])
+    def test_output_stage_switching_to_export_mode_unclipped_across_themes(
+        self, tmp_path: Path, qtbot, qapp, theme_key: str
+    ) -> None:
+        sub = tmp_path / "ep01.srt"
+        sub.write_text("", encoding="utf-8")
+        orig_sheet = qapp.styleSheet()
+        orig_palette = QPalette(qapp.palette())
+        try:
+            Theme.apply_to_app(qapp, theme_key)
+            cfg = AnkiMinerConfig(ai_enabled=True, output_mode="anki_only")
+            ctx = PostCurationHandoffContext(
+                subtitle_file=sub,
+                episode_name="ep01",
+                native_selected_count=2,
+                native_total_count=4,
+                anki_available=None,
+                stage="output",
+                ai_selected_count=3,
+            )
+            dlg = PostCurationHandoffDialog(ctx, cfg)
+            qtbot.addWidget(dlg)
+            dlg.show()
+            QApplication.processEvents()
+
+            assert dlg.output_card.isVisible()
+            assert not dlg.ai_card.isVisible()
+            assert dlg.anki_only_radio.isChecked()
+            assert dlg.confirm_output_button.isVisible()
+
+            dlg.set_output_mode("export_only")
+            QApplication.processEvents()
+
+            assert dlg.export_options_widget.isVisible()
+            assert dlg.rich_export_format_combo.isVisible()
+            assert dlg.rich_export_path_edit.isVisible()
+            assert dlg.rich_export_browse_button.isVisible()
+            assert dlg.rich_export_path_edit.width() >= 120
+            dlg.close()
+        finally:
+            qapp.setStyleSheet(orig_sheet)
+            qapp.setPalette(orig_palette)

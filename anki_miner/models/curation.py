@@ -76,6 +76,7 @@ class CandidateEdit:
 
 HandoffAISentenceScope = Literal["with_unknown", "all"]
 HANDOFF_AI_SENTENCE_SCOPES: tuple[HandoffAISentenceScope, ...] = ("with_unknown", "all")
+HandoffStage = Literal["post_native", "output"]
 
 
 def resolve_handoff_ai_sentence_scope(
@@ -95,7 +96,7 @@ def resolve_handoff_ai_sentence_scope(
 
 @dataclass(frozen=True)
 class PostCurationHandoffContext:
-    """Confirmed native-curation state handed to the post-curation handoff UI."""
+    """Confirmed curation state handed to the post-curation or post-AI handoff UI."""
 
     native_selected_count: int
     native_total_count: int
@@ -105,17 +106,20 @@ class PostCurationHandoffContext:
     anki_available: bool | None = None
     ai_eligible_sentences: int = 0
     ai_selected_word_sentences: int | None = None
+    stage: HandoffStage = "post_native"
+    ai_selected_count: int = 0
 
 
 @dataclass(frozen=True)
 class PostCurationHandoffDecision:
-    """User choice at the confirmed native-curation handoff before destination writes."""
+    """User choice at the post-native handoff or post-review output step."""
 
     output_mode: str = "anki_only"
     rich_export_format: str = "markdown"
     rich_export_path: Path | None = None
     run_ai_enrichment: bool = False
     ai_sentence_scope: HandoffAISentenceScope | None = None
+    output_selected: bool = True
 
 
 @dataclass(frozen=True)

@@ -49,6 +49,7 @@ from anki_miner.models.curation import (
     CurationDecisions,
     PostCurationHandoffContext,
     PostCurationHandoffDecision,
+    find_anki_target_collisions,
     resolve_handoff_ai_sentence_scope,
 )
 from anki_miner.models.learning_candidate import (
@@ -3222,7 +3223,7 @@ class EpisodeProcessor:
 
         The caller distinguishes the two outcomes with ``isinstance(..., ProcessingResult)``.
         """
-        if line_index is not None:
+        if line_index is not None and unknown_words:
             # The targets are unioned in exactly as filter_i_plus_one does: a
             # snapshot that somehow misses a mineable word must not make its
             # line look emptier than it is.
@@ -3259,28 +3260,29 @@ class EpisodeProcessor:
                 unknown_lemmas,
                 unknown_fronts=unknown_fronts,
             )
-        # Attach per-run occurrence counts for the curator's "Occurrences"
-        # column/sort (Issue #88). They are per card front, and a spelling the
-        # collapse merged into another card is that card's: its count moves to
-        # the winner (moved, not copied, so the filter's fold restating cannot
-        # credit a fold-twin twice).
-        column_counts: Mapping[str, int] = occurrence_counts
-        if self.last_collapsed:
-            merged = dict(occurrence_counts)
-            for loser, winner in self.last_collapsed:
-                count = merged.pop(loser.mined_form, 0)
-                merged[winner] = merged.get(winner, 0) + count
-            column_counts = merged
-        self.word_filter.attach_occurrence_counts(unknown_words, column_counts)
-        # Where each word sits in the source, for the curator's Position column
-        # (Issue #129) — the same string the card's Source field will carry.
-        # After the candidates, which it stamps too.
-        _attach_position_labels(unknown_words, ctx.unit_labels)
-        # Zero-network probe of the run's audio chain for the curator's Audio
-        # column: local caches and pack indexes only, on the worker thread,
-        # before the callback, on both mining paths. No-op when the run maps no
-        # expression-audio field.
-        self._audio_stage.attach_expression_audio_probe(unknown_words)
+        if unknown_words:
+            # Attach per-run occurrence counts for the curator's "Occurrences"
+            # column/sort (Issue #88). They are per card front, and a spelling the
+            # collapse merged into another card is that card's: its count moves to
+            # the winner (moved, not copied, so the filter's fold restating cannot
+            # credit a fold-twin twice).
+            column_counts: Mapping[str, int] = occurrence_counts
+            if self.last_collapsed:
+                merged = dict(occurrence_counts)
+                for loser, winner in self.last_collapsed:
+                    count = merged.pop(loser.mined_form, 0)
+                    merged[winner] = merged.get(winner, 0) + count
+                column_counts = merged
+            self.word_filter.attach_occurrence_counts(unknown_words, column_counts)
+            # Where each word sits in the source, for the curator's Position column
+            # (Issue #129) — the same string the card's Source field will carry.
+            # After the candidates, which it stamps too.
+            _attach_position_labels(unknown_words, ctx.unit_labels)
+            # Zero-network probe of the run's audio chain for the curator's Audio
+            # column: local caches and pack indexes only, on the worker thread,
+            # before the callback, on both mining paths. No-op when the run maps no
+            # expression-audio field.
+            self._audio_stage.attach_expression_audio_probe(unknown_words)
         # A callback carrying suppress_curation_messages=True (the season
         # pre-pass capture) asks for a quiet run: its [] return is a capture
         # artifact, not a user decision, so the per-episode info lines would
@@ -3316,7 +3318,8 @@ class EpisodeProcessor:
             ]
             if mixed_candidates:
                 ctx.learning_candidates = mixed_candidates
-        ctx.new_words_found = len(selected_words)
+        if unknown_words or not candidates:
+            ctx.new_words_found = len(selected_words)
         if not selected_words and not ctx.learning_candidates:
             if allow_empty_selection:
                 return []
@@ -4018,17 +4021,19 @@ class EpisodeProcessor:
 
             curation_decisions: CurationDecisions | None = None
             if active_handoff is not None and fixed_subset is None:
+                confirmed_native_words = list(unknown_words)
+                ctx.new_words_found = len(confirmed_native_words)
                 all_eligible_count = 0
                 selected_eligible_count = 0
                 if self.config.ai_enabled:
                     try:
                         dialogue_units = self._eligible_dialogue_entries(subtitle_file, subtitle_offset)
                         all_eligible_count = len(dialogue_units)
-                        if unknown_words:
+                        if confirmed_native_words:
                             selected_eligible_count = len(
                                 select_sentence_entries(
                                     dialogue_units,
-                                    [(word.start_time, word.end_time) for word in unknown_words],
+                                    [(word.start_time, word.end_time) for word in confirmed_native_words],
                                     "with_unknown",
                                 )
                             )
@@ -4037,13 +4042,16 @@ class EpisodeProcessor:
                         all_eligible_count = 0
                         selected_eligible_count = 0
 
+                initial_handoff_stage = (
+                    "Optional AI enrichment" if self.config.ai_enabled else "Choosing output options"
+                )
                 self._announce_operation(
                     progress_callback,
-                    QCoreApplication.translate("EpisodeProcessor", "Choosing output options"),
+                    QCoreApplication.translate("EpisodeProcessor", initial_handoff_stage),
                 )
                 handoff_decision = active_handoff(
                     PostCurationHandoffContext(
-                        native_selected_count=len(unknown_words),
+                        native_selected_count=len(confirmed_native_words),
                         native_total_count=native_offered_count,
                         episode_name=ctx.episode_name,
                         subtitle_file=subtitle_file,
@@ -4051,28 +4059,17 @@ class EpisodeProcessor:
                         anki_available=False if ctx.anki_destination_error is not None else None,
                         ai_eligible_sentences=all_eligible_count,
                         ai_selected_word_sentences=selected_eligible_count,
+                        stage="post_native",
                     )
                 )
                 if handoff_decision is None or self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
 
-                ctx.effective_output_mode = handoff_decision.output_mode
-                ctx.effective_rich_export_format = handoff_decision.rich_export_format
-                ctx.effective_rich_export_path = handoff_decision.rich_export_path
-                output_message = {
-                    "anki_only": "Output selected: Anki only (creates cards)",
-                    "export_only": "Output selected: Export only (no Anki changes)",
-                    "anki_and_export": "Output selected: Anki + file export (creates cards)",
-                }.get(handoff_decision.output_mode, "Output selected: unknown mode")
-                self._announce_operation(
-                    progress_callback,
-                    QCoreApplication.translate("EpisodeProcessor", output_message),
-                )
-
+                output_decision: PostCurationHandoffDecision | None = None
                 if handoff_decision.run_ai_enrichment:
                     handoff_scope = resolve_handoff_ai_sentence_scope(
                         handoff_decision.ai_sentence_scope,
-                        has_selected_native_words=bool(unknown_words),
+                        has_selected_native_words=bool(confirmed_native_words),
                     )
                     self._announce_operation(
                         progress_callback,
@@ -4101,7 +4098,7 @@ class EpisodeProcessor:
                             handoff_scope != "with_unknown"
                             or prior_words is None
                             or [(w.start_time, w.end_time) for w in prior_words]
-                            == [(w.start_time, w.end_time) for w in unknown_words]
+                            == [(w.start_time, w.end_time) for w in confirmed_native_words]
                         )
                         if prior_scope == handoff_scope and same_selected_windows:
                             prior_sentences = getattr(prior_run, "sentences", None)
@@ -4112,7 +4109,7 @@ class EpisodeProcessor:
                         ctx,
                         subtitle_file,
                         subtitle_offset,
-                        unknown_words,
+                        confirmed_native_words,
                         secondary_entries,
                         translation_offset,
                         sentence_scope=handoff_scope,
@@ -4137,40 +4134,91 @@ class EpisodeProcessor:
                             dialogue_entries=used_entries,
                             secondary_entries=secondary_entries,
                             translation_offset=translation_offset,
-                            native_words=list(unknown_words),
+                            native_words=list(confirmed_native_words),
                             handoff_decision=resolved_handoff_decision,
                             audio_track_override=audio_track_override,
                         )
                     if self.cancelled:
                         return self._cancelled_result_from_ctx(ctx)
 
-                    if ctx.learning_candidates and curation_callback is not None:
-                        shared_outcome = self._run_curation(
-                            ctx,
-                            unknown_words,
-                            line_index,
-                            self.subtitle_parser.count_fronts(subtitle_file),
-                            curation_callback,
-                            candidates=ctx.learning_candidates,
-                            allow_empty_selection=True,
-                        )
-                        if isinstance(shared_outcome, ProcessingResult):
-                            return shared_outcome
-                        unknown_words = shared_outcome
-                        decisions_fn = getattr(handoff_owner, "last_curation_decisions", None)
-                        if callable(decisions_fn):
-                            maybe_decisions = decisions_fn()
-                            if isinstance(maybe_decisions, CurationDecisions):
-                                curation_decisions = maybe_decisions
+                    if ctx.learning_candidates:
+                        if curation_callback is not None:
+                            cb_owner = getattr(curation_callback, "__self__", None)
+                            supports_candidates = bool(
+                                getattr(curation_callback, "curates_learning_candidates", False)
+                                or getattr(cb_owner, "curates_learning_candidates", False)
+                            )
+                            if supports_candidates:
+                                ai_review_outcome = self._run_curation(
+                                    ctx,
+                                    [],
+                                    line_index,
+                                    self.subtitle_parser.count_fronts(subtitle_file),
+                                    curation_callback,
+                                    candidates=ctx.learning_candidates,
+                                    allow_empty_selection=True,
+                                )
+                                if isinstance(ai_review_outcome, ProcessingResult):
+                                    return ai_review_outcome
+                                decisions_fn = getattr(handoff_owner, "last_curation_decisions", None)
+                                if callable(decisions_fn):
+                                    maybe_decisions = decisions_fn()
+                                    if isinstance(maybe_decisions, CurationDecisions):
+                                        curation_decisions = maybe_decisions
+                            else:
+                                ctx.learning_candidates = self._accept_pending_candidates(ctx.learning_candidates)
+                        else:
+                            ctx.learning_candidates = self._accept_pending_candidates(ctx.learning_candidates)
 
-                if not unknown_words and not [
+                # Confirmed native words remain retained separately and combine with accepted AI candidates.
+                unknown_words = list(confirmed_native_words)
+                ctx.new_words_found = len(unknown_words)
+                accepted_ai_candidates = [
                     c for c in ctx.learning_candidates if c.curation_state != "rejected"
-                ]:
+                ]
+                if not unknown_words and not accepted_ai_candidates:
                     self._announce_operation(
                         progress_callback,
                         QCoreApplication.translate("EpisodeProcessor", "No output selected"),
                     )
                     return ctx.build_result(new_words_found=0, cards_created=0)
+
+                if handoff_decision.run_ai_enrichment or not handoff_decision.output_selected:
+                    self._announce_operation(
+                        progress_callback,
+                        QCoreApplication.translate("EpisodeProcessor", "Choosing output options"),
+                    )
+                    output_decision = active_handoff(
+                        PostCurationHandoffContext(
+                            native_selected_count=len(unknown_words),
+                            native_total_count=native_offered_count,
+                            episode_name=ctx.episode_name,
+                            subtitle_file=subtitle_file,
+                            video_file=video_file,
+                            anki_available=False if ctx.anki_destination_error is not None else None,
+                            ai_eligible_sentences=all_eligible_count,
+                            ai_selected_word_sentences=selected_eligible_count,
+                            stage="output",
+                            ai_selected_count=len(accepted_ai_candidates),
+                        )
+                    )
+                    if output_decision is None or self.cancelled:
+                        return self._cancelled_result_from_ctx(ctx)
+                else:
+                    output_decision = handoff_decision
+
+                ctx.effective_output_mode = output_decision.output_mode
+                ctx.effective_rich_export_format = output_decision.rich_export_format
+                ctx.effective_rich_export_path = output_decision.rich_export_path
+                output_message = {
+                    "anki_only": "Output selected: Anki only (creates cards)",
+                    "export_only": "Output selected: Export only (no Anki changes)",
+                    "anki_and_export": "Output selected: Anki + file export (creates cards)",
+                }.get(output_decision.output_mode, "Output selected: unknown mode")
+                self._announce_operation(
+                    progress_callback,
+                    QCoreApplication.translate("EpisodeProcessor", output_message),
+                )
 
             # Outside the curation branch: the merge can now be stamped with no
             # curator in the loop (Review words off, batch). Both
@@ -4231,20 +4279,35 @@ class EpisodeProcessor:
             anki_candidates = [
                 candidate for candidate in ctx.learning_candidates if candidate.curation_state == "accepted"
             ]
+            conflict_targets: set[str] = set()
             if curation_decisions is not None and curation_decisions.anki_accepted is not None:
-                anki_words = [item for item in curation_decisions.items_for_anki if isinstance(item, TokenizedWord)]
-                anki_words = self._materialize_line_expansions(anki_words, subtitle_file, subtitle_offset)
-                anki_words = self._materialize_sentence_edits(anki_words)
-                if secondary_entries is not None:
-                    attach_translations(anki_words, secondary_entries, offset=translation_offset)
+                if any(isinstance(item, TokenizedWord) for item in curation_decisions.accepted):
+                    anki_words = [item for item in curation_decisions.items_for_anki if isinstance(item, TokenizedWord)]
+                    anki_words = self._materialize_line_expansions(anki_words, subtitle_file, subtitle_offset)
+                    anki_words = self._materialize_sentence_edits(anki_words)
+                    if secondary_entries is not None:
+                        attach_translations(anki_words, secondary_entries, offset=translation_offset)
                 anki_candidates = [
                     item for item in curation_decisions.items_for_anki if isinstance(item, LearningCandidate)
                 ]
-                for conflict_target in sorted(curation_decisions.anki_conflict_targets):
-                    msg = f"Unresolved cross-kind Anki target conflict for '{conflict_target}' (skipped Anki write)"
-                    if msg not in ctx.errors:
-                        ctx.errors.append(msg)
-                    self.presenter.show_warning(msg)
+                conflict_targets.update(curation_decisions.anki_conflict_targets)
+
+            combined_anki_items: list[TokenizedWord | LearningCandidate] = [*anki_words, *anki_candidates]
+            combined_collisions = find_anki_target_collisions(combined_anki_items)
+            if combined_collisions:
+                colliding_indices = {idx for group in combined_collisions for idx in group.indices}
+                conflict_targets.update(group.target_key for group in combined_collisions)
+                surviving = [
+                    item for idx, item in enumerate(combined_anki_items) if idx not in colliding_indices
+                ]
+                anki_words = [item for item in surviving if isinstance(item, TokenizedWord)]
+                anki_candidates = [item for item in surviving if isinstance(item, LearningCandidate)]
+
+            for conflict_target in sorted(conflict_targets):
+                msg = f"Unresolved cross-kind Anki target conflict for '{conflict_target}' (skipped Anki write)"
+                if msg not in ctx.errors:
+                    ctx.errors.append(msg)
+                self.presenter.show_warning(msg)
 
             if not anki_words:
                 if not anki_candidates:
@@ -4834,7 +4897,10 @@ class EpisodeProcessor:
                             self._mark_anki_check_incomplete(ctx)
                         if (
                             anki_offline
-                            and effective_mode == "anki_and_export"
+                            and (
+                                effective_mode == "anki_and_export"
+                                or (ctx.defer_destination_preflight and ctx.effective_output_mode is None)
+                            )
                             and self.config.anki_note_type
                             and ctx.anki_destination_error is None
                         ):
@@ -4845,7 +4911,10 @@ class EpisodeProcessor:
                         candidate.review_flags.add("anki_check_incomplete")
                         candidate.review_flags.add("anki_unavailable")
                     self._mark_anki_check_incomplete(ctx)
-                    if effective_mode == "anki_and_export" and ctx.anki_destination_error is None:
+                    if (
+                        effective_mode == "anki_and_export"
+                        or (ctx.defer_destination_preflight and ctx.effective_output_mode is None)
+                    ) and ctx.anki_destination_error is None:
                         ctx.anki_destination_error = str(exc)
                 except Exception as exc:
                     logger.warning("AI candidate duplicate check failed: error_type=%s", type(exc).__name__)

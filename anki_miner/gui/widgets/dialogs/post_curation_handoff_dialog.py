@@ -70,12 +70,15 @@ class _HandoffScrollArea(QScrollArea):
 
 
 class PostCurationHandoffDialog(EnhancedDialog):
-    """Handoff shown after native word curation confirmation (or zero native words).
+    """Handoff shown after native curation confirmation or after final AI review.
 
-    Lets the user select the destination mode (Anki-only default, export-only,
-    or Anki + Export with format and destination) and optionally start a
-    resumable AI sentence enrichment pass before final review and destination
-    side effects.
+    In ``stage="post_native"`` when AI enrichment is ready, lets the user start
+    a resumable AI sentence enrichment pass or decline AI; declining AI with
+    confirmed native words transitions directly to output destination choice.
+    When AI is disabled/unconfigured, or in ``stage="output"`` after AI
+    enrichment and AI review, lets the user select the output destination mode
+    (Anki-only default, export-only, or Anki + Export with format and path)
+    before any destination side effects.
     """
 
     def __init__(
@@ -92,22 +95,82 @@ class PostCurationHandoffDialog(EnhancedDialog):
         self._retained_ai_summary = retained_ai_summary
         self._run_ai_enrichment = False
         self._picker_open = False
+        self._seeding = True
         self._decision: PostCurationHandoffDecision | None = None
+        ai_ok, _ = self._is_ai_ready()
+        if self._context.stage == "output":
+            self._step = "output"
+        elif ai_ok:
+            self._step = "ai_choice"
+        else:
+            self._step = "no_ai"
         self._build_ui()
         self._seed_from_config()
+        self._seeding = False
+        self._apply_header_for_step()
         self._sync_ui()
         self._fit_dialog_to_content()
 
-    def _build_ui(self) -> None:
-        self._main_layout.addStrut(560)
+    def _apply_header_for_step(self) -> None:
+        ep_label = self._context.episode_name or self._context.subtitle_file.name
+        native_count = self._context.native_selected_count
+        ai_count = self._context.ai_selected_count
+        if self._step == "output":
+            self.setWindowTitle(self.tr("Output Destination"))
+            if native_count > 0 and ai_count > 0:
+                subtitle = tr_format(
+                    self.tr("%1 native word(s) and %2 AI candidate(s) ready from %3."),
+                    native_count,
+                    ai_count,
+                    ep_label,
+                )
+            elif ai_count > 0:
+                subtitle = tr_format(
+                    self.tr("%1 AI candidate(s) ready from %2."),
+                    ai_count,
+                    ep_label,
+                )
+            else:
+                subtitle = tr_format(
+                    self.tr("%1 native word(s) confirmed from %2."),
+                    native_count,
+                    ep_label,
+                )
+            self.set_header("info", self.tr("Choose Output Destination"), subtitle)
+            return
 
-        if self._context.native_selected_count > 0:
+        if self._step == "output_after_decline":
+            self.setWindowTitle(self.tr("Output Destination"))
             subtitle = tr_format(
                 self.tr("%1 native word(s) confirmed from %2."),
-                self._context.native_selected_count,
-                self._context.episode_name or self._context.subtitle_file.name,
+                native_count,
+                ep_label,
             )
-            self.set_header("info", self.tr("Choose Output & Optional AI Pass"), subtitle)
+            self.set_header("info", self.tr("Choose Output Destination"), subtitle)
+            return
+
+        if self._step == "ai_choice":
+            self.setWindowTitle(self.tr("Optional AI Enrichment"))
+            if native_count > 0:
+                subtitle = tr_format(
+                    self.tr(
+                        "%1 native word(s) confirmed from %2. Run optional AI enrichment before "
+                        "choosing output, or continue without AI."
+                    ),
+                    native_count,
+                    ep_label,
+                )
+                self.set_header("info", self.tr("Optional AI Enrichment"), subtitle)
+                return
+
+        self.setWindowTitle(self.tr("Output & AI Enrichment"))
+        if native_count > 0:
+            subtitle = tr_format(
+                self.tr("%1 native word(s) confirmed from %2."),
+                native_count,
+                ep_label,
+            )
+            self.set_header("info", self.tr("Choose Output Destination"), subtitle)
         else:
             if self._context.native_total_count > 0:
                 subtitle = self.tr(
@@ -121,6 +184,9 @@ class PostCurationHandoffDialog(EnhancedDialog):
                 )
             self.set_header("info", self.tr("No Native Words Selected"), subtitle)
 
+    def _build_ui(self) -> None:
+        self._main_layout.addStrut(560)
+
         self._scroll_content = _HandoffScrollContent()
         self._scroll_content.setObjectName("handoff-scroll-content")
         self._scroll_content_layout = QVBoxLayout(self._scroll_content)
@@ -129,6 +195,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
 
         # --- Output Destination card ---
         output_card = QFrame()
+        self.output_card = output_card
         output_card.setObjectName("card")
         configure_expanding_container(output_card)
         output_layout = QVBoxLayout(output_card)
@@ -232,6 +299,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
 
         # --- Optional AI Enrichment card ---
         ai_card = QFrame()
+        self.ai_card = ai_card
         ai_card.setObjectName("card")
         configure_expanding_container(ai_card)
         ai_layout = QVBoxLayout(ai_card)
@@ -300,6 +368,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
 
         # --- Footer buttons ---
         self.cancel_button = self.add_button(self.tr("Cancel"), "secondary", self.reject)
+        self.back_button = self.add_button(self.tr("Back"), "secondary", self._on_back_to_ai_choice)
         self.continue_without_ai_button = self.add_button(
             self.tr("Continue without AI"),
             "secondary",
@@ -307,6 +376,11 @@ class PostCurationHandoffDialog(EnhancedDialog):
         )
         start_label = self.tr("Resume AI Enrichment") if self._retained_ai_summary else self.tr("Start AI Enrichment")
         self.start_ai_button = self.add_button(start_label, "primary", self._on_start_ai)
+        self.confirm_output_button = self.add_button(
+            self.tr("Confirm Output"),
+            "primary",
+            self._on_confirm_output,
+        )
 
     def _seed_from_config(self) -> None:
         mode = self._config.output_mode if self._config.output_mode in OUTPUT_MODES else "anki_only"
@@ -376,20 +450,20 @@ class PostCurationHandoffDialog(EnhancedDialog):
             return self.tr(
                 "Analyze full subtitle sentences overlapping your confirmed selected native word occurrences "
                 "to extract additional expressions and grammar. Unselected dialogue is skipped. "
-                "Results join shared review before output."
+                "Results open for AI review before output selection."
             )
         if self._context.native_selected_count > 0:
             return self.tr(
                 "Broad pass: analyze all eligible subtitle dialogue—including sentences without selected "
-                "native words—to extract expressions and grammar. Results join shared review before output."
+                "native words—to extract expressions and grammar. Results open for AI review before output selection."
             )
         return self.tr(
             "Broad AI-only pass: no native words are selected, so AI enrichment will analyze all eligible "
             "subtitle dialogue as full sentences to extract expressions and grammar. "
-            "Results join shared review before output."
+            "Results open for AI review before output selection."
         )
 
-    def _ai_ready_reason(self) -> tuple[bool, str]:
+    def _is_ai_ready(self) -> tuple[bool, str]:
         if not self._config.ai_enabled:
             return False, self.tr("AI enrichment is disabled in Settings → AI.")
         provider = self._config.ai_provider
@@ -401,7 +475,13 @@ class PostCurationHandoffDialog(EnhancedDialog):
         base_url = self._config.ai_provider_base_urls.get(provider, "").strip()
         if not model or not base_url:
             return False, self.tr("Configure an AI model and base URL in Settings → AI to run enrichment.")
-        parts = [tr_format(self.tr("Provider: %1 · Model: %2"), provider, model)]
+        return True, tr_format(self.tr("Provider: %1 · Model: %2"), provider, model)
+
+    def _ai_ready_reason(self) -> tuple[bool, str]:
+        ready, summary = self._is_ai_ready()
+        if not ready:
+            return False, summary
+        parts = [summary]
         scope = self.selected_ai_sentence_scope()
         if scope == "with_unknown":
             selected_count = self._context.ai_selected_word_sentences
@@ -446,10 +526,12 @@ class PostCurationHandoffDialog(EnhancedDialog):
         return ""
 
     def _on_output_mode_changed(self, _checked: bool) -> None:
-        self._sync_ui()
+        if not self._seeding:
+            self._sync_ui()
 
     def _on_ai_scope_changed(self, _checked: bool) -> None:
-        self._sync_ui()
+        if not self._seeding:
+            self._sync_ui()
 
     def _on_format_changed(self, _index: int) -> None:
         raw = self.rich_export_path_edit.text().strip()
@@ -458,14 +540,22 @@ class PostCurationHandoffDialog(EnhancedDialog):
             current = Path(raw)
             if current.suffix.lower() in {".md", ".markdown", ".csv", ".json"} and current.suffix.lower() != ext:
                 self.rich_export_path_edit.setText(str(current.with_suffix(ext)))
-        self._sync_ui()
+        if not self._seeding:
+            self._sync_ui()
 
     def _sync_ui(self) -> None:
+        show_output_card = self._step in ("output", "output_after_decline") or (
+            self._step == "no_ai" and self._context.native_selected_count > 0
+        )
+        show_ai_card = self._step in ("ai_choice", "no_ai")
+        self.output_card.setVisible(show_output_card)
+        self.ai_card.setVisible(show_ai_card)
+
         mode = self.selected_output_mode()
-        needs_export = mode in ("export_only", "anki_and_export")
+        needs_export = show_output_card and mode in ("export_only", "anki_and_export")
         self.export_options_widget.setVisible(needs_export)
 
-        export_error = self._validate_export_destination()
+        export_error = self._validate_export_destination() if show_output_card else ""
         if needs_export and export_error:
             self.export_validation_label.setText(export_error)
             self.export_validation_label.show()
@@ -490,14 +580,35 @@ class PostCurationHandoffDialog(EnhancedDialog):
                 style.unpolish(self.ai_status_label)
                 style.polish(self.ai_status_label)
 
-        if self._context.native_selected_count == 0:
-            self.continue_without_ai_button.setText(self.tr("Finish (no output)"))
+        if self._step == "ai_choice":
+            self.back_button.setVisible(False)
+            self.confirm_output_button.setVisible(False)
+            self.continue_without_ai_button.setVisible(True)
+            if self._context.native_selected_count == 0:
+                self.continue_without_ai_button.setText(self.tr("Finish (no output)"))
+            else:
+                self.continue_without_ai_button.setText(self.tr("Continue without AI"))
             self.continue_without_ai_button.setEnabled(True)
-        else:
-            self.continue_without_ai_button.setText(self.tr("Continue without AI"))
-            self.continue_without_ai_button.setEnabled(destination_ok)
-
-        self.start_ai_button.setEnabled(ai_ok and destination_ok)
+            self.start_ai_button.setVisible(True)
+            self.start_ai_button.setEnabled(ai_ok)
+        elif self._step in ("output", "output_after_decline"):
+            self.back_button.setVisible(self._step == "output_after_decline")
+            self.continue_without_ai_button.setVisible(False)
+            self.start_ai_button.setVisible(False)
+            self.confirm_output_button.setVisible(True)
+            self.confirm_output_button.setEnabled(destination_ok)
+        else:  # no_ai
+            self.back_button.setVisible(False)
+            self.confirm_output_button.setVisible(False)
+            self.continue_without_ai_button.setVisible(True)
+            if self._context.native_selected_count == 0:
+                self.continue_without_ai_button.setText(self.tr("Finish (no output)"))
+                self.continue_without_ai_button.setEnabled(True)
+            else:
+                self.continue_without_ai_button.setText(self.tr("Continue without AI"))
+                self.continue_without_ai_button.setEnabled(destination_ok)
+            self.start_ai_button.setVisible(True)
+            self.start_ai_button.setEnabled(False)
 
         self._scroll_content.updateGeometry()
         if self.isVisible():
@@ -583,23 +694,62 @@ class PostCurationHandoffDialog(EnhancedDialog):
             raise
 
     def _on_continue_without_ai(self) -> None:
+        if self._step == "ai_choice":
+            if self._context.native_selected_count > 0:
+                self._step = "output_after_decline"
+                self._apply_header_for_step()
+                self._sync_ui()
+                return
+            self._run_ai_enrichment = False
+            self._decision = PostCurationHandoffDecision(
+                output_mode="anki_only",
+                rich_export_format=self.selected_rich_export_format(),
+                rich_export_path=None,
+                run_ai_enrichment=False,
+                ai_sentence_scope=self.selected_ai_sentence_scope(),
+                output_selected=True,
+            )
+            self.accept()
+            return
         if self._context.native_selected_count > 0 and self._validate_export_destination():
             self._sync_ui()
             return
         self._run_ai_enrichment = False
-        self._decision = self._build_decision()
+        self._decision = self._build_decision(output_selected=True)
+        self.accept()
+
+    def _on_back_to_ai_choice(self) -> None:
+        if self._step != "output_after_decline":
+            return
+        self._step = "ai_choice"
+        self._apply_header_for_step()
+        self._sync_ui()
+
+    def _on_confirm_output(self) -> None:
+        if self._validate_export_destination():
+            self._sync_ui()
+            return
+        self._run_ai_enrichment = False
+        self._decision = self._build_decision(output_selected=True)
         self.accept()
 
     def _on_start_ai(self) -> None:
         ai_ok, _ = self._ai_ready_reason()
-        if not ai_ok or self._validate_export_destination():
+        if not ai_ok:
             self._sync_ui()
             return
         self._run_ai_enrichment = True
-        self._decision = self._build_decision()
+        self._decision = PostCurationHandoffDecision(
+            output_mode="anki_only",
+            rich_export_format=self.selected_rich_export_format(),
+            rich_export_path=None,
+            run_ai_enrichment=True,
+            ai_sentence_scope=self.selected_ai_sentence_scope(),
+            output_selected=False,
+        )
         self.accept()
 
-    def _build_decision(self) -> PostCurationHandoffDecision:
+    def _build_decision(self, *, output_selected: bool = True) -> PostCurationHandoffDecision:
         mode = self.selected_output_mode()
         return PostCurationHandoffDecision(
             output_mode=mode,
@@ -607,6 +757,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
             rich_export_path=self.selected_rich_export_path() if mode != "anki_only" else None,
             run_ai_enrichment=self._run_ai_enrichment,
             ai_sentence_scope=self.selected_ai_sentence_scope(),
+            output_selected=output_selected,
         )
 
     def decision(self) -> PostCurationHandoffDecision | None:

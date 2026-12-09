@@ -60,7 +60,10 @@ count, human-review, and deferred P1/P2 work that has not been completed.
 - [x] Move the explicit AI-enrichment action to the confirmed native-curation handoff; start a resumable source-sentence pass and join its results into shared review before output.
 - [x] Default the handoff AI pass to dialogue units overlapping the confirmed native word selection; keep all-sentence/AI-only enrichment as an explicit scope choice.
 - [x] Add regression coverage proving unselected subtitle units are not sent in selected-word scope and all-sentence scope remains available.
-- [x] Expose Anki-only, export-only, and Anki-plus-export controls with format/destination selection at the handoff, before destination side effects.
+- [x] Move output-mode, export-format, and destination selection after optional AI enrichment and final candidate review; keep the no-AI path available and choose destinations before writes.
+- [x] Keep confirmed native words out of the AI-only review list while retaining them in the final accepted output set.
+- [x] Add regression tests proving output selection follows AI review and the final output combines confirmed native words with accepted AI candidates.
+- [x] Expose Anki-only, export-only, and Anki-plus-export controls with format/destination selection before destination side effects.
 - [x] Give AI work a distinguishable Activity/Console task with live progress, partial/failure/cancelled reporting, secret-safe errors, and retained resumable results; keep top-level navigation unchanged.
 - [x] Fix the AI settings layout so Explanation Language remains readable/selectable at supported widths; permit real connection tests while enrichment is disabled without toggling it on.
 - [x] Keep the AI handoff reachable when native mining has zero candidates or users reject all native candidates; verify AI-only curation/output and no-output behavior when AI is declined.

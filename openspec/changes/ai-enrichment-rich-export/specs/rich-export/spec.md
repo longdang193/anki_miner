@@ -6,19 +6,36 @@ Define selected-candidate output to Anki, Markdown, CSV, and JSON with explicit 
 
 ## ADDED Requirements
 
-### Requirement: Output destination is selected before side effects
+### Requirement: Output destination is selected after enrichment and review
 
-Anki-only MUST remain the default. After confirming native candidate selection, users MUST be offered Anki-only, export-only, or Anki-plus-export, with format and destination controls when a file destination is selected. Destination choices MUST precede side effects. File-only mode MUST NOT mutate Anki, upload media, or change mined/known state. It MUST remain usable without Anki, with duplicate-check status shown as incomplete when necessary.
+Anki-only MUST remain the default. Users MUST choose Anki-only, export-only, or Anki-plus-export after final candidate review. If AI is declined or unavailable, this choice follows native curation. For file output, format and destination MUST be chosen before any write.
 
-#### Scenario: User chooses export after native curation
+#### Scenario: User chooses export after final review
 
-- **WHEN** the user confirms native candidates and chooses export-only
+- **WHEN** the user finishes native and optional AI candidate review and chooses export-only
 - **THEN** the user can choose Markdown, CSV, or JSON and a destination before writing
+- **AND** no Anki write or media upload occurs
+
+#### Scenario: User chooses output after AI enrichment
+
+- **WHEN** an AI pass completes and its candidates have been reviewed
+- **THEN** the user is prompted to choose the final output mode and any file format/destination
+- **AND** the chosen mode applies to the final accepted native and AI candidates
+- **AND** no destination side effect occurs before this choice
+
+### Requirement: Export-only preserves Anki state
+
+File-only mode MUST NOT mutate Anki, upload media, or change mined/known state. It MUST remain usable without Anki, with duplicate-check status shown as incomplete when necessary.
+
+#### Scenario: Export-only without Anki
+
+- **WHEN** the user exports reviewed candidates to a file while Anki is unavailable
+- **THEN** file output proceeds and duplicate-check incompleteness is shown
 - **AND** no Anki write or media upload occurs
 
 ### Requirement: AI enrichment is an optional post-selection pass
 
-After the user confirms native candidate selection, the application MUST offer an explicit AI-enrichment action before final candidate review and output. AI candidates MUST join shared review, and the selected destination mode MUST apply to the final accepted set. Native selection MUST remain available when enrichment returns empty results or fails.
+After the user confirms native candidate selection, the application MUST offer an explicit AI-enrichment action before final candidate review and output. AI candidates MUST join shared review, and the output mode MUST be selected after that review and apply to the final accepted set. Native selection MUST remain available when enrichment returns empty results or fails.
 
 #### Scenario: AI enrichment is selected at the handoff
 

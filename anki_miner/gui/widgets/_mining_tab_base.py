@@ -1146,6 +1146,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         self._retained_ai_run: RetainedAIEnrichmentRun | None = None
         self._ai_resume_worker: SingleCallWorker | None = None
         self._ai_resume_dialog: WordCurationDialog | None = None
+        self._ai_resume_output_dialog: PostCurationHandoffDialog | None = None
         self._ai_console_wired = False
         self._ai_started_signal.connect(self._gui_on_ai_started)
         self._ai_progress_signal.connect(self._gui_on_ai_progress)
@@ -1202,17 +1203,18 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             self._handoff_event.set()
             return
         self._bind_ai_console_signals()
-        retained = self.retained_ai_run_for_subtitle(context.subtitle_file)
         retained_summary = ""
-        if retained is not None:
-            retained_summary = tr_format(
-                QCoreApplication.translate(
-                    "MiningTabBase", "Retained: %1/%2 succeeded (%3 pending/retryable)"
-                ),
-                retained.succeeded_sentences,
-                retained.total_sentences,
-                retained.pending_or_retryable_sentences,
-            )
+        if context.stage == "post_native":
+            retained = self.retained_ai_run_for_subtitle(context.subtitle_file)
+            if retained is not None:
+                retained_summary = tr_format(
+                    QCoreApplication.translate(
+                        "MiningTabBase", "Retained: %1/%2 succeeded (%3 pending/retryable)"
+                    ),
+                    retained.succeeded_sentences,
+                    retained.total_sentences,
+                    retained.pending_or_retryable_sentences,
+                )
         dialog: PostCurationHandoffDialog | None = None
         try:
             dialog = PostCurationHandoffDialog(
@@ -1230,7 +1232,11 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             dialog.show()
             dialog.raise_()
             dialog.activateWindow()
-            choosing_stage = QCoreApplication.translate("MiningTabBase", "Choosing output options")
+            choosing_stage = (
+                QCoreApplication.translate("MiningTabBase", "Choosing output options")
+                if context.stage == "output" or not self.config.ai_enabled
+                else QCoreApplication.translate("MiningTabBase", "Optional AI enrichment")
+            )
             if hasattr(self, "progress_widget"):
                 self._stage_line.on_stage(0, 0, choosing_stage)
             handle = self._task_handle
@@ -1606,15 +1612,54 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
 
         def _on_finished(code: int) -> None:
             self._ai_resume_dialog = None
-            if code != QDialog.DialogCode.Accepted:
-                return
-            decisions = dialog.get_curation_decisions()
-            accepted = [c for c in decisions.candidates if c.curation_state != "rejected"]
-            if not accepted:
-                return
-            self._deliver_resumed_ai_candidates(accepted, decisions, retained)
-            with contextlib.suppress(RuntimeError):
-                dialog.deleteLater()
+            try:
+                if code != QDialog.DialogCode.Accepted:
+                    return
+                decisions = dialog.get_curation_decisions()
+                accepted = [c for c in decisions.candidates if c.curation_state != "rejected"]
+                if not accepted:
+                    return
+                if retained.handoff_decision.output_selected:
+                    self._deliver_resumed_ai_candidates(accepted, decisions, retained)
+                    return
+                output_ctx = PostCurationHandoffContext(
+                    native_selected_count=0,
+                    native_total_count=0,
+                    episode_name=retained.episode_name,
+                    subtitle_file=retained.subtitle_file,
+                    video_file=retained.video_file,
+                    anki_available=None,
+                    stage="output",
+                    ai_selected_count=len(accepted),
+                )
+                output_dialog = PostCurationHandoffDialog(output_ctx, retained.config, self)
+                self._ai_resume_output_dialog = output_dialog
+
+                def _on_output_finished(output_code: int) -> None:
+                    self._ai_resume_output_dialog = None
+                    try:
+                        if output_code != QDialog.DialogCode.Accepted:
+                            return
+                        output_decision = output_dialog.decision()
+                        if output_decision is None:
+                            return
+                        self._deliver_resumed_ai_candidates(
+                            accepted,
+                            decisions,
+                            retained,
+                            output_decision=output_decision,
+                        )
+                    finally:
+                        with contextlib.suppress(RuntimeError):
+                            output_dialog.deleteLater()
+
+                output_dialog.finished.connect(_on_output_finished)
+                output_dialog.show()
+                output_dialog.raise_()
+                output_dialog.activateWindow()
+            finally:
+                with contextlib.suppress(RuntimeError):
+                    dialog.deleteLater()
 
         dialog.finished.connect(_on_finished)
         dialog.show()
@@ -1626,6 +1671,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         candidates: list[LearningCandidate],
         decisions: CurationDecisions,
         retained: RetainedAIEnrichmentRun,
+        *,
+        output_decision: PostCurationHandoffDecision | None = None,
     ) -> None:
         from anki_miner.gui.utils.service_factory import create_episode_processor
         from anki_miner.presenters import NullPresenter
@@ -1633,13 +1680,14 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         raw_presenter = getattr(self, "presenter", None) or getattr(self, "_presenter", None)
         presenter = raw_presenter if raw_presenter is not None else NullPresenter()
         stats_service = getattr(self, "stats_service", None) or getattr(self, "_stats_service", None)
+        effective_decision = output_decision or retained.handoff_decision
 
         def _deliver() -> ProcessingResult:
             proc = create_episode_processor(retained.config, presenter, stats_service)
             try:
                 return proc.deliver_candidates_for_handoff(
                     candidates,
-                    retained.handoff_decision,
+                    effective_decision,
                     subtitle_file=retained.subtitle_file,
                     video_file=retained.video_file,
                     episode_name=retained.episode_name,
@@ -2516,6 +2564,10 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         if resume_dialog is not None:
             with contextlib.suppress(RuntimeError):
                 resume_dialog.force_reject()
+        resume_output_dialog = getattr(self, "_ai_resume_output_dialog", None)
+        if resume_output_dialog is not None:
+            with contextlib.suppress(RuntimeError):
+                resume_output_dialog.reject()
         resume_worker = getattr(self, "_ai_resume_worker", None)
         if resume_worker is not None and still_running(resume_worker):
             with contextlib.suppress(RuntimeError):
