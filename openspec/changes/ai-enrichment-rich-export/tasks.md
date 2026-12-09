@@ -57,6 +57,11 @@ count, human-review, and deferred P1/P2 work that has not been completed.
 - [x] Exercise applicable single-episode, batch, season, Reading output, YouTube, and CLI entry points; subtitle AI enrichment remains unsupported for Reading sources.
 - [x] Preserve AI candidates through batch-season/deck curation and fixed selection, including AI-only episodes; rejected candidates must not reach destinations.
 - [x] Verify batch output retains per-item candidate outcomes and confirmed note IDs in the applicable run history/Undo surfaces.
+- [ ] Move the explicit AI-enrichment action to the confirmed native-curation handoff; start a resumable source-sentence pass and join its results into shared review before output.
+- [ ] Expose Anki-only, export-only, and Anki-plus-export controls with format/destination selection at the handoff, before destination side effects.
+- [ ] Give AI work a distinguishable Activity/Console task with live progress, partial/failure/cancelled reporting, secret-safe errors, and retained resumable results; keep top-level navigation unchanged.
+- [ ] Fix the AI settings layout so Explanation Language remains readable/selectable at supported widths; permit real connection tests while enrichment is disabled without toggling it on.
+- [ ] Add regression coverage for native-only, AI-selected, and export-only handoff paths, including enrichment failure/cancellation and independent destination outcomes.
 - [x] Verify credential redaction, atomic-write behavior, spreadsheet-safe CSV, Unicode, Markdown escaping, and JSON provenance.
 - [ ] Run upstream regression suite with AI disabled and representative GUI/API integration checks.
 - [x] Perform the opt-in local custom-provider workflow on the supplied German subtitle using at most ten source cues; record 21 discovered candidates (13 AI), select at most ten, and verify independent export plus Anki writes to `German_Vocab::TEST`.

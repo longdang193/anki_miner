@@ -8,7 +8,28 @@ Define selected-candidate output to Anki, Markdown, CSV, and JSON with explicit 
 
 ### Requirement: Output destination is selected before side effects
 
-Anki-only MUST remain the default. Users MUST be able to choose export-only or Anki-plus-export before Anki card creation. File-only mode MUST NOT add, update, or delete Anki notes, upload media, or change mined/known state. Optional Anki reads for duplicate detection are allowed. Rich export MUST work without Anki note-type validation or Anki availability when no Anki output is requested, except for optional duplicate checking.
+Anki-only MUST remain the default. After confirming native candidate selection, users MUST be offered Anki-only, export-only, or Anki-plus-export, with format and destination controls when a file destination is selected. Destination choices MUST precede side effects. File-only mode MUST NOT mutate Anki, upload media, or change mined/known state. It MUST remain usable without Anki, with duplicate-check status shown as incomplete when necessary.
+
+#### Scenario: User chooses export after native curation
+
+- **WHEN** the user confirms native candidates and chooses export-only
+- **THEN** the user can choose Markdown, CSV, or JSON and a destination before writing
+- **AND** no Anki write or media upload occurs
+
+### Requirement: AI enrichment is an optional post-selection pass
+
+After the user confirms native candidate selection, the application MUST offer an explicit AI-enrichment action before final candidate review and output. AI candidates MUST join shared review, and the selected destination mode MUST apply to the final accepted set. Native selection MUST remain available when enrichment returns empty results or fails.
+
+#### Scenario: AI enrichment is selected at the handoff
+
+- **WHEN** the user confirms native candidates and starts AI enrichment
+- **THEN** AI candidates are added to shared review before the selected output mode runs
+- **AND** native selection remains available if enrichment returns empty results or fails
+
+#### Scenario: AI enrichment is declined
+
+- **WHEN** the user confirms native candidates and continues without AI
+- **THEN** no AI request is sent and the native output path continues
 
 #### Scenario: Export-only without Anki
 

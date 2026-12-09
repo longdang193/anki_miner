@@ -12,6 +12,8 @@ The earlier specification reported a 404 for `longdang193/anki_miner`. That find
 - Enrich eligible subtitle sentences independently of native unknown-word mining with source-grounded phrase and grammar candidates, validated response data, persistent resumable results, and cache invalidation.
 - Unify native words and AI expressions at filtering, curation, and output boundaries while preserving occurrence provenance and existing word behavior.
 - Add Markdown, CSV, and JSON rich export, including export-only and combined output modes with atomic file writes and independent destination results.
+- Put output selection and optional AI enrichment at the confirmed native-curation handoff: users choose Anki, file export, or both, and may start a source-grounded AI pass before final review and delivery.
+- Show AI progress, outcomes, errors, cancellation, and resume status in the existing Activity/Console surface without adding a top-level navigation section.
 - After the GUI workflow is stable, extend the CLI with automatic discovery, optional AI enrichment, and rich export as a P1 follow-up. Usage dashboards, prompt editing, and independent linguistic validation remain outside this MVP.
 
 ## Capabilities

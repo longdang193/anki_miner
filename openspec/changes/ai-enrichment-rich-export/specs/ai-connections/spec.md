@@ -38,12 +38,27 @@ The application MUST support OpenAI, Claude, Gemini, and custom OpenAI-compatibl
 
 ### Requirement: Readiness verifies a completion
 
-Connection status MUST distinguish disabled, unconfigured, untested, testing, ready, and error states. Nonempty fields alone MUST NOT mark a connection ready. Model discovery and connection checks MUST run outside the GUI thread, and stale results MUST be ignored after relevant settings change.
+Connection status MUST distinguish disabled, unconfigured, untested, testing, ready, and error states. Nonempty fields alone MUST NOT mark a connection ready. Model discovery and connection checks MUST run outside the GUI thread, and stale results MUST be ignored after relevant settings change. A configured connection MUST be testable regardless of whether AI enrichment is enabled; testing MUST NOT enable enrichment or send subtitle content.
 
 #### Scenario: Test succeeds
 
 - **WHEN** a test completion succeeds using the selected model
 - **THEN** that configuration may be marked ready
+
+#### Scenario: Enrichment is disabled
+
+- **WHEN** a user tests a configured provider while AI enrichment is disabled
+- **THEN** the selected model receives the normal test completion
+- **AND** the enrichment toggle remains disabled
+
+### Requirement: AI settings controls remain usable
+
+The explanation-language selector MUST retain a usable readable width in supported window sizes and themes. Its popup MUST expose selectable options without clipping labels or reducing the control to an icon-sized field.
+
+#### Scenario: Settings panel is resized
+
+- **WHEN** the AI settings panel is displayed at its supported minimum width
+- **THEN** the explanation-language value remains readable and the popup options remain selectable
 
 #### Scenario: Test result becomes stale
 

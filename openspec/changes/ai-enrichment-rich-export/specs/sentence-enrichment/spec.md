@@ -8,7 +8,7 @@ Define resumable, source-grounded extraction of reusable expressions and grammar
 
 ### Requirement: Enrichment is independent of native word results
 
-When enabled, enrichment MUST analyze eligible meaningful source dialogue independently of unknown-word results. Short conversational sentences remain eligible; no fixed minimum word count applies. Existing subtitle parsing, cleaning, merging, and media association remain authoritative.
+When the user explicitly starts AI enrichment from the confirmed native-curation handoff, enrichment MUST analyze eligible meaningful source dialogue independently of unknown-word results. Short conversational sentences remain eligible; no fixed minimum word count applies. Existing subtitle parsing, cleaning, merging, and media association remain authoritative. Enrichment MUST NOT start implicitly before the user reaches and confirms that handoff.
 
 #### Scenario: Sentence contains only known words
 
@@ -19,6 +19,28 @@ When enabled, enrichment MUST analyze eligible meaningful source dialogue indepe
 
 - **WHEN** an eligible source unit is a short utterance such as “Keine Ahnung.”
 - **THEN** it remains eligible for extraction
+
+#### Scenario: User starts enrichment after confirming native selection
+
+- **WHEN** the user confirms native candidate selection and chooses AI enrichment
+- **THEN** a resumable enrichment pass starts against the run's eligible source subtitle units
+- **AND** its candidates join shared review before output
+- **AND** declining AI leaves native processing and output available without an AI request
+
+### Requirement: AI run activity is observable
+
+AI enrichment MUST expose distinguishable progress and outcomes through the existing Activity/Console surface. It MUST report queued/in-progress/completed/partial/failed/cancelled state, sentence or batch progress when available, and actionable secret-safe errors. Cancellation and resume MUST preserve successful sentence results. The application MUST NOT add a top-level navigation section solely for AI activity.
+
+#### Scenario: AI pass is running
+
+- **WHEN** the enrichment pass schedules or completes sentence batches
+- **THEN** Activity/Console identifies the AI task separately from native mining and reports current progress
+
+#### Scenario: AI pass fails or is cancelled
+
+- **WHEN** provider work fails or the user cancels enrichment
+- **THEN** Activity/Console reports partial/failure/cancelled state and retained work
+- **AND** native candidates and independently selected output remain available
 
 ### Requirement: Extraction is source-grounded
 
