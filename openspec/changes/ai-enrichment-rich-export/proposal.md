@@ -14,6 +14,7 @@ The earlier specification reported a 404 for `longdang193/anki_miner`. That find
 - Add Markdown, CSV, and JSON rich export, including export-only and combined output modes with atomic file writes and independent destination results.
 - Put output selection and optional AI enrichment at the confirmed native-curation handoff: users choose Anki, file export, or both, and may start a source-grounded AI pass before final review and delivery.
 - Show AI progress, outcomes, errors, cancellation, and resume status in the existing Activity/Console surface without adding a top-level navigation section.
+- Preserve safe sentence/item validation reasons in partial-run diagnostics, allow one bounded correction request for malformed sentence output, and report export success or failure independently from AI status.
 - After the GUI workflow is stable, extend the CLI with automatic discovery, optional AI enrichment, and rich export as a P1 follow-up. Usage dashboards, prompt editing, and independent linguistic validation remain outside this MVP.
 
 ## Capabilities

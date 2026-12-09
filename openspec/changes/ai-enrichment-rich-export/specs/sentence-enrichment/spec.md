@@ -98,6 +98,35 @@ Response validation MUST match by sentence ID, detect duplicate and unknown IDs,
 - **WHEN** one response contains valid and invalid candidates
 - **THEN** valid candidates are retained and affected sentences are marked partial
 
+### Requirement: Validation diagnostics are actionable and safe
+
+Validation diagnostics MUST retain the affected sentence ID, item index when known, stable validation code, and concise explanation through run reporting and resume state. They MUST NOT include credentials, raw provider responses, or copied subtitle text.
+
+#### Scenario: An item fails schema or evidence validation
+
+- **WHEN** an item has an invalid shape, required field, category, or evidence range
+- **THEN** the user can identify the sentence, item position, and validation reason from the AI activity details
+- **AND** the diagnostic does not expose raw provider output, subtitle text, or credentials
+
+#### Scenario: An existing cache entry has no structured diagnostic
+
+- **WHEN** the application resumes a partial cache entry created before structured validation diagnostics were stored
+- **THEN** it preserves valid cached items and retries the sentence using the existing generic code where necessary
+- **AND** the cache entry remains readable and resumable
+
+### Requirement: Malformed items receive one bounded correction attempt
+
+When schema or evidence validation rejects an item, the application MUST attempt one correction request for the affected sentence during the current run, unless cancelled. It MUST NOT make a second correction request for that sentence in the same run. Valid items MUST remain retained and merge idempotently; unresolved sentences remain partial and retryable.
+
+#### Scenario: A malformed item is corrected within the run
+
+- **WHEN** a sentence response contains one or more invalid items
+- **THEN** the application MUST attempt one bounded correction request for that sentence using the safe validation reasons, unless the run is cancelled
+- **AND** it MUST NOT make a second correction request for that sentence in the same run
+- **AND** it does not re-request unrelated or already successful sentences for this correction
+- **AND** it retains valid earlier items and merges corrected items without duplication
+- **AND** if the correction remains invalid, the sentence stays partial/retryable with its diagnostic available for resume
+
 ### Requirement: Sentence work has resumable states
 
 Enrichment MUST support bounded batching/concurrency, cancellation, size guards, incremental persistence, and resume of missing or retryable work. Sentence state MUST distinguish pending, running, succeeded (including empty), partial, failed, and cancelled. A stale running state from an inactive prior run MUST become retryable.
@@ -139,6 +168,13 @@ When a partial result is retried, saved valid items MUST merge idempotently by s
 
 - **WHEN** a partial sentence is retried and returns previously saved valid items
 - **THEN** matching sentence/candidate/evidence identities are merged without duplicate candidates or occurrences
+
+#### Scenario: Resume after schema validation failure
+
+- **WHEN** a partial sentence is resumed after an invalid item
+- **THEN** only pending or retryable sentence work is requested
+- **AND** successful cached sentence results are not requested again
+- **AND** previously retained valid items and the safe validation diagnostic remain available until the sentence succeeds
 
 ### Requirement: Extraction settings and item limits are configurable
 

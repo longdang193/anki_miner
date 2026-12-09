@@ -2,6 +2,10 @@
 
 ## Context and current evidence
 
+- In the supplied 2026-12-09 run, the selected JSON file was present, parsed as JSON schema version 1, and contained 534 records. The Activity Log reported 274/281 sentence results retained as succeeded, 7 pending/retryable with `invalid_item`, and then `Writing export file`; the AI validation warning and successful JSON output are separate outcomes.
+- The validator creates a specific `ValidationFlag` code/message and item index, but enrichment reporting reduces those flags to warning codes. The SQLite enrichment cache stores validated items and a generic state/error code, not the rejected raw item or validation message. The run can therefore identify `invalid_item` but cannot currently recover the exact failure reason after completion.
+- The output path records an export-start progress stage. Export success/failure is carried by the processing result, but the Activity Log path needs an explicit terminal outcome to make the destination result clear alongside AI status.
+
 - The checkout is clean on `main` at `a7ba86b60f6b9cb0161e19a9705be999d094cb60`; `origin` is `https://github.com/longdang193/anki_miner`.
 - Read-only remote checks found that the fork and `0xzerolight/anki_miner` currently resolve to that same commit. This is the implementation baseline candidate, not a recorded upstream merge relationship.
 - `AnkiMinerConfig` is a frozen dataclass in `anki_miner/config/config.py`.
@@ -71,6 +75,14 @@ The `discover` command accepts subtitle input, an optional associated video, a s
 The default destination is export-only and includes all eligible candidates with pending/review status. It may read Anki for duplicate checks, but must not mutate Anki, upload media, or mark candidates known. Anki-only and combined output require an explicit mode and either an acceptance manifest bound to candidate IDs from the current discovery result or an explicit accept-all decision. Unknown or stale IDs fail before any destination write; there is no implicit acceptance. Export options are required only for modes that include a file destination, and video is required only when selected media output needs it.
 
 The command emits the established JSON Lines progress events and one terminal result using existing CLI status and exit-code meanings. The result carries AI availability, duplicate-check status, per-item outcomes, independent destination results, and output artifact paths. If OS credential storage cannot resolve the provider key, the AI branch sends no request and reports unavailability; native discovery/export continue. If an Anki read is unavailable, export-only continues with duplicate checking marked incomplete, while Anki output reports the destination failure and never bypasses duplicate protection. Credential values do not appear in argv, run files, logs, or artifacts. Cancellation and per-destination failures follow the shared run semantics.
+
+### D11. Preserve actionable validation diagnostics and bound correction
+
+Validation details remain structured by sentence and item, with a stable code and concise reason suitable for Activity/Console and resume reporting. Keep raw model responses and subtitle text out of persistent diagnostics. When schema/evidence validation rejects an item, the enrichment service MUST attempt one correction request for that sentence in the current run, unless cancelled, and MUST NOT make a second correction request for that sentence in the same run. It leaves unrelated and successful sentence results untouched, merges corrected items idempotently, and leaves the sentence partial/retryable with its safe reason if correction fails. This reduces repeated malformed output without promising that model output will always validate.
+
+### D12. Report destination outcomes independently
+
+Activity/Console records export completion only after atomic publication succeeds, including the actual path and record count. On failure it records a safe failure reason and leaves prepared data available for retry. AI validation state and each output destination are reported independently; a partial AI result does not imply export failure, and export failure does not erase successful AI or Anki outcomes.
 
 ## Failure and privacy boundaries
 

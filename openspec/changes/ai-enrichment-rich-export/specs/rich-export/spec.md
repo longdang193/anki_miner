@@ -109,6 +109,22 @@ File writes MUST be atomic, use safe filenames, and avoid silently overwriting a
 - **WHEN** an export write fails
 - **THEN** no partial destination file is presented as complete and prepared data remains available for retry
 
+### Requirement: Destination outcomes are reported independently
+
+The Activity/Console MUST report export completion separately from AI enrichment status. A successful export report MUST include the actual destination path and record count. A failed export report MUST identify the destination failure and preserve prepared candidates for retry. In combined mode, export and Anki outcomes MUST remain independent.
+
+#### Scenario: JSON export succeeds after partial AI enrichment
+
+- **WHEN** JSON serialization and atomic file publication succeed after AI enrichment has partial sentence results
+- **THEN** the Activity/Console reports the JSON path and exported record count as successful
+- **AND** the AI partial warning remains separately visible
+
+#### Scenario: JSON export fails after partial AI enrichment
+
+- **WHEN** JSON serialization or atomic publication fails after AI enrichment has partial sentence results
+- **THEN** the Activity/Console reports the export failure separately from the AI validation warning
+- **AND** prepared candidates remain available for retry
+
 #### Scenario: Text-only export
 
 - **WHEN** no media field is selected
