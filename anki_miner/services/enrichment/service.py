@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
@@ -12,14 +13,24 @@ from importlib.resources import files
 from typing import Literal
 
 from anki_miner.services.ai.client import AIClient, AIError, CancelledError, ConnectionData, normalize_base_url
-from anki_miner.services.enrichment.cache import EnrichmentCache, EnrichmentCacheError, enrichment_cache_key
+from anki_miner.services.enrichment.cache import (
+    NONRETRYABLE_ERROR_CODES,
+    EnrichmentCache,
+    EnrichmentCacheError,
+    enrichment_cache_key,
+)
 from anki_miner.services.enrichment.schemas import (
     ALLOWED_CATEGORIES,
+    MAX_DIAGNOSTIC_MESSAGE_LENGTH,
     EnrichmentItem,
     EnrichmentResult,
+    SentenceDiagnostic,
     SentenceInput,
     SentenceResult,
+    SentenceState,
     ValidationFlag,
+    bound_sentence_diagnostics,
+    bound_validation_flags,
     validate_enrichment_response,
 )
 
@@ -27,6 +38,51 @@ PROMPT_VERSION = "sentence-enrichment/v2"
 SCHEMA_VERSION = "sentence-enrichment-schema/v2"
 TOKENIZER_VERSION = "whitespace/v1"
 _MAX_BATCH_CHARS = 24_000
+_CORRECTION_TRIGGER_CODES = frozenset(
+    {
+        "invalid_item",
+        "invalid_items",
+        "duplicate_sentence_id",
+        "disallowed_category",
+        "invalid_json",
+        "invalid_response",
+        "invalid_sentence_record",
+        "missing_response",
+    }
+)
+_BATCH_RESPONSE_ERROR_CODES = frozenset({"invalid_json", "invalid_response"})
+_UNRESOLVED_WARNING_CODES = frozenset(
+    {
+        "invalid_item",
+        "invalid_items",
+        "duplicate_sentence_id",
+        "disallowed_category",
+        "excess_items",
+        "invalid_json",
+        "invalid_response",
+        "missing_response",
+        "partial_result",
+        "connection_error",
+        "provider_error",
+        "cancelled",
+    }
+)
+_SAFE_DIAGNOSTIC_MESSAGES: dict[str, str] = {
+    "invalid_json": "Response is not valid JSON",
+    "invalid_response": "Response did not match the expected JSON structure",
+    "invalid_sentence_record": "Sentence record has no string sentence_id",
+    "unknown_sentence_id": "Response referenced an unknown sentence_id",
+    "duplicate_sentence_id": "Response contains this sentence_id more than once",
+    "invalid_items": "Sentence items must be an array",
+    "disallowed_category": "Response used a category outside this run's selection",
+    "missing_response": "Response omitted this sentence",
+    "connection_error": "Provider connection or configuration error",
+    "provider_error": "Provider request failed",
+    "cancelled": "Enrichment was cancelled",
+    "sentence_in_progress": "Sentence is currently being processed by another run",
+    "cache_unavailable": "Enrichment cache could not be accessed",
+    "partial_result": "Sentence validation was incomplete",
+}
 
 
 @dataclass(frozen=True)
@@ -73,6 +129,9 @@ class SentenceEnrichment:
     cache_state: Literal["pending", "succeeded", "partial", "failed", "cancelled", "uncached", "in_progress"]
     warning_codes: tuple[str, ...] = ()
     error_code: str | None = None
+    diagnostics: tuple[SentenceDiagnostic, ...] = ()
+    correction_attempted: bool = False
+    logical_run_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -81,6 +140,7 @@ class EnrichmentRunResult:
     warning_codes: tuple[str, ...] = ()
     state: Literal["queued", "in_progress", "completed", "partial", "failed", "cancelled"] = "completed"
     error_detail: str = ""
+    diagnostics: tuple[SentenceDiagnostic, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -99,6 +159,7 @@ class EnrichmentProgress:
     completed_batches: int
     error_codes: tuple[str, ...] = ()
     error_detail: str = ""
+    diagnostics: tuple[SentenceDiagnostic, ...] = ()
 
 
 _SECRET_TOKEN_RE: tuple[re.Pattern[str], ...] = (
@@ -148,6 +209,8 @@ def enrich_sentences(
     cancelled: Callable[[], bool] = lambda: False,
     progress_callback: Callable[[EnrichmentProgress], None] | None = None,
     prior_results: Mapping[str, SentenceEnrichment] | None = None,
+    explicit_retry: bool | None = None,
+    resume_cancelled: bool | None = None,
 ) -> EnrichmentRunResult:
     """Enrich sentences, retaining valid results independently per sentence."""
     inputs = tuple(sentences)
@@ -156,8 +219,12 @@ def enrich_sentences(
     if not inputs:
         return EnrichmentRunResult(())
 
+    effective_explicit_retry = bool(prior_results) if explicit_retry is None else explicit_retry
+    effective_resume_cancelled = bool(prior_results) if resume_cancelled is None else resume_cancelled
+
     endpoint = normalize_base_url(options.connection.provider, options.connection.base_url)
     keys = {sentence.sentence_id: _cache_key(sentence, options, endpoint) for sentence in inputs}
+    by_id = {sentence.sentence_id: sentence for sentence in inputs}
     outcomes: dict[str, SentenceEnrichment] = {}
     pending: list[SentenceInput] = []
     warnings: set[str] = set()
@@ -174,6 +241,7 @@ def enrich_sentences(
                         SentenceResult(sentence.sentence_id, "success", (), ()),
                         "uncached",
                         warning_codes=("cache_unavailable",) if options.cache_enabled else (),
+                        logical_run_id=options.run_id,
                     )
                     for sentence in inputs
                 )
@@ -200,20 +268,29 @@ def enrich_sentences(
                 warnings.add("cache_unavailable")
                 empty_result_state = "uncached"
             if hit is not None:
-                result = _cached_result(sentence, hit.items, source_language=options.source_language)
+                result = _cached_result(
+                    sentence, hit.items, source_language=options.source_language, max_items=options.max_items
+                )
+                diags: tuple[SentenceDiagnostic, ...] = ()
             elif empty_result_state == "in_progress":
-                result = _failure(sentence, "in_progress", "sentence_in_progress").result
+                failure = _failure(sentence, "in_progress", "sentence_in_progress", logical_run_id=options.run_id)
+                result = failure.result
+                diags = failure.diagnostics
             else:
                 result = SentenceResult(sentence.sentence_id, "success", (), ())
+                diags = ()
             outcomes[sentence.sentence_id] = SentenceEnrichment(
                 sentence.sentence_id,
                 result,
                 empty_result_state,
                 warning_codes=("cache_unavailable",) if empty_result_state == "uncached" else (),
                 error_code="sentence_in_progress" if empty_result_state == "in_progress" else None,
+                diagnostics=diags,
+                logical_run_id=options.run_id,
             )
         final_sentences = tuple(outcomes[s.sentence_id] for s in inputs)
         final_state = _summarize_run_state(final_sentences, cancelled_requested=cancelled())
+        all_diags = _collect_run_diagnostics(final_sentences)
         if progress_callback is not None:
             succeeded = sum(1 for item in final_sentences if item.result.state == "success" and item.error_code is None)
             in_prog = len(final_sentences) - succeeded
@@ -231,6 +308,7 @@ def enrich_sentences(
                     completed_batches=0,
                     error_codes=tuple(sorted({item.error_code for item in final_sentences if item.error_code})),
                     error_detail="",
+                    diagnostics=all_diags,
                 )
             )
         return EnrichmentRunResult(
@@ -238,6 +316,7 @@ def enrich_sentences(
             tuple(sorted(warnings)),
             state=final_state,
             error_detail="",
+            diagnostics=all_diags,
         )
 
     prompt = (
@@ -253,29 +332,84 @@ def enrich_sentences(
         system_prompt = system_prompt.replace("{" + key + "}", value)
 
     prior_items: dict[str, tuple[EnrichmentItem, ...]] = {}
+    prior_diagnostics: dict[str, tuple[ValidationFlag, ...]] = {}
+    correction_attempted_ids: set[str] = set()
     for sentence in inputs:
-        prior = prior_results.get(sentence.sentence_id) if prior_results else None
-        if prior is not None and prior.cache_state == "succeeded" and prior.result.state == "success":
-            outcomes[sentence.sentence_id] = prior
-            continue
-        if prior is not None and prior.result.items and prior.cache_state in {"partial", "failed", "cancelled"}:
-            prior_items[sentence.sentence_id] = prior.result.items
+        sid = sentence.sentence_id
+        prior = prior_results.get(sid) if prior_results else None
+        if prior is not None:
+            if prior.cache_state == "succeeded" and prior.result.state == "success":
+                outcomes[sid] = prior
+                continue
+            prior_run_id = getattr(prior, "logical_run_id", "")
+            if getattr(prior, "correction_attempted", False) and (not prior_run_id or prior_run_id == options.run_id):
+                correction_attempted_ids.add(sid)
+            if prior.result.items and prior.cache_state in {"partial", "failed", "cancelled"}:
+                prior_items[sid] = _merge_items_bounded((), prior.result.items, options.max_items)
+            prior_diag_objs = getattr(prior, "diagnostics", ())
+            if prior_diag_objs:
+                prior_diagnostics[sid] = bound_validation_flags(
+                    [ValidationFlag(d.code, d.message, d.item_index) for d in prior_diag_objs]
+                )
+            elif prior.result.flags:
+                prior_diagnostics[sid] = bound_validation_flags(prior.result.flags)
+            if not use_cache:
+                if (
+                    prior.cache_state == "failed"
+                    and prior.error_code in NONRETRYABLE_ERROR_CODES
+                    and not effective_explicit_retry
+                ):
+                    outcomes[sid] = prior
+                    continue
+                if prior.cache_state == "cancelled" and not effective_resume_cancelled:
+                    outcomes[sid] = prior
+                    continue
         if not use_cache:
             pending.append(sentence)
             continue
         assert cache is not None
         try:
-            hit = cache.get_success(keys[sentence.sentence_id], sentence.sentence_id, _token_texts(sentence))
+            entry = cache.get_entry(keys[sid], sid)
         except EnrichmentCacheError:
             warnings.add("cache_unavailable")
-            hit = None
-        if hit is not None:
-            outcomes[sentence.sentence_id] = SentenceEnrichment(
-                sentence.sentence_id,
-                _cached_result(sentence, hit.items, source_language=options.source_language),
-                "succeeded",
-            )
-            continue
+            entry = None
+        if entry is not None and entry.token_texts == _token_texts(sentence):
+            try:
+                consumed_in_run = cache.has_correction_budget_consumed(keys[sid], sid, options.run_id)
+            except EnrichmentCacheError:
+                warnings.add("cache_unavailable")
+                consumed_in_run = False
+            if consumed_in_run:
+                correction_attempted_ids.add(sid)
+            if entry.state == "succeeded":
+                outcomes[sid] = SentenceEnrichment(
+                    sid,
+                    _cached_result(sentence, entry.items, source_language=options.source_language, max_items=options.max_items),
+                    "succeeded",
+                    correction_attempted=consumed_in_run,
+                    logical_run_id=options.run_id,
+                )
+                continue
+            if entry.state == "failed" and entry.error_code in NONRETRYABLE_ERROR_CODES and not effective_explicit_retry:
+                outcomes[sid] = _enrichment_from_cache_entry(
+                    sentence,
+                    entry,
+                    source_language=options.source_language,
+                    max_items=options.max_items,
+                    logical_run_id=options.run_id,
+                    correction_attempted=consumed_in_run,
+                )
+                continue
+            if entry.state == "cancelled" and not effective_resume_cancelled:
+                outcomes[sid] = _enrichment_from_cache_entry(
+                    sentence,
+                    entry,
+                    source_language=options.source_language,
+                    max_items=options.max_items,
+                    logical_run_id=options.run_id,
+                    correction_attempted=consumed_in_run,
+                )
+                continue
         pending.append(sentence)
 
     batches = _batches(pending, options.batch_size)
@@ -290,6 +424,11 @@ def enrich_sentences(
     claimed_ids: set[str] = set()
     uncached_ids: set[str] = set()
     warning_by_id: dict[str, set[str]] = {sentence.sentence_id: set() for sentence in pending}
+    diagnostics_by_id: dict[str, tuple[ValidationFlag, ...]] = {
+        sid: prior_diagnostics[sid] for sid in prior_diagnostics if sid in {s.sentence_id for s in pending}
+    }
+    persisted_final_ids: set[str] = set()
+    pending_corrections: deque[tuple[SentenceInput, tuple[ValidationFlag, ...]]] = deque()
     next_batch = 0
     completed_batches = 0
     stop_code: str | None = None
@@ -307,6 +446,16 @@ def enrich_sentences(
         completed_n = succeeded + partial + failed_n + cancelled_n
         pending_n = max(0, len(inputs) - completed_n)
         codes = tuple(sorted({c for c in errors.values() if c}))
+        live_diags = bound_sentence_diagnostics(
+            [
+                *[d for item in outcomes.values() for d in getattr(item, "diagnostics", ())],
+                *[
+                    SentenceDiagnostic(sid, flag.code, flag.message, flag.item_index)
+                    for sid, flags in diagnostics_by_id.items()
+                    for flag in flags
+                ],
+            ]
+        )
         progress_callback(
             EnrichmentProgress(
                 state=state,
@@ -321,13 +470,14 @@ def enrich_sentences(
                 completed_batches=completed_batches,
                 error_codes=codes,
                 error_detail=error_details[-1] if error_details else "",
+                diagnostics=live_diags,
             )
         )
 
     if batches:
         _emit_live("queued")
 
-    def request(batch: tuple[SentenceInput, ...]):
+    def request(batch: tuple[SentenceInput, ...]) -> str:
         payload = {
             "sentences": [
                 {
@@ -348,15 +498,124 @@ def enrich_sentences(
             ],
         ).text
 
+    def correction_request(sentence: SentenceInput, diag_flags: Sequence[ValidationFlag]) -> str:
+        bounded_flags = bound_validation_flags(diag_flags)
+        payload = {
+            "sentences": [
+                {
+                    "sentence_id": sentence.sentence_id,
+                    "text": sentence.text,
+                    "tokens": [
+                        {"text": token.text, "start": token.start, "end": token.end} for token in sentence.tokens
+                    ],
+                }
+            ],
+            "correction_request": {
+                "instruction": (
+                    "The previous response for this sentence had validation errors. "
+                    "Return a complete, valid regenerated result for this sentence only, "
+                    "or an empty items array if no valid reusable items exist."
+                ),
+                "validation_errors": [
+                    {
+                        "code": flag.code,
+                        "item_index": flag.item_index,
+                        "reason": flag.message,
+                    }
+                    for flag in bounded_flags
+                ],
+            },
+        }
+        return client.complete(
+            options.connection,
+            [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))},
+            ],
+        ).text
+
+    def _persist_sentence_state(
+        sid: str,
+        *,
+        items: Sequence[EnrichmentItem],
+        cache_state: Literal["succeeded", "partial", "failed", "cancelled"],
+        error_code: str | None = None,
+        diag_flags: Sequence[ValidationFlag] = (),
+    ) -> Literal["succeeded", "partial", "failed", "cancelled", "uncached"]:
+        if sid in uncached_ids or not use_cache or sid not in claimed_ids:
+            return "uncached" if sid in uncached_ids else cache_state
+        assert cache is not None
+        try:
+            if items:
+                cache.merge_items(
+                    keys[sid],
+                    sid,
+                    owner_id=options.run_id,
+                    items={_item_id(item): _item_payload(item) for item in items},
+                )
+            cache.finish(
+                keys[sid],
+                sid,
+                owner_id=options.run_id,
+                state=cache_state,
+                error_code=error_code,
+                diagnostics=diag_flags,
+            )
+            persisted_final_ids.add(sid)
+            return cache_state
+        except EnrichmentCacheError:
+            warnings.add("cache_unavailable")
+            warning_by_id[sid].add("cache_unavailable")
+            return "uncached"
+
+    def _safe_error_detail(code: str, exc: BaseException) -> str:
+        if code in {"connection_error", "provider_error"} and isinstance(exc, AIError):
+            http_status = _extract_http_status(exc)
+            base = _SAFE_DIAGNOSTIC_MESSAGES[code]
+            return f"{base} (HTTP {http_status})." if http_status is not None else f"{base}."
+        if code == "connection_error":
+            return f"{_SAFE_DIAGNOSTIC_MESSAGES['connection_error']}."
+        return "Response validation or processing failed."
+
     with ThreadPoolExecutor(max_workers=options.concurrency) as executor:
-        active: dict[Future[str], tuple[SentenceInput, ...]] = {}
-        while next_batch < len(batches) or active:
+        active: dict[Future[str], tuple[Literal["batch", "correction"], tuple[SentenceInput, ...]]] = {}
+        while next_batch < len(batches) or pending_corrections or active:
             while (
                 stop_code is None
                 and not cancelled()
-                and next_batch < len(batches)
                 and len(active) < options.concurrency
+                and (pending_corrections or next_batch < len(batches))
             ):
+                if pending_corrections:
+                    corr_sentence, corr_flags = pending_corrections.popleft()
+                    sid = corr_sentence.sentence_id
+                    if sid in correction_attempted_ids:
+                        continue
+                    if use_cache and sid in claimed_ids:
+                        assert cache is not None
+                        try:
+                            consumed = cache.try_consume_correction_budget(
+                                keys[sid],
+                                sid,
+                                logical_run_id=options.run_id,
+                                owner_id=options.run_id,
+                            )
+                        except EnrichmentCacheError:
+                            warnings.add("cache_unavailable")
+                            warning_by_id[sid].add("cache_unavailable")
+                            # Do not dispatch a correction whose one-per-run budget could not be persisted.
+                            continue
+                        if not consumed:
+                            correction_attempted_ids.add(sid)
+                            continue
+                    correction_attempted_ids.add(sid)
+                    persisted_final_ids.discard(sid)
+                    active[executor.submit(correction_request, corr_sentence, corr_flags)] = (
+                        "correction",
+                        (corr_sentence,),
+                    )
+                    continue
+
                 batch = batches[next_batch]
                 next_batch += 1
                 ready: list[SentenceInput] = []
@@ -369,7 +628,12 @@ def enrich_sentences(
                     assert cache is not None
                     try:
                         claimed = cache.claim(
-                            keys[sentence_id], sentence_id, _token_texts(sentence), owner_id=options.run_id
+                            keys[sentence_id],
+                            sentence_id,
+                            _token_texts(sentence),
+                            owner_id=options.run_id,
+                            allow_cancelled=effective_resume_cancelled,
+                            allow_nonretryable=effective_explicit_retry,
                         )
                     except EnrichmentCacheError:
                         warnings.add("cache_unavailable")
@@ -378,77 +642,276 @@ def enrich_sentences(
                         continue
                     if not claimed:
                         try:
-                            hit = cache.get_success(keys[sentence_id], sentence_id, _token_texts(sentence))
+                            cached_entry = cache.get_entry(keys[sentence_id], sentence_id)
                         except EnrichmentCacheError:
                             warnings.add("cache_unavailable")
                             uncached_ids.add(sentence_id)
                             ready.append(sentence)
                             continue
-                        if hit is not None:
-                            outcomes[sentence_id] = SentenceEnrichment(
-                                sentence_id,
-                                _cached_result(sentence, hit.items, source_language=options.source_language),
-                                "succeeded",
-                            )
+                        if cached_entry is not None and cached_entry.token_texts == _token_texts(sentence):
+                            if cached_entry.state == "succeeded":
+                                outcomes[sentence_id] = SentenceEnrichment(
+                                    sentence_id,
+                                    _cached_result(
+                                        sentence,
+                                        cached_entry.items,
+                                        source_language=options.source_language,
+                                        max_items=options.max_items,
+                                    ),
+                                    "succeeded",
+                                    logical_run_id=options.run_id,
+                                )
+                            elif cached_entry.state in {"failed", "cancelled"}:
+                                outcomes[sentence_id] = _enrichment_from_cache_entry(
+                                    sentence,
+                                    cached_entry,
+                                    source_language=options.source_language,
+                                    max_items=options.max_items,
+                                    logical_run_id=options.run_id,
+                                )
+                            else:
+                                outcomes[sentence_id] = _failure(
+                                    sentence, "in_progress", "sentence_in_progress", logical_run_id=options.run_id
+                                )
                         else:
-                            outcomes[sentence_id] = _failure(sentence, "in_progress", "sentence_in_progress")
+                            outcomes[sentence_id] = _failure(
+                                sentence, "in_progress", "sentence_in_progress", logical_run_id=options.run_id
+                            )
                         continue
                     claimed_ids.add(sentence_id)
                     try:
                         cached_entry = cache.get_entry(keys[sentence_id], sentence_id)
                         if cached_entry is not None and cached_entry.token_texts == _token_texts(sentence):
-                            prior_items[sentence_id] = _cached_result(
-                                sentence, cached_entry.items, source_language=options.source_language
-                            ).items
+                            if cached_entry.items:
+                                prior_items[sentence_id] = _merge_items_bounded(
+                                    prior_items.get(sentence_id, ()),
+                                    _cached_result(
+                                        sentence,
+                                        cached_entry.items,
+                                        source_language=options.source_language,
+                                        max_items=options.max_items,
+                                    ).items,
+                                    options.max_items,
+                                )
+                            if cached_entry.diagnostics:
+                                prior_diagnostics[sentence_id] = bound_validation_flags(cached_entry.diagnostics)
+                                diagnostics_by_id[sentence_id] = prior_diagnostics[sentence_id]
+                            if cache.has_correction_budget_consumed(keys[sentence_id], sentence_id, options.run_id):
+                                correction_attempted_ids.add(sentence_id)
                     except EnrichmentCacheError:
                         warnings.add("cache_unavailable")
                     ready.append(sentence)
                 if ready:
-                    active[executor.submit(request, tuple(ready))] = tuple(ready)
+                    active[executor.submit(request, tuple(ready))] = ("batch", tuple(ready))
             if not active:
                 break
             done, _ = wait(active, return_when=FIRST_COMPLETED)
             for future in done:
-                batch = active.pop(future)
+                kind, batch = active.pop(future)
                 try:
                     response = future.result()
                     validated = validate_enrichment_response(
                         response, batch, max_items=options.max_items, source_language=options.source_language
                     )
                     validated = _restrict_categories(validated, options.categories)
-                    results_by_id.update({item.sentence_id: item for item in validated.sentences})
-                    for item in validated.sentences:
-                        warning_by_id[item.sentence_id].update(flag.code for flag in item.flags)
-                    if validated.flags:
-                        for sentence in batch:
-                            warning_by_id[sentence.sentence_id].update(flag.code for flag in validated.flags)
+                    global_codes = {flag.code for flag in validated.flags}
+                    batch_failure_code = (
+                        "invalid_json"
+                        if "invalid_json" in global_codes
+                        else "invalid_response"
+                        if "invalid_response" in global_codes
+                        else None
+                    )
+                    for flag in validated.flags:
+                        if flag.code not in _BATCH_RESPONSE_ERROR_CODES:
+                            warnings.add(flag.code)
+
+                    if kind == "batch":
+                        for item in validated.sentences:
+                            sid = item.sentence_id
+                            merged_items = _merge_items_bounded(prior_items.get(sid, ()), item.items, options.max_items)
+                            if item.state == "success":
+                                results_by_id[sid] = SentenceResult(sid, "success", merged_items, ())
+                                diagnostics_by_id[sid] = ()
+                                errors.pop(sid, None)
+                                warning_by_id[sid] -= _UNRESOLVED_WARNING_CODES
+                                _persist_sentence_state(sid, items=merged_items, cache_state="succeeded")
+                            elif item.state == "partial":
+                                diag_flags = bound_validation_flags(item.flags)
+                                if not diag_flags:
+                                    diag_flags = (_safe_diagnostic_flag("partial_result"),)
+                                results_by_id[sid] = SentenceResult(sid, "partial", merged_items, diag_flags)
+                                diagnostics_by_id[sid] = diag_flags
+                                warning_by_id[sid].update(flag.code for flag in diag_flags)
+                                prior_items[sid] = merged_items
+                                err_for_partial = diag_flags[0].code if diag_flags else "partial_result"
+                                _persist_sentence_state(
+                                    sid,
+                                    items=merged_items,
+                                    cache_state="partial",
+                                    error_code=err_for_partial,
+                                    diag_flags=diag_flags,
+                                )
+                                has_malformed = any(f.code in _CORRECTION_TRIGGER_CODES for f in diag_flags)
+                                if (
+                                    has_malformed
+                                    and sid not in correction_attempted_ids
+                                    and stop_code is None
+                                    and not cancelled()
+                                ):
+                                    pending_corrections.append((by_id[sid], diag_flags))
+                            else:
+                                code = batch_failure_code or "missing_response"
+                                diag_flags = bound_validation_flags([_safe_diagnostic_flag(code)])
+                                missing_state: SentenceState = "partial" if merged_items else "missing"
+                                results_by_id[sid] = SentenceResult(sid, missing_state, merged_items, diag_flags)
+                                diagnostics_by_id[sid] = diag_flags
+                                errors[sid] = code
+                                warning_by_id[sid].add(code)
+                                prior_items[sid] = merged_items
+                                _persist_sentence_state(
+                                    sid,
+                                    items=merged_items,
+                                    cache_state="partial",
+                                    error_code=code,
+                                    diag_flags=diag_flags,
+                                )
+                                if (
+                                    any(flag.code in _CORRECTION_TRIGGER_CODES for flag in diag_flags)
+                                    and sid not in correction_attempted_ids
+                                    and stop_code is None
+                                    and not cancelled()
+                                ):
+                                    pending_corrections.append((by_id[sid], diag_flags))
+                    else:
+                        sentence = batch[0]
+                        sid = sentence.sentence_id
+                        corrected = validated.sentences[0]
+                        merged_items = _merge_items_bounded(
+                            prior_items.get(sid, ()), corrected.items, options.max_items
+                        )
+                        prior_items[sid] = merged_items
+                        if corrected.state == "success":
+                            results_by_id[sid] = SentenceResult(sid, "success", merged_items, ())
+                            diagnostics_by_id[sid] = ()
+                            errors.pop(sid, None)
+                            warning_by_id[sid] -= _UNRESOLVED_WARNING_CODES
+                            _persist_sentence_state(sid, items=merged_items, cache_state="succeeded")
+                        else:
+                            if corrected.flags:
+                                diag_flags = bound_validation_flags(corrected.flags)
+                            elif corrected.state == "missing":
+                                diag_flags = (_safe_diagnostic_flag(batch_failure_code or "missing_response"),)
+                            else:
+                                diag_flags = (_safe_diagnostic_flag("partial_result"),)
+                            next_state: SentenceState = (
+                                "partial" if (merged_items or corrected.state == "partial") else "missing"
+                            )
+                            results_by_id[sid] = SentenceResult(sid, next_state, merged_items, diag_flags)
+                            diagnostics_by_id[sid] = diag_flags
+                            warning_by_id[sid].update(flag.code for flag in diag_flags)
+                            err_code = diag_flags[0].code if diag_flags else "partial_result"
+                            if next_state == "missing":
+                                errors[sid] = err_code
+                            _persist_sentence_state(
+                                sid,
+                                items=merged_items,
+                                cache_state="partial" if next_state == "partial" else "failed",
+                                error_code=err_code,
+                                diag_flags=diag_flags,
+                            )
                 except CancelledError:
                     stop_code = "cancelled"
                     for sentence in batch:
-                        errors[sentence.sentence_id] = "cancelled"
+                        sid = sentence.sentence_id
+                        errors[sid] = "cancelled"
+                        if kind == "correction":
+                            diag = diagnostics_by_id.get(sid) or (_safe_diagnostic_flag("cancelled"),)
+                            diagnostics_by_id[sid] = diag
+                            retained = prior_items.get(sid, ())
+                            results_by_id[sid] = SentenceResult(
+                                sid, "partial" if retained else "missing", retained, diag
+                            )
+                            _persist_sentence_state(
+                                sid,
+                                items=retained,
+                                cache_state="cancelled",
+                                error_code="cancelled",
+                                diag_flags=diag,
+                            )
                 except AIError as exc:
                     code = _ai_error_code(exc)
-                    detail = _redact_error_detail(str(exc), options.connection.credential)
+                    detail = _safe_error_detail(code, exc)
                     if detail and detail not in error_details:
                         error_details.append(detail)
                     for sentence in batch:
-                        errors[sentence.sentence_id] = code
+                        sid = sentence.sentence_id
+                        errors[sid] = code
+                        diag = bound_validation_flags([*diagnostics_by_id.get(sid, ()), _safe_diagnostic_flag(code)])
+                        diagnostics_by_id[sid] = diag
+                        if kind == "correction":
+                            retained = prior_items.get(sid, ())
+                            results_by_id[sid] = SentenceResult(
+                                sid, "partial" if retained else "missing", retained, diag
+                            )
+                            _persist_sentence_state(
+                                sid,
+                                items=retained,
+                                cache_state="partial" if retained else "failed",
+                                error_code=code,
+                                diag_flags=diag,
+                            )
                     if code == "connection_error":
                         stop_code = code
                 except ValueError as exc:
                     stop_code = "connection_error"
-                    detail = _redact_error_detail(str(exc), options.connection.credential)
+                    detail = _safe_error_detail(stop_code, exc)
                     if detail and detail not in error_details:
                         error_details.append(detail)
                     for sentence in batch:
-                        errors[sentence.sentence_id] = stop_code
+                        sid = sentence.sentence_id
+                        errors[sid] = stop_code
+                        diag = bound_validation_flags(
+                            [*diagnostics_by_id.get(sid, ()), _safe_diagnostic_flag(stop_code)]
+                        )
+                        diagnostics_by_id[sid] = diag
+                        if kind == "correction":
+                            retained = prior_items.get(sid, ())
+                            results_by_id[sid] = SentenceResult(
+                                sid, "partial" if retained else "missing", retained, diag
+                            )
+                            _persist_sentence_state(
+                                sid,
+                                items=retained,
+                                cache_state="partial" if retained else "failed",
+                                error_code=stop_code,
+                                diag_flags=diag,
+                            )
                 except Exception as exc:
-                    detail = _redact_error_detail(str(exc) or type(exc).__name__, options.connection.credential)
+                    detail = _safe_error_detail("invalid_response", exc)
                     if detail and detail not in error_details:
                         error_details.append(detail)
                     for sentence in batch:
-                        errors[sentence.sentence_id] = "invalid_response"
-                completed_batches += 1
+                        sid = sentence.sentence_id
+                        errors[sid] = "invalid_response"
+                        diag = bound_validation_flags(
+                            [*diagnostics_by_id.get(sid, ()), _safe_diagnostic_flag("invalid_response")]
+                        )
+                        diagnostics_by_id[sid] = diag
+                        if kind == "correction":
+                            retained = prior_items.get(sid, ())
+                            results_by_id[sid] = SentenceResult(
+                                sid, "partial" if retained else "missing", retained, diag
+                            )
+                            _persist_sentence_state(
+                                sid,
+                                items=retained,
+                                cache_state="partial" if retained else "failed",
+                                error_code="invalid_response",
+                                diag_flags=diag,
+                            )
+                if kind == "batch":
+                    completed_batches += 1
                 _emit_live("in_progress")
         if cancelled() and stop_code is None:
             stop_code = "cancelled"
@@ -461,19 +924,30 @@ def enrich_sentences(
         error = errors.get(sentence_id)
         if stop_code and sentence_id not in results_by_id and error is None:
             error = stop_code
+        diag_flags = diagnostics_by_id.get(sentence_id, ())
         if enriched_result is None:
-            enriched_result = _failure(sentence, "failed", error or "missing_response").result
+            code = error or "missing_response"
+            diag_flags = bound_validation_flags([*diag_flags, _safe_diagnostic_flag(code)])
+            enriched_result = SentenceResult(sentence_id, "missing", (), diag_flags)
+            diagnostics_by_id[sentence_id] = diag_flags
         old_items = prior_items.get(sentence_id, ())
         if old_items:
-            items = {_item_id(item): item for item in (*old_items, *enriched_result.items)}
+            merged_items = _merge_items_bounded(old_items, enriched_result.items, options.max_items)
             enriched_result = SentenceResult(
                 sentence_id,
                 "partial" if enriched_result.state != "success" else "success",
-                tuple(items.values()),
-                enriched_result.flags,
+                merged_items,
+                enriched_result.flags if enriched_result.state != "success" else (),
             )
         if enriched_result.state == "missing" and error is None:
             error = "missing_response"
+        if enriched_result.state != "success" and not diag_flags:
+            fallback_code = error or "partial_result"
+            diag_flags = bound_validation_flags(enriched_result.flags or [_safe_diagnostic_flag(fallback_code)])
+            diagnostics_by_id[sentence_id] = diag_flags
+        sent_diags = _to_sentence_diagnostics(sentence_id, diag_flags)
+        corr_used = sentence_id in correction_attempted_ids
+
         if sentence_id in uncached_ids:
             outcomes[sentence_id] = SentenceEnrichment(
                 sentence_id,
@@ -481,6 +955,9 @@ def enrich_sentences(
                 "uncached",
                 tuple(sorted(warning_by_id[sentence_id] | ({"cache_unavailable"} if options.cache_enabled else set()))),
                 error,
+                diagnostics=sent_diags,
+                correction_attempted=corr_used,
+                logical_run_id=options.run_id,
             )
             continue
         if sentence_id not in claimed_ids:
@@ -490,52 +967,53 @@ def enrich_sentences(
                 "pending" if error in {"cancelled", "connection_error"} else "in_progress",
                 tuple(sorted(warning_by_id[sentence_id])),
                 error,
+                diagnostics=sent_diags,
+                correction_attempted=corr_used,
+                logical_run_id=options.run_id,
             )
             continue
-        cache_state: Literal["succeeded", "partial", "failed", "cancelled", "uncached"] = "uncached"
-        assert cache is not None
+        cache_state: Literal["succeeded", "partial", "failed", "cancelled", "uncached"]
         if error is None and enriched_result.state == "success":
-            try:
-                cache.merge_items(
-                    keys[sentence_id],
-                    sentence_id,
-                    owner_id=options.run_id,
-                    items={_item_id(item): _item_payload(item) for item in enriched_result.items},
-                )
-                cache.finish(keys[sentence_id], sentence_id, owner_id=options.run_id, state="succeeded")
+            if sentence_id in persisted_final_ids:
                 cache_state = "succeeded"
-            except EnrichmentCacheError:
-                warnings.add("cache_unavailable")
-                warning_by_id[sentence_id].add("cache_unavailable")
+            else:
+                cache_state = _persist_sentence_state(
+                    sentence_id, items=enriched_result.items, cache_state="succeeded"
+                )
+            sent_diags = ()
         else:
             finish_state: Literal["cancelled", "partial", "failed"] = (
-                "cancelled" if error == "cancelled" else "partial" if enriched_result.items else "failed"
+                "cancelled"
+                if error == "cancelled"
+                else "partial"
+                if (enriched_result.items or enriched_result.state == "partial")
+                else "failed"
             )
-            try:
-                (
-                    cache.merge_items(
-                        keys[sentence_id],
-                        sentence_id,
-                        owner_id=options.run_id,
-                        items={_item_id(item): _item_payload(item) for item in enriched_result.items},
-                    )
-                    if enriched_result.items
-                    else None
-                )
-                cache.finish(
-                    keys[sentence_id], sentence_id, owner_id=options.run_id, state=finish_state, error_code=error
-                )
+            if sentence_id in persisted_final_ids and error is None:
                 cache_state = finish_state
-            except EnrichmentCacheError:
-                warnings.add("cache_unavailable")
-                warning_by_id[sentence_id].add("cache_unavailable")
+            else:
+                cache_state = _persist_sentence_state(
+                    sentence_id,
+                    items=enriched_result.items,
+                    cache_state=finish_state,
+                    error_code=error or (diag_flags[0].code if diag_flags else None),
+                    diag_flags=diag_flags,
+                )
         outcomes[sentence_id] = SentenceEnrichment(
-            sentence_id, enriched_result, cache_state, tuple(sorted(warning_by_id[sentence_id])), error
+            sentence_id,
+            enriched_result,
+            cache_state,
+            tuple(sorted(warning_by_id[sentence_id])),
+            error,
+            diagnostics=sent_diags,
+            correction_attempted=corr_used,
+            logical_run_id=options.run_id,
         )
 
     final_sentences = tuple(outcomes[s.sentence_id] for s in inputs)
     final_state = _summarize_run_state(final_sentences, cancelled_requested=cancelled() or stop_code == "cancelled")
     safe_error_detail = error_details[-1] if error_details else ""
+    all_diags = _collect_run_diagnostics(final_sentences)
     if progress_callback is not None:
         succeeded = sum(1 for item in final_sentences if item.result.state == "success" and item.error_code is None)
         partial = sum(1 for item in final_sentences if item.cache_state == "partial" or item.result.state == "partial")
@@ -558,6 +1036,7 @@ def enrich_sentences(
                 completed_batches=completed_batches,
                 error_codes=codes,
                 error_detail=safe_error_detail,
+                diagnostics=all_diags,
             )
         )
     return EnrichmentRunResult(
@@ -565,6 +1044,7 @@ def enrich_sentences(
         tuple(sorted(warnings)),
         state=final_state,
         error_detail=safe_error_detail,
+        diagnostics=all_diags,
     )
 
 
@@ -671,6 +1151,7 @@ def _cached_result(
     payloads: Mapping[str, object],
     *,
     source_language: str | None = None,
+    max_items: int = 3,
 ) -> SentenceResult:
     # Cache values originate from the validator; revalidation binds them to current exact source tokens.
     raw_items = []
@@ -690,30 +1171,123 @@ def _cached_result(
     validated = validate_enrichment_response(
         {"sentences": [{"sentence_id": sentence.sentence_id, "items": raw_items}]},
         [sentence],
+        max_items=max_items,
         source_language=source_language,
     ).sentences[0]
     return validated
+
+
+def _safe_diagnostic_flag(code: str, *, item_index: int | None = None) -> ValidationFlag:
+    message = _SAFE_DIAGNOSTIC_MESSAGES.get(code, "Sentence enrichment requires retry")
+    return ValidationFlag(code, message[:MAX_DIAGNOSTIC_MESSAGE_LENGTH], item_index)
+
+
+def _to_sentence_diagnostics(
+    sentence_id: str, flags: Sequence[ValidationFlag]
+) -> tuple[SentenceDiagnostic, ...]:
+    return bound_sentence_diagnostics(
+        [SentenceDiagnostic(sentence_id, flag.code, flag.message, flag.item_index) for flag in flags]
+    )
+
+
+def _collect_run_diagnostics(sentences: Sequence[SentenceEnrichment]) -> tuple[SentenceDiagnostic, ...]:
+    collected: list[SentenceDiagnostic] = []
+    for item in sentences:
+        item_diags = getattr(item, "diagnostics", ())
+        if item_diags:
+            collected.extend(item_diags)
+        elif item.result.flags:
+            collected.extend(
+                SentenceDiagnostic(item.sentence_id, flag.code, flag.message, flag.item_index)
+                for flag in bound_validation_flags(item.result.flags)
+            )
+    return tuple(collected)
+
+
+def _merge_items_bounded(
+    existing: Sequence[EnrichmentItem],
+    incoming: Sequence[EnrichmentItem],
+    max_items: int,
+) -> tuple[EnrichmentItem, ...]:
+    """Keep *existing* items unchanged and append new *incoming* items up to *max_items*."""
+    if max_items <= 0:
+        return ()
+    merged: dict[str, EnrichmentItem] = {}
+    for item in existing:
+        if len(merged) >= max_items:
+            break
+        merged.setdefault(_item_id(item), item)
+    for item in incoming:
+        if len(merged) >= max_items:
+            break
+        key = _item_id(item)
+        if key not in merged:
+            merged[key] = item
+    return tuple(merged.values())
+
+
+def _enrichment_from_cache_entry(
+    sentence: SentenceInput,
+    entry,
+    *,
+    source_language: str | None,
+    max_items: int,
+    logical_run_id: str,
+    correction_attempted: bool = False,
+) -> SentenceEnrichment:
+    cached_res = _cached_result(sentence, entry.items, source_language=source_language, max_items=max_items)
+    diag_flags = bound_validation_flags(entry.diagnostics)
+    if not diag_flags and entry.state in {"partial", "failed", "cancelled"}:
+        diag_flags = (_safe_diagnostic_flag(entry.error_code or ("partial_result" if entry.state == "partial" else "missing_response")),)
+    result_state: SentenceState = "partial" if (entry.state == "partial" or cached_res.items) else "missing"
+    result = SentenceResult(sentence.sentence_id, result_state, cached_res.items, diag_flags)
+    sent_diags = _to_sentence_diagnostics(sentence.sentence_id, diag_flags)
+    cache_state: Literal["pending", "succeeded", "partial", "failed", "cancelled", "uncached", "in_progress"] = (
+        entry.state if entry.state in {"succeeded", "partial", "failed", "cancelled"} else "failed"
+    )
+    warn_codes = tuple(sorted({flag.code for flag in diag_flags} | ({entry.error_code} if entry.error_code else set())))
+    return SentenceEnrichment(
+        sentence.sentence_id,
+        result,
+        cache_state,
+        warning_codes=warn_codes,
+        error_code=entry.error_code,
+        diagnostics=sent_diags,
+        correction_attempted=correction_attempted,
+        logical_run_id=logical_run_id,
+    )
 
 
 def _failure(
     sentence: SentenceInput,
     state: Literal["failed", "cancelled", "in_progress", "uncached"],
     code: str,
+    *,
+    logical_run_id: str = "",
 ) -> SentenceEnrichment:
+    flag = _safe_diagnostic_flag(code)
     return SentenceEnrichment(
         sentence.sentence_id,
-        SentenceResult(sentence.sentence_id, "missing", (), (ValidationFlag(code, code),)),
+        SentenceResult(sentence.sentence_id, "missing", (), (flag,)),
         state,
         error_code=code,
+        diagnostics=(SentenceDiagnostic(sentence.sentence_id, flag.code, flag.message, flag.item_index),),
+        logical_run_id=logical_run_id,
     )
 
 
-def _ai_error_code(error: AIError) -> str:
+def _extract_http_status(error: AIError) -> int | None:
     message = str(error)
     if "HTTP " in message:
         try:
-            status = int(message.split("HTTP ", 1)[1].split()[0].rstrip(";."))
+            return int(message.split("HTTP ", 1)[1].split()[0].rstrip(";.:"))
         except ValueError:
-            return "provider_error"
+            return None
+    return None
+
+
+def _ai_error_code(error: AIError) -> str:
+    status = _extract_http_status(error)
+    if status is not None:
         return "connection_error" if status in {400, 401, 403, 404, 405, 422} else "provider_error"
     return "provider_error"

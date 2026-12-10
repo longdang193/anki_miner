@@ -128,6 +128,7 @@ class LogWidget(QWidget):
     problem_logged = pyqtSignal(str, str)
     ai_resume_requested = pyqtSignal()
     ai_cancel_requested = pyqtSignal()
+    export_retry_requested = pyqtSignal()
 
     # Rotation: exceeding MAX_LINES retained entries drops the oldest until
     # only KEEP_LINES remain, so len(entries) <= MAX_LINES always holds.
@@ -155,6 +156,7 @@ class LogWidget(QWidget):
         self._at_tail = True
         self._pending_new = 0
         self._ai_state = "idle"
+        self._export_state = "idle"
         self._setup_ui()
         self._update_match_label()
 
@@ -183,6 +185,11 @@ class LogWidget(QWidget):
         self.ai_status_panel = self._build_ai_status_panel()
         self.ai_status_panel.hide()
         layout.addWidget(self.ai_status_panel)
+
+        # Independent rich-export outcome strip (hidden until rich export runs).
+        self.export_status_panel = self._build_export_status_panel()
+        self.export_status_panel.hide()
+        layout.addWidget(self.export_status_panel)
 
         # Text edit for log content
         self.text_edit = QTextEdit()
@@ -421,6 +428,127 @@ class LogWidget(QWidget):
         self.ai_cancel_button.hide()
         self.ai_resume_button.hide()
         self.ai_status_panel.hide()
+
+    def _build_export_status_panel(self) -> QFrame:
+        panel = QFrame()
+        panel.setObjectName("export-activity-strip")
+        outer = QVBoxLayout(panel)
+        outer.setContentsMargins(SPACING.sm, SPACING.xs, SPACING.sm, SPACING.xs)
+        outer.setSpacing(SPACING.xxs)
+
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(SPACING.xs)
+
+        self.export_task_label = QLabel(self.tr("Export"))
+        task_font = QFont()
+        task_font.setWeight(QFont.Weight.Bold)
+        self.export_task_label.setFont(task_font)
+        top.addWidget(self.export_task_label)
+
+        self.export_state_badge = StatusBadge(self.tr("Idle"), status="info", clickable=False)
+        top.addWidget(self.export_state_badge)
+
+        self.export_progress_label = QLabel("")
+        self.export_progress_label.setObjectName("helper-text")
+        top.addWidget(self.export_progress_label, 1)
+
+        self.export_retry_button = self._make_button(self.tr("Retry Export"), "secondary")
+        self.export_retry_button.setToolTip(
+            self.tr("Retry writing the prepared export candidates without rerunning AI enrichment.")
+        )
+        self.export_retry_button.clicked.connect(self.export_retry_requested.emit)
+        self.export_retry_button.hide()
+        top.addWidget(self.export_retry_button)
+
+        outer.addLayout(top)
+
+        self.export_error_label = QLabel("")
+        self.export_error_label.setObjectName("validation-status")
+        self.export_error_label.setProperty("status", "error")
+        self.export_error_label.setWordWrap(True)
+        self.export_error_label.hide()
+        outer.addWidget(self.export_error_label)
+
+        return panel
+
+    def export_activity_state(self) -> str:
+        """Return the current rich-export activity state shown in the console."""
+        return self._export_state
+
+    def update_export_activity(
+        self,
+        format_name: str,
+        status: str,
+        *,
+        path: str = "",
+        expected: int = 0,
+        serialized: int = 0,
+        published: int = 0,
+        failed: int = 0,
+        error: str = "",
+        attempt: int = 1,
+        is_retry: bool = False,
+        can_retry: bool = False,
+    ) -> None:
+        """Update the Activity Console's rich-export strip independently of AI and Anki."""
+        self._export_state = status
+        fmt_labels = {"markdown": "Markdown", "csv": "CSV", "json": "JSON"}
+        fmt_label = fmt_labels.get(format_name, format_name.upper() if format_name else "Export")
+        title = f"{fmt_label} Export"
+        if is_retry and attempt > 1:
+            title = f"{title} (Retry #{attempt})"
+        self.export_task_label.setText(title)
+
+        badge_map: dict[str, tuple[str, str]] = {
+            "in_progress": (self.tr("Writing"), "checking"),
+            "succeeded": (self.tr("Succeeded"), "success"),
+            "failed": (self.tr("Failed"), "error"),
+            "cancelled": (self.tr("Cancelled"), "warning"),
+        }
+        label, badge_status = badge_map.get(status, (status, "info"))
+        self.export_state_badge.set_name(label)
+        self.export_state_badge.set_status(badge_status, path or label)
+
+        parts: list[str] = []
+        if status == "succeeded":
+            parts.append(tr_format(self.tr("%1 published"), published))
+            if path:
+                parts.append(path)
+        elif status == "cancelled":
+            parts.append(tr_format(self.tr("0/%1 published (cancelled)"), expected))
+        else:
+            parts.append(
+                tr_format(
+                    self.tr("expected %1 · serialized %2 · published %3 · failed %4"),
+                    expected,
+                    serialized,
+                    published,
+                    failed,
+                )
+            )
+        self.export_progress_label.setText(" · ".join(parts))
+
+        safe_error = _redact_activity_error(error.strip()) if error else ""
+        if safe_error and status != "succeeded":
+            self.export_error_label.setText(safe_error)
+            self.export_error_label.show()
+        else:
+            self.export_error_label.clear()
+            self.export_error_label.hide()
+
+        self.export_retry_button.setVisible(bool(can_retry) and status in {"failed", "cancelled"})
+        self.export_retry_button.setEnabled(bool(can_retry) and status in {"failed", "cancelled"})
+        self.export_status_panel.show()
+
+    def clear_export_activity(self) -> None:
+        """Reset and hide the rich-export status strip."""
+        self._export_state = "idle"
+        self.export_progress_label.clear()
+        self.export_error_label.clear()
+        self.export_error_label.hide()
+        self.export_retry_button.hide()
+        self.export_status_panel.hide()
 
     # -------------------------------------------------------------- Public
 

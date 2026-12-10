@@ -137,9 +137,15 @@ class EpisodeWorkerThread(ProcessorOwningWorker):
             )
 
             # A late Cancel may have no confirmed IDs while an addNotes request
-            # remains uncertain. Keep that warning receipt; suppress only a
-            # cancellation that proves no note request was sent.
-            if result.anki_write_state is not AnkiWriteState.NO_NOTE_WRITE or not self.check_cancelled():
+            # remains uncertain, or an export attempt may have settled/cancelled.
+            # Keep those outcomes visible; suppress only a cancellation with no
+            # uncertain Anki write and no export outcome.
+            has_export_outcome = getattr(result, "export_outcome", None) is not None
+            if (
+                result.anki_write_state is not AnkiWriteState.NO_NOTE_WRITE
+                or has_export_outcome
+                or not self.check_cancelled()
+            ):
                 self.result_ready.emit(result)
                 log_summary(
                     logger,

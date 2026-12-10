@@ -102,16 +102,37 @@ Markdown and CSV MUST emit one record per selected candidate using its chosen re
 
 ### Requirement: Export writes are atomic and retryable
 
-File writes MUST be atomic, use safe filenames, and avoid silently overwriting an existing destination. The application MUST report destination path and exported/failed counts. Prepared candidate/run data MUST remain available to retry a failed destination without rerunning enrichment or creating duplicate Anki notes. Media MUST only be generated for selected output fields or Anki mappings; export-only media MUST NOT be uploaded to Anki. Missing media MUST NOT discard text records.
+Writes MUST be atomic, use safe filenames, and avoid silent overwrite. Each attempt reports a terminal outcome; `expected_count` MUST equal `published_count + failed_count`, where failed records are selected records absent from the published artifact. `serialized_count` reports the intermediate serialization count. Prepared data remains available for retry.
 
 #### Scenario: Write fails
 
 - **WHEN** an export write fails
 - **THEN** no partial destination file is presented as complete and prepared data remains available for retry
+- **AND** the attempt is reported as failed with zero published records and a safe failure reason
+- **AND** failure messages use application-controlled templates and exclude exception bodies, credentials, and source dialogue
+
+#### Scenario: A selected record cannot be serialized
+
+- **WHEN** one selected record fails serialization among the expected records
+- **THEN** the export is not reported as complete and no partial destination is presented as published
+- **AND** expected, serialized, published, and failed counts reconcile
+- **AND** serialization failure prevents publication, while publication failure reports zero published records for that attempt
+- **AND** every selected record absent from the artifact contributes to `failed_count`, including when the whole atomic publication fails or is cancelled
+
+#### Scenario: Export is cancelled or retried
+
+- **WHEN** an export is cancelled before atomic publication or a prior failed export is retried
+- **THEN** cancellation is not reported as success, and retry success is reported only after atomic publication
+- **AND** the retry reuses prepared candidates without rerunning enrichment
+
+#### Scenario: Media is absent or not selected
+
+- **WHEN** no media field is selected or optional media is missing
+- **THEN** no unnecessary media is generated/uploaded and missing media does not discard text records
 
 ### Requirement: Destination outcomes are reported independently
 
-The Activity/Console MUST report export completion separately from AI enrichment status. A successful export report MUST include the actual destination path and record count. A failed export report MUST identify the destination failure and preserve prepared candidates for retry. In combined mode, export and Anki outcomes MUST remain independent.
+Activity/Console MUST report Markdown, CSV, and JSON outcomes separately from AI and Anki status. Each attempt has one terminal outcome; retries are distinguishable. Success includes the published path and count; failure includes a safe reason and reconciled counts; cancellation is not success. Combined-mode destinations remain independent.
 
 #### Scenario: JSON export succeeds after partial AI enrichment
 
@@ -124,6 +145,12 @@ The Activity/Console MUST report export completion separately from AI enrichment
 - **WHEN** JSON serialization or atomic publication fails after AI enrichment has partial sentence results
 - **THEN** the Activity/Console reports the export failure separately from the AI validation warning
 - **AND** prepared candidates remain available for retry
+
+#### Scenario: Markdown and CSV report terminal outcomes
+
+- **WHEN** Markdown or CSV export succeeds, fails, is cancelled, or succeeds on retry
+- **THEN** Activity/Console reports the corresponding terminal outcome, actual path and published count on success, and safe reconciled failure details otherwise
+- **AND** AI enrichment status remains separately visible
 
 #### Scenario: Text-only export
 

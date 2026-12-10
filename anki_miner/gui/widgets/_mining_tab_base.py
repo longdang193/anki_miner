@@ -77,6 +77,7 @@ from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.processing import NOT_MINED_FAILURES
 from anki_miner.services.enrichment.pipeline import EpisodeEnrichment, enrich_subtitle_entries
 from anki_miner.services.enrichment.service import EnrichmentProgress, SentenceEnrichment
+from anki_miner.services.rich_export import RichExportAttemptResult, export_format_label
 from anki_miner.services.subtitle_parser import SubtitleParserService
 from anki_miner.utils.i18n import tr_format
 from anki_miner.utils.logging_ext import log_summary
@@ -130,6 +131,18 @@ class RetainedAIEnrichmentRun:
     @property
     def is_resumable(self) -> bool:
         return self.pending_or_retryable_sentences > 0 and self.state in {"partial", "failed", "cancelled"}
+
+
+@dataclass
+class RetainedExportAttempt:
+    """Prepared candidates retained so failed or cancelled rich exports can retry without rerunning AI."""
+
+    config: AnkiMinerConfig
+    candidates: list[LearningCandidate]
+    format: str
+    path: Path
+    title: str
+    attempt: int = 1
 
 logger = logging.getLogger(__name__)
 
@@ -463,6 +476,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         """Record one item from the ``(result, error)`` pair its worker emitted."""
         if self._receipt_accumulator is not None:
             self._receipt_accumulator.record_result(result, error)
+        if isinstance(getattr(result, "export_outcome", None), RichExportAttemptResult):
+            self._report_export_outcome(result)
 
     def _record_receipt_counts(self, *, notes_added: int, failed: bool, interrupted: bool = False) -> None:
         """Record one item that reported counts but no result object."""
@@ -473,6 +488,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         """Keep an episode detail from a counts-only worker in the run receipt."""
         if self._receipt_accumulator is not None:
             self._receipt_accumulator.record_detail(result)
+        if isinstance(getattr(result, "export_outcome", None), RichExportAttemptResult):
+            self._report_export_outcome(result)
 
     def _record_receipt_whitelist(self, coverage: object) -> None:
         """Fold a run-level whitelist coverage a counts-only worker reported."""
@@ -1147,6 +1164,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         self._ai_resume_worker: SingleCallWorker | None = None
         self._ai_resume_dialog: WordCurationDialog | None = None
         self._ai_resume_output_dialog: PostCurationHandoffDialog | None = None
+        self._retained_export_attempt: RetainedExportAttempt | None = None
+        self._export_retry_worker: SingleCallWorker | None = None
+        self._reported_export_ids: set[int] = set()
         self._ai_console_wired = False
         self._ai_started_signal.connect(self._gui_on_ai_started)
         self._ai_progress_signal.connect(self._gui_on_ai_progress)
@@ -1168,10 +1188,13 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             return
         resume_sig = getattr(log_widget, "ai_resume_requested", None)
         cancel_sig = getattr(log_widget, "ai_cancel_requested", None)
+        export_retry_sig = getattr(log_widget, "export_retry_requested", None)
         if resume_sig is not None:
             resume_sig.connect(self._on_resume_ai_clicked)
         if cancel_sig is not None:
             cancel_sig.connect(self._on_cancel_ai_clicked)
+        if export_retry_sig is not None:
+            export_retry_sig.connect(self._on_retry_export_clicked)
         self._ai_console_wired = True
 
     def retained_ai_run_for_subtitle(self, subtitle_file: Path) -> RetainedAIEnrichmentRun | None:
@@ -1442,8 +1465,38 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         elif not can_resume:
             self._retained_ai_run = None
 
+        diag_summaries: list[str] = []
+        raw_diags = list(getattr(enrichment, "diagnostics", ()) or ())
+        if not raw_diags:
+            for item in sentences:
+                item_diags = getattr(item, "diagnostics", ()) or ()
+                if item_diags:
+                    raw_diags.extend(item_diags)
+                else:
+                    for flag in getattr(item.result, "flags", ()) or ():
+                        raw_diags.append(
+                            type(
+                                "_Diag",
+                                (),
+                                {
+                                    "sentence_id": item.sentence_id,
+                                    "code": flag.code,
+                                    "message": flag.message,
+                                    "item_index": flag.item_index,
+                                },
+                            )()
+                        )
+        for diag in raw_diags[:5]:
+            pos = f" item {diag.item_index}" if getattr(diag, "item_index", None) is not None else ""
+            diag_summaries.append(f"{diag.sentence_id}{pos} [{diag.code}]: {diag.message}")
+        if len(raw_diags) > 5:
+            diag_summaries.append(f"(+{len(raw_diags) - 5} more)")
+
         error_text = redact_activity_error(enrichment.error_detail or "")
-        if not error_text and enrichment.warning_codes:
+        if diag_summaries:
+            joined_diags = redact_activity_error("; ".join(diag_summaries))
+            error_text = f"{error_text} — {joined_diags}" if error_text else joined_diags
+        elif not error_text and enrichment.warning_codes:
             error_text = ", ".join(enrichment.warning_codes)
 
         log_widget = getattr(self, "log_widget", None)
@@ -1553,7 +1606,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             if res.candidates:
                 self._present_resumed_ai_curation(res.candidates, retained)
 
-        def _on_error(msg: str) -> None:
+        def _on_error(_msg: str) -> None:
             self._ai_resume_worker = None
             self._gui_on_ai_finished(
                 {
@@ -1562,7 +1615,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                         candidates=retained.candidates,
                         warning_codes=["ai_enrichment_failed"],
                         state="failed",
-                        error_detail=msg,
+                        error_detail="AI enrichment failed to resume.",
                         run_id=retained.run_id,
                     ),
                     "subtitle_file": retained.subtitle_file,
@@ -1704,7 +1757,10 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             log_widget = getattr(self, "log_widget", None)
             if log_widget is not None and hasattr(result, "cards_created"):
                 res = cast("ProcessingResult", result)
-                if res.export_path:
+                export_outcome = getattr(res, "export_outcome", None)
+                if isinstance(export_outcome, RichExportAttemptResult):
+                    self._report_export_outcome(res)
+                elif res.export_path:
                     log_widget.append_success(
                         tr_format(
                             QCoreApplication.translate("MiningTabBase", "[AI] Exported %1 candidate(s) to %2."),
@@ -1720,14 +1776,168 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                         )
                     )
                 for err in res.errors:
-                    log_widget.append_error(f"[AI] {err}")
+                    if not (isinstance(export_outcome, RichExportAttemptResult) and err == export_outcome.error_message):
+                        log_widget.append_error(f"[AI] {err}")
 
-        def _err(message: str) -> None:
+        def _err(_message: str) -> None:
             log_widget = getattr(self, "log_widget", None)
             if log_widget is not None:
-                log_widget.append_error(f"[AI] {message}")
+                log_widget.append_error("[AI] Candidate delivery failed.")
 
         run_off_thread(self, _deliver, _done, _err)
+
+    def _report_export_outcome(
+        self,
+        result: object,
+        *,
+        outcome_override: RichExportAttemptResult | None = None,
+        config_override: AnkiMinerConfig | None = None,
+    ) -> None:
+        """Report a Markdown, CSV, or JSON export attempt to Activity/Console independently of AI and Anki."""
+        outcome = outcome_override or getattr(result, "export_outcome", None)
+        if not isinstance(outcome, RichExportAttemptResult):
+            return
+        reported = getattr(self, "_reported_export_ids", None)
+        if reported is None:
+            reported = set()
+            self._reported_export_ids = reported
+        if id(outcome) in reported:
+            return
+        reported.add(id(outcome))
+
+        prepared_candidates = list(getattr(result, "prepared_export_candidates", ()) or ())
+        prepared_path_str = str(getattr(result, "prepared_export_path", "") or outcome.path or "")
+        prepared_title = str(getattr(result, "prepared_export_title", "") or "")
+        prepared_format = str(getattr(result, "prepared_export_format", "") or outcome.format)
+        can_retry = (
+            outcome.status in {"failed", "cancelled"}
+            and bool(prepared_candidates)
+            and bool(prepared_path_str)
+        )
+        if can_retry:
+            self._retained_export_attempt = RetainedExportAttempt(
+                config=config_override or self.config,
+                candidates=prepared_candidates,
+                format=prepared_format,
+                path=Path(prepared_path_str),
+                title=prepared_title,
+                attempt=outcome.attempt,
+            )
+        elif outcome.status == "succeeded":
+            self._retained_export_attempt = None
+
+        log_widget = getattr(self, "log_widget", None)
+        if log_widget is None:
+            return
+        update_export = getattr(log_widget, "update_export_activity", None)
+        if callable(update_export):
+            update_export(
+                outcome.format,
+                outcome.status,
+                path=outcome.path,
+                expected=outcome.expected_count,
+                serialized=outcome.serialized_count,
+                published=outcome.published_count,
+                failed=outcome.failed_count,
+                error=outcome.error_message,
+                attempt=outcome.attempt,
+                is_retry=outcome.is_retry,
+                can_retry=can_retry,
+            )
+
+        fmt_label = export_format_label(outcome.format)
+        retry_tag = f" retry #{outcome.attempt}" if outcome.is_retry and outcome.attempt > 1 else ""
+        if outcome.status == "succeeded":
+            log_widget.append_success(
+                f"[Export] {fmt_label}{retry_tag} succeeded: {outcome.published_count} record(s) written to {outcome.path}."
+            )
+        elif outcome.status == "cancelled":
+            log_widget.append_warning(
+                f"[Export] {fmt_label}{retry_tag} cancelled before publication (0/{outcome.expected_count} published)."
+            )
+        else:
+            safe_reason = redact_activity_error(outcome.error_message or "Export failed.")
+            log_widget.append_error(
+                f"[Export] {fmt_label}{retry_tag} failed: {safe_reason} "
+                f"(expected={outcome.expected_count}, serialized={outcome.serialized_count}, "
+                f"published={outcome.published_count}, failed={outcome.failed_count})."
+            )
+
+    def _on_retry_export_clicked(self) -> None:
+        """Retry a retained failed/cancelled rich export without rerunning AI enrichment."""
+        retained = getattr(self, "_retained_export_attempt", None)
+        if not isinstance(retained, RetainedExportAttempt):
+            return
+        worker = getattr(self, "_export_retry_worker", None)
+        if worker is not None and still_running(worker):
+            return
+
+        from anki_miner.gui.utils.service_factory import create_episode_processor
+        from anki_miner.presenters import NullPresenter
+
+        next_attempt = retained.attempt + 1
+        log_widget = getattr(self, "log_widget", None)
+        if log_widget is not None and hasattr(log_widget, "update_export_activity"):
+            log_widget.update_export_activity(
+                retained.format,
+                "in_progress",
+                path=str(retained.path),
+                expected=len(retained.candidates),
+                attempt=next_attempt,
+                is_retry=True,
+                can_retry=False,
+            )
+
+        def _work() -> RichExportAttemptResult:
+            proc = create_episode_processor(retained.config, NullPresenter(), None)
+            try:
+                return proc.retry_rich_export(
+                    retained.candidates,
+                    path=retained.path,
+                    format=retained.format,
+                    title=retained.title or None,
+                    attempt=next_attempt,
+                )
+            finally:
+                with contextlib.suppress(Exception):
+                    proc.close()
+
+        def _on_done(outcome: object) -> None:
+            self._export_retry_worker = None
+            if not isinstance(outcome, RichExportAttemptResult):
+                return
+            dummy_result = type(
+                "_RetryCarrier",
+                (),
+                {
+                    "export_outcome": outcome,
+                    "prepared_export_candidates": retained.candidates,
+                    "prepared_export_format": retained.format,
+                    "prepared_export_path": str(retained.path),
+                    "prepared_export_title": retained.title,
+                },
+            )()
+            self._report_export_outcome(dummy_result, outcome_override=outcome, config_override=retained.config)
+
+        def _on_error(_msg: str) -> None:
+            self._export_retry_worker = None
+            fmt_label = export_format_label(retained.format)
+            failed_outcome = RichExportAttemptResult(
+                format=retained.format,
+                status="failed",
+                path="",
+                expected_count=len(retained.candidates),
+                serialized_count=0,
+                published_count=0,
+                failed_count=len(retained.candidates),
+                error_code="export_publish_failed",
+                error_message=f"{fmt_label} export could not be written to the destination file.",
+                attempt=next_attempt,
+                is_retry=True,
+            )
+            _on_done(failed_outcome)
+
+        self._export_retry_worker = run_off_thread(self, _work, _on_done, _on_error)
 
     def last_curation_decisions(self) -> CurationDecisions | None:
         """Full accept/reject/edit decisions from the most recent resolved curation."""

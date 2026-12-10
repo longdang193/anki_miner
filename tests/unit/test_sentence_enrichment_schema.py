@@ -4,6 +4,12 @@ import pytest
 
 from anki_miner.services.enrichment.schemas import (
     ALLOWED_CATEGORIES,
+    MAX_DIAGNOSTIC_MESSAGE_LENGTH,
+    MAX_DIAGNOSTICS_PER_SENTENCE,
+    SentenceDiagnostic,
+    ValidationFlag,
+    bound_sentence_diagnostics,
+    bound_validation_flags,
     make_sentence,
     tokenize_whitespace,
     validate_enrichment_response,
@@ -249,3 +255,42 @@ def test_unspaced_languages_preserve_single_token_expressions() -> None:
 
     assert result.sentences[0].state == "success"
     assert [item.expression for item in result.sentences[0].items] == ["気にする"]
+
+
+def test_diagnostics_never_interpolate_provider_values_dialogue_or_exception_text() -> None:
+    secret_dialogue = "Geheimer Dialog sk-1234567890"
+    malformed_json = f'{{"sentences":[{{"sentence_id":"{secret_dialogue}"'
+    json_res = validate_enrichment_response(malformed_json, [make_sentence("s1", "Hallo Welt")])
+    assert json_res.sentences[0].state == "missing"
+    assert [f.code for f in json_res.flags] == ["invalid_json"]
+    assert "sk-1234567890" not in json_res.flags[0].message
+    assert "Geheimer" not in json_res.flags[0].message
+
+    unknown_provider_id = "provider-id-secret-xyz"
+    unknown_res = validate_enrichment_response(
+        _response(
+            {"sentence_id": "s1", "items": [_item(0, 1)]},
+            {"sentence_id": unknown_provider_id, "items": []},
+        ),
+        [make_sentence("s1", "Hallo Welt")],
+    )
+    assert unknown_res.sentences[0].state == "success"
+    assert unknown_res.sentences[0].flags == ()
+    assert [f.code for f in unknown_res.flags] == ["unknown_sentence_id"]
+    assert unknown_provider_id not in unknown_res.flags[0].message
+
+
+def test_diagnostics_are_bounded_in_count_and_message_length() -> None:
+    long_msg = "x" * (MAX_DIAGNOSTIC_MESSAGE_LENGTH + 80)
+    raw_flags = [ValidationFlag(f"code_{i}", long_msg, item_index=i) for i in range(MAX_DIAGNOSTICS_PER_SENTENCE + 5)]
+    bounded_flags = bound_validation_flags([*raw_flags, *raw_flags])
+    assert len(bounded_flags) == MAX_DIAGNOSTICS_PER_SENTENCE
+    assert all(len(flag.message) == MAX_DIAGNOSTIC_MESSAGE_LENGTH for flag in bounded_flags)
+
+    raw_diags = [
+        SentenceDiagnostic("s1", f"code_{i}", long_msg, item_index=i)
+        for i in range(MAX_DIAGNOSTICS_PER_SENTENCE + 5)
+    ]
+    bounded_diags = bound_sentence_diagnostics([*raw_diags, *raw_diags])
+    assert len(bounded_diags) == MAX_DIAGNOSTICS_PER_SENTENCE
+    assert all(len(diag.message) == MAX_DIAGNOSTIC_MESSAGE_LENGTH for diag in bounded_diags)
