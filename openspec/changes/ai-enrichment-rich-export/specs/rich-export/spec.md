@@ -159,13 +159,19 @@ Activity/Console MUST report Markdown, CSV, and JSON outcomes separately from AI
 
 ### Requirement: All candidate kinds reuse existing Anki field mappings
 
-All candidate kinds MUST use the existing selected note type and common `anki_fields`. `word` carries the canonical target; `definition` carries available meaning and optional pattern/example; `sentence` preserves original dialogue. Reuse existing optional mappings when values are available. Kind, category, CEFR, and extraction method MAY be tags. Do not require per-kind mappings, separate note types, or additional fields. Native word rendering MUST remain compatible.
+All candidate kinds MUST reuse the selected note type and common `anki_fields`: `word` stores the canonical target; `definition` stores available meaning, pattern, and example; `sentence` stores source dialogue; `sentence_translation` stores subtitle or AI-fallback translation when available. Settings labels this mapping `Sentence Translation Field`. Reuse optional mappings when values exist. Do not require per-kind mappings, new fields, or note types. Native rendering MUST remain compatible.
 
 #### Scenario: Phrase and grammar candidates use the common field mapping
 
 - **WHEN** accepted phrase and grammar candidates are selected for Anki
 - **THEN** their canonical learning targets use the existing logical `word` mapping, their available explanations use `definition`, and their original dialogue uses `sentence`
 - **AND** native word candidates retain their existing rendering behavior
+
+#### Scenario: Sentence translation uses the existing mapped field
+
+- **WHEN** a selected native word or accepted AI candidate has a subtitle or AI-generated sentence translation
+- **THEN** the value is written to the configured existing `sentence_translation` Anki field
+- **AND** no new per-kind translation mapping or mandatory note field is required
 
 ### Requirement: AI candidates use the guarded Anki output path
 

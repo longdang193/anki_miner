@@ -10,6 +10,7 @@ The earlier specification reported a 404 for `longdang193/anki_miner`. That find
 
 - Add opt-in AI connection settings and a shared text completion client with provider/model selection, real connection checks, bounded execution, and secret-safe handling.
 - Enrich eligible subtitle sentences independently of native unknown-word mining with source-grounded phrase and grammar candidates, validated response data, persistent resumable results, and cache invalidation.
+- Optionally generate a sentence translation in the configured explanation language during the same AI enrichment request, using a matched secondary subtitle translation when available and applying the result to associated native and AI candidates.
 - Unify native words and AI expressions at filtering, curation, and output boundaries while preserving occurrence provenance and existing word behavior.
 - Add Markdown, CSV, and JSON rich export, including export-only and combined output modes with atomic file writes and independent destination results.
 - Offer optional AI enrichment at the confirmed native-curation handoff; after AI enrichment and final shared candidate review, users choose Anki, file export, or both for the accepted native and AI candidates.

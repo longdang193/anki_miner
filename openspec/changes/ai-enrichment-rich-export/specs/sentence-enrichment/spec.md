@@ -226,6 +226,41 @@ The initial behavior MUST support configurable source language, target CEFR, exp
 - **WHEN** a sentence has no suitable reusable learning item
 - **THEN** the model result may contain an empty items array and the application records success
 
+### Requirement: Sentence translations are optional and sentence-scoped
+
+Settings → AI MUST offer an AI translation toggle, disabled by default, using Explanation Language as its target; relabel it `Explanation and Translation Language` without changing the saved key. When enabled, the response MAY include one translation per analyzed sentence. Use the existing `sentence_translation` mapping. Translation failure MUST NOT invalidate extraction or block native output. Retain translation provenance internally.
+
+#### Scenario: AI translation fills a missing subtitle translation
+
+- **WHEN** sentence translation is enabled and an analyzed sentence has no matched secondary-subtitle translation
+- **THEN** the same enrichment response may provide a translation in the configured explanation language only when no secondary-subtitle translation is available
+- **AND** the application associates it with AI candidates and selected native words from that sentence
+- **AND** no separate provider request is made per candidate
+
+#### Scenario: Translation settings invalidate cached translations
+
+- **WHEN** sentence translation is enabled or disabled, or the configured explanation language changes
+- **THEN** cached sentence results are reused only when their translation setting and target language match
+
+#### Scenario: Subtitle translation takes precedence
+
+- **WHEN** an analyzed sentence already has a matched secondary-subtitle translation
+- **THEN** the application uses that translation instead of requesting or applying an AI translation for the sentence
+
+#### Scenario: Translation is disabled or unavailable
+
+- **WHEN** AI sentence translation is disabled, omitted, malformed, or unavailable after an AI error
+- **THEN** extraction and native candidates remain usable
+- **AND** any available matched subtitle translation remains attached
+- **AND** absent translations remain empty rather than being fabricated by another path
+
+#### Scenario: Selected-word scope limits translation work
+
+- **WHEN** the default AI scope is limited by the user's confirmed native word selection
+- **THEN** AI translation is requested only for the analyzed dialogue units overlapping that selection
+- **AND** each resolved translation may be shared by all selected native words and accepted AI candidates associated with that source sentence
+- **AND** native words remain in the native selection/final combined output, not duplicated in the AI-only list
+
 ### Requirement: Enrichment prioritizes reusable expressions
 
 AI enrichment MUST prioritize transferable natural expressions and grammar over unsupported fragments or trivial isolated words. For whitespace-delimited languages, isolated lexical items remain the responsibility of native word mining. Languages without whitespace-delimited words MAY return grounded lexical units when required by their tokenizer.

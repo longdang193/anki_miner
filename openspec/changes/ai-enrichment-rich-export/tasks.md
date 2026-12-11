@@ -48,6 +48,10 @@ layout inspection; human review; and deferred P1/P2 work.
 - [x] Add deterministic mock-provider coverage for short sentences, discontinuous spans, empty success, malformed/partial responses, invalidation, and resume.
 - [x] Cover source token-span binding, repeated normalized sentences with changed token boundaries, stale running recovery, and duplicate-free partial-result merge.
 - [x] Verify cleaned or merged analyzed text maps validated spans back to original subtitle cue text and cue timing.
+- [ ] Add an opt-in sentence-translation setting, disabled by default, using the configured explanation language and including translation behavior in prompt/schema/cache identity.
+- [ ] Extend sentence-level AI response handling to return at most one translation per analyzed sentence, without a separate provider call per candidate.
+- [ ] Prefer matched secondary-subtitle translations and use AI translation only as a fallback; retain translation provenance internally.
+- [ ] Attach the resolved sentence translation to associated AI candidates and selected native words without duplicating native words in the AI-only list.
 
 ## Phase 4 — End-to-end integration
 
@@ -73,6 +77,8 @@ layout inspection; human review; and deferred P1/P2 work.
 - [x] Retain cross-kind duplicate protection while automatically skipping colliding Anki targets and preserving all candidates for file export, without routine user conflict resolution.
 - [x] Verify Activity/Console retained progress and resume behavior without re-requesting successful sentence results.
 - [x] Preserve bounded diagnostics built only from application-controlled IDs/codes/templates; isolate response-, sentence-, and item-level failures, and retain valid sibling results without leaking provider values, exception text, dialogue, or credentials.
+- [ ] Add the opt-in toggle and clarify Settings labels as `Explanation and Translation Language` and `Sentence Translation Field`, preserving the existing language/mapping keys and saved profile compatibility.
+- [ ] Verify sentence translations reach the configured Anki field for both selected native words and accepted AI candidates, with subtitle precedence and non-blocking AI translation failure.
 - [x] Persist valid partial items and diagnostics before correction; durably consume at most one correction operation per known sentence and logical run, use bounded transport retries, and define complete/empty/malformed correction outcomes.
 - [x] Define and verify resumable state-to-retryability behavior, correction-budget survival across interruption, and aggregate item limits across retries.
 - [x] Report terminal success/failure/cancellation and reconciled expected/serialized/published/failed counts for Markdown, CSV, and JSON independently from AI and Anki outcomes; serialization or publication failure MUST NOT report complete success.
