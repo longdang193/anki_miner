@@ -91,16 +91,72 @@ Each response MUST identify a supplied stable sentence ID and zero or more items
 
 ### Requirement: Partial responses are isolated
 
-Response validation MUST match by sentence ID, detect duplicate and unknown IDs, validate evidence bounds/order and required fields, retain valid items from partially invalid results, and mark incomplete sentences as retryable or reviewable. Incomplete data MUST NOT be cached as definitive empty success.
+Validation MUST isolate failures by known sentence ID, retain valid results, and keep incomplete results retryable. Unknown IDs MUST NOT create cache entries or correction targets; incomplete data MUST NOT become empty success.
 
 #### Scenario: Mixed valid and invalid items
 
 - **WHEN** one response contains valid and invalid candidates
 - **THEN** valid candidates are retained and affected sentences are marked partial
+- **AND** each expected sentence requires exactly one well-formed result with an `items` array and valid required fields/evidence
+
+#### Scenario: Malformed response is isolated by sentence
+
+- **WHEN** a response is unparseable, top-level-invalid, omits an expected sentence, duplicates a known ID, or includes an unknown ID
+- **THEN** only implicated known requested sentences become partial/retryable; missing results affect only their expected sentence and duplicate results affect that known sentence
+- **AND** unrelated valid results remain intact, while unknown IDs create neither cache entries nor correction targets
+
+### Requirement: Validation diagnostics are actionable and safe
+
+Diagnostics MUST retain the application-owned sentence ID, item index when known, stable code, and concise reason in run and resume state. Build messages only from bounded application-controlled templates; never interpolate provider values, exception text, dialogue, or credentials. Unknown IDs use only a generic batch-level code.
+
+Bound diagnostic count and message length per sentence so repeated resumes cannot grow persisted diagnostics without limit.
+
+#### Scenario: An item fails schema or evidence validation
+
+- **WHEN** an item has an invalid shape, required field, category, or evidence range
+- **THEN** the user can identify the sentence, item position, and validation reason from the AI activity details
+- **AND** the diagnostic does not expose raw provider output, subtitle text, or credentials
+
+#### Scenario: An existing cache entry has no structured diagnostic
+
+- **WHEN** the application resumes a partial cache entry created before structured validation diagnostics were stored
+- **THEN** it preserves valid cached items and retries the sentence using the existing generic code where necessary
+- **AND** the cache entry remains readable and resumable
+
+### Requirement: Malformed items receive one bounded correction attempt
+
+For malformed known sentence output, the application MUST attempt one durable correction operation per logical run unless cancellation or provider-wide stop prevents scheduling. Use bounded transport retries. Correction is a complete result; unresolved sentences remain retryable.
+
+#### Scenario: A malformed item is corrected within the run
+
+- **WHEN** a sentence response contains one or more invalid items
+- **THEN** the application MUST attempt one bounded correction request for that sentence using the safe validation reasons, unless the run is cancelled
+- **AND** it MUST NOT make a second correction request for that sentence in the same run
+- **AND** it does not re-request unrelated or already successful sentences for this correction
+- **AND** it retains valid earlier items and merges corrected items without duplication
+- **AND** it persists valid items before dispatch and consumes the per-sentence budget before dispatch; resume does not reset that budget
+- **AND** the correction response is a complete regenerated result, not a patch; exactly one well-formed result with all structurally/evidentially valid items resolves validation
+- **AND** a valid empty `items` array resolves validation while preserving previously retained items; no fixed candidate count or linguistic validator is required
+- **AND** if the correction remains invalid, the sentence stays partial/retryable with its diagnostic available for resume
+- **AND** cancellation or provider-wide stop may prevent scheduling, and transport retries use the existing bounded policy
+
+#### Scenario: Correction is interrupted and resumed
+
+- **WHEN** the process stops after the correction budget is persisted and correction dispatch begins
+- **THEN** resume preserves prior valid items and the consumed budget for that logical run
+- **AND** resume does not dispatch a second correction operation for that sentence
+- **AND** ordinary retryable analysis may continue under the shared run policy
+
+#### Scenario: Correction budget cannot be persisted
+
+- **WHEN** the cache cannot durably consume a sentence's correction budget
+- **THEN** the application does not dispatch the correction, retains the partial sentence, and reports the cache warning
 
 ### Requirement: Sentence work has resumable states
 
 Enrichment MUST support bounded batching/concurrency, cancellation, size guards, incremental persistence, and resume of missing or retryable work. Sentence state MUST distinguish pending, running, succeeded (including empty), partial, failed, and cancelled. A stale running state from an inactive prior run MUST become retryable.
+
+Resume eligibility MUST follow sentence state and failure code. The logical run ID and consumed correction budget MUST survive resume.
 
 #### Scenario: Interrupted run
 
@@ -111,6 +167,13 @@ Enrichment MUST support bounded batching/concurrency, cancellation, size guards,
 
 - **WHEN** a new run finds a running sentence owned by an inactive prior run
 - **THEN** it marks the sentence retryable and resumes it without duplicating already persisted candidates
+
+#### Scenario: Resume state determines retry eligibility
+
+- **WHEN** resume evaluates pending, stale-running, succeeded, partial, failed, and cancelled sentence records
+- **THEN** it schedules pending, stale-running, unresolved partial, retryable failed, and user-resumed cancelled work
+- **AND** it does not schedule active running or succeeded (including empty) results
+- **AND** nonretryable configuration/authentication failures remain failed until configuration changes or explicit retry
 
 ### Requirement: Cache reuse preserves occurrence evidence
 
@@ -139,6 +202,20 @@ When a partial result is retried, saved valid items MUST merge idempotently by s
 
 - **WHEN** a partial sentence is retried and returns previously saved valid items
 - **THEN** matching sentence/candidate/evidence identities are merged without duplicate candidates or occurrences
+
+#### Scenario: Resume after schema validation failure
+
+- **WHEN** a partial sentence is resumed after an invalid item
+- **THEN** only pending or retryable sentence work is requested
+- **AND** successful cached sentence results are not requested again
+- **AND** previously retained valid items and the safe validation diagnostic remain available until the sentence succeeds
+
+#### Scenario: Retry results exceed the accumulated item limit
+
+- **WHEN** valid correction or retry items would exceed the sentence's remaining configured capacity
+- **THEN** existing retained items remain unchanged and new items are accepted only up to the remaining capacity
+- **AND** the accumulated result never exceeds the configured maximum
+- **AND** additional valid items are omitted in deterministic response order without invalidating the sentence
 
 ### Requirement: Extraction settings and item limits are configurable
 

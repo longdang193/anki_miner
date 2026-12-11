@@ -324,6 +324,44 @@ class TestLemmaContextCallShape:
         assert result.export_path == str(destination)
         assert json.loads(destination.read_text(encoding="utf-8"))["records"][0]["expression"] == word.mined_form
 
+    def test_export_path_probe_failure_does_not_abort_combined_anki_write(
+        self, test_config, mock_services, tmp_path, monkeypatch
+    ):
+        from pathlib import Path
+
+        word = _make_word("食べる")
+        service = self._strict_service(requires_lemma_context=False)
+        destination = tmp_path / "candidates.json"
+        config = replace(
+            test_config,
+            anki_fields={**test_config.anki_fields, "glossary": "Glossary"},
+            output_mode="anki_and_export",
+            rich_export_path=destination,
+            rich_export_format="json",
+        )
+        mock_services["definition_service"] = service
+        processor = build_processor(config=config, **mock_services, presenter=NullPresenter())
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [word]
+        mock_services["anki_service"].get_existing_vocabulary.return_value = set()
+        mock_services["word_filter"].filter_unknown.return_value = [word]
+        mock_services["media_extractor"].extract_media_batch.return_value = [(word, _make_media("w"))]
+        mock_services["anki_service"].create_cards_batch.return_value = [1]
+
+        original_exists = Path.exists
+
+        def fail_destination_probe(path):
+            if path == destination:
+                raise OSError("destination probe failed")
+            return original_exists(path)
+
+        monkeypatch.setattr(Path, "exists", fail_destination_probe)
+        result = processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
+
+        assert result.success
+        assert result.cards_created == 1
+        assert result.exported_count == 1
+        assert destination.is_file()
+
 
 class TestBuildPosContext:
     """The token POS for the batches' row rank: wty rows of one headword differ

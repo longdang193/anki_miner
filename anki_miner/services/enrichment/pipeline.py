@@ -21,7 +21,7 @@ from anki_miner.services.candidate_matching import merge_occurrences
 from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seconds
 from anki_miner.services.enrichment.cache import EnrichmentCache, EnrichmentCacheError
 from anki_miner.services.enrichment.candidates import learning_candidates
-from anki_miner.services.enrichment.schemas import make_sentence, tokenize_whitespace
+from anki_miner.services.enrichment.schemas import SentenceDiagnostic, make_sentence, tokenize_whitespace
 from anki_miner.services.enrichment.service import (
     EnrichmentProgress,
     EnrichmentRunOptions,
@@ -56,6 +56,7 @@ class EpisodeEnrichment:
     state: Literal["queued", "in_progress", "completed", "partial", "failed", "cancelled"] = "completed"
     error_detail: str = ""
     run_id: str = ""
+    diagnostics: tuple[SentenceDiagnostic, ...] = ()
 
 
 def _sentence_rules(source_language: str):
@@ -320,6 +321,22 @@ def enrich_subtitle_entries(
             )
         result.state = run_state
         result.error_detail = getattr(run, "error_detail", "")
+        run_diags = getattr(run, "diagnostics", None)
+        if run_diags is None:
+            collected_diags: list[SentenceDiagnostic] = []
+            for item in result.sentences:
+                item_diags = getattr(item, "diagnostics", ())
+                if item_diags:
+                    collected_diags.extend(item_diags)
+                else:
+                    item_res = getattr(item, "result", None)
+                    for flag in getattr(item_res, "flags", ()) or ():
+                        collected_diags.append(
+                            SentenceDiagnostic(item.sentence_id, flag.code, flag.message, flag.item_index)
+                        )
+            result.diagnostics = tuple(collected_diags)
+        else:
+            result.diagnostics = tuple(run_diags)
         additions = learning_candidates(
             sentences,
             [item.result for item in run.sentences],

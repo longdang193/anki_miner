@@ -3,8 +3,28 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import Literal
 
 from anki_miner.models.learning_candidate import LearningCandidate
+
+ExportTerminalStatus = Literal["succeeded", "failed", "cancelled"]
+
+
+@dataclass(frozen=True)
+class RichExportAttemptResult:
+    """Reconciled terminal outcome for one Markdown, CSV, or JSON export attempt."""
+
+    format: str
+    status: ExportTerminalStatus
+    path: str = ""
+    expected_count: int = 0
+    serialized_count: int = 0
+    published_count: int = 0
+    failed_count: int = 0
+    error_code: str | None = None
+    error_message: str = ""
+    attempt: int = 1
+    is_retry: bool = False
 
 #: Exact ``errors`` entry a cancelled run carries (see
 #: ``EpisodeProcessor._make_cancelled_result``). The queue-result classifier
@@ -287,6 +307,11 @@ class ProcessingResult:
     ai_sentence_counts: dict[str, int] = field(default_factory=dict)
     exported_count: int = 0
     export_path: str = ""
+    export_outcome: RichExportAttemptResult | None = None
+    prepared_export_candidates: list[LearningCandidate] = field(default_factory=list)
+    prepared_export_format: str = ""
+    prepared_export_path: str = ""
+    prepared_export_title: str = ""
 
     @property
     def success(self) -> bool:

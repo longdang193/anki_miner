@@ -92,6 +92,10 @@ class FormPanel(SettingAnchorHost, QFrame):
         # the field cap can be recomputed as one column when the text scale
         # changes. Sections open new form layouts but share the label column.
         self._form_rows: list[tuple[QLabel | None, QWidget]] = []
+        # Pair of (declared_maximum, last_applied_maximum) per row in _form_rows
+        # so dynamic recalculations preserve explicit caller caps without
+        # ratcheting downward across font changes or label visibility toggles.
+        self._field_cap_baselines: list[tuple[int, int | None]] = []
 
         self._main_layout.addLayout(self._form_layout)
 
@@ -128,6 +132,20 @@ class FormPanel(SettingAnchorHost, QFrame):
         self._active_form_layout = self._new_form_layout()
         self._main_layout.addLayout(self._active_form_layout)
 
+    @staticmethod
+    def _natural_label_width(label: QLabel) -> int:
+        """Return *label*'s natural preferred width without prior column-alignment floors."""
+        label.ensurePolished()
+        if label.minimumWidth() > 0:
+            label.setMinimumWidth(0)
+            # QLabel caches sizeHint across setMinimumWidth(0) until a layout-affecting
+            # property changes; toggling indent invalidates the cached hint so a shrunk
+            # font scale does not leave the label column ratcheted to a wider scale.
+            indent = label.indent()
+            label.setIndent(indent + 1)
+            label.setIndent(indent)
+        return label.sizeHint().width()
+
     def _apply_field_cap(self) -> None:
         """Stop the fields growing with the card (D5).
 
@@ -151,17 +169,32 @@ class FormPanel(SettingAnchorHost, QFrame):
         if not self._form_rows:
             return
         widest = max(
-            (label.sizeHint().width() for label, _ in self._form_rows if label is not None and label.isVisibleTo(self)),
+            (
+                self._natural_label_width(label)
+                for label, _ in self._form_rows
+                if label is not None and label.isVisibleTo(self)
+            ),
             default=0,
         )
-        for label, field in self._form_rows:
+        for index, (label, field) in enumerate(self._form_rows):
             if label is not None:
                 label.setMinimumWidth(widest)
             spacing = self._form_layout.horizontalSpacing() if label is not None else 0
             cap = form_row_cap(field) - (widest + max(spacing, 0) if label is not None else 0)
             # Never below what the field itself needs: Qt applies a maximum
             # after a minimum, so a smaller cap clips rather than shrinks.
-            field.setMaximumWidth(max(cap, field.minimumSizeHint().width()))
+            row_maximum = max(cap, field.minimumSizeHint().width())
+            declared_max, last_applied = self._field_cap_baselines[index]
+            current_max = field.maximumWidth()
+            expected_max = declared_max if last_applied is None else last_applied
+            if current_max != expected_max:
+                # Caller updated maximumWidth outside FormPanel; adopt as baseline.
+                declared_max = current_max
+            # Constrain expanding fields to the row cap without undoing a
+            # tighter declared maximum or ratcheting downward across updates.
+            effective_max = min(declared_max, row_maximum)
+            field.setMaximumWidth(effective_max)
+            self._field_cap_baselines[index] = (declared_max, field.maximumWidth())
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt override
         super().showEvent(event)
@@ -178,20 +211,23 @@ class FormPanel(SettingAnchorHost, QFrame):
             self._apply_field_cap()
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt override
-        """Re-measure the label column when a row label is shown or hidden on a visible page.
+        """Re-measure the label column and field caps on visibility or font changes.
 
         The language gate and the probes toggle rows while their page is on
         screen. ShowToParent/HideToParent arrive only for an explicit
         ``setVisible`` on the label, never because the page itself was shown,
         so a page show is not measured twice; a hidden page waits for
-        :meth:`showEvent`.
+        :meth:`showEvent`. Stylesheet font updates also reach child labels and
+        fields after :meth:`changeEvent` on the panel itself, so FontChange on
+        row widgets triggers a recomputation once their font metrics update.
         """
-        if (
-            event is not None
-            and event.type() in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent)
-            and self.isVisible()
-        ):
-            self._apply_field_cap()
+        if event is not None and self.isVisible():
+            etype = event.type()
+            if (
+                etype in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent)
+                and any(obj is label for label, _ in self._form_rows)
+            ) or etype == QEvent.Type.FontChange:
+                self._apply_field_cap()
         return super().eventFilter(obj, event)
 
     def _create_field_label(self, text: str) -> QLabel | None:
@@ -260,7 +296,9 @@ class FormPanel(SettingAnchorHost, QFrame):
             field_label.setBuddy(widget)
             self._active_form_layout.addRow(field_label, widget)
             field_label.installEventFilter(self)
+        widget.installEventFilter(self)
         self._form_rows.append((field_label, widget))
+        self._field_cap_baselines.append((widget.maximumWidth(), None))
 
         self._register_setting_anchor(
             widget,

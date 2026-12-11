@@ -10,6 +10,7 @@ from anki_miner.services.enrichment.cache import (
     EnrichmentCacheError,
     enrichment_cache_key,
 )
+from anki_miner.services.enrichment.schemas import MAX_DIAGNOSTICS_PER_SENTENCE, ValidationFlag
 
 TOKENS = ("I", "like", "tea.")
 ITEM = {"expression": "like tea", "ranges": [[1, 2]]}
@@ -158,3 +159,108 @@ def test_database_write_failure_raises_typed_error(tmp_path: Path) -> None:
 
     with pytest.raises(EnrichmentCacheError):
         cache.claim("key", "sentence", TOKENS, owner_id="run-1")
+
+
+def test_diagnostics_and_correction_budget_persist_and_clear_on_token_change(tmp_path: Path) -> None:
+    path = tmp_path / "cache.sqlite3"
+    cache = EnrichmentCache(path)
+    assert cache.claim("key", "s1", TOKENS, owner_id="run-1")
+    cache.merge_items("key", "s1", owner_id="run-1", items={"one": ITEM})
+    many_flags = [ValidationFlag("invalid_item", f"reason {i}", item_index=i) for i in range(20)]
+    cache.finish("key", "s1", owner_id="run-1", state="partial", error_code="invalid_item", diagnostics=many_flags)
+
+    reopened = EnrichmentCache(path)
+    entry = reopened.get_entry("key", "s1")
+    assert entry is not None
+    assert len(entry.diagnostics) == MAX_DIAGNOSTICS_PER_SENTENCE
+    assert reopened.try_consume_correction_budget("key", "s1", logical_run_id="run-1", owner_id="run-1") is True
+    assert reopened.try_consume_correction_budget("key", "s1", logical_run_id="run-1", owner_id="run-1") is False
+    assert reopened.has_correction_budget_consumed("key", "s1", "run-1") is True
+    assert reopened.has_correction_budget_consumed("key", "s1", "new-process-run") is False
+    reopened.finish("key", "s1", owner_id="run-1", state="partial", error_code="invalid_item")
+    assert reopened.claim("key", "s1", TOKENS, owner_id="run-2", logical_run_id="explicit-run-2")
+    assert reopened.try_consume_correction_budget(
+        "key", "s1", logical_run_id="explicit-run-2", owner_id="run-2"
+    ) is True
+    assert reopened.has_correction_budget_consumed("key", "s1", "explicit-run-2") is True
+    reopened.finish("key", "s1", owner_id="run-2", state="partial", error_code="invalid_item")
+
+    # Token mismatch clears items, diagnostics, and correction budgets.
+    assert reopened.claim("key", "s1", ("I", "love", "coffee."), owner_id="run-1")
+    reset_entry = reopened.get_entry("key", "s1")
+    assert reset_entry is not None
+    assert reset_entry.items == {}
+    assert reset_entry.diagnostics == ()
+    assert reopened.has_correction_budget_consumed("key", "s1", "run-1") is False
+
+
+def test_legacy_global_budget_is_migrated_to_persisted_logical_run(tmp_path: Path) -> None:
+    path = tmp_path / "legacy-budget.sqlite3"
+    cache = EnrichmentCache(path)
+    assert cache.claim("key", "s1", TOKENS, owner_id="logical-run-1")
+    cache.finish("key", "s1", owner_id="logical-run-1", state="partial", error_code="invalid_item")
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE sentences SET logical_run_id='' WHERE cache_key='key' AND sentence_id='s1'")
+        db.execute(
+            "INSERT INTO correction_budgets "
+            "(cache_key, sentence_id, logical_run_id, consumed, updated_at) VALUES (?, ?, ?, 1, ?)",
+            ("key", "s1", "__sentence_budget__", 1.0),
+        )
+
+    migrated = EnrichmentCache(path)
+
+    assert migrated.has_correction_budget_consumed("key", "s1", "logical-run-1")
+
+
+def test_legacy_cache_without_diagnostics_column_migrates_and_stays_resumable(tmp_path: Path) -> None:
+    path = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.executescript(
+            """
+            CREATE TABLE sentences (
+                cache_key TEXT NOT NULL,
+                sentence_id TEXT NOT NULL,
+                state TEXT NOT NULL,
+                token_texts TEXT NOT NULL,
+                attempt_count INTEGER NOT NULL,
+                owner_id TEXT,
+                updated_at REAL NOT NULL,
+                error_code TEXT,
+                PRIMARY KEY (cache_key, sentence_id)
+            );
+            CREATE TABLE items (
+                cache_key TEXT NOT NULL,
+                sentence_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                PRIMARY KEY (cache_key, sentence_id, item_id)
+            );
+            """
+        )
+        db.execute(
+            "INSERT INTO sentences VALUES ('key', 's1', 'partial', '[\"I\",\"like\",\"tea.\"]', 1, 'old-run', 100.0, 'invalid_item')"
+        )
+        db.execute(
+            "INSERT INTO items VALUES ('key', 's1', 'one', '{\"expression\":\"like tea\",\"ranges\":[[1,2]]}')"
+        )
+
+    migrated = EnrichmentCache(path)
+    entry = migrated.get_entry("key", "s1")
+    assert entry is not None
+    assert entry.state == "partial"
+    assert entry.diagnostics == ()
+    assert "one" in entry.items
+    assert migrated.claim("key", "s1", TOKENS, owner_id="run-2") is True
+
+
+def test_claim_respects_cancelled_and_nonretryable_flags(tmp_path: Path) -> None:
+    cache = EnrichmentCache(tmp_path / "cache.sqlite3")
+    assert cache.claim("key", "s_auth", TOKENS, owner_id="run-1")
+    cache.finish("key", "s_auth", owner_id="run-1", state="failed", error_code="connection_error")
+    assert cache.claim("key", "s_auth", TOKENS, owner_id="run-2", allow_nonretryable=False) is False
+    assert cache.claim("key", "s_auth", TOKENS, owner_id="run-2", allow_nonretryable=True) is True
+
+    assert cache.claim("key", "s_cancel", TOKENS, owner_id="run-1")
+    cache.finish("key", "s_cancel", owner_id="run-1", state="cancelled", error_code="cancelled")
+    assert cache.claim("key", "s_cancel", TOKENS, owner_id="run-2", allow_cancelled=False) is False
+    assert cache.claim("key", "s_cancel", TOKENS, owner_id="run-2", allow_cancelled=True) is True

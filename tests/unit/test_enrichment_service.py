@@ -100,22 +100,27 @@ def test_valid_and_empty_results_are_cached_and_reused(fake_client, cache):
     ]
 
 
-def test_partial_response_keeps_valid_siblings_and_missing_is_never_empty_success(fake_client, cache):
+def test_missing_response_is_corrected_and_valid_siblings_are_retained(fake_client, cache):
     def records(ss):
-        valid = valid_record(ss[0])
-        valid["items"].append({"expression": "invalid", "category": "bad", "evidence_ranges": []})
-        return [valid]
+        return [valid_record(ss[0])]
 
-    fake_client.handler = lambda _c, messages, _cancel: reply(messages, records)
+    def handler(_c, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        if "correction_request" in payload:
+            return json.dumps({"sentences": [valid_record(payload["sentences"][0])]})
+        return reply(messages, records)
+
+    fake_client.handler = handler
     result = enrich_sentences(
         [make_sentence("a", "hello world"), make_sentence("b", "bye now")], options(batch_size=2), cache
     )
 
-    assert result.sentences[0].result.state == "partial"
+    assert result.sentences[0].result.state == "success"
     assert len(result.sentences[0].result.items) == 1
-    assert result.sentences[0].cache_state == "partial"
-    assert result.sentences[1].result.state == "missing"
-    assert result.sentences[1].cache_state == "failed"
+    assert result.sentences[0].cache_state == "succeeded"
+    assert result.sentences[1].result.state == "success"
+    assert result.sentences[1].cache_state == "succeeded"
+    assert result.sentences[1].error_code is None
 
 
 def test_retry_merges_valid_items_from_prior_partial_cache(fake_client, cache):
@@ -298,6 +303,61 @@ def test_cache_can_be_disabled_without_skipping_provider_enrichment(fake_client,
     assert "cache_unavailable" not in result.sentences[0].warning_codes
 
 
+def test_uncached_success_is_reused_for_matching_source(fake_client, cache):
+    calls = 0
+
+    def handler(_c, messages, _cancel):
+        nonlocal calls
+        calls += 1
+        return reply(messages, lambda ss: [valid_record(ss[0])])
+
+    fake_client.handler = handler
+    sentence = make_sentence("a", "hello world")
+    first = enrich_sentences([sentence], options(cache_enabled=False), cache)
+    resumed = enrich_sentences(
+        [sentence],
+        options(cache_enabled=False, run_id="after-restart"),
+        cache,
+        prior_results={"a": first.sentences[0]},
+    )
+
+    assert calls == 1
+    assert resumed.sentences[0].result == first.sentences[0].result
+    assert resumed.sentences[0].cache_state == "uncached"
+
+
+def test_uncached_partial_items_are_retained_on_resume(fake_client, cache, monkeypatch):
+    sentence = make_sentence("a", "hello world")
+
+    def cache_unavailable(*_args, **_kwargs):
+        raise EnrichmentCacheError("cache unavailable")
+
+    monkeypatch.setattr(cache, "get_entry", cache_unavailable)
+    monkeypatch.setattr(cache, "claim", cache_unavailable)
+
+    def partial_handler(_c, messages, _cancel):
+        record = valid_record(json.loads(messages[1]["content"])["sentences"][0], "kept phrase")
+        record["items"].append({"expression": "invalid", "category": "bad", "evidence_ranges": []})
+        return json.dumps({"sentences": [record]})
+
+    fake_client.handler = partial_handler
+    first = enrich_sentences([sentence], options(), cache)
+    assert first.sentences[0].cache_state == "uncached"
+    assert first.sentences[0].result.state == "partial"
+
+    fake_client.handler = lambda _c, messages, _cancel: reply(
+        messages, lambda ss: [valid_record(ss[0], "added phrase")]
+    )
+    resumed = enrich_sentences(
+        [sentence],
+        options(run_id="after-restart"),
+        cache,
+        prior_results={"a": first.sentences[0]},
+    )
+
+    assert {item.expression for item in resumed.sentences[0].result.items} == {"kept phrase", "added phrase"}
+
+
 def test_changed_sentence_does_not_reuse_prior_success(fake_client, cache):
     calls = 0
 
@@ -307,8 +367,13 @@ def test_changed_sentence_does_not_reuse_prior_success(fake_client, cache):
         return reply(messages, lambda ss: [valid_record(ss[0], f"reusable phrase {calls}")])
 
     fake_client.handler = handler
-    enrich_sentences([make_sentence("a", "hello world")], options(), cache)
-    result = enrich_sentences([make_sentence("a", "hello world!")], options(), cache)
+    first = enrich_sentences([make_sentence("a", "hello world")], options(), cache)
+    result = enrich_sentences(
+        [make_sentence("a", "hello world!")],
+        options(),
+        cache,
+        prior_results={"a": first.sentences[0]},
+    )
     assert calls == 2
     assert result.sentences[0].result.items[0].expression == "reusable phrase 2"
 
@@ -342,3 +407,498 @@ def test_standalone_single_words_are_suppressed_and_prompt_schema_versions_bumpe
     assert result.state == "completed"
     assert result.sentences[0].cache_state == "succeeded"
     assert [item.expression for item in result.sentences[0].result.items] == ["nicht in Frage kommen"]
+
+
+def test_response_isolation_keeps_valid_siblings_and_unknown_ids_create_no_cache_or_correction(
+    fake_client, cache
+) -> None:
+    calls: list[list[str]] = []
+
+    def handler(_c, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        sent_ids = [s["sentence_id"] for s in payload["sentences"]]
+        calls.append(sent_ids)
+        if "correction_request" in payload:
+            return json.dumps({"sentences": [valid_record(payload["sentences"][0], "corrected phrase")]})
+        return json.dumps(
+            {
+                "sentences": [
+                    valid_record(payload["sentences"][0], "valid one"),
+                    {
+                        "sentence_id": "s2",
+                        "items": [
+                            valid_record(payload["sentences"][1], "kept two")["items"][0],
+                            {"expression": "bad", "category": "invalid_cat", "evidence_ranges": []},
+                        ],
+                    },
+                    {"sentence_id": "provider-unknown-secret", "items": [valid_record(payload["sentences"][0])["items"][0]]},
+                ]
+            }
+        )
+
+    fake_client.handler = handler
+    sentences = [
+        make_sentence("s1", "hello world"),
+        make_sentence("s2", "second sentence here"),
+        make_sentence("s3", "missing sentence here"),
+    ]
+    result = enrich_sentences(sentences, options(batch_size=3), cache)
+
+    # Known invalid and missing sentences receive one correction; valid siblings and unknown IDs do not.
+    assert calls[0] == ["s1", "s2", "s3"]
+    assert len(calls) == 3
+    assert {tuple(call) for call in calls[1:]} == {("s2",), ("s3",)}
+    assert result.sentences[0].cache_state == "succeeded"
+    assert [i.expression for i in result.sentences[0].result.items] == ["valid one"]
+    assert result.sentences[1].cache_state == "succeeded"
+    assert {i.expression for i in result.sentences[1].result.items} == {"kept two", "corrected phrase"}
+    assert result.sentences[2].cache_state == "succeeded"
+    assert [i.expression for i in result.sentences[2].result.items] == ["corrected phrase"]
+    assert "unknown_sentence_id" in result.warning_codes
+    assert "unknown_sentence_id" not in result.sentences[0].warning_codes
+    assert all("provider-unknown-secret" not in repr(d) for d in result.diagnostics)
+    import sqlite3
+
+    with sqlite3.connect(cache.path) as db:
+        stored_ids = {row[0] for row in db.execute("SELECT sentence_id FROM sentences").fetchall()}
+    assert stored_ids == {"s1", "s2", "s3"}
+
+
+def test_unparseable_batch_response_gets_one_correction_for_known_sentence(fake_client, cache) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def handler(_c, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        if "correction_request" in payload:
+            sentence = payload["sentences"][0]
+            return json.dumps({"sentences": [valid_record(sentence, "recovered phrase")]})
+        return '{"sentences": [secret dialogue'
+
+    fake_client.handler = handler
+    result = enrich_sentences([make_sentence("s1", "hello world")], options(), cache)
+
+    assert len(calls) == 2
+    assert "correction_request" in calls[1]
+    assert result.sentences[0].cache_state == "succeeded"
+    assert [item.expression for item in result.sentences[0].result.items] == ["recovered phrase"]
+    assert all("secret dialogue" not in repr(diagnostic) for diagnostic in result.diagnostics)
+
+
+def test_empty_correction_resolves_validation_and_preserves_prior_valid_items(fake_client, cache) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def handler(_c, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        if "correction_request" in payload:
+            return json.dumps({"sentences": [{"sentence_id": "s1", "items": []}]})
+        rec = valid_record(payload["sentences"][0], "valid initial")
+        rec["items"].append({"expression": "bad", "category": "unsupported", "evidence_ranges": []})
+        return json.dumps({"sentences": [rec]})
+
+    fake_client.handler = handler
+    result = enrich_sentences([make_sentence("s1", "hello world")], options(), cache)
+
+    assert len(calls) == 2
+    assert "correction_request" in calls[1]
+    assert calls[1]["correction_request"]["validation_errors"][0]["code"] == "invalid_item"
+    assert calls[1]["correction_request"]["validation_errors"][0]["item_index"] == 1
+    assert result.state == "completed"
+    assert result.sentences[0].cache_state == "succeeded"
+    assert [i.expression for i in result.sentences[0].result.items] == ["valid initial"]
+    assert result.sentences[0].diagnostics == ()
+
+
+def test_malformed_correction_stays_partial_with_safe_diagnostics_and_no_second_correction(
+    fake_client, cache
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def handler(_c, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        if "correction_request" in payload:
+            return "{not valid json secret-dialogue"
+        rec = valid_record(payload["sentences"][0], "kept item")
+        rec["items"].append({"expression": "bad", "category": "bad_cat", "evidence_ranges": []})
+        return json.dumps({"sentences": [rec]})
+
+    fake_client.handler = handler
+    first = enrich_sentences([make_sentence("s1", "hello world")], options(run_id="run-logical-1"), cache)
+
+    assert len(calls) == 2
+    assert first.state == "partial"
+    assert first.sentences[0].cache_state == "partial"
+    assert first.sentences[0].correction_attempted is True
+    assert [i.expression for i in first.sentences[0].result.items] == ["kept item"]
+    assert first.sentences[0].diagnostics
+    assert all("secret-dialogue" not in d.message for d in first.sentences[0].diagnostics)
+
+    # Resuming the same logical run runs ordinary retry analysis, NEVER a second correction.
+    calls.clear()
+
+    def resume_handler(_c, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        return json.dumps(
+            {
+                "sentences": [
+                    {
+                        "sentence_id": "s1",
+                        "items": [
+                            valid_record(payload["sentences"][0], "kept item")["items"][0],
+                            {"expression": "still bad", "category": "bad_cat", "evidence_ranges": []},
+                        ],
+                    }
+                ]
+            }
+        )
+
+    fake_client.handler = resume_handler
+    resumed = enrich_sentences(
+        [make_sentence("s1", "hello world")],
+        options(run_id="run-logical-1"),
+        cache,
+        prior_results={first.sentences[0].sentence_id: first.sentences[0]},
+    )
+    assert len(calls) == 1
+    assert "correction_request" not in calls[0]
+    assert resumed.sentences[0].cache_state == "partial"
+    assert [i.expression for i in resumed.sentences[0].result.items] == ["kept item"]
+
+
+def test_persisted_valid_items_and_budget_survive_interrupted_correction_on_resume(
+    fake_client, cache
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def handler(_c, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        if "correction_request" in payload:
+            raise AIError("The provider returned HTTP 503 after 3 attempts.")
+        rec = valid_record(payload["sentences"][0], "persisted before dispatch")
+        rec["items"].append({"expression": "bad", "category": "bad_cat", "evidence_ranges": []})
+        return json.dumps({"sentences": [rec]})
+
+    fake_client.handler = handler
+    sentence = make_sentence("s1", "hello world")
+    interrupted = enrich_sentences([sentence], options(run_id="run-int-1"), cache)
+
+    assert len(calls) == 2
+    assert interrupted.sentences[0].cache_state == "partial"
+    assert [i.expression for i in interrupted.sentences[0].result.items] == ["persisted before dispatch"]
+
+    # Resume same logical run: ordinary retry still runs, budget remains consumed (no correction dispatch).
+    calls.clear()
+
+    def resume_int_handler(_c, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        return json.dumps(
+            {
+                "sentences": [
+                    {
+                        "sentence_id": "s1",
+                        "items": [{"expression": "still bad", "category": "bad_cat", "evidence_ranges": []}],
+                    }
+                ]
+            }
+        )
+
+    fake_client.handler = resume_int_handler
+    resumed = enrich_sentences([sentence], options(run_id="process-restarted-run-id"), cache)
+    assert len(calls) == 1
+    assert "correction_request" not in calls[0]
+    assert resumed.sentences[0].cache_state == "partial"
+    assert [i.expression for i in resumed.sentences[0].result.items] == ["persisted before dispatch"]
+    assert resumed.sentences[0].logical_run_id == "run-int-1"
+
+    calls.clear()
+
+    def explicit_retry_handler(_c, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        sentence_payload = payload["sentences"][0]
+        if "correction_request" in payload:
+            return json.dumps({"sentences": [valid_record(sentence_payload, "fresh run correction")]})
+        bad = valid_record(sentence_payload, "first attempt this run")
+        bad["items"].append({"expression": "invalid", "category": "bad_cat", "evidence_ranges": []})
+        return json.dumps({"sentences": [bad]})
+
+    fake_client.handler = explicit_retry_handler
+    fresh_run = enrich_sentences(
+        [sentence],
+        options(run_id="explicit-new-logical-run"),
+        cache,
+        explicit_retry=True,
+    )
+    assert len(calls) == 2
+    assert "correction_request" in calls[1]
+    assert fresh_run.sentences[0].cache_state == "succeeded"
+    assert fresh_run.sentences[0].logical_run_id == "explicit-new-logical-run"
+
+
+def test_correction_uses_bounded_transport_retries_with_single_correction_budget(
+    monkeypatch, cache
+) -> None:
+    from types import SimpleNamespace
+
+    from anki_miner.services.enrichment import service as enrich_svc
+
+    http_calls = []
+
+    def fake_request(method, url, **_kwargs):
+        del method, url
+        idx = len(http_calls)
+        http_calls.append(idx)
+        if idx == 0:
+            body = {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "sentences": [
+                                        {
+                                            "sentence_id": "s1",
+                                            "items": [
+                                                valid_record({"sentence_id": "s1"}, "initial valid")["items"][0],
+                                                {"expression": "bad", "category": "bad_cat", "evidence_ranges": []},
+                                            ],
+                                        }
+                                    ]
+                                }
+                            )
+                        }
+                    }
+                ]
+            }
+            return SimpleNamespace(status_code=200, headers={}, json=lambda: body)
+        if idx == 1:
+            return SimpleNamespace(status_code=503, headers={}, json=lambda: {})
+        body = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "sentences": [
+                                    valid_record({"sentence_id": "s1"}, "recovered after transport retry")
+                                ]
+                            }
+                        )
+                    }
+                }
+            ]
+        }
+        return SimpleNamespace(status_code=200, headers={}, json=lambda: body)
+
+    monkeypatch.setattr(
+        enrich_svc,
+        "AIClient",
+        lambda **kw: __import__("anki_miner.services.ai.client", fromlist=["AIClient"]).AIClient(
+            request=fake_request, sleeper=lambda _s: None, random_value=lambda: 0.0, **kw
+        ),
+    )
+    result = enrich_sentences([make_sentence("s1", "hello world")], options(max_retries=1), cache)
+    assert len(http_calls) == 3  # 1 initial + 1 failed transport attempt + 1 transport retry for the 1 correction
+    assert result.state == "completed"
+    assert {i.expression for i in result.sentences[0].result.items} == {
+        "initial valid",
+        "recovered after transport retry",
+    }
+
+
+def test_cancellation_or_provider_stop_prevents_correction_dispatch_and_budget_consumption(
+    fake_client, cache
+) -> None:
+    flag = threading.Event()
+    calls: list[dict[str, Any]] = []
+
+    def cancel_handler(_c, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        flag.set()
+        rec = valid_record(payload["sentences"][0], "valid before cancel")
+        rec["items"].append({"expression": "bad", "category": "bad_cat", "evidence_ranges": []})
+        return json.dumps({"sentences": [rec]})
+
+    fake_client.handler = cancel_handler
+    res = enrich_sentences(
+        [make_sentence("s1", "hello world")],
+        options(run_id="run-cancel-corr"),
+        cache,
+        cancelled=flag.is_set,
+    )
+    assert len(calls) == 1
+    assert res.sentences[0].cache_state == "partial"
+    assert res.sentences[0].correction_attempted is False
+
+
+def test_correction_is_not_dispatched_when_budget_cannot_be_persisted(fake_client, cache, monkeypatch) -> None:
+    calls = []
+
+    def handler(_c, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        if "correction_request" in payload:
+            pytest.fail("correction must not run without durable budget")
+        record = valid_record(payload["sentences"][0])
+        record["items"].append({"expression": "invalid", "category": "bad", "evidence_ranges": []})
+        return json.dumps({"sentences": [record]})
+
+    monkeypatch.setattr(cache, "try_consume_correction_budget", lambda *_a, **_kw: (_ for _ in ()).throw(EnrichmentCacheError("secret")))
+    fake_client.handler = handler
+    result = enrich_sentences([make_sentence("s1", "hello world")], options(), cache)
+
+    assert len(calls) == 1
+    assert result.sentences[0].cache_state == "partial"
+    assert result.sentences[0].correction_attempted is False
+    assert "cache_unavailable" in result.sentences[0].warning_codes
+
+
+def test_aggregate_item_limit_across_correction_and_retry_keeps_existing_and_omits_excess(
+    fake_client, cache
+) -> None:
+    def handler(_c, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        s = payload["sentences"][0]
+        if "correction_request" in payload:
+            return json.dumps(
+                {
+                    "sentences": [
+                        {
+                            "sentence_id": "s1",
+                            "items": [
+                                valid_record(s, "item two")["items"][0],
+                                valid_record(s, "item three omitted")["items"][0],
+                            ],
+                        }
+                    ]
+                }
+            )
+        return json.dumps(
+            {
+                "sentences": [
+                    {
+                        "sentence_id": "s1",
+                        "items": [
+                            valid_record(s, "item one")["items"][0],
+                            {"expression": "bad", "category": "bad_cat", "evidence_ranges": []},
+                        ],
+                    }
+                ]
+            }
+        )
+
+    fake_client.handler = handler
+    result = enrich_sentences([make_sentence("s1", "one two three")], options(max_items=2), cache)
+
+    assert result.state == "completed"
+    assert result.sentences[0].cache_state == "succeeded"
+    assert [i.expression for i in result.sentences[0].result.items] == ["item one", "item two"]
+
+
+def test_over_cap_correction_resolves_by_deterministic_item_limit(fake_client, cache):
+    def handler(_c, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        sentence = payload["sentences"][0]
+        if "correction_request" in payload:
+            items = [valid_record(sentence, f"corrected {index}")["items"][0] for index in range(3)]
+        else:
+            items = [
+                valid_record(sentence, "initial kept")["items"][0],
+                {"expression": "invalid", "category": "bad", "evidence_ranges": []},
+            ]
+        return json.dumps({"sentences": [{"sentence_id": "s1", "items": items}]})
+
+    fake_client.handler = handler
+    result = enrich_sentences([make_sentence("s1", "one two")], options(max_items=1), cache)
+
+    assert result.sentences[0].cache_state == "succeeded"
+    assert result.sentences[0].result.state == "success"
+    assert len(result.sentences[0].result.items) == 1
+
+
+def test_resume_eligibility_matrix_and_exception_redaction(fake_client, cache, monkeypatch) -> None:
+    from anki_miner.services.enrichment import service as enrich_svc
+
+    sentences = [
+        make_sentence("s_pending", "one two"),
+        make_sentence("s_stale", "one two"),
+        make_sentence("s_active", "one two"),
+        make_sentence("s_done", "one two"),
+        make_sentence("s_partial", "one two"),
+        make_sentence("s_retry_fail", "one two"),
+        make_sentence("s_auth_fail", "one two"),
+        make_sentence("s_cancelled", "one two"),
+    ]
+    endpoint = "https://example.test/v1"
+    keys = {s.sentence_id: enrich_svc._cache_key(s, options(), endpoint) for s in sentences}
+    tokens = ("one", "two")
+
+    cache.enqueue(keys["s_pending"], "s_pending", tokens)
+    cache.claim(keys["s_stale"], "s_stale", tokens, owner_id="dead-run")
+    import sqlite3
+
+    with sqlite3.connect(cache.path) as db:
+        db.execute("UPDATE sentences SET updated_at = 1 WHERE sentence_id = 's_stale'")
+    cache.claim(keys["s_active"], "s_active", tokens, owner_id="live-run")
+    cache.claim(keys["s_done"], "s_done", tokens, owner_id="old-run")
+    cache.finish(keys["s_done"], "s_done", owner_id="old-run", state="succeeded")
+    cache.claim(keys["s_partial"], "s_partial", tokens, owner_id="old-run")
+    cache.finish(keys["s_partial"], "s_partial", owner_id="old-run", state="partial", error_code="invalid_item")
+    cache.claim(keys["s_retry_fail"], "s_retry_fail", tokens, owner_id="old-run")
+    cache.finish(keys["s_retry_fail"], "s_retry_fail", owner_id="old-run", state="failed", error_code="provider_error")
+    cache.claim(keys["s_auth_fail"], "s_auth_fail", tokens, owner_id="old-run")
+    cache.finish(keys["s_auth_fail"], "s_auth_fail", owner_id="old-run", state="failed", error_code="connection_error")
+    cache.claim(keys["s_cancelled"], "s_cancelled", tokens, owner_id="old-run")
+    cache.finish(keys["s_cancelled"], "s_cancelled", owner_id="old-run", state="cancelled", error_code="cancelled")
+
+    requested: list[str] = []
+
+    def handler(_c, messages, _cancel):
+        ss = json.loads(messages[1]["content"])["sentences"]
+        requested.extend(s["sentence_id"] for s in ss)
+        return json.dumps({"sentences": [valid_record(s) for s in ss]})
+
+    fake_client.handler = handler
+    resumed_no_cancel = enrich_sentences(
+        sentences,
+        options(batch_size=10, run_id="resume-1"),
+        cache,
+        explicit_retry=False,
+        resume_cancelled=False,
+    )
+    assert set(requested) == {"s_pending", "s_stale", "s_partial", "s_retry_fail"}
+    by_sid = {s.sentence_id: s for s in resumed_no_cancel.sentences}
+    assert by_sid["s_active"].cache_state == "in_progress"
+    assert by_sid["s_done"].cache_state == "succeeded"
+    assert by_sid["s_auth_fail"].cache_state == "failed"
+    assert by_sid["s_auth_fail"].error_code == "connection_error"
+    assert by_sid["s_cancelled"].cache_state == "cancelled"
+
+    # Explicit retry / user-resumed cancelled schedules s_auth_fail and s_cancelled too.
+    requested.clear()
+    enrich_sentences(
+        sentences,
+        options(batch_size=10, run_id="resume-2"),
+        cache,
+        explicit_retry=True,
+        resume_cancelled=True,
+    )
+    assert set(requested) == {"s_auth_fail", "s_cancelled"}
+
+    # Unexpected exception text containing sensitive dialogue/secret must never leak into diagnostics or error_detail.
+    monkeypatch.setattr(
+        enrich_svc,
+        "validate_enrichment_response",
+        lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("RAW_DIALOGUE secret-credential sk-leak123456")),
+    )
+    err_run = enrich_sentences([make_sentence("s_boom", "hello world")], options(cache_enabled=False), None)
+    assert "RAW_DIALOGUE" not in err_run.error_detail
+    assert "secret-credential" not in err_run.error_detail
+    assert "sk-leak123456" not in err_run.error_detail
+    assert all("RAW_DIALOGUE" not in d.message for d in err_run.diagnostics)

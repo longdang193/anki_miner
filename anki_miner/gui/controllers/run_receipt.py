@@ -111,6 +111,13 @@ class RunReceipt:
             learning_candidates=[candidate for r in self.results for candidate in r.learning_candidates],
             exported_count=sum(r.exported_count for r in self.results),
             export_path="\n".join(export_paths),
+            export_outcome=self.results[-1].export_outcome if len(self.results) == 1 else None,
+            prepared_export_candidates=(
+                list(self.results[-1].prepared_export_candidates) if len(self.results) == 1 else []
+            ),
+            prepared_export_format=self.results[-1].prepared_export_format if len(self.results) == 1 else "",
+            prepared_export_path=self.results[-1].prepared_export_path if len(self.results) == 1 else "",
+            prepared_export_title=self.results[-1].prepared_export_title if len(self.results) == 1 else "",
             ai_warning_codes=ai_warning_codes,
             ai_sentence_counts=ai_sentence_counts,
             # A run mines one language; the first item that wrote rows names it.

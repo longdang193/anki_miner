@@ -972,8 +972,11 @@ class SingleEpisodeTab(MiningTabBase):
             ):
                 self.secondary_selector.clear()
 
-        # Show result
-        self.presenter.show_processing_result(result)
+        # Show result (suppress modal results for cancelled runs that wrote no notes).
+        from anki_miner.models import AnkiWriteState
+
+        if not self._cancel_requested or getattr(result, "anki_write_state", None) is not AnkiWriteState.NO_NOTE_WRITE:
+            self.presenter.show_processing_result(result)
 
         if result.success:
             # Reset per-run override so the next Mine uses Auto unless the user picks again.

@@ -8,8 +8,8 @@ import pytest
 
 import anki_miner.services.rich_export as rich_export
 from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
-from anki_miner.services.rich_export import DEFAULT_FIELDS, write_rich_export
-from anki_miner.utils.atomic_io import atomic_write_path
+from anki_miner.services.rich_export import DEFAULT_FIELDS, export_rich_candidates, write_rich_export
+from anki_miner.utils.atomic_io import atomic_write_new_path, atomic_write_path
 
 
 def test_csv_is_bom_encoded_quoted_ordered_and_formula_protected(tmp_path: Path) -> None:
@@ -214,3 +214,104 @@ def test_multi_occurrence_candidate_exports_representative_and_lossless_json(tmp
     assert record["occurrences"][1]["episode"] == "ep02"
     assert record["occurrences"][1]["screenshot_ref"] == "frame_9.webp"
     assert record["occurrences"][1]["occurrence_id"] != record["occurrences"][0]["occurrence_id"]
+
+
+@pytest.mark.parametrize("fmt,ext", [("markdown", "md"), ("csv", "csv"), ("json", "json")])
+def test_export_rich_candidates_success_failure_cancellation_and_safe_templates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fmt: str, ext: str
+) -> None:
+    good = [
+        {"expression": "alpha", "source_sentence": "Geheimer Satz 1"},
+        {"expression": "beta", "source_sentence": "Geheimer Satz 2"},
+    ]
+    dest = tmp_path / f"ok.{ext}"
+    ok = export_rich_candidates(dest, good, fmt)
+    assert ok.status == "succeeded"
+    assert ok.path == str(dest)
+    assert (ok.expected_count, ok.serialized_count, ok.published_count, ok.failed_count) == (2, 2, 2, 0)
+    assert dest.is_file()
+
+    # 1 of 3 records fails serialization -> prevents atomic publication & reconciles counts.
+    class _BrokenValue:
+        def __str__(self) -> str:
+            raise RuntimeError("RAW_DIALOGUE sk-secret-body")
+
+    broken = [
+        {"expression": "one"},
+        {"expression": _BrokenValue()} if fmt != "json" else {"expression": "bad", "definition": float("nan")},
+        {"expression": "three"},
+    ]
+    ser_dest = tmp_path / f"ser_fail.{ext}"
+    ser_dest.write_text("existing-content", encoding="utf-8")
+    ser_res = export_rich_candidates(ser_dest, broken, fmt)
+    assert ser_res.status == "failed"
+    assert ser_res.path == ""
+    assert (ser_res.expected_count, ser_res.serialized_count, ser_res.published_count, ser_res.failed_count) == (
+        3,
+        2,
+        0,
+        3,
+    )
+    assert ser_dest.read_text(encoding="utf-8") == "existing-content"
+    assert "RAW_DIALOGUE" not in ser_res.error_message
+    assert "sk-secret-body" not in ser_res.error_message
+
+    # Publication failure -> zero published, safe message, destination untouched.
+    @contextmanager
+    def fail_publish(destination: Path) -> Iterator[Path]:
+        with atomic_write_path(destination) as staged:
+            yield staged
+            raise OSError("disk error /secret/path")
+
+    monkeypatch.setattr(rich_export, "atomic_write_new_path", fail_publish)
+    pub_dest = tmp_path / f"pub_fail.{ext}"
+    pub_res = export_rich_candidates(pub_dest, good, fmt)
+    assert pub_res.status == "failed"
+    assert (pub_res.expected_count, pub_res.serialized_count, pub_res.published_count, pub_res.failed_count) == (
+        2,
+        2,
+        0,
+        2,
+    )
+    assert "/secret/path" not in pub_res.error_message
+    assert not pub_dest.exists()
+
+    # Cancellation before atomic publication -> cancelled status, zero published, file not written.
+    monkeypatch.undo()
+    cancel_dest = tmp_path / f"cancelled.{ext}"
+    cancel_res = export_rich_candidates(cancel_dest, good, fmt, cancelled=lambda: True)
+    assert cancel_res.status == "cancelled"
+    assert (
+        cancel_res.expected_count,
+        cancel_res.serialized_count,
+        cancel_res.published_count,
+        cancel_res.failed_count,
+    ) == (2, 0, 0, 2)
+    assert not cancel_dest.exists()
+
+
+def test_rich_export_does_not_overwrite_destination_created_during_publication(tmp_path, monkeypatch) -> None:
+    destination = tmp_path / "racing.json"
+    original = atomic_write_new_path
+    raced = False
+
+    @contextmanager
+    def create_destination_then_publish(path: Path) -> Iterator[Path]:
+        nonlocal raced
+        if not raced:
+            raced = True
+            with original(path) as staged:
+                staged.write_text("concurrent owner", encoding="utf-8")
+            with original(path) as staged:
+                yield staged
+        else:
+            with original(path) as staged:
+                yield staged
+
+    monkeypatch.setattr(rich_export, "atomic_write_new_path", create_destination_then_publish)
+    result = export_rich_candidates(destination, [{"expression": "phrase"}], "json")
+
+    assert result.status == "succeeded"
+    assert Path(result.path) == tmp_path / "racing (2).json"
+    assert destination.read_text(encoding="utf-8") == "concurrent owner"
+    assert Path(result.path).is_file()

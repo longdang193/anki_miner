@@ -1,9 +1,11 @@
 # Implementation Tasks
 
-Core AI transport, enrichment, candidate, curation, Anki output, and rich-export
-paths are implemented. CLI discovery, enrichment, and export are implemented.
-Remaining unchecked tasks identify baseline, full-suite, exact live request
-count, human-review, and deferred P1/P2 work that has not been completed.
+Core AI transport, enrichment, candidate, curation, Anki output, rich-export,
+CLI, structured validation recovery, safe diagnostics, and terminal export
+reporting are implemented. The final review-remediation regressions pass in the
+focused suite. Remaining unchecked tasks cover Phase 0 baseline, integration,
+and license evidence; full-suite regression; exact live request count; manual
+layout inspection; human review; and deferred P1/P2 work.
 
 ## Phase 0 — Baseline and integration boundaries
 
@@ -70,6 +72,18 @@ count, human-review, and deferred P1/P2 work that has not been completed.
 - [x] Define and test rich-export occurrence records and representative occurrence selection for Markdown/CSV versus lossless JSON occurrence arrays.
 - [x] Retain cross-kind duplicate protection while automatically skipping colliding Anki targets and preserving all candidates for file export, without routine user conflict resolution.
 - [x] Verify Activity/Console retained progress and resume behavior without re-requesting successful sentence results.
+- [x] Preserve bounded diagnostics built only from application-controlled IDs/codes/templates; isolate response-, sentence-, and item-level failures, and retain valid sibling results without leaking provider values, exception text, dialogue, or credentials.
+- [x] Persist valid partial items and diagnostics before correction; durably consume at most one correction operation per known sentence and logical run, use bounded transport retries, and define complete/empty/malformed correction outcomes.
+- [x] Define and verify resumable state-to-retryability behavior, correction-budget survival across interruption, and aggregate item limits across retries.
+- [x] Report terminal success/failure/cancellation and reconciled expected/serialized/published/failed counts for Markdown, CSV, and JSON independently from AI and Anki outcomes; serialization or publication failure MUST NOT report complete success.
+- [x] Add focused regression coverage for response isolation, diagnostic redaction/bounds, correction recovery/resume and item limits, plus success/failure/cancellation/retry reporting for each rich-export format.
+- [x] Publish rich exports atomically without overwriting a file created concurrently, and remove preflight path probes that could interrupt independent Anki output.
+- [x] Persist one correction budget per sentence and logical enrichment run across process restarts; keep explicit retries on a fresh logical budget.
+- [x] Bind retained in-memory sentence results to source text, reuse uncached successes, and retain uncached partial items across resume.
+- [x] Resolve corrected responses containing only excess-item flags without leaving a complete capped result retryable.
+- [x] Deduplicate Activity/Console terminal reports by live outcome identity and keep form-field width caps stable across font and theme changes.
+- [x] Exercise export publication failure at the no-overwrite atomic-write boundary and verify independent destination outcomes.
+- [x] Align proposal/design output handoff wording with the requirement that output mode is selected after enrichment and final candidate review.
 - [x] Add GUI regression checks for Explanation Language minimum-width/theme usability and for disabled connection testing, toggle preservation, and stale-result handling.
 - [x] Add regression coverage for native-only, AI-selected, and export-only handoff paths, including enrichment failure/cancellation and independent destination outcomes.
 - [x] Ensure handoff export-only defers all Anki note-type/field preflight until an Anki destination is selected; prove it still exports with invalid Anki target configuration.

@@ -90,7 +90,11 @@ from anki_miner.services.pitch_accent.render import (
 from anki_miner.services.pitch_accent_service import pitch_position_field_value
 from anki_miner.services.reading.images import ReadingImageArchiveError, ReadingImageMemberError, prepare_card_image
 from anki_miner.services.resource_staleness import stale_resource_reimport_error
-from anki_miner.services.rich_export import DEFAULT_FIELDS, write_rich_export
+from anki_miner.services.rich_export import (
+    DEFAULT_FIELDS,
+    RichExportAttemptResult,
+    export_rich_candidates,
+)
 from anki_miner.services.secondary_subtitles import attach_translations, load_auto_translation, match_secondary_line
 from anki_miner.services.sentence_edit import resolve_sentence_edit
 from anki_miner.services.subtitle_cleaner import op_ed_skip_ranges
@@ -563,6 +567,11 @@ class _EpisodeContext:
     effective_rich_export_path: Path | None = None
     exported_count: int = 0
     export_path: str = ""
+    export_outcome: RichExportAttemptResult | None = None
+    prepared_export_candidates: list[LearningCandidate] = field(default_factory=list)
+    prepared_export_format: str = ""
+    prepared_export_path: str = ""
+    prepared_export_title: str = ""
 
     def build_result(self, **overrides: Any) -> ProcessingResult:
         """Construct a ProcessingResult from accumulated state.
@@ -585,6 +594,11 @@ class _EpisodeContext:
             "ai_sentence_counts": dict(self.ai_sentence_counts),
             "exported_count": self.exported_count,
             "export_path": self.export_path,
+            "export_outcome": self.export_outcome,
+            "prepared_export_candidates": list(self.prepared_export_candidates),
+            "prepared_export_format": self.prepared_export_format,
+            "prepared_export_path": self.prepared_export_path,
+            "prepared_export_title": self.prepared_export_title,
         }
         defaults.update(overrides)
         return ProcessingResult(**defaults)
@@ -1039,11 +1053,28 @@ class EpisodeProcessor:
         Carries phase 2's comprehension: View details aggregates each item's own
         known share, so a cancelled item reporting 0 would drag the run down.
         """
-        return self._make_cancelled_result(
-            ctx.start_time,
+        errors = list(ctx.errors)
+        if CANCELLED_ERROR not in errors:
+            errors.append(CANCELLED_ERROR)
+        return ProcessingResult(
             total_words_found=ctx.total_words_found if ctx.known_share_assessed else 0,
             new_words_found=ctx.new_words_found if ctx.known_share_assessed else 0,
+            cards_created=0,
+            errors=errors,
+            elapsed_time=time.time() - ctx.start_time,
             comprehension_percentage=ctx.comprehension_percentage,
+            video_file=ctx.video_file_str,
+            subtitle_file=ctx.subtitle_file_str,
+            learning_candidates=list(ctx.learning_candidates),
+            ai_warning_codes=list(ctx.ai_warning_codes),
+            ai_sentence_counts=dict(ctx.ai_sentence_counts),
+            exported_count=ctx.exported_count,
+            export_path=ctx.export_path,
+            export_outcome=ctx.export_outcome,
+            prepared_export_candidates=list(ctx.prepared_export_candidates),
+            prepared_export_format=ctx.prepared_export_format,
+            prepared_export_path=ctx.prepared_export_path,
+            prepared_export_title=ctx.prepared_export_title,
         )
 
     def _announce_stage(
@@ -4234,18 +4265,17 @@ class EpisodeProcessor:
             effective_mode = self._effective_output_mode(ctx, self.config)
             if effective_mode in {"export_only", "anki_and_export"}:
                 try:
-                    try:
-                        definitions = self._lookup_export_definitions(unknown_words, progress_callback)
-                    except Exception as exc:
-                        logger.warning("Rich export definition lookup failed: error_type=%s", type(exc).__name__)
-                        definitions = [None] * len(unknown_words)
-                    self._write_learning_export(
-                        ctx, unknown_words, definitions, progress_callback=progress_callback
-                    )
+                    definitions = self._lookup_export_definitions(unknown_words, progress_callback)
                 except Exception as exc:
-                    ctx.errors.append(f"Candidate export failed ({type(exc).__name__})")
+                    logger.warning("Rich export definition lookup failed: error_type=%s", type(exc).__name__)
+                    definitions = [None] * len(unknown_words)
+                self._write_learning_export(
+                    ctx, unknown_words, definitions, progress_callback=progress_callback
+                )
 
             if effective_mode == "export_only":
+                if self.cancelled:
+                    return self._cancelled_result_from_ctx(ctx)
                 result = ctx.build_result(new_words_found=len(unknown_words), cards_created=0)
                 self._record_session(ctx, result)
                 return result
@@ -4398,6 +4428,11 @@ class EpisodeProcessor:
             ai_sentence_counts=dict(ctx.ai_sentence_counts),
             exported_count=ctx.exported_count,
             export_path=ctx.export_path,
+            export_outcome=ctx.export_outcome,
+            prepared_export_candidates=list(ctx.prepared_export_candidates),
+            prepared_export_format=ctx.prepared_export_format,
+            prepared_export_path=ctx.prepared_export_path,
+            prepared_export_title=ctx.prepared_export_title,
         )
 
     def discover_subtitles(
@@ -4581,34 +4616,45 @@ class EpisodeProcessor:
                 ]
 
             if self.config.output_mode in {"export_only", "anki_and_export"}:
-                try:
-                    path = self.config.rich_export_path
-                    if path is None:
-                        raise ValueError("An export destination is required")
-                    if path.exists():
-                        suffix = 2
-                        while path.with_name(f"{path.stem} ({suffix}){path.suffix}").exists():
-                            suffix += 1
-                        path = path.with_name(f"{path.stem} ({suffix}){path.suffix}")
-                    metadata = {"discovery_id": discovery_id} if self.config.rich_export_format == "json" else None
-                    self._announce_operation(
-                        progress_callback,
-                        QCoreApplication.translate("EpisodeProcessor", "Writing export file"),
-                    )
-                    ctx.exported_count = write_rich_export(
-                        path,
-                        discovered_candidates,
-                        format=self.config.rich_export_format,
-                        fields=export_fields,
-                        title=ctx.episode_name,
-                        metadata=metadata,
-                    )
-                    ctx.export_path = str(path)
-                except Exception as exc:
-                    export_error = f"Candidate export failed ({type(exc).__name__})"
+                path = self.config.rich_export_path
+                export_format = self.config.rich_export_format
+                ctx.prepared_export_candidates = list(discovered_candidates)
+                ctx.prepared_export_format = export_format
+                ctx.prepared_export_path = str(path) if path is not None else ""
+                ctx.prepared_export_title = ctx.episode_name
+                metadata = {"discovery_id": discovery_id} if export_format == "json" else None
+                self._announce_operation(
+                    progress_callback,
+                    QCoreApplication.translate("EpisodeProcessor", "Writing export file"),
+                )
+                export_outcome = export_rich_candidates(
+                    path,
+                    discovered_candidates,
+                    format=export_format,
+                    fields=export_fields,
+                    title=ctx.episode_name,
+                    metadata=metadata,
+                    cancelled=lambda: self.cancelled,
+                )
+                ctx.export_outcome = export_outcome
+                if export_outcome.status == "succeeded":
+                    ctx.exported_count = export_outcome.published_count
+                    ctx.export_path = export_outcome.path
+                elif export_outcome.status == "cancelled":
+                    ctx.exported_count = 0
+                    ctx.export_path = ""
+                    export_error = export_outcome.error_message
+                    if CANCELLED_ERROR not in ctx.errors:
+                        ctx.errors.append(CANCELLED_ERROR)
+                else:
+                    ctx.exported_count = 0
+                    ctx.export_path = ""
+                    export_error = export_outcome.error_message
                     ctx.errors.append(export_error)
 
             if self.config.output_mode == "export_only":
+                if self.cancelled:
+                    return self._discover_cancelled_result(ctx)
                 return ctx.build_result(new_words_found=len(unknown_words), cards_created=0)
 
             if self.cancelled:
@@ -4756,19 +4802,15 @@ class EpisodeProcessor:
         definitions: Sequence[str | None],
         *,
         progress_callback: ProgressCallback | None = None,
-    ) -> None:
+        attempt: int = 1,
+        is_retry: bool = False,
+    ) -> RichExportAttemptResult:
         self._announce_operation(
             progress_callback,
             QCoreApplication.translate("EpisodeProcessor", "Writing export file"),
         )
+        export_format = self._effective_export_format(ctx, self.config)
         path = self._effective_export_path(ctx, self.config)
-        if path is None:
-            raise ValueError("An export destination is required")
-        if path.exists():
-            suffix = 2
-            while path.with_name(f"{path.stem} ({suffix}){path.suffix}").exists():
-                suffix += 1
-            path = path.with_name(f"{path.stem} ({suffix}){path.suffix}")
         native_candidates = [from_tokenized_word(word) for word in words]
         for candidate, definition in zip(native_candidates, definitions, strict=True):
             candidate.definition = candidate.definition or definition
@@ -4795,13 +4837,70 @@ class EpisodeProcessor:
                     )
                     for occurrence in candidate.occurrences
                 ]
-        ctx.exported_count = write_rich_export(
+        ctx.prepared_export_candidates = list(candidates)
+        ctx.prepared_export_format = export_format
+        ctx.prepared_export_path = str(path) if path is not None else ""
+        ctx.prepared_export_title = ctx.episode_name
+        outcome = export_rich_candidates(
             path,
             candidates,
-            format=self._effective_export_format(ctx, self.config),
+            format=export_format,
             title=ctx.episode_name,
+            cancelled=lambda: self.cancelled,
+            attempt=attempt,
+            is_retry=is_retry,
         )
-        ctx.export_path = str(path)
+        ctx.export_outcome = outcome
+        if outcome.status == "succeeded":
+            ctx.exported_count = outcome.published_count
+            ctx.export_path = outcome.path
+        elif outcome.status == "cancelled":
+            ctx.exported_count = 0
+            ctx.export_path = ""
+            if CANCELLED_ERROR not in ctx.errors:
+                ctx.errors.append(CANCELLED_ERROR)
+        else:
+            ctx.exported_count = 0
+            ctx.export_path = ""
+            ctx.errors.append(outcome.error_message)
+        return outcome
+
+    def retry_rich_export(
+        self,
+        candidates: Sequence[LearningCandidate],
+        *,
+        path: Path,
+        format: str,  # noqa: A002 - matches write_rich_export contract
+        title: str | None = None,
+        attempt: int = 2,
+        fields: Sequence[str] = DEFAULT_FIELDS,
+        metadata: Mapping[str, Any] | None = None,
+        cancel_event: threading.Event | None = None,
+        progress_callback: ProgressCallback | None = None,
+    ) -> RichExportAttemptResult:
+        """Retry publishing already-prepared candidates without rerunning enrichment."""
+        target = path
+        if cancel_event is not None:
+            self._external_cancel = cancel_event.is_set
+        try:
+            self._announce_operation(
+                progress_callback,
+                QCoreApplication.translate("EpisodeProcessor", "Writing export file"),
+            )
+            return export_rich_candidates(
+                target,
+                candidates,
+                format=format,
+                fields=fields,
+                title=title,
+                metadata=metadata,
+                cancelled=lambda: self.cancelled,
+                attempt=attempt,
+                is_retry=True,
+            )
+        finally:
+            if cancel_event is not None:
+                self._external_cancel = None
 
     def _enrich_episode_sentences(
         self,
@@ -4960,12 +5059,11 @@ class EpisodeProcessor:
         self._reset_run_write_state()
 
         if decision.output_mode in {"export_only", "anki_and_export"}:
-            try:
-                self._write_learning_export(ctx, [], [], progress_callback=progress_callback)
-            except Exception as exc:  # noqa: BLE001 - report independent export failure
-                ctx.errors.append(f"Candidate export failed ({type(exc).__name__})")
+            self._write_learning_export(ctx, [], [], progress_callback=progress_callback)
 
         if decision.output_mode == "export_only":
+            if self.cancelled:
+                return self._stamp_write_provenance(self._cancelled_result_from_ctx(ctx))
             return self._stamp_write_provenance(ctx.build_result(cards_created=0))
 
         anki_candidates = (
@@ -5544,16 +5642,13 @@ class EpisodeProcessor:
 
             if self.config.output_mode in {"export_only", "anki_and_export"}:
                 try:
-                    try:
-                        definitions = self._lookup_export_definitions(unknown_words, progress_callback)
-                    except Exception as exc:
-                        logger.warning("Reading rich export definition lookup failed: error_type=%s", type(exc).__name__)
-                        definitions = [None] * len(unknown_words)
-                    self._write_learning_export(
-                        ctx, unknown_words, definitions, progress_callback=progress_callback
-                    )
+                    definitions = self._lookup_export_definitions(unknown_words, progress_callback)
                 except Exception as exc:
-                    ctx.errors.append(f"Candidate export failed ({type(exc).__name__})")
+                    logger.warning("Reading rich export definition lookup failed: error_type=%s", type(exc).__name__)
+                    definitions = [None] * len(unknown_words)
+                self._write_learning_export(
+                    ctx, unknown_words, definitions, progress_callback=progress_callback
+                )
 
             if self.config.output_mode == "anki_and_export" and ctx.anki_destination_error is not None:
                 ctx.errors.append(ctx.anki_destination_error)
@@ -5563,6 +5658,8 @@ class EpisodeProcessor:
                 return ctx.build_result(new_words_found=len(unknown_words), cards_created=0, card_ids=[])
 
             if self.config.output_mode == "export_only":
+                if self.cancelled:
+                    return self._cancelled_result_from_ctx(ctx)
                 result = ctx.build_result(new_words_found=len(unknown_words), cards_created=0)
                 self._record_session(ctx, result)
                 return result

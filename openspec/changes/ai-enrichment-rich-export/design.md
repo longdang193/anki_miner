@@ -2,6 +2,10 @@
 
 ## Context and current evidence
 
+- In the supplied 2026-12-09 run, the selected JSON file was present, parsed as JSON schema version 1, and contained 534 records. The Activity Log reported 274/281 sentence results retained as succeeded, 7 pending/retryable with `invalid_item`, and then `Writing export file`; the AI validation warning and successful JSON output are separate outcomes.
+- The validator creates a specific `ValidationFlag` code/message and item index, but enrichment reporting reduces those flags to warning codes. The SQLite enrichment cache stores validated items and a generic state/error code, not the rejected raw item or validation message. The run can therefore identify `invalid_item` but cannot currently recover the exact failure reason after completion.
+- The output path records an export-start progress stage. Export success/failure is carried by the processing result, but the Activity Log path needs an explicit terminal outcome to make the destination result clear alongside AI status.
+
 - The checkout is clean on `main` at `a7ba86b60f6b9cb0161e19a9705be999d094cb60`; `origin` is `https://github.com/longdang193/anki_miner`.
 - Read-only remote checks found that the fork and `0xzerolight/anki_miner` currently resolve to that same commit. This is the implementation baseline candidate, not a recorded upstream merge relationship.
 - `AnkiMinerConfig` is a frozen dataclass in `anki_miner/config/config.py`.
@@ -56,7 +60,7 @@ Keep the internal learning candidate structured and kind-aware. At the Anki boun
 
 ### D8. Treat outputs as independent destinations
 
-At the confirmed native-curation handoff, expose output mode/format/destination choices and the optional AI-enrichment action before destination side effects. If AI is selected, include its resulting candidates in shared review and apply the chosen destination mode to the final accepted set. AI progress belongs in the existing Activity/Console surface as a distinguishable run task; do not add a top-level navigation section.
+At the confirmed native-curation handoff, offer optional AI enrichment. After enrichment and final shared candidate review, expose output mode/format/destination choices and begin destination side effects. The selected output mode applies to the final accepted native and AI candidate set. AI progress belongs in the existing Activity/Console surface as a distinguishable run task; do not add a top-level navigation section.
 
 Prepare curated candidates before destination side effects. Anki-only remains the default. File export itself must not add/update/delete notes, upload media, or mark items mined/known. AI candidates must reach Anki through an adapter that reuses the existing logical field mapping, guarded transport, duplicate protection, and write settlement. Keep `TokenizedWord` and `CardPayload` on the native path; do not force phrase or grammar candidates through single-word eligibility. Compare complete normalized expressions at the final note target, including cross-kind collisions; resolve a target collision without deleting distinct internal candidates or rich-export records. Anki presence is a duplicate signal, not mastery. Combined mode reports Anki and file outcomes separately and preserves prepared data for retry. Reconcile uncertain adds against the pre-add matching note IDs before retry; never blindly repeat an unresolved add. Confirmed AI note IDs participate in existing history, counts, sync, and Undo receipts, but AI expressions do not enter the native word-only known-word database. Use atomic writes and deterministic serializers; retain original values losslessly in JSON and protect CSV spreadsheet users from formula execution.
 
@@ -71,6 +75,14 @@ The `discover` command accepts subtitle input, an optional associated video, a s
 The default destination is export-only and includes all eligible candidates with pending/review status. It may read Anki for duplicate checks, but must not mutate Anki, upload media, or mark candidates known. Anki-only and combined output require an explicit mode and either an acceptance manifest bound to candidate IDs from the current discovery result or an explicit accept-all decision. Unknown or stale IDs fail before any destination write; there is no implicit acceptance. Export options are required only for modes that include a file destination, and video is required only when selected media output needs it.
 
 The command emits the established JSON Lines progress events and one terminal result using existing CLI status and exit-code meanings. The result carries AI availability, duplicate-check status, per-item outcomes, independent destination results, and output artifact paths. If OS credential storage cannot resolve the provider key, the AI branch sends no request and reports unavailability; native discovery/export continue. If an Anki read is unavailable, export-only continues with duplicate checking marked incomplete, while Anki output reports the destination failure and never bypasses duplicate protection. Credential values do not appear in argv, run files, logs, or artifacts. Cancellation and per-destination failures follow the shared run semantics.
+
+### D11. Preserve actionable validation diagnostics and bound correction
+
+Diagnostics use only application-owned IDs, codes, and bounded message templates; provider-controlled values and exception text are never interpolated. Persist valid items and partial diagnostics before correction. Malformed known sentence results get at most one logical correction operation per logical run, tracked durably before dispatch and using shared bounded transport retries. Cancellation or provider-wide stop may prevent scheduling it. A complete valid correction (including an empty result) resolves validation while preserving prior valid items; incomplete correction leaves the sentence partial/retryable. Response-level failures are attributed only to known requested sentence IDs, and unknown IDs never create records. The configured item limit applies to the accumulated sentence result across retries.
+
+### D12. Report destination outcomes independently
+
+Activity/Console reports a terminal success, failure, or cancellation for each Markdown, CSV, or JSON attempt independently of AI and Anki. Success is recorded only after atomic publication and reports the actual path and published count. Serialization failure prevents complete-success reporting; publication failure reports zero published records. Expected, serialized, published, and failed counts reconcile. Failure messages use application-controlled templates, and prepared data remains available for retry.
 
 ## Failure and privacy boundaries
 

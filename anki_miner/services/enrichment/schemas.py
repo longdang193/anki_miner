@@ -20,6 +20,8 @@ ALLOWED_CATEGORIES = (
 )
 _UNSPACED_LANGUAGES = frozenset({"ja", "zh", "yue", "th"})
 SentenceState = Literal["success", "partial", "missing"]
+MAX_DIAGNOSTICS_PER_SENTENCE = 12
+MAX_DIAGNOSTIC_MESSAGE_LENGTH = 160
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,46 @@ class ValidationFlag:
     code: str
     message: str
     item_index: int | None = None
+
+
+@dataclass(frozen=True)
+class SentenceDiagnostic:
+    sentence_id: str
+    code: str
+    message: str
+    item_index: int | None = None
+
+
+def bound_validation_flags(flags: Sequence[ValidationFlag]) -> tuple[ValidationFlag, ...]:
+    """Deduplicate and bound validation flags by count and message length."""
+    bounded: list[ValidationFlag] = []
+    seen: set[tuple[str, int | None, str]] = set()
+    for flag in flags:
+        message = str(flag.message).strip()[:MAX_DIAGNOSTIC_MESSAGE_LENGTH]
+        key = (flag.code, flag.item_index, message)
+        if key in seen:
+            continue
+        seen.add(key)
+        bounded.append(ValidationFlag(flag.code, message, flag.item_index))
+        if len(bounded) >= MAX_DIAGNOSTICS_PER_SENTENCE:
+            break
+    return tuple(bounded)
+
+
+def bound_sentence_diagnostics(diagnostics: Sequence[SentenceDiagnostic]) -> tuple[SentenceDiagnostic, ...]:
+    """Deduplicate and bound structured diagnostics per sentence."""
+    bounded: list[SentenceDiagnostic] = []
+    seen: set[tuple[str, str, int | None, str]] = set()
+    for diag in diagnostics:
+        message = str(diag.message).strip()[:MAX_DIAGNOSTIC_MESSAGE_LENGTH]
+        key = (diag.sentence_id, diag.code, diag.item_index, message)
+        if key in seen:
+            continue
+        seen.add(key)
+        bounded.append(SentenceDiagnostic(diag.sentence_id, diag.code, message, diag.item_index))
+        if len(bounded) >= MAX_DIAGNOSTICS_PER_SENTENCE:
+            break
+    return tuple(bounded)
 
 
 @dataclass(frozen=True)
@@ -106,16 +148,16 @@ def validate_enrichment_response(
     global_flags: list[ValidationFlag] = []
     try:
         payload = json.loads(response) if isinstance(response, str) else response
-    except (json.JSONDecodeError, TypeError) as exc:
+    except (json.JSONDecodeError, TypeError):
         payload = None
-        global_flags.append(ValidationFlag("invalid_json", f"Response is not valid JSON: {exc}"))
+        global_flags.append(ValidationFlag("invalid_json", "Response is not valid JSON"))
     records = payload.get("sentences") if isinstance(payload, dict) else None
     if not isinstance(records, list):
         if not global_flags:
             global_flags.append(ValidationFlag("invalid_response", "Expected an object with a sentences array"))
         return EnrichmentResult(
             tuple(SentenceResult(sentence.sentence_id, "missing", (), ()) for sentence in sentences),
-            tuple(global_flags),
+            bound_validation_flags(global_flags),
         )
 
     collected: dict[str, list[object]] = {}
@@ -125,7 +167,7 @@ def validate_enrichment_response(
             continue
         sentence_id = record["sentence_id"]
         if sentence_id not in by_id:
-            global_flags.append(ValidationFlag("unknown_sentence_id", f"Unknown sentence_id: {sentence_id}"))
+            global_flags.append(ValidationFlag("unknown_sentence_id", "Response referenced an unknown sentence_id"))
             continue
         collected.setdefault(sentence_id, []).append(record)
 
@@ -142,7 +184,7 @@ def validate_enrichment_response(
         raw_items = record.get("items") if isinstance(record, dict) else None
         if not isinstance(raw_items, list):
             flags.append(ValidationFlag("invalid_items", "Sentence items must be an array"))
-            output.append(SentenceResult(sentence.sentence_id, "partial", (), tuple(flags)))
+            output.append(SentenceResult(sentence.sentence_id, "partial", (), bound_validation_flags(flags)))
             continue
 
         valid: list[EnrichmentItem] = []
@@ -156,8 +198,8 @@ def validate_enrichment_response(
             flags.append(ValidationFlag("excess_items", f"Only the first {max_items} valid items are retained"))
             valid = valid[:max_items]
         state: SentenceState = "partial" if flags else "success"
-        output.append(SentenceResult(sentence.sentence_id, state, tuple(valid), tuple(flags)))
-    return EnrichmentResult(tuple(output), tuple(global_flags))
+        output.append(SentenceResult(sentence.sentence_id, state, tuple(valid), bound_validation_flags(flags)))
+    return EnrichmentResult(tuple(output), bound_validation_flags(global_flags))
 
 
 def _parse_item(raw: object, sentence: SentenceInput, item_index: int) -> EnrichmentItem | ValidationFlag:

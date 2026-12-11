@@ -36,7 +36,7 @@ from anki_miner.orchestration.episode_processor import (
     DiscoveryOutcome,
 )
 from anki_miner.services.anki_service import AnkiService
-from anki_miner.services.rich_export import DEFAULT_FIELDS, SUPPORTED_FIELDS
+from anki_miner.services.rich_export import DEFAULT_FIELDS, SUPPORTED_FIELDS, RichExportAttemptResult
 from anki_miner.services.stats_service import StatsService
 from anki_miner.utils.bounded_reader import read_json_bounded
 from anki_miner.utils.logging_ext import log_summary
@@ -653,6 +653,7 @@ def _destinations_payload(spec: DiscoverSpec, outcome: DiscoveryOutcome, *, canc
     anki_requested = spec.output_mode in {"anki_only", "anki_and_export"}
     result = outcome.result
 
+    export_outcome = getattr(result, "export_outcome", None)
     if not export_requested:
         export_dest: dict[str, object] = {
             "requested": False,
@@ -662,6 +663,22 @@ def _destinations_payload(spec: DiscoverSpec, outcome: DiscoveryOutcome, *, canc
             "fields": [],
             "exported_count": 0,
             "error": None,
+        }
+    elif isinstance(export_outcome, RichExportAttemptResult):
+        export_dest = {
+            "requested": True,
+            "status": export_outcome.status,
+            "path": export_outcome.path or None,
+            "format": export_outcome.format or spec.export_format,
+            "fields": list(spec.export_fields),
+            "exported_count": int(export_outcome.published_count),
+            "expected_count": int(export_outcome.expected_count),
+            "serialized_count": int(export_outcome.serialized_count),
+            "published_count": int(export_outcome.published_count),
+            "failed_count": int(export_outcome.failed_count),
+            "attempt": int(export_outcome.attempt),
+            "is_retry": bool(export_outcome.is_retry),
+            "error": (export_outcome.error_message or outcome.export_error) if export_outcome.status != "succeeded" else None,
         }
     elif result.export_path:
         export_dest = {
