@@ -61,6 +61,27 @@ def atomic_write_path(dest: Path) -> Iterator[Path]:
             tmp.unlink(missing_ok=True)
 
 
+@contextmanager
+def atomic_write_new_path(dest: Path) -> Iterator[Path]:
+    """Yield a sibling staging path, then publish it without replacing *dest*.
+
+    The hard-link publication is atomic and fails if another process has already
+    created the destination. Callers may then choose a different name safely.
+    """
+    fd, tmp_name = tempfile.mkstemp(prefix=".anki-miner-", suffix=dest.suffix, dir=dest.parent)
+    os.close(fd)
+    tmp = Path(tmp_name)
+    if os.name == "posix":
+        with contextlib.suppress(OSError):
+            os.chmod(tmp, 0o666 & ~_UMASK)
+    try:
+        yield tmp
+        os.link(tmp, dest)
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+
+
 def atomic_replace_dir(new_dir: Path, dest_dir: Path) -> None:
     """Promote *new_dir*, retaining and restoring any old *dest_dir* on fault."""
     if not new_dir.is_dir():

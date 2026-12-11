@@ -176,7 +176,14 @@ def test_diagnostics_and_correction_budget_persist_and_clear_on_token_change(tmp
     assert reopened.try_consume_correction_budget("key", "s1", logical_run_id="run-1", owner_id="run-1") is True
     assert reopened.try_consume_correction_budget("key", "s1", logical_run_id="run-1", owner_id="run-1") is False
     assert reopened.has_correction_budget_consumed("key", "s1", "run-1") is True
-    assert reopened.has_correction_budget_consumed("key", "s1", "run-2") is False
+    assert reopened.has_correction_budget_consumed("key", "s1", "new-process-run") is False
+    reopened.finish("key", "s1", owner_id="run-1", state="partial", error_code="invalid_item")
+    assert reopened.claim("key", "s1", TOKENS, owner_id="run-2", logical_run_id="explicit-run-2")
+    assert reopened.try_consume_correction_budget(
+        "key", "s1", logical_run_id="explicit-run-2", owner_id="run-2"
+    ) is True
+    assert reopened.has_correction_budget_consumed("key", "s1", "explicit-run-2") is True
+    reopened.finish("key", "s1", owner_id="run-2", state="partial", error_code="invalid_item")
 
     # Token mismatch clears items, diagnostics, and correction budgets.
     assert reopened.claim("key", "s1", ("I", "love", "coffee."), owner_id="run-1")
@@ -185,6 +192,24 @@ def test_diagnostics_and_correction_budget_persist_and_clear_on_token_change(tmp
     assert reset_entry.items == {}
     assert reset_entry.diagnostics == ()
     assert reopened.has_correction_budget_consumed("key", "s1", "run-1") is False
+
+
+def test_legacy_global_budget_is_migrated_to_persisted_logical_run(tmp_path: Path) -> None:
+    path = tmp_path / "legacy-budget.sqlite3"
+    cache = EnrichmentCache(path)
+    assert cache.claim("key", "s1", TOKENS, owner_id="logical-run-1")
+    cache.finish("key", "s1", owner_id="logical-run-1", state="partial", error_code="invalid_item")
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE sentences SET logical_run_id='' WHERE cache_key='key' AND sentence_id='s1'")
+        db.execute(
+            "INSERT INTO correction_budgets "
+            "(cache_key, sentence_id, logical_run_id, consumed, updated_at) VALUES (?, ?, ?, 1, ?)",
+            ("key", "s1", "__sentence_budget__", 1.0),
+        )
+
+    migrated = EnrichmentCache(path)
+
+    assert migrated.has_correction_budget_consumed("key", "s1", "logical-run-1")
 
 
 def test_legacy_cache_without_diagnostics_column_migrates_and_stays_resumable(tmp_path: Path) -> None:

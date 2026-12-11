@@ -4617,11 +4617,6 @@ class EpisodeProcessor:
 
             if self.config.output_mode in {"export_only", "anki_and_export"}:
                 path = self.config.rich_export_path
-                if path is not None and path.exists():
-                    suffix = 2
-                    while path.with_name(f"{path.stem} ({suffix}){path.suffix}").exists():
-                        suffix += 1
-                    path = path.with_name(f"{path.stem} ({suffix}){path.suffix}")
                 export_format = self.config.rich_export_format
                 ctx.prepared_export_candidates = list(discovered_candidates)
                 ctx.prepared_export_format = export_format
@@ -4816,11 +4811,6 @@ class EpisodeProcessor:
         )
         export_format = self._effective_export_format(ctx, self.config)
         path = self._effective_export_path(ctx, self.config)
-        if path is not None and path.exists():
-            suffix = 2
-            while path.with_name(f"{path.stem} ({suffix}){path.suffix}").exists():
-                suffix += 1
-            path = path.with_name(f"{path.stem} ({suffix}){path.suffix}")
         native_candidates = [from_tokenized_word(word) for word in words]
         for candidate, definition in zip(native_candidates, definitions, strict=True):
             candidate.definition = candidate.definition or definition
@@ -4890,11 +4880,6 @@ class EpisodeProcessor:
     ) -> RichExportAttemptResult:
         """Retry publishing already-prepared candidates without rerunning enrichment."""
         target = path
-        if target.exists():
-            suffix = 2
-            while target.with_name(f"{target.stem} ({suffix}){target.suffix}").exists():
-                suffix += 1
-            target = target.with_name(f"{target.stem} ({suffix}){target.suffix}")
         if cancel_event is not None:
             self._external_cancel = cancel_event.is_set
         try:

@@ -15,7 +15,7 @@ from anki_miner.models.learning_candidate import (
     representative_occurrence_id,
 )
 from anki_miner.models.processing import RichExportAttemptResult
-from anki_miner.utils.atomic_io import atomic_write_path
+from anki_miner.utils.atomic_io import atomic_write_new_path, atomic_write_path
 
 _FORMAT_LABELS: dict[str, str] = {
     "markdown": "Markdown",
@@ -132,6 +132,21 @@ def write_rich_export(
     return expected_count
 
 
+def _publish_without_overwrite(path: Path, data: bytes, cancelled: Callable[[], bool]) -> Path:
+    """Publish atomically to *path* or the next available numbered sibling."""
+    suffix = 1
+    while True:
+        candidate = path if suffix == 1 else path.with_name(f"{path.stem} ({suffix}){path.suffix}")
+        try:
+            with atomic_write_new_path(candidate) as staged:
+                staged.write_bytes(data)
+                if cancelled():
+                    raise RichExportCancelledError("cancelled before publication")
+            return candidate
+        except FileExistsError:
+            suffix += 1
+
+
 def export_rich_candidates(
     path: Path | None,
     candidates: Sequence[Mapping[str, Any] | LearningCandidate],
@@ -245,10 +260,7 @@ def export_rich_candidates(
         )
 
     try:
-        with atomic_write_path(path) as staged:
-            staged.write_bytes(data)
-            if cancelled():
-                raise RichExportCancelledError("cancelled before publication")
+        published_path = _publish_without_overwrite(path, data, cancelled)
     except RichExportCancelledError:
         return RichExportAttemptResult(
             format=format,
@@ -281,7 +293,7 @@ def export_rich_candidates(
     return RichExportAttemptResult(
         format=format,
         status="succeeded",
-        path=str(path),
+        path=str(published_path),
         expected_count=expected_count,
         serialized_count=serialized_count,
         published_count=expected_count,

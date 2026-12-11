@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -132,6 +133,7 @@ class SentenceEnrichment:
     diagnostics: tuple[SentenceDiagnostic, ...] = ()
     correction_attempted: bool = False
     logical_run_id: str = ""
+    source_fingerprint: str = ""
 
 
 @dataclass(frozen=True)
@@ -225,6 +227,7 @@ def enrich_sentences(
     endpoint = normalize_base_url(options.connection.provider, options.connection.base_url)
     keys = {sentence.sentence_id: _cache_key(sentence, options, endpoint) for sentence in inputs}
     by_id = {sentence.sentence_id: sentence for sentence in inputs}
+    logical_run_ids = {sentence.sentence_id: options.run_id for sentence in inputs}
     outcomes: dict[str, SentenceEnrichment] = {}
     pending: list[SentenceInput] = []
     warnings: set[str] = set()
@@ -242,6 +245,7 @@ def enrich_sentences(
                         "uncached",
                         warning_codes=("cache_unavailable",) if options.cache_enabled else (),
                         logical_run_id=options.run_id,
+                        source_fingerprint=_source_fingerprint(sentence),
                     )
                     for sentence in inputs
                 )
@@ -287,6 +291,7 @@ def enrich_sentences(
                 error_code="sentence_in_progress" if empty_result_state == "in_progress" else None,
                 diagnostics=diags,
                 logical_run_id=options.run_id,
+                source_fingerprint=_source_fingerprint(sentence),
             )
         final_sentences = tuple(outcomes[s.sentence_id] for s in inputs)
         final_state = _summarize_run_state(final_sentences, cancelled_requested=cancelled())
@@ -337,14 +342,17 @@ def enrich_sentences(
     for sentence in inputs:
         sid = sentence.sentence_id
         prior = prior_results.get(sid) if prior_results else None
-        if prior is not None:
-            if prior.cache_state == "succeeded" and prior.result.state == "success":
+        prior_matches_source = prior is not None and prior.source_fingerprint == _source_fingerprint(sentence)
+        if prior is not None and prior_matches_source:
+            if prior.cache_state in {"succeeded", "uncached"} and prior.result.state == "success":
                 outcomes[sid] = prior
                 continue
             prior_run_id = getattr(prior, "logical_run_id", "")
-            if getattr(prior, "correction_attempted", False) and (not prior_run_id or prior_run_id == options.run_id):
+            if prior_run_id and explicit_retry is not True:
+                logical_run_ids[sid] = prior_run_id
+            if getattr(prior, "correction_attempted", False) and explicit_retry is not True:
                 correction_attempted_ids.add(sid)
-            if prior.result.items and prior.cache_state in {"partial", "failed", "cancelled"}:
+            if prior.result.items and prior.cache_state in {"partial", "failed", "cancelled", "uncached"}:
                 prior_items[sid] = _merge_items_bounded((), prior.result.items, options.max_items)
             prior_diag_objs = getattr(prior, "diagnostics", ())
             if prior_diag_objs:
@@ -374,8 +382,14 @@ def enrich_sentences(
             warnings.add("cache_unavailable")
             entry = None
         if entry is not None and entry.token_texts == _token_texts(sentence):
+            logical_run_id = (
+                options.run_id
+                if explicit_retry is True
+                else entry.logical_run_id or options.run_id
+            )
+            logical_run_ids[sid] = logical_run_id
             try:
-                consumed_in_run = cache.has_correction_budget_consumed(keys[sid], sid, options.run_id)
+                consumed_in_run = cache.has_correction_budget_consumed(keys[sid], sid, logical_run_id)
             except EnrichmentCacheError:
                 warnings.add("cache_unavailable")
                 consumed_in_run = False
@@ -387,7 +401,8 @@ def enrich_sentences(
                     _cached_result(sentence, entry.items, source_language=options.source_language, max_items=options.max_items),
                     "succeeded",
                     correction_attempted=consumed_in_run,
-                    logical_run_id=options.run_id,
+                    logical_run_id=logical_run_id,
+                    source_fingerprint=_source_fingerprint(sentence),
                 )
                 continue
             if entry.state == "failed" and entry.error_code in NONRETRYABLE_ERROR_CODES and not effective_explicit_retry:
@@ -396,7 +411,7 @@ def enrich_sentences(
                     entry,
                     source_language=options.source_language,
                     max_items=options.max_items,
-                    logical_run_id=options.run_id,
+                    logical_run_id=logical_run_id,
                     correction_attempted=consumed_in_run,
                 )
                 continue
@@ -406,7 +421,7 @@ def enrich_sentences(
                     entry,
                     source_language=options.source_language,
                     max_items=options.max_items,
-                    logical_run_id=options.run_id,
+                    logical_run_id=logical_run_id,
                     correction_attempted=consumed_in_run,
                 )
                 continue
@@ -597,7 +612,7 @@ def enrich_sentences(
                             consumed = cache.try_consume_correction_budget(
                                 keys[sid],
                                 sid,
-                                logical_run_id=options.run_id,
+                                logical_run_id=logical_run_ids[sid],
                                 owner_id=options.run_id,
                             )
                         except EnrichmentCacheError:
@@ -634,6 +649,7 @@ def enrich_sentences(
                             owner_id=options.run_id,
                             allow_cancelled=effective_resume_cancelled,
                             allow_nonretryable=effective_explicit_retry,
+                            logical_run_id=options.run_id if explicit_retry is True else None,
                         )
                     except EnrichmentCacheError:
                         warnings.add("cache_unavailable")
@@ -649,6 +665,7 @@ def enrich_sentences(
                             ready.append(sentence)
                             continue
                         if cached_entry is not None and cached_entry.token_texts == _token_texts(sentence):
+                            logical_run_ids[sentence_id] = cached_entry.logical_run_id or options.run_id
                             if cached_entry.state == "succeeded":
                                 outcomes[sentence_id] = SentenceEnrichment(
                                     sentence_id,
@@ -659,7 +676,8 @@ def enrich_sentences(
                                         max_items=options.max_items,
                                     ),
                                     "succeeded",
-                                    logical_run_id=options.run_id,
+                                    logical_run_id=logical_run_ids[sentence_id],
+                                    source_fingerprint=_source_fingerprint(by_id[sentence_id]),
                                 )
                             elif cached_entry.state in {"failed", "cancelled"}:
                                 outcomes[sentence_id] = _enrichment_from_cache_entry(
@@ -667,21 +685,28 @@ def enrich_sentences(
                                     cached_entry,
                                     source_language=options.source_language,
                                     max_items=options.max_items,
-                                    logical_run_id=options.run_id,
+                                    logical_run_id=logical_run_ids[sentence_id],
                                 )
                             else:
                                 outcomes[sentence_id] = _failure(
-                                    sentence, "in_progress", "sentence_in_progress", logical_run_id=options.run_id
+                                    sentence,
+                                    "in_progress",
+                                    "sentence_in_progress",
+                                    logical_run_id=logical_run_ids[sentence_id],
                                 )
                         else:
                             outcomes[sentence_id] = _failure(
-                                sentence, "in_progress", "sentence_in_progress", logical_run_id=options.run_id
+                                sentence,
+                                "in_progress",
+                                "sentence_in_progress",
+                                logical_run_id=options.run_id,
                             )
                         continue
                     claimed_ids.add(sentence_id)
                     try:
                         cached_entry = cache.get_entry(keys[sentence_id], sentence_id)
                         if cached_entry is not None and cached_entry.token_texts == _token_texts(sentence):
+                            logical_run_ids[sentence_id] = cached_entry.logical_run_id or options.run_id
                             if cached_entry.items:
                                 prior_items[sentence_id] = _merge_items_bounded(
                                     prior_items.get(sentence_id, ()),
@@ -696,7 +721,9 @@ def enrich_sentences(
                             if cached_entry.diagnostics:
                                 prior_diagnostics[sentence_id] = bound_validation_flags(cached_entry.diagnostics)
                                 diagnostics_by_id[sentence_id] = prior_diagnostics[sentence_id]
-                            if cache.has_correction_budget_consumed(keys[sentence_id], sentence_id, options.run_id):
+                            if cache.has_correction_budget_consumed(
+                                keys[sentence_id], sentence_id, logical_run_ids[sentence_id]
+                            ):
                                 correction_attempted_ids.add(sentence_id)
                     except EnrichmentCacheError:
                         warnings.add("cache_unavailable")
@@ -791,7 +818,10 @@ def enrich_sentences(
                             prior_items.get(sid, ()), corrected.items, options.max_items
                         )
                         prior_items[sid] = merged_items
-                        if corrected.state == "success":
+                        cap_resolved = corrected.state == "partial" and bool(corrected.flags) and all(
+                            flag.code == "excess_items" for flag in corrected.flags
+                        )
+                        if corrected.state == "success" or cap_resolved:
                             results_by_id[sid] = SentenceResult(sid, "success", merged_items, ())
                             diagnostics_by_id[sid] = ()
                             errors.pop(sid, None)
@@ -957,7 +987,8 @@ def enrich_sentences(
                 error,
                 diagnostics=sent_diags,
                 correction_attempted=corr_used,
-                logical_run_id=options.run_id,
+                logical_run_id=logical_run_ids[sentence_id],
+                source_fingerprint=_source_fingerprint(by_id[sentence_id]),
             )
             continue
         if sentence_id not in claimed_ids:
@@ -969,7 +1000,8 @@ def enrich_sentences(
                 error,
                 diagnostics=sent_diags,
                 correction_attempted=corr_used,
-                logical_run_id=options.run_id,
+                logical_run_id=logical_run_ids[sentence_id],
+                source_fingerprint=_source_fingerprint(by_id[sentence_id]),
             )
             continue
         cache_state: Literal["succeeded", "partial", "failed", "cancelled", "uncached"]
@@ -1007,7 +1039,8 @@ def enrich_sentences(
             error,
             diagnostics=sent_diags,
             correction_attempted=corr_used,
-            logical_run_id=options.run_id,
+            logical_run_id=logical_run_ids[sentence_id],
+            source_fingerprint=_source_fingerprint(by_id[sentence_id]),
         )
 
     final_sentences = tuple(outcomes[s.sentence_id] for s in inputs)
@@ -1090,6 +1123,11 @@ def _cache_key(sentence: SentenceInput, options: EnrichmentRunOptions, endpoint:
             "max_items": options.max_items,
         },
     )
+
+
+def _source_fingerprint(sentence: SentenceInput) -> str:
+    """Bind retained in-memory evidence to the exact source sentence text."""
+    return hashlib.sha256(sentence.text.encode("utf-8")).hexdigest()
 
 
 def _token_texts(sentence: SentenceInput) -> tuple[str, ...]:
@@ -1255,6 +1293,7 @@ def _enrichment_from_cache_entry(
         diagnostics=sent_diags,
         correction_attempted=correction_attempted,
         logical_run_id=logical_run_id,
+        source_fingerprint=_source_fingerprint(sentence),
     )
 
 
@@ -1273,6 +1312,7 @@ def _failure(
         error_code=code,
         diagnostics=(SentenceDiagnostic(sentence.sentence_id, flag.code, flag.message, flag.item_index),),
         logical_run_id=logical_run_id,
+        source_fingerprint=_source_fingerprint(sentence),
     )
 
 

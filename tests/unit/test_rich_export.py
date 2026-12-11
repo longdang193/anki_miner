@@ -9,7 +9,7 @@ import pytest
 import anki_miner.services.rich_export as rich_export
 from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
 from anki_miner.services.rich_export import DEFAULT_FIELDS, export_rich_candidates, write_rich_export
-from anki_miner.utils.atomic_io import atomic_write_path
+from anki_miner.utils.atomic_io import atomic_write_new_path, atomic_write_path
 
 
 def test_csv_is_bom_encoded_quoted_ordered_and_formula_protected(tmp_path: Path) -> None:
@@ -263,7 +263,7 @@ def test_export_rich_candidates_success_failure_cancellation_and_safe_templates(
             yield staged
             raise OSError("disk error /secret/path")
 
-    monkeypatch.setattr(rich_export, "atomic_write_path", fail_publish)
+    monkeypatch.setattr(rich_export, "atomic_write_new_path", fail_publish)
     pub_dest = tmp_path / f"pub_fail.{ext}"
     pub_res = export_rich_candidates(pub_dest, good, fmt)
     assert pub_res.status == "failed"
@@ -288,3 +288,30 @@ def test_export_rich_candidates_success_failure_cancellation_and_safe_templates(
         cancel_res.failed_count,
     ) == (2, 0, 0, 2)
     assert not cancel_dest.exists()
+
+
+def test_rich_export_does_not_overwrite_destination_created_during_publication(tmp_path, monkeypatch) -> None:
+    destination = tmp_path / "racing.json"
+    original = atomic_write_new_path
+    raced = False
+
+    @contextmanager
+    def create_destination_then_publish(path: Path) -> Iterator[Path]:
+        nonlocal raced
+        if not raced:
+            raced = True
+            with original(path) as staged:
+                staged.write_text("concurrent owner", encoding="utf-8")
+            with original(path) as staged:
+                yield staged
+        else:
+            with original(path) as staged:
+                yield staged
+
+    monkeypatch.setattr(rich_export, "atomic_write_new_path", create_destination_then_publish)
+    result = export_rich_candidates(destination, [{"expression": "phrase"}], "json")
+
+    assert result.status == "succeeded"
+    assert Path(result.path) == tmp_path / "racing (2).json"
+    assert destination.read_text(encoding="utf-8") == "concurrent owner"
+    assert Path(result.path).is_file()

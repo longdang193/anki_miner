@@ -27,7 +27,7 @@ from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
 from anki_miner.services.enrichment.schemas import SentenceDiagnostic, SentenceResult, ValidationFlag
 from anki_miner.services.enrichment.service import SentenceEnrichment
 from anki_miner.services.word_filter import WordFilterService
-from anki_miner.utils.atomic_io import atomic_write_path
+from anki_miner.utils.atomic_io import atomic_write_new_path
 from tests.conftest import build_processor
 from tests.unit._processor_fixtures import make_word
 
@@ -199,11 +199,11 @@ def test_export_terminal_outcomes_and_retry_across_formats_independent_of_ai_and
         # 1) Publication fails while AI was partial -> export strip/log report failure, AI warning remains visible.
         @contextlib.contextmanager
         def fail_publish(target: Path):
-            with atomic_write_path(target) as staged:
+            with atomic_write_new_path(target) as staged:
                 yield staged
                 raise OSError("RAW_OS_ERR /secret/path Geheimer Dialog")
 
-        monkeypatch.setattr(rich_export_mod, "atomic_write_path", fail_publish)
+        monkeypatch.setattr(rich_export_mod, "atomic_write_new_path", fail_publish)
 
         def accept_all(words, *, candidates=None):
             for c in candidates or ():
@@ -401,11 +401,11 @@ def test_cli_discover_reports_reconciled_export_counts_when_export_fails_and_ank
 
     @contextlib.contextmanager
     def fail_publish(target: Path):
-        with atomic_write_path(target) as staged:
+        with atomic_write_new_path(target) as staged:
             yield staged
             raise OSError("simulated failure")
 
-    monkeypatch.setattr(rich_export_mod, "atomic_write_path", fail_publish)
+    monkeypatch.setattr(rich_export_mod, "atomic_write_new_path", fail_publish)
 
     rc = entry.main(
         [

@@ -40,6 +40,7 @@ class CacheEntry:
     token_texts: tuple[str, ...]
     items: dict[str, object]
     diagnostics: tuple[ValidationFlag, ...] = ()
+    logical_run_id: str = ""
 
 
 def enrichment_cache_key(
@@ -130,6 +131,7 @@ class EnrichmentCache:
                         updated_at REAL NOT NULL,
                         error_code TEXT,
                         diagnostics TEXT NOT NULL DEFAULT '[]',
+                        logical_run_id TEXT NOT NULL DEFAULT '',
                         PRIMARY KEY (cache_key, sentence_id)
                     );
                     CREATE TABLE IF NOT EXISTS items (
@@ -156,6 +158,25 @@ class EnrichmentCache:
                 cols = {row[1] for row in db.execute("PRAGMA table_info(sentences)").fetchall()}
                 if "diagnostics" not in cols:
                     db.execute("ALTER TABLE sentences ADD COLUMN diagnostics TEXT NOT NULL DEFAULT '[]'")
+                if "logical_run_id" not in cols:
+                    db.execute("ALTER TABLE sentences ADD COLUMN logical_run_id TEXT NOT NULL DEFAULT ''")
+                db.execute(
+                    "UPDATE sentences SET logical_run_id=COALESCE("
+                    "(SELECT logical_run_id FROM correction_budgets "
+                    "WHERE correction_budgets.cache_key=sentences.cache_key "
+                    "AND correction_budgets.sentence_id=sentences.sentence_id "
+                    "AND correction_budgets.logical_run_id != '__sentence_budget__' "
+                    "ORDER BY updated_at DESC LIMIT 1), NULLIF(owner_id, ''), "
+                    "'legacy:' || cache_key || ':' || sentence_id) WHERE logical_run_id=''")
+                db.execute(
+                    "INSERT OR IGNORE INTO correction_budgets "
+                    "(cache_key, sentence_id, logical_run_id, consumed, updated_at) "
+                    "SELECT budget.cache_key, budget.sentence_id, sentence.logical_run_id, "
+                    "budget.consumed, budget.updated_at FROM correction_budgets AS budget "
+                    "JOIN sentences AS sentence USING (cache_key, sentence_id) "
+                    "WHERE budget.logical_run_id='__sentence_budget__'")
+                db.execute("DELETE FROM correction_budgets WHERE logical_run_id='__sentence_budget__'")
+                db.commit()
         except (OSError, sqlite3.Error) as exc:
             raise EnrichmentCacheError("could not initialize enrichment cache") from exc
 
@@ -184,6 +205,7 @@ class EnrichmentCache:
         stale_after: float = 900,
         allow_cancelled: bool = True,
         allow_nonretryable: bool = False,
+        logical_run_id: str | None = None,
     ) -> bool:
         """Claim retryable work and increment its attempt count; return False for a hit or live owner."""
         tokens = _tokens(token_texts)
@@ -192,19 +214,20 @@ class EnrichmentCache:
         now = time.time()
         with self._write() as db:
             row = db.execute(
-                "SELECT state, token_texts, updated_at, error_code FROM sentences WHERE cache_key=? AND sentence_id=?",
+                "SELECT state, token_texts, updated_at, error_code, logical_run_id "
+                "FROM sentences WHERE cache_key=? AND sentence_id=?",
                 (cache_key, sentence_id),
             ).fetchone()
             encoded_tokens = _json(tokens)
             if row is None:
                 db.execute(
                     "INSERT INTO sentences "
-                    "(cache_key, sentence_id, state, token_texts, attempt_count, owner_id, updated_at, error_code, diagnostics) "
-                    "VALUES (?, ?, 'running', ?, 1, ?, ?, NULL, '[]')",
-                    (cache_key, sentence_id, encoded_tokens, owner_id, now),
+                    "(cache_key, sentence_id, state, token_texts, attempt_count, owner_id, updated_at, error_code, diagnostics, logical_run_id) "
+                    "VALUES (?, ?, 'running', ?, 1, ?, ?, NULL, '[]', ?)",
+                    (cache_key, sentence_id, encoded_tokens, owner_id, now, logical_run_id or owner_id),
                 )
                 return True
-            state, stored_tokens, updated_at, error_code = row
+            state, stored_tokens, updated_at, error_code, stored_logical_run_id = row
             same_tokens = _decode_tokens(stored_tokens) == tokens
             if state == "succeeded" and same_tokens:
                 return False
@@ -219,14 +242,15 @@ class EnrichmentCache:
                 db.execute("DELETE FROM correction_budgets WHERE cache_key=? AND sentence_id=?", (cache_key, sentence_id))
                 db.execute(
                     "UPDATE sentences SET state='running', token_texts=?, attempt_count=attempt_count+1, "
-                    "owner_id=?, updated_at=?, error_code=NULL, diagnostics='[]' WHERE cache_key=? AND sentence_id=?",
-                    (encoded_tokens, owner_id, now, cache_key, sentence_id),
+                    "owner_id=?, updated_at=?, error_code=NULL, diagnostics='[]', logical_run_id=? "
+                    "WHERE cache_key=? AND sentence_id=?",
+                    (encoded_tokens, owner_id, now, logical_run_id or owner_id, cache_key, sentence_id),
                 )
             else:
                 db.execute(
                     "UPDATE sentences SET state='running', token_texts=?, attempt_count=attempt_count+1, "
-                    "owner_id=?, updated_at=?, error_code=NULL WHERE cache_key=? AND sentence_id=?",
-                    (encoded_tokens, owner_id, now, cache_key, sentence_id),
+                    "owner_id=?, updated_at=?, error_code=NULL, logical_run_id=? WHERE cache_key=? AND sentence_id=?",
+                    (encoded_tokens, owner_id, now, logical_run_id or stored_logical_run_id or owner_id, cache_key, sentence_id),
                 )
             return True
 
@@ -250,7 +274,7 @@ class EnrichmentCache:
                 db.execute("DELETE FROM correction_budgets WHERE cache_key=? AND sentence_id=?", (cache_key, sentence_id))
                 db.execute(
                     "UPDATE sentences SET state='pending', token_texts=?, owner_id=NULL, updated_at=?, "
-                    "error_code=NULL, diagnostics='[]' WHERE cache_key=? AND sentence_id=?",
+                    "error_code=NULL, diagnostics='[]', logical_run_id='' WHERE cache_key=? AND sentence_id=?",
                     (_json(tokens), time.time(), cache_key, sentence_id),
                 )
 
@@ -318,7 +342,7 @@ class EnrichmentCache:
                 raise EnrichmentCacheError("sentence is not owned by this enrichment run")
 
     def has_correction_budget_consumed(self, cache_key: str, sentence_id: str, logical_run_id: str) -> bool:
-        """Return whether the durable per-sentence correction budget was consumed for *logical_run_id*."""
+        """Return whether this logical run consumed the sentence correction budget."""
         if not logical_run_id:
             return False
         try:
@@ -340,7 +364,7 @@ class EnrichmentCache:
         logical_run_id: str,
         owner_id: str,
     ) -> bool:
-        """Atomically consume the single correction budget for *(sentence_id, logical_run_id)* before dispatch."""
+        """Atomically consume the durable correction budget for this logical run."""
         if not logical_run_id or not owner_id:
             raise ValueError("logical_run_id and owner_id must be non-empty")
         now = time.time()
@@ -374,13 +398,13 @@ class EnrichmentCache:
         try:
             with closing(sqlite3.connect(self.path, timeout=5)) as db:
                 row = db.execute(
-                    "SELECT state, token_texts, attempt_count, owner_id, updated_at, error_code, diagnostics "
+                    "SELECT state, token_texts, attempt_count, owner_id, updated_at, error_code, diagnostics, logical_run_id "
                     "FROM sentences WHERE cache_key=? AND sentence_id=?",
                     (cache_key, sentence_id),
                 ).fetchone()
                 if row is None:
                     return None
-                state, token_texts, attempts, owner_id, updated_at, error_code, raw_diagnostics = row
+                state, token_texts, attempts, owner_id, updated_at, error_code, raw_diagnostics, logical_run_id = row
                 item_rows = db.execute(
                     "SELECT item_id, payload FROM items WHERE cache_key=? AND sentence_id=? ORDER BY item_id",
                     (cache_key, sentence_id),
@@ -396,6 +420,7 @@ class EnrichmentCache:
                 _decode_tokens(token_texts),
                 {item_id: json.loads(payload) for item_id, payload in item_rows},
                 _decode_diagnostics(raw_diagnostics),
+                logical_run_id,
             )
         except (OSError, sqlite3.Error, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise EnrichmentCacheError("could not read enrichment cache") from exc

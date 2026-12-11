@@ -428,3 +428,135 @@ def test_section_synonyms_are_searchable_on_its_rows(qapp, qtbot):
 
     (anchor,) = panel.setting_anchors()
     assert "Auxiliary Data Fields" in anchor.search_text()
+
+
+def test_shrink_then_expand_resize_preserves_responsive_and_explicit_caps(qapp, qtbot):
+    from PyQt6.QtWidgets import QComboBox, QSizePolicy
+
+    panel = FormPanel("Test")
+    qtbot.addWidget(panel)
+    expanding = QLineEdit()
+    capped = QComboBox()
+    capped.setMaximumWidth(240)
+    capped.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    panel.add_field("Expanding", expanding)
+    panel.add_field("Capped", capped)
+
+    panel.resize(900, 400)
+    panel.show()
+    qtbot.waitExposed(panel)
+    qapp.processEvents()
+
+    initial_expanding_width = expanding.width()
+    initial_expanding_cap = expanding.maximumWidth()
+    assert capped.maximumWidth() == 240
+    assert capped.width() == 240
+
+    panel.resize(260, 400)
+    qapp.processEvents()
+    assert expanding.width() < initial_expanding_width
+
+    panel.resize(900, 400)
+    qapp.processEvents()
+    assert expanding.maximumWidth() == initial_expanding_cap
+    assert expanding.width() == initial_expanding_width
+    assert capped.maximumWidth() == 240
+    assert capped.width() == 240
+
+
+def test_font_scale_shrink_then_expand_does_not_ratchet_field_caps(qapp, qtbot, font_scale):
+    from PyQt6.QtWidgets import QComboBox, QSizePolicy
+
+    font_scale(1.0)
+    panel = FormPanel("Test")
+    qtbot.addWidget(panel)
+    expanding = QLineEdit()
+    capped = QComboBox()
+    capped.setMaximumWidth(240)
+    capped.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    panel.add_field("Expanding", expanding)
+    panel.add_field("Capped", capped)
+
+    panel.resize(1400, 400)
+    panel.show()
+    qtbot.waitExposed(panel)
+    qapp.processEvents()
+
+    cap_10 = expanding.maximumWidth()
+    assert capped.maximumWidth() == 240
+
+    font_scale(0.8)
+    qapp.processEvents()
+    cap_08 = expanding.maximumWidth()
+    assert cap_08 < cap_10
+    assert capped.maximumWidth() == 240
+
+    font_scale(1.5)
+    qapp.processEvents()
+    cap_15 = expanding.maximumWidth()
+    assert cap_15 > cap_10
+    assert capped.maximumWidth() == 240
+
+    font_scale(1.0)
+    qapp.processEvents()
+    assert expanding.maximumWidth() == cap_10
+    assert capped.maximumWidth() == 240
+
+
+def test_declared_cap_recovers_after_temporary_row_narrowing(qapp, qtbot, font_scale):
+    font_scale(0.8)
+    panel = FormPanel("Test")
+    qtbot.addWidget(panel)
+    capped = QLineEdit()
+    capped.setMaximumWidth(240)
+    panel.add_field("Language", capped)
+    wide_row = QLineEdit()
+    panel.add_field("X" * 160, wide_row)
+    wide_label = panel._active_form_layout.labelForField(wide_row)
+    assert wide_label is not None
+
+    panel.resize(1200, 400)
+    panel.show()
+    qtbot.waitExposed(panel)
+    qapp.processEvents()
+
+    narrowed_cap = capped.maximumWidth()
+    assert narrowed_cap < 240
+
+    wide_label.setVisible(False)
+    wide_row.setVisible(False)
+    qapp.processEvents()
+
+    assert capped.maximumWidth() == 240
+
+
+def test_ai_settings_panel_retains_responsive_caps_and_240px_combo_cap(qapp, qtbot, font_scale):
+    from anki_miner.gui.widgets.panels.ai_settings_panel import AISettingsPanel
+
+    font_scale(1.0)
+    panel = AISettingsPanel()
+    qtbot.addWidget(panel)
+    panel.resize(1200, 700)
+    panel.show()
+    qtbot.waitExposed(panel)
+    qapp.processEvents()
+
+    cap_10 = panel.base_url_edit.maximumWidth()
+    assert panel.explanation_language_combo.maximumWidth() == 240
+
+    font_scale(0.8)
+    qapp.processEvents()
+    cap_08 = panel.base_url_edit.maximumWidth()
+    assert cap_08 < cap_10
+    assert panel.explanation_language_combo.maximumWidth() == 240
+
+    font_scale(1.5)
+    qapp.processEvents()
+    cap_15 = panel.base_url_edit.maximumWidth()
+    assert cap_15 > cap_10
+    assert panel.explanation_language_combo.maximumWidth() == 240
+
+    font_scale(1.0)
+    qapp.processEvents()
+    assert panel.base_url_edit.maximumWidth() == cap_10
+    assert panel.explanation_language_combo.maximumWidth() == 240

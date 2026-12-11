@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import threading
+import weakref
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -81,6 +82,36 @@ from anki_miner.services.rich_export import RichExportAttemptResult, export_form
 from anki_miner.services.subtitle_parser import SubtitleParserService
 from anki_miner.utils.i18n import tr_format
 from anki_miner.utils.logging_ext import log_summary
+
+
+class _ReportedOutcomeSet:
+    """Track reported export outcomes by live object identity without preventing GC."""
+
+    def __init__(self) -> None:
+        self._refs: dict[int, weakref.ref[RichExportAttemptResult]] = {}
+
+    def add_if_new(self, outcome: RichExportAttemptResult) -> bool:
+        """Record *outcome* if this exact live instance has not been reported."""
+        key = id(outcome)
+        existing = self._refs.get(key)
+        if existing is not None and existing() is outcome:
+            return False
+        owner_ref = weakref.ref(self)
+        self._refs[key] = weakref.ref(
+            outcome,
+            lambda ref, obj_id=key, owner=owner_ref: _ReportedOutcomeSet._evict(owner, obj_id, ref),
+        )
+        return True
+
+    @staticmethod
+    def _evict(
+        owner_ref: weakref.ref[_ReportedOutcomeSet],
+        obj_id: int,
+        ref: weakref.ref[RichExportAttemptResult],
+    ) -> None:
+        owner = owner_ref()
+        if owner is not None and owner._refs.get(obj_id) is ref:
+            owner._refs.pop(obj_id, None)
 
 if TYPE_CHECKING:
     from PyQt6.QtCore import QThread
@@ -1166,7 +1197,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         self._ai_resume_output_dialog: PostCurationHandoffDialog | None = None
         self._retained_export_attempt: RetainedExportAttempt | None = None
         self._export_retry_worker: SingleCallWorker | None = None
-        self._reported_export_ids: set[int] = set()
+        self._reported_export_outcomes = _ReportedOutcomeSet()
         self._ai_console_wired = False
         self._ai_started_signal.connect(self._gui_on_ai_started)
         self._ai_progress_signal.connect(self._gui_on_ai_progress)
@@ -1797,13 +1828,12 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         outcome = outcome_override or getattr(result, "export_outcome", None)
         if not isinstance(outcome, RichExportAttemptResult):
             return
-        reported = getattr(self, "_reported_export_ids", None)
+        reported = getattr(self, "_reported_export_outcomes", None)
         if reported is None:
-            reported = set()
-            self._reported_export_ids = reported
-        if id(outcome) in reported:
+            reported = _ReportedOutcomeSet()
+            self._reported_export_outcomes = reported
+        if not reported.add_if_new(outcome):
             return
-        reported.add(id(outcome))
 
         prepared_candidates = list(getattr(result, "prepared_export_candidates", ()) or ())
         prepared_path_str = str(getattr(result, "prepared_export_path", "") or outcome.path or "")
