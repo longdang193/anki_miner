@@ -429,9 +429,11 @@ class TestExplanationLanguageSizingAcrossThemes:
                 assert combo.width() >= fm.horizontalAdvance("English (US)")
 
                 idx = combo.findText("ja")
+                assert idx == -1
+                idx = combo.findData("ja")
                 assert idx >= 0
                 combo.setCurrentIndex(idx)
-                assert combo.currentText() == "ja"
+                assert combo.currentText() == "Japanese"
                 committed = panel.contribute(create_default_config())
                 assert committed.ai_explanation_language == "ja"
                 panel.close()
@@ -448,19 +450,20 @@ class TestExplanationLanguageSizingAcrossThemes:
 
         combo = panel.explanation_language_combo
         assert [combo.itemText(i) for i in range(combo.count())] == [
-            "en",
-            "ja",
-            "zh",
-            "ko",
-            "de",
-            "fr",
-            "es",
-            "pt",
-            "it",
-            "ru",
-            "vi",
-            "ar",
+            "English",
+            "Japanese",
+            "Chinese",
+            "Korean",
+            "German",
+            "French",
+            "Spanish",
+            "Portuguese",
+            "Italian",
+            "Russian",
+            "Vietnamese",
+            "Arabic",
         ]
+        assert combo.maximumWidth() == 240
 
         combo.showPopup()
         try:

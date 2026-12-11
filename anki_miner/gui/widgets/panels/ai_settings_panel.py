@@ -34,6 +34,7 @@ from anki_miner.config.config import (
 )
 from anki_miner.exceptions import AnkiMinerException, OperationCancelled
 from anki_miner.gui.resources.styles import SPACING
+from anki_miner.gui.utils.language_names import language_display_name
 from anki_miner.gui.utils.qt_helpers import widget_alive
 from anki_miner.gui.utils.run_off_thread import run_off_thread, still_running
 from anki_miner.gui.widgets.base import FormPanel, StatusBadge
@@ -595,10 +596,11 @@ class AISettingsPanel(FormPanel):
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self.explanation_language_combo.setMinimumContentsLength(14)
+        self.explanation_language_combo.setMaximumWidth(240)
         self.explanation_language_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.explanation_language_combo.setAccessibleName(self.tr("Explanation Language"))
         for lang in _COMMON_EXPLANATION_LANGUAGES:
-            self.explanation_language_combo.addItem(lang)
+            self.explanation_language_combo.addItem(language_display_name(lang), lang)
         self.add_field(
             self.tr("Explanation Language"),
             self.explanation_language_combo,
@@ -740,7 +742,12 @@ class AISettingsPanel(FormPanel):
             for level, checkbox in self.cefr_checkboxes.items():
                 checkbox.setChecked(level in selected_cefr)
 
-            self.explanation_language_combo.setCurrentText(config.ai_explanation_language or "en")
+            explanation_language = config.ai_explanation_language or "en"
+            explanation_idx = self.explanation_language_combo.findData(explanation_language)
+            if explanation_idx >= 0:
+                self.explanation_language_combo.setCurrentIndex(explanation_idx)
+            else:
+                self.explanation_language_combo.setEditText(explanation_language)
 
             scope_idx = self.sentence_scope_combo.findData(config.ai_sentence_scope)
             self.sentence_scope_combo.setCurrentIndex(scope_idx if scope_idx >= 0 else 0)
@@ -777,7 +784,13 @@ class AISettingsPanel(FormPanel):
             models[provider] = default_model
 
         categories = tuple(category for category in AI_CATEGORIES if self.category_checkboxes[category].isChecked())
-        explanation_lang = self.explanation_language_combo.currentText().strip() or "en"
+        explanation_text = self.explanation_language_combo.currentText().strip()
+        explanation_idx = self.explanation_language_combo.findText(explanation_text)
+        explanation_lang = (
+            str(self.explanation_language_combo.itemData(explanation_idx))
+            if explanation_idx >= 0
+            else explanation_text or "en"
+        )
 
         return replace(
             config,

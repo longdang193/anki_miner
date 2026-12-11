@@ -161,7 +161,10 @@ class FormPanel(SettingAnchorHost, QFrame):
             cap = form_row_cap(field) - (widest + max(spacing, 0) if label is not None else 0)
             # Never below what the field itself needs: Qt applies a maximum
             # after a minimum, so a smaller cap clips rather than shrinks.
-            field.setMaximumWidth(max(cap, field.minimumSizeHint().width()))
+            row_maximum = max(cap, field.minimumSizeHint().width())
+            # The row cap constrains expanding fields, but must not undo a
+            # tighter maximum explicitly chosen by the field itself.
+            field.setMaximumWidth(min(field.maximumWidth(), row_maximum))
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt override
         super().showEvent(event)
