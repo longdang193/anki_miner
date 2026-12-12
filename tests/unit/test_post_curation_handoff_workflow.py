@@ -1025,6 +1025,7 @@ class TestActivityResumeAndPartialRecovery:
                 "s1",
                 SentenceResult("s1", "success", (prior_item,), ()),
                 "succeeded",
+                source_fingerprint=enrich_svc._source_fingerprint(s1),
             ),
             "s2": SentenceEnrichment(
                 "s2",
@@ -1092,6 +1093,7 @@ class TestActivityResumeAndPartialRecovery:
             error_detail="Authorization: Bearer sk-secret-value-1234 failed",
             run_id="run-partial-1",
         )
+        secondary_entries = [(1.0, 2.5, "Wie bitte? — Übersetzung")]
         tab.on_ai_enrichment_finished(
             enrichment=partial_enrichment,
             subtitle_file=sub,
@@ -1099,6 +1101,8 @@ class TestActivityResumeAndPartialRecovery:
             episode_name="ep01",
             source_label="Show — ep01",
             dialogue_entries=[(1.0, 2.5, "Wie bitte?")],
+            secondary_entries=secondary_entries,
+            translation_offset=0.35,
             handoff_decision=decision,
         )
 
@@ -1181,6 +1185,8 @@ class TestActivityResumeAndPartialRecovery:
         assert len(enrich_calls) == 1
         assert enrich_calls[0]["run_id"] == "run-partial-1"
         assert len(enrich_calls[0]["prior_sentences"]) == 2
+        assert enrich_calls[0]["secondary_entries"] is secondary_entries
+        assert enrich_calls[0]["translation_offset"] == 0.35
         payload = json.loads(export_path.read_text(encoding="utf-8"))
         assert len(payload["records"]) == 1
         assert payload["records"][0]["expression"] == "Wie bitte"
@@ -1890,8 +1896,10 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
         tab.log_widget.update_ai_activity("partial", completed=1, total=2, succeeded=1, pending_or_retryable=1, can_resume=True)
 
         resumed_candidate = _sample_candidate("Wie bitte")
+        enrich_calls: list[dict[str, object]] = []
 
-        def fake_resume_enrich(_config, **_kwargs):
+        def fake_resume_enrich(_config, **kwargs):
+            enrich_calls.append(kwargs)
             return EpisodeEnrichment(
                 sentences=(s1_done, SentenceEnrichment("s2", SentenceResult("s2", "success", (), ()), "succeeded")),
                 candidates=[resumed_candidate],
@@ -1967,6 +1975,8 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
 
         assert len(seen_review_items) == 1
         assert seen_review_items[0] == [resumed_candidate]
+        assert enrich_calls[0]["secondary_entries"] is None
+        assert enrich_calls[0]["translation_offset"] == 0.0
         payload = json.loads(export_path.read_text(encoding="utf-8"))
         assert [r["expression"] for r in payload["records"]] == ["Wie bitte"]
 

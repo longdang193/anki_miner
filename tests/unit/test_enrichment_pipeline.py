@@ -208,6 +208,98 @@ def test_sentence_scope_filters_by_unknown_word_cue_windows():
     assert pipeline.select_sentence_entries(entries, [(1.25, 1.75)], "without_unknown") == [entries[0], entries[2]]
 
 
+def test_ai_sentence_translation_fallback_is_shared_by_sentence_candidates(tmp_path, monkeypatch):
+    source = tmp_path / "episode.srt"
+    source.write_text("placeholder", encoding="utf-8")
+    requested = []
+
+    def enrich(sentences, _options, _cache, *, cancelled):
+        del cancelled
+        requested.extend(s.translation_requested for s in sentences)
+        validated = validate_enrichment_response(
+            {"sentences": [{
+                "sentence_id": sentences[0].sentence_id,
+                "items": [
+                    {"expression": "sich Mühe geben", "category": "collocation", "evidence_ranges": [{"start": 0, "end": 2}]},
+                    {"expression": "große Mühe", "category": "collocation", "evidence_ranges": [{"start": 1, "end": 2}]},
+                ],
+                "sentence_translation": "to make a great effort",
+            }]},
+            sentences,
+        )
+        return SimpleNamespace(
+            sentences=[SimpleNamespace(
+                sentence_id=sentences[0].sentence_id,
+                result=validated.sentences[0],
+                cache_state="succeeded",
+                error_code=None,
+                warning_codes=(),
+            )],
+            warning_codes=(),
+        )
+
+    monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
+    result = pipeline.enrich_subtitle_entries(
+        configured(tmp_path, ai_sentence_translation_enabled=True),
+        subtitle_file=source,
+        episode="S01E01",
+        source_language="de",
+        entries=[(1.0, 3.0, "Ich gebe mir große Mühe.")],
+        credential_backend=CredentialBackend(),
+    )
+
+    assert requested == [True]
+    assert len(result.candidates) == 2
+    assert {candidate.sentence_translation for candidate in result.candidates} == {"to make a great effort"}
+    assert {value[3] for value in result.sentence_translations.values()} == {"ai"}
+
+
+def test_secondary_subtitle_translation_suppresses_ai_fallback(tmp_path, monkeypatch):
+    source = tmp_path / "episode.srt"
+    source.write_text("placeholder", encoding="utf-8")
+    requested = []
+
+    def enrich(sentences, _options, _cache, *, cancelled):
+        del cancelled
+        requested.extend(s.translation_requested for s in sentences)
+        validated = validate_enrichment_response(
+            {"sentences": [{
+                "sentence_id": sentences[0].sentence_id,
+                "items": [{
+                    "expression": "Wie bitte",
+                    "category": "conversational_chunk",
+                    "evidence_ranges": [{"start": 0, "end": 1}],
+                }],
+            }]},
+            sentences,
+        )
+        return SimpleNamespace(
+            sentences=[SimpleNamespace(
+                sentence_id=sentences[0].sentence_id,
+                result=validated.sentences[0],
+                cache_state="succeeded",
+                error_code=None,
+                warning_codes=(),
+            )],
+            warning_codes=(),
+        )
+
+    monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
+    result = pipeline.enrich_subtitle_entries(
+        configured(tmp_path, ai_sentence_translation_enabled=True),
+        subtitle_file=source,
+        episode="S01E01",
+        source_language="de",
+        entries=[(0.0, 2.0, "Wie bitte?")],
+        secondary_entries=[(0.0, 2.0, "Pardon?")],
+        credential_backend=CredentialBackend(),
+    )
+
+    assert requested == [False]
+    assert result.candidates[0].sentence_translation == "Pardon?"
+    assert next(iter(result.sentence_translations.values()))[3] == "subtitle"
+
+
 def test_merge_incomplete_cues_merges_dialogue_and_preserves_source_and_timing(tmp_path, monkeypatch):
     source = tmp_path / "episode.srt"
     source.write_text("placeholder", encoding="utf-8")
@@ -442,3 +534,90 @@ def test_episode_enrichment_preserves_target_cefr_selection(
     assert result.warning_codes == []
     assert len(seen_options) == 1
     assert seen_options[0].target_cefr == expected_target_cefr
+
+
+def test_multi_occurrence_candidate_preserves_per_occurrence_translation_and_provenance(tmp_path, monkeypatch):
+    source = tmp_path / "episode.srt"
+    source.write_text("placeholder", encoding="utf-8")
+
+    def enrich(sentences, _options, _cache, *, cancelled):
+        del cancelled
+        validated = validate_enrichment_response(
+            {
+                "sentences": [
+                    {
+                        "sentence_id": sentences[0].sentence_id,
+                        "items": [
+                            {
+                                "expression": "auf der Hand",
+                                "category": "idiom",
+                                "evidence_ranges": [{"start": 1, "end": 3}],
+                            }
+                        ],
+                    },
+                    {
+                        "sentence_id": sentences[1].sentence_id,
+                        "items": [
+                            {
+                                "expression": "auf der Hand",
+                                "category": "idiom",
+                                "evidence_ranges": [{"start": 1, "end": 3}],
+                            }
+                        ],
+                        "sentence_translation": "That is obvious too.",
+                    },
+                    {
+                        "sentence_id": sentences[2].sentence_id,
+                        "items": [
+                            {
+                                "expression": "auf der Hand",
+                                "category": "idiom",
+                                "evidence_ranges": [{"start": 1, "end": 3}],
+                            }
+                        ],
+                    },
+                ]
+            },
+            sentences,
+        ).sentences
+        return SimpleNamespace(
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=s.sentence_id,
+                    result=item_res,
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=(),
+                )
+                for s, item_res in zip(sentences, validated, strict=True)
+            ],
+            warning_codes=(),
+        )
+
+    monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
+    result = pipeline.enrich_subtitle_entries(
+        configured(tmp_path, ai_sentence_translation_enabled=True, merge_incomplete_cues=False),
+        subtitle_file=source,
+        episode="S01E01",
+        source_language="de",
+        entries=[
+            (0.0, 2.0, "Es auf der Hand liegt."),
+            (5.0, 7.0, "Das auf der Hand liegt!"),
+            (10.0, 12.0, "Noch auf der Hand."),
+        ],
+        secondary_entries=[(0.0, 2.0, "It is obvious.")],
+        credential_backend=CredentialBackend(),
+    )
+
+    [candidate] = result.candidates
+    assert candidate.sentence_translation == "It is obvious."
+    assert candidate.sentence_translation_source == "subtitle"
+    assert len(candidate.occurrences) == 3
+    assert [
+        (occ.source_sentence, occ.sentence_translation, occ.sentence_translation_source)
+        for occ in candidate.occurrences
+    ] == [
+        ("Es auf der Hand liegt.", "It is obvious.", "subtitle"),
+        ("Das auf der Hand liegt!", "That is obvious too.", "ai"),
+        ("Noch auf der Hand.", None, None),
+    ]

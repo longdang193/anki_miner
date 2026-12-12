@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
@@ -13,6 +13,7 @@ from anki_miner.models.word import TokenizedWord
 CandidateKind = Literal["word", "phrase", "grammar"]
 ExtractionMethod = Literal["native", "ai", "both"]
 CurationStatus = Literal["pending", "accepted", "rejected"]
+TranslationSource = Literal["subtitle", "ai"]
 
 
 def normalize_expression(expression: str) -> str:
@@ -91,6 +92,18 @@ def representative_occurrence_id(candidate: LearningCandidate) -> str | None:
     return None
 
 
+def representative_occurrence(candidate: LearningCandidate) -> CandidateOccurrence | None:
+    """Return *candidate*'s chosen representative occurrence, or ``None`` if absent."""
+    if not candidate.occurrences:
+        return None
+    rep_id = representative_occurrence_id(candidate)
+    if rep_id is not None:
+        for occurrence in candidate.occurrences:
+            if occurrence_identity(occurrence) == rep_id:
+                return occurrence
+    return candidate.occurrences[0]
+
+
 @dataclass(frozen=True)
 class CandidateOccurrence:
     source: str | None = None
@@ -102,6 +115,8 @@ class CandidateOccurrence:
     cue_end: float | None = None
     audio_ref: str | None = None
     screenshot_ref: str | None = None
+    sentence_translation: str | None = None
+    sentence_translation_source: TranslationSource | None = None
     video_file: Path | None = field(default=None, repr=False, compare=False)
 
 
@@ -114,6 +129,7 @@ class LearningCandidate:
     definition: str | None = None
     source_sentence: str | None = None
     sentence_translation: str | None = None
+    sentence_translation_source: TranslationSource | None = None
     pos: str | None = None
     frequency_rank: int | None = None
     grammar_pattern: str | None = None
@@ -138,18 +154,45 @@ class LearningCandidate:
     def __post_init__(self) -> None:
         if not self.candidate_id:
             self.candidate_id = candidate_identity(self.kind, self.canonical_expression)
+        if (
+            len(self.occurrences) == 1
+            and self.occurrences[0].sentence_translation is None
+            and self.sentence_translation is not None
+            and (self.source_sentence is None or self.occurrences[0].source_sentence == self.source_sentence)
+        ):
+            self.occurrences[0] = replace(
+                self.occurrences[0],
+                sentence_translation=self.sentence_translation,
+                sentence_translation_source=self.sentence_translation_source,
+            )
+        elif self.occurrences:
+            rep_occ = representative_occurrence(self)
+            if rep_occ is not None:
+                if self.sentence_translation is None and rep_occ.sentence_translation is not None:
+                    self.sentence_translation = rep_occ.sentence_translation
+                    self.sentence_translation_source = rep_occ.sentence_translation_source
+                elif (
+                    self.sentence_translation_source is None
+                    and self.sentence_translation is not None
+                    and self.sentence_translation == rep_occ.sentence_translation
+                ):
+                    self.sentence_translation_source = rep_occ.sentence_translation_source
 
 
 def from_tokenized_word(word: TokenizedWord) -> LearningCandidate:
     """Convert a TokenizedWord without changing its callers."""
     source = str(word.video_file) if word.video_file is not None else None
     episode = Path(source).stem if source else None
+    translation = word.sentence_translation or None
+    translation_source: TranslationSource | None = word.sentence_translation_source if translation else None
     occurrence = CandidateOccurrence(
         source=source,
         episode=episode,
         source_sentence=word.sentence,
         cue_start=word.start_time,
         cue_end=word.end_time,
+        sentence_translation=translation,
+        sentence_translation_source=translation_source,
     )
     return LearningCandidate(
         kind="word",
@@ -158,7 +201,8 @@ def from_tokenized_word(word: TokenizedWord) -> LearningCandidate:
         category="word",
         definition=word.definition_html or None,
         source_sentence=word.sentence,
-        sentence_translation=word.sentence_translation or None,
+        sentence_translation=translation,
+        sentence_translation_source=translation_source,
         pos=word.pos,
         frequency_rank=word.frequency_rank,
         source=source,

@@ -228,38 +228,84 @@ The initial behavior MUST support configurable source language, target CEFR, exp
 
 ### Requirement: Sentence translations are optional and sentence-scoped
 
-Settings → AI MUST offer an AI translation toggle, disabled by default, using Explanation Language as its target; relabel it `Explanation and Translation Language` without changing the saved key. When enabled, the response MAY include one translation per analyzed sentence. Use the existing `sentence_translation` mapping. Translation failure MUST NOT invalidate extraction or block native output. Retain translation provenance internally.
+Settings → AI MUST offer an AI translation toggle, disabled by default, using Explanation Language as its target; label it `Explanation and Translation Language` without changing the saved key. Translation MUST be sentence-level, use the existing `sentence_translation` mapping, and retain provenance internally.
 
-#### Scenario: AI translation fills a missing subtitle translation
+#### Scenario: Existing profiles keep translation disabled
 
-- **WHEN** sentence translation is enabled and an analyzed sentence has no matched secondary-subtitle translation
-- **THEN** the same enrichment response may provide a translation in the configured explanation language only when no secondary-subtitle translation is available
-- **AND** the application associates it with AI candidates and selected native words from that sentence
-- **AND** no separate provider request is made per candidate
+- **WHEN** a saved profile has no AI sentence-translation setting
+- **THEN** the setting defaults to disabled and existing native/AI behavior continues without a translation request
 
-#### Scenario: Translation settings invalidate cached translations
+#### Scenario: Translation language is configurable
 
-- **WHEN** sentence translation is enabled or disabled, or the configured explanation language changes
-- **THEN** cached sentence results are reused only when their translation setting and target language match
+- **WHEN** AI sentence translation is enabled
+- **THEN** the configured Explanation Language is the target language for each generated translation
 
-#### Scenario: Subtitle translation takes precedence
+### Requirement: AI fallback translation is requested once per sentence
 
-- **WHEN** an analyzed sentence already has a matched secondary-subtitle translation
-- **THEN** the application uses that translation instead of requesting or applying an AI translation for the sentence
+When translation is enabled and the current source occurrence has no matched subtitle translation, the enrichment request MUST request one translation for that analyzed sentence. It MUST use the same request as extraction and MUST NOT issue a separate request per candidate.
 
-#### Scenario: Translation is disabled or unavailable
+#### Scenario: Missing subtitle translation is generated with extraction
 
-- **WHEN** AI sentence translation is disabled, omitted, malformed, or unavailable after an AI error
-- **THEN** extraction and native candidates remain usable
-- **AND** any available matched subtitle translation remains attached
-- **AND** absent translations remain empty rather than being fabricated by another path
+- **WHEN** the current occurrence has no matched secondary-subtitle translation and AI translation is enabled
+- **THEN** the same enrichment response contains one sentence translation in the configured explanation language
+- **AND** that translation is shared by associated native words and AI candidates from that sentence
+- **AND** zero extracted AI items do not suppress a requested sentence translation
+
+### Requirement: Secondary subtitle matching is occurrence-specific
+
+The application MUST resolve secondary-subtitle text for each source occurrence using the existing `match_secondary_line` contract: offset-adjusted cue overlaps meeting its minimum-overlap threshold are joined chronologically. For a merged analyzed sentence, resolve its mapped original cue windows and join distinct nonempty results in source order. Any nonempty composed result counts as a subtitle match and suppresses AI fallback.
+
+#### Scenario: Matched subtitle translation takes precedence
+
+- **WHEN** the existing matcher returns translation text for the current source occurrence
+- **THEN** the application uses that subtitle translation and does not request or apply AI translation for that occurrence
+
+#### Scenario: A merged sentence spans multiple translated cues
+
+- **WHEN** an analyzed sentence maps to multiple original cue windows with overlapping secondary-subtitle cues
+- **THEN** qualifying subtitle translations are composed in source order using the existing matcher semantics
+- **AND** the composed value is associated only with that analyzed sentence occurrence
+
+### Requirement: Translation failures do not change extraction recovery
+
+A missing or malformed AI translation MUST be reported as a non-blocking translation warning. It MUST NOT change the extraction sentence state, consume the malformed-item correction budget, or schedule automatic correction/resume solely because of translation failure. Persist valid translations independently, including when `items` is empty; a later response that omits or invalidates a prior valid translation MUST retain the prior value for the same cache identity.
+
+#### Scenario: Translation is omitted or malformed
+
+- **WHEN** extraction items are valid but the requested translation is missing or malformed
+- **THEN** extraction retains its normal succeeded state and candidates
+- **AND** the translation is reported unavailable without consuming an item-correction attempt or automatically retrying the sentence
+
+#### Scenario: Correction preserves a valid translation
+
+- **WHEN** an initial response provides a valid translation but has invalid extraction items, and the correction omits or invalidates the translation
+- **THEN** the valid translation remains persisted with the retained sentence result
+- **AND** a later valid translation does not replace the first valid translation for that cache identity
+
+### Requirement: Translation cache reuse respects the current occurrence
+
+Evaluate subtitle availability for each current occurrence before reusing cached analysis. Cache AI translations by exact analyzed text/context and target language, and include the translation toggle and whether the current occurrence requires AI fallback in cache identity or an equivalent reuse check. Subtitle-derived text MUST NOT be stored as reusable AI translation. A cache entry without an AI translation MUST NOT satisfy an occurrence that requires one.
+
+#### Scenario: Equivalent sentences have different subtitle availability
+
+- **WHEN** identical analyzed text occurs once with a matched subtitle translation and once without one
+- **THEN** each occurrence uses its own subtitle result
+- **AND** the occurrence without a subtitle match obtains the required AI fallback even if extraction analysis can be reused
+
+#### Scenario: Translation settings change
+
+- **WHEN** the translation toggle or target language changes
+- **THEN** cached results are reused only when their translation requirements and target language match the current run
+
+### Requirement: Translation follows selected sentence scope
+
+AI translation MUST run only for analyzed dialogue units selected by the configured sentence scope. Resolved translations MUST attach to AI candidates and selected native words by stable sentence/cue occurrence identity. Native words remain in the native selection and final combined output, not in the AI-only list.
 
 #### Scenario: Selected-word scope limits translation work
 
 - **WHEN** the default AI scope is limited by the user's confirmed native word selection
-- **THEN** AI translation is requested only for the analyzed dialogue units overlapping that selection
-- **AND** each resolved translation may be shared by all selected native words and accepted AI candidates associated with that source sentence
-- **AND** native words remain in the native selection/final combined output, not duplicated in the AI-only list
+- **THEN** only analyzed units overlapping that selection can receive an AI translation
+- **AND** unselected subtitle units are not translated
 
 ### Requirement: Enrichment prioritizes reusable expressions
 

@@ -73,7 +73,7 @@ After the user confirms native candidate selection, the application MUST offer a
 
 ### Requirement: Rich formats are deterministic and preserve source data
 
-The application MUST export selected logical candidate fields to Markdown, CSV, and versioned JSON. Defaults include expression, definition, source sentence, category, grammar, example, CEFR, and source. CSV MUST use UTF-8 with BOM, stable columns, correct quoting, and formula protection. Markdown MUST escape source markup. JSON MUST preserve exact values and distinguish source from generated text. Missing-field representation MUST be documented.
+The application MUST export selected logical candidate fields to Markdown, CSV, and versioned JSON. Defaults include expression, definition, source sentence, sentence translation, category, grammar, example, CEFR, and source. CSV MUST use UTF-8 with BOM, stable columns, correct quoting, and formula protection. Markdown MUST escape source markup. JSON MUST preserve exact values and distinguish source from generated text. Missing-field representation MUST be documented.
 
 #### Scenario: German text and multiline sentence
 
@@ -87,18 +87,37 @@ The application MUST export selected logical candidate fields to Markdown, CSV, 
 
 ### Requirement: Candidate occurrences remain traceable in exports
 
-Markdown and CSV MUST emit one record per selected candidate using its chosen representative occurrence. Versioned JSON MUST emit one candidate record with a representative occurrence ID and an `occurrences` array. Each occurrence MUST retain source/episode, sentence ID and original sentence, source spans, cue timing, and available media references.
+Markdown and CSV MUST use one selected representative occurrence per candidate. JSON MUST retain the representative occurrence ID and an `occurrences` array. Each occurrence MUST retain source/episode, sentence ID, original sentence, source spans, cue timing, available media, translation, and translation provenance. Sentence and translation in Anki or representative exports MUST come from the same occurrence.
 
 #### Scenario: Candidate has repeated source occurrences
 
 - **WHEN** a selected candidate has multiple occurrences
 - **THEN** Markdown and CSV show the chosen representative occurrence
 - **AND** JSON preserves every occurrence with its own source evidence and timing
+- **AND** each occurrence's translation and provenance remain paired with its own source sentence
 
 #### Scenario: Candidate has one occurrence
 
 - **WHEN** a selected candidate has one source occurrence
 - **THEN** each format identifies that occurrence and its original evidence
+
+### Requirement: JSON preserves sentence translation provenance
+
+JSON schema version 2 MUST preserve version 1 fields and include nullable sentence translation and source (`subtitle` or `ai`) for every occurrence, independent of selected flat display fields. Representative translation values MUST come from the representative occurrence. This addition MUST NOT alter legacy diagnostic or known-word CSV.
+
+#### Scenario: JSON translation schema is versioned
+
+- **WHEN** a selected candidate has one or more translated occurrences
+- **THEN** JSON uses schema version 2 and preserves each occurrence's translation and provenance
+- **AND** representative translation values match the representative occurrence
+- **AND** missing translations use the documented null representation
+
+#### Scenario: Translation is exported without Anki field mapping
+
+- **WHEN** sentence translation is available and selected for file export while the Anki `sentence_translation` field is unmapped
+- **THEN** Markdown and CSV use the selected representative occurrence's translation
+- **AND** JSON preserves translation and provenance per occurrence
+- **AND** file output does not depend on Anki field configuration
 
 ### Requirement: Export writes are atomic and retryable
 

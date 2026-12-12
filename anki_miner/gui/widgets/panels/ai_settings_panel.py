@@ -362,6 +362,7 @@ class AISettingsPanel(FormPanel):
 
         self._setup_fields()
         self._sync_storage_availability_ui()
+        self._sync_translation_control_state()
         self._sync_connection_status()
 
     # ------------------------------------------------------------------
@@ -598,13 +599,28 @@ class AISettingsPanel(FormPanel):
         self.explanation_language_combo.setMinimumContentsLength(14)
         self.explanation_language_combo.setMaximumWidth(240)
         self.explanation_language_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.explanation_language_combo.setAccessibleName(self.tr("Explanation Language"))
+        self.explanation_language_combo.setAccessibleName(self.tr("Explanation and Translation Language"))
         for lang in _COMMON_EXPLANATION_LANGUAGES:
             self.explanation_language_combo.addItem(language_display_name(lang), lang)
         self.add_field(
-            self.tr("Explanation Language"),
+            self.tr("Explanation and Translation Language"),
             self.explanation_language_combo,
-            helper=self.tr("Language code or name for generated meanings and learning explanations (e.g. en, ja)."),
+            helper=self.tr(
+                "Language code or name for generated meanings, learning explanations, and sentence translations "
+                "(e.g. en, ja)."
+            ),
+            anchor_text=lambda: ("Explanation Language",),
+        )
+
+        self.ai_sentence_translation_checkbox = QCheckBox(self.tr("Enable AI sentence translation"))
+        self.add_field(
+            "",
+            self.ai_sentence_translation_checkbox,
+            helper=self.tr(
+                "Opt-in only (off by default). Generates a sentence translation in Explanation and Translation "
+                "Language during enrichment when no matched secondary-subtitle translation exists."
+            ),
+            anchor_text=lambda: ("Sentence Translation", "AI Sentence Translation"),
         )
 
         self.sentence_scope_combo = QComboBox()
@@ -749,6 +765,8 @@ class AISettingsPanel(FormPanel):
             else:
                 self.explanation_language_combo.setEditText(explanation_language)
 
+            self.ai_sentence_translation_checkbox.setChecked(bool(config.ai_sentence_translation_enabled))
+
             scope_idx = self.sentence_scope_combo.findData(config.ai_sentence_scope)
             self.sentence_scope_combo.setCurrentIndex(scope_idx if scope_idx >= 0 else 0)
 
@@ -764,6 +782,7 @@ class AISettingsPanel(FormPanel):
             self.cache_enabled_checkbox.setChecked(bool(config.ai_cache_enabled))
         finally:
             self._loading = False
+        self._sync_translation_control_state()
         self._invalidate_connection_state()
 
     def contribute(self, config: AnkiMinerConfig) -> AnkiMinerConfig:
@@ -802,6 +821,7 @@ class AISettingsPanel(FormPanel):
             ai_batch_model=self.get_batch_model(),
             ai_target_cefr=self.get_target_cefr(),
             ai_explanation_language=explanation_lang,
+            ai_sentence_translation_enabled=self.ai_sentence_translation_checkbox.isChecked(),
             ai_sentence_scope=str(self.sentence_scope_combo.currentData() or "all"),
             ai_categories=categories,
             ai_max_items_per_sentence=self.max_items_spinbox.value(),
@@ -852,9 +872,14 @@ class AISettingsPanel(FormPanel):
     # Provider & credential slots
     # ------------------------------------------------------------------
 
+    def _sync_translation_control_state(self) -> None:
+        """Keep AI sentence-translation control unavailable whenever AI is disabled."""
+        self.ai_sentence_translation_checkbox.setEnabled(self.ai_enabled_checkbox.isChecked())
+
     def _on_enabled_toggled(self, checked: bool) -> None:
         if self._loading:
             return
+        self._sync_translation_control_state()
         if not checked:
             self._invalidate_connection_state()
         else:
@@ -935,6 +960,7 @@ class AISettingsPanel(FormPanel):
             self.api_key_edit.clear()
         finally:
             self._loading = False
+        self._sync_translation_control_state()
         self._invalidate_connection_state()
 
     def _on_session_only_toggled(self, checked: bool) -> None:

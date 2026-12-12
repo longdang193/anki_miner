@@ -1607,6 +1607,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 episode=retained.episode_name,
                 source_language=config_language(retained.config),
                 entries=retained.dialogue_entries,
+                secondary_entries=retained.secondary_entries,
+                translation_offset=retained.translation_offset,
                 cancelled=lambda: cancel_check() or self.is_ai_enrichment_cancelled(),
                 merge_cues=not retained.config.merge_incomplete_cues,
                 progress_callback=self.on_ai_enrichment_progress,

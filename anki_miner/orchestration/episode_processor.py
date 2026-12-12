@@ -53,10 +53,11 @@ from anki_miner.models.curation import (
     resolve_handoff_ai_sentence_scope,
 )
 from anki_miner.models.learning_candidate import (
-    CandidateOccurrence,
     LearningCandidate,
+    TranslationSource,
     from_tokenized_word,
     normalize_expression,
+    representative_occurrence,
 )
 from anki_miner.models.reading import ReadingUnit
 from anki_miner.models.youtube import FetchedMedia, SubMode
@@ -2803,9 +2804,13 @@ class EpisodeProcessor:
             )
 
         for candidate in candidates:
-            position = (
-                f" @ {_position_label(candidate.cue_start, ctx.unit_labels)}" if candidate.cue_start is not None else ""
+            rep_occ = representative_occurrence(candidate)
+            rep_cue_start = (
+                candidate.cue_start
+                if candidate.cue_start is not None
+                else (rep_occ.cue_start if rep_occ is not None else None)
             )
+            position = f" @ {_position_label(rep_cue_start, ctx.unit_labels)}" if rep_cue_start is not None else ""
             candidate_fields = {"source": f"{ctx.source_label}{position}"}
             if card_tags is not None:
                 candidate_fields[CARD_TAGS_KEY] = card_tags
@@ -4260,7 +4265,7 @@ class EpisodeProcessor:
 
             if secondary_entries is not None:
                 # Apply after curation and sentence edits, before either destination.
-                attach_translations(unknown_words, secondary_entries, offset=translation_offset)
+                attach_translations(unknown_words, secondary_entries, offset=translation_offset, preserve_ai=True)
 
             effective_mode = self._effective_output_mode(ctx, self.config)
             if effective_mode in {"export_only", "anki_and_export"}:
@@ -4316,7 +4321,7 @@ class EpisodeProcessor:
                     anki_words = self._materialize_line_expansions(anki_words, subtitle_file, subtitle_offset)
                     anki_words = self._materialize_sentence_edits(anki_words)
                     if secondary_entries is not None:
-                        attach_translations(anki_words, secondary_entries, offset=translation_offset)
+                        attach_translations(anki_words, secondary_entries, offset=translation_offset, preserve_ai=True)
                 anki_candidates = [
                     item for item in curation_decisions.items_for_anki if isinstance(item, LearningCandidate)
                 ]
@@ -4549,7 +4554,7 @@ class EpisodeProcessor:
                 unknown_words = self._materialize_line_expansions(unknown_words, subtitle_file, subtitle_offset)
                 unknown_words = self._materialize_sentence_edits(unknown_words)
                 if secondary_entries is not None:
-                    attach_translations(unknown_words, secondary_entries, offset=translation_offset)
+                    attach_translations(unknown_words, secondary_entries, offset=translation_offset, preserve_ai=True)
                 unknown_words = self._apply_strict_card_order(unknown_words, all_words)
                 ctx.new_words_found = len(unknown_words)
 
@@ -4936,6 +4941,9 @@ class EpisodeProcessor:
                 enrich_kwargs["prior_sentences"] = prior_sentences
             if run_id:
                 enrich_kwargs["run_id"] = run_id
+            if secondary_entries:
+                enrich_kwargs["secondary_entries"] = secondary_entries
+                enrich_kwargs["translation_offset"] = translation_offset
             enrichment = enrich_subtitle_entries(
                 self.config,
                 subtitle_file=subtitle_file,
@@ -4946,24 +4954,119 @@ class EpisodeProcessor:
                 **enrich_kwargs,
             )
             ctx.learning_candidates = enrichment.candidates
-            if secondary_entries:
-                source_windows = {(entry[0], entry[1]) for entry in dialogue_entries}
-                for candidate in ctx.learning_candidates:
-                    occurrences = candidate.occurrences or [
-                        CandidateOccurrence(cue_start=candidate.cue_start, cue_end=candidate.cue_end)
-                    ]
-                    translations = []
-                    for occurrence in occurrences:
-                        window = (occurrence.cue_start, occurrence.cue_end)
-                        if window[0] is None or window[1] is None or window not in source_windows:
-                            continue
-                        translation = match_secondary_line(
-                            secondary_entries, window[0], window[1], offset=translation_offset
+            for word in unknown_words:
+                if getattr(word, "sentence_translation", ""):
+                    continue
+                if secondary_entries:
+                    matched_sub = match_secondary_line(
+                        secondary_entries, word.start_time, word.end_time, offset=translation_offset
+                    )
+                    if matched_sub:
+                        word.sentence_translation = matched_sub
+                        word.sentence_translation_source = "subtitle"
+                        continue
+                exact_matches = [
+                    value
+                    for value in enrichment.sentence_translations.values()
+                    if value[0] == word.start_time and value[1] == word.end_time and value[2]
+                ]
+                matched_entries = exact_matches or [
+                    value
+                    for value in enrichment.sentence_translations.values()
+                    if value[0] is not None
+                    and value[1] is not None
+                    and value[0] <= word.end_time
+                    and word.start_time <= value[1]
+                    and value[2]
+                ]
+                if matched_entries:
+                    word.sentence_translation = " ".join(dict.fromkeys(value[2] for value in matched_entries))
+                    sources = {value[3] for value in matched_entries if value[3] in ("subtitle", "ai")}
+                    if "subtitle" in sources and "ai" not in sources:
+                        word.sentence_translation_source = "subtitle"
+                    elif "ai" in sources:
+                        word.sentence_translation_source = "ai"
+
+            source_windows = {(entry[0], entry[1]) for entry in dialogue_entries} if secondary_entries else set()
+
+            def _resolve_occurrence_translation(
+                occ_sentence_id: str | None,
+                cue_start: float | None,
+                cue_end: float | None,
+                existing_trans: str | None,
+                existing_src: TranslationSource | None,
+            ) -> tuple[str | None, TranslationSource | None]:
+                if occ_sentence_id and occ_sentence_id in enrichment.sentence_translations:
+                    _s, _e, trans, prov = enrichment.sentence_translations[occ_sentence_id]
+                    if trans:
+                        if prov == "subtitle":
+                            return trans, "subtitle"
+                        if (
+                            secondary_entries
+                            and cue_start is not None
+                            and cue_end is not None
+                            and (cue_start, cue_end) in source_windows
+                        ):
+                            matched = match_secondary_line(
+                                secondary_entries, cue_start, cue_end, offset=translation_offset
+                            )
+                            if matched:
+                                return matched, "subtitle"
+                        return trans, "ai" if prov == "ai" else existing_src
+                if (
+                    secondary_entries
+                    and cue_start is not None
+                    and cue_end is not None
+                    and (cue_start, cue_end) in source_windows
+                ):
+                    matched = match_secondary_line(secondary_entries, cue_start, cue_end, offset=translation_offset)
+                    if matched:
+                        return matched, "subtitle"
+                if existing_trans:
+                    return existing_trans, existing_src
+                if occ_sentence_id is None and cue_start is not None and cue_end is not None:
+                    for value in enrichment.sentence_translations.values():
+                        if value[0] == cue_start and value[1] == cue_end and value[2]:
+                            prov_val = value[3]
+                            resolved_src: TranslationSource | None = (
+                                "subtitle" if prov_val == "subtitle" else "ai" if prov_val == "ai" else None
+                            )
+                            return value[2], resolved_src
+                return None, None
+
+            for candidate in ctx.learning_candidates:
+                if candidate.occurrences:
+                    candidate.occurrences = [
+                        replace(
+                            occ,
+                            sentence_translation=resolved[0],
+                            sentence_translation_source=resolved[1],
                         )
-                        if translation and translation not in translations:
-                            translations.append(translation)
-                    if translations:
-                        candidate.sentence_translation = " ".join(translations)
+                        for occ in candidate.occurrences
+                        for resolved in [
+                            _resolve_occurrence_translation(
+                                occ.sentence_id,
+                                occ.cue_start,
+                                occ.cue_end,
+                                occ.sentence_translation,
+                                occ.sentence_translation_source,
+                            )
+                        ]
+                    ]
+                    rep_occ = representative_occurrence(candidate)
+                    if rep_occ is not None:
+                        candidate.sentence_translation = rep_occ.sentence_translation
+                        candidate.sentence_translation_source = rep_occ.sentence_translation_source
+                else:
+                    trans, src = _resolve_occurrence_translation(
+                        candidate.sentence_id,
+                        candidate.cue_start,
+                        candidate.cue_end,
+                        candidate.sentence_translation,
+                        candidate.sentence_translation_source,
+                    )
+                    candidate.sentence_translation = trans
+                    candidate.sentence_translation_source = src
             ctx.ai_warning_codes.extend(enrichment.warning_codes)
             ctx.ai_sentence_counts = enrichment.sentence_counts
             matcher = getattr(self.anki_service, "match_existing_candidates", None)

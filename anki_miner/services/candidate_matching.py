@@ -7,9 +7,13 @@ from enum import StrEnum
 from typing import Iterable
 
 from anki_miner.models.learning_candidate import (
+    CandidateOccurrence,
     ExtractionMethod,
     LearningCandidate,
+    TranslationSource,
     normalize_expression,
+    occurrence_identity,
+    representative_occurrence,
 )
 
 
@@ -46,6 +50,49 @@ def match_existing_expression(candidate: LearningCandidate, anki_expressions: It
     return DuplicateCheck(DuplicateCheckStatus.NO_MATCH)
 
 
+def _merge_occurrence_pair(
+    existing: CandidateOccurrence,
+    incoming: CandidateOccurrence,
+) -> CandidateOccurrence:
+    """Combine two records of the same occurrence while preserving subtitle precedence."""
+    existing_trans = existing.sentence_translation
+    incoming_trans = incoming.sentence_translation
+    existing_src = existing.sentence_translation_source
+    incoming_src = incoming.sentence_translation_source
+
+    if incoming_trans and incoming_src == "subtitle" and existing_src != "subtitle":
+        translation: str | None = incoming_trans
+        source: TranslationSource | None = "subtitle"
+    elif existing_trans:
+        translation = existing_trans
+        source = existing_src if existing_src is not None else (incoming_src if incoming_trans == existing_trans else None)
+    elif incoming_trans:
+        translation = incoming_trans
+        source = incoming_src
+    else:
+        translation = None
+        source = None
+
+    return replace(
+        existing,
+        audio_ref=existing.audio_ref or incoming.audio_ref,
+        screenshot_ref=existing.screenshot_ref or incoming.screenshot_ref,
+        sentence_translation=translation,
+        sentence_translation_source=source,
+        video_file=existing.video_file if existing.video_file is not None else incoming.video_file,
+    )
+
+
+def deduplicate_occurrences(occurrences: Iterable[CandidateOccurrence]) -> list[CandidateOccurrence]:
+    """Deduplicate occurrences by stable identity, preserving order and richest metadata."""
+    by_id: dict[str, CandidateOccurrence] = {}
+    for occ in occurrences:
+        occ_id = occurrence_identity(occ)
+        prev = by_id.get(occ_id)
+        by_id[occ_id] = occ if prev is None else _merge_occurrence_pair(prev, occ)
+    return list(by_id.values())
+
+
 def merge_occurrences(
     existing: LearningCandidate,
     incoming: LearningCandidate,
@@ -57,10 +104,18 @@ def merge_occurrences(
         raise ValueError("candidates must have the same kind and normalized expression")
     methods = {existing.extraction_method, incoming.extraction_method}
     method: ExtractionMethod = "both" if len(methods) > 1 else existing.extraction_method
-    occurrences = list(dict.fromkeys((*existing.occurrences, *incoming.occurrences)))
-    return replace(
+    occurrences = deduplicate_occurrences((*existing.occurrences, *incoming.occurrences))
+    merged = replace(
         existing,
         extraction_method=method,
         occurrences=occurrences,
         review_flags=existing.review_flags | incoming.review_flags,
     )
+    rep_occ = representative_occurrence(merged)
+    if rep_occ is not None:
+        return replace(
+            merged,
+            sentence_translation=rep_occ.sentence_translation,
+            sentence_translation_source=rep_occ.sentence_translation_source,
+        )
+    return merged

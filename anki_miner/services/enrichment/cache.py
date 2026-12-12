@@ -41,6 +41,7 @@ class CacheEntry:
     items: dict[str, object]
     diagnostics: tuple[ValidationFlag, ...] = ()
     logical_run_id: str = ""
+    sentence_translation: str | None = None
 
 
 def enrichment_cache_key(
@@ -143,6 +144,10 @@ class EnrichmentCache:
                         FOREIGN KEY (cache_key, sentence_id)
                             REFERENCES sentences (cache_key, sentence_id) ON DELETE CASCADE
                     );
+                    CREATE TABLE IF NOT EXISTS ai_translations (
+                        translation_key TEXT PRIMARY KEY,
+                        translation TEXT NOT NULL
+                    );
                     CREATE TABLE IF NOT EXISTS correction_budgets (
                         cache_key TEXT NOT NULL,
                         sentence_id TEXT NOT NULL,
@@ -160,6 +165,8 @@ class EnrichmentCache:
                     db.execute("ALTER TABLE sentences ADD COLUMN diagnostics TEXT NOT NULL DEFAULT '[]'")
                 if "logical_run_id" not in cols:
                     db.execute("ALTER TABLE sentences ADD COLUMN logical_run_id TEXT NOT NULL DEFAULT ''")
+                if "sentence_translation" not in cols:
+                    db.execute("ALTER TABLE sentences ADD COLUMN sentence_translation TEXT")
                 db.execute(
                     "UPDATE sentences SET logical_run_id=COALESCE("
                     "(SELECT logical_run_id FROM correction_budgets "
@@ -206,6 +213,7 @@ class EnrichmentCache:
         allow_cancelled: bool = True,
         allow_nonretryable: bool = False,
         logical_run_id: str | None = None,
+        allow_succeeded: bool = False,
     ) -> bool:
         """Claim retryable work and increment its attempt count; return False for a hit or live owner."""
         tokens = _tokens(token_texts)
@@ -229,7 +237,7 @@ class EnrichmentCache:
                 return True
             state, stored_tokens, updated_at, error_code, stored_logical_run_id = row
             same_tokens = _decode_tokens(stored_tokens) == tokens
-            if state == "succeeded" and same_tokens:
+            if state == "succeeded" and same_tokens and not allow_succeeded:
                 return False
             if state == "running" and same_tokens and now - updated_at < stale_after:
                 return False
@@ -398,13 +406,13 @@ class EnrichmentCache:
         try:
             with closing(sqlite3.connect(self.path, timeout=5)) as db:
                 row = db.execute(
-                    "SELECT state, token_texts, attempt_count, owner_id, updated_at, error_code, diagnostics, logical_run_id "
+                    "SELECT state, token_texts, attempt_count, owner_id, updated_at, error_code, diagnostics, logical_run_id, sentence_translation "
                     "FROM sentences WHERE cache_key=? AND sentence_id=?",
                     (cache_key, sentence_id),
                 ).fetchone()
                 if row is None:
                     return None
-                state, token_texts, attempts, owner_id, updated_at, error_code, raw_diagnostics, logical_run_id = row
+                state, token_texts, attempts, owner_id, updated_at, error_code, raw_diagnostics, logical_run_id, sentence_translation = row
                 item_rows = db.execute(
                     "SELECT item_id, payload FROM items WHERE cache_key=? AND sentence_id=? ORDER BY item_id",
                     (cache_key, sentence_id),
@@ -421,6 +429,7 @@ class EnrichmentCache:
                 {item_id: json.loads(payload) for item_id, payload in item_rows},
                 _decode_diagnostics(raw_diagnostics),
                 logical_run_id,
+                sentence_translation,
             )
         except (OSError, sqlite3.Error, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise EnrichmentCacheError("could not read enrichment cache") from exc
@@ -431,6 +440,41 @@ class EnrichmentCache:
         if entry is None or entry.state != "succeeded" or entry.token_texts != _tokens(token_texts):
             return None
         return entry
+
+    def set_sentence_translation(
+        self, cache_key: str, sentence_id: str, *, owner_id: str, translation: str
+    ) -> None:
+        """Persist a validated AI translation without changing extraction state."""
+        if not translation.strip():
+            raise ValueError("translation must be non-empty")
+        with self._write() as db:
+            cursor = db.execute(
+                "UPDATE sentences SET sentence_translation=COALESCE(sentence_translation, ?), updated_at=? "
+                "WHERE cache_key=? AND sentence_id=? AND owner_id=? AND state IN ('running', 'partial')",
+                (translation.strip(), time.time(), cache_key, sentence_id, owner_id),
+            )
+            if not cursor.rowcount:
+                raise EnrichmentCacheError("sentence is not owned by this enrichment run")
+
+    def get_ai_translation(self, translation_key: str) -> str | None:
+        try:
+            with closing(sqlite3.connect(self.path, timeout=5)) as db:
+                row = db.execute(
+                    "SELECT translation FROM ai_translations WHERE translation_key=?", (translation_key,)
+                ).fetchone()
+            return row[0] if row else None
+        except (OSError, sqlite3.Error) as exc:
+            raise EnrichmentCacheError("could not read translation cache") from exc
+
+    def put_ai_translation(self, translation_key: str, translation: str) -> None:
+        """Cache reusable AI translations only; subtitle translations never call this method."""
+        if not translation.strip():
+            raise ValueError("translation must be non-empty")
+        with self._write() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO ai_translations (translation_key, translation) VALUES (?, ?)",
+                (translation_key, translation.strip()),
+            )
 
 
 def _tokens(values: Sequence[str]) -> tuple[str, ...]:

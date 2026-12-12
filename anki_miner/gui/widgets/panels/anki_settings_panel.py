@@ -715,15 +715,15 @@ class AnkiSettingsPanel(FormPanel):
             helper=self.tr("Stores the show/episode and timestamp the word came from. Blank = skip."),
         )
 
-        # Translation field (secondary-language subtitles, F7)
+        # Translation field (secondary-language subtitles or optional AI fallback)
         self.sentence_translation_field_input = QLineEdit()
         self.sentence_translation_field_input.setPlaceholderText("SentenceTranslation")
         self.add_field(
-            self.tr("Translation Field"),
+            self.tr("Sentence Translation Field"),
             self.sentence_translation_field_input,
             helper=self.tr(
-                "Stores the secondary-language subtitle line for the sentence "
-                "(Video -> Single, with secondary subtitles enabled under Sentences). Blank = skip."
+                "Stores the matched secondary-subtitle or optional AI sentence translation for the sentence. "
+                "Blank = skip."
             ),
         )
 

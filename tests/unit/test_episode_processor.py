@@ -2001,6 +2001,7 @@ class TestProcessEpisode:
             language="de",
             ai_enabled=True,
             ai_sentence_scope="with_unknown",
+            ai_sentence_translation_enabled=True,
             merge_incomplete_cues=merge_enabled,
             include_known_words=True,
         )
@@ -2046,7 +2047,8 @@ class TestProcessEpisode:
                         cue_start=start,
                         cue_end=end,
                     )
-                ]
+                ],
+                sentence_translations={"unit": (start, end, "shared sentence translation", "ai")},
             )
 
         monkeypatch.setattr(processor_module, "enrich_subtitle_entries", fake_enrich)
@@ -2056,6 +2058,7 @@ class TestProcessEpisode:
 
         assert result.cards_created == 2
         submitted = mock_services["anki_service"].create_cards_batch.call_args.args[0]
+        assert submitted[0].word.sentence_translation == "shared sentence translation"
         if merge_enabled:
             assert seen_entries == [
                 (0.0, 2.0, "Ich werde mir Mühe geben.", "<i>Ich werde mir</i> <i>Mühe geben.</i>")
@@ -9789,3 +9792,195 @@ def test_i_plus_one_basis_keys_on_card_fronts_not_lemmas(test_config):
 
     # 相棒's line holds one unknown card front (相棒): 電話 and 掛ける are known.
     assert {w.mined_form: w.sentence for w in result} == {"相棒": "相棒に電話を掛ける。", "賭ける": "人生を賭ける。"}
+
+
+def test_multi_occurrence_ai_candidate_pairs_representative_translation_and_exports_json_v2(
+    test_config, mock_services, tmp_path, monkeypatch
+):
+    import json
+
+    from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
+    from anki_miner.orchestration import episode_processor as processor_module
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+    destination = tmp_path / "multi_occ.json"
+    config = replace(
+        test_config,
+        language="de",
+        ai_enabled=True,
+        ai_sentence_scope="all",
+        ai_sentence_translation_enabled=True,
+        merge_incomplete_cues=False,
+        output_mode="anki_and_export",
+        rich_export_path=destination,
+        rich_export_format="json",
+        anki_fields={**test_config.anki_fields, "sentence_translation": "SentenceTranslation"},
+    )
+    mock_services["subtitle_parser"].parse_subtitle_file.return_value = []
+    mock_services["subtitle_parser"].parse_raw_entries.return_value = [
+        (1.0, 2.0, "Subtitle one"),
+    ]
+    mock_services["subtitle_parser"].parse_raw_entries_with_source.return_value = [
+        (1.0, 2.0, "Er gibt sich Mühe.", "Er gibt sich Mühe."),
+        (5.0, 6.0, "Gib dir Mühe!", "Gib dir Mühe!"),
+    ]
+    mock_services["anki_service"].create_cards_batch.return_value = [101]
+
+    occ1 = CandidateOccurrence(
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="s1",
+        source_sentence="Er gibt sich Mühe.",
+        source_spans=((1, 3),),
+        cue_start=1.0,
+        cue_end=2.0,
+    )
+    occ2 = CandidateOccurrence(
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="s2",
+        source_sentence="Gib dir Mühe!",
+        source_spans=((0, 2),),
+        cue_start=5.0,
+        cue_end=6.0,
+    )
+    candidate = LearningCandidate(
+        kind="phrase",
+        canonical_expression="sich Mühe geben",
+        surface="gibt sich Mühe",
+        category="collocation",
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="s2",
+        source_sentence="Gib dir Mühe!",
+        source_spans=((0, 2),),
+        cue_start=5.0,
+        cue_end=6.0,
+        extraction_method="ai",
+        occurrences=[occ1, occ2],
+    )
+    enrichment = EpisodeEnrichment(
+        candidates=[candidate],
+        sentence_translations={
+            "s1": (1.0, 2.0, "Subtitle one", "subtitle"),
+            "s2": (5.0, 6.0, "AI two", "ai"),
+        },
+    )
+    monkeypatch.setattr(processor_module, "enrich_subtitle_entries", lambda *_a, **_kw: enrichment)
+
+    processor = build_processor(config=config, **{**mock_services, "word_filter": WordFilterService(config)})
+    result = processor.process_episode(
+        tmp_path / "ep01.mkv",
+        tmp_path / "ep01.srt",
+        secondary_subtitle_file=tmp_path / "ep01.en.srt",
+    )
+
+    assert result.cards_created == 1
+    submitted = mock_services["anki_service"].create_cards_batch.call_args.args[0][0].word
+    assert submitted.source_sentence == "Gib dir Mühe!"
+    assert submitted.sentence_translation == "AI two"
+    assert submitted.sentence_translation_source == "ai"
+
+    doc = json.loads(destination.read_text(encoding="utf-8"))
+    assert doc["schema_version"] == 2
+    [record] = doc["records"]
+    assert record["source_sentence"] == "Gib dir Mühe!"
+    assert record["sentence_translation"] == "AI two"
+    assert record["sentence_translation_source"] == "ai"
+    assert record["representative_occurrence_id"] == record["occurrences"][1]["occurrence_id"]
+    assert [
+        (occ["source_sentence"], occ["sentence_translation"], occ["sentence_translation_source"])
+        for occ in record["occurrences"]
+    ] == [
+        ("Er gibt sich Mühe.", "Subtitle one", "subtitle"),
+        ("Gib dir Mühe!", "AI two", "ai"),
+    ]
+
+
+def test_partial_secondary_subtitle_preserves_ai_fallback_on_native_words(
+    test_config, mock_services, tmp_path, monkeypatch
+):
+    import json
+
+    from anki_miner.orchestration import episode_processor as processor_module
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+    destination = tmp_path / "native_mixed.json"
+    config = replace(
+        test_config,
+        language="de",
+        ai_enabled=True,
+        ai_sentence_scope="with_unknown",
+        ai_sentence_translation_enabled=True,
+        merge_incomplete_cues=False,
+        include_known_words=True,
+        output_mode="anki_and_export",
+        rich_export_path=destination,
+        rich_export_format="json",
+        anki_fields={**test_config.anki_fields, "sentence_translation": "SentenceTranslation"},
+    )
+    w_sub = TokenizedWord(
+        surface="Haus",
+        lemma="Haus",
+        reading="Haus",
+        sentence="Ein Haus.",
+        start_time=1.0,
+        end_time=2.0,
+        duration=1.0,
+        pos="NOUN",
+    )
+    w_ai = TokenizedWord(
+        surface="Baum",
+        lemma="Baum",
+        reading="Baum",
+        sentence="Ein Baum.",
+        start_time=5.0,
+        end_time=6.0,
+        duration=1.0,
+        pos="NOUN",
+    )
+    mock_services["subtitle_parser"].parse_subtitle_file.return_value = [w_sub, w_ai]
+    # Secondary subtitle only has cue for w_sub (1.0..2.0), NOT w_ai (5.0..6.0).
+    mock_services["subtitle_parser"].parse_raw_entries.return_value = [(1.0, 2.0, "A house.")]
+    mock_services["subtitle_parser"].parse_raw_entries_with_source.return_value = [
+        (1.0, 2.0, "Ein Haus.", "Ein Haus."),
+        (5.0, 6.0, "Ein Baum.", "Ein Baum."),
+    ]
+    mock_services["word_filter"].filter_unknown.return_value = [w_sub, w_ai]
+    mock_services["media_extractor"].extract_media_batch.side_effect = (
+        lambda _v, words, *_a, **_kw: [(w, _make_media(w.lemma)) for w in words]
+    )
+    mock_services["definition_service"].get_definitions_batch.return_value = ["house", "tree"]
+    mock_services["anki_service"].create_cards_batch.return_value = [1, 2]
+
+    enrichment = EpisodeEnrichment(
+        candidates=[],
+        sentence_translations={
+            "s1": (1.0, 2.0, "A house.", "subtitle"),
+            "s2": (5.0, 6.0, "A tree.", "ai"),
+        },
+    )
+    monkeypatch.setattr(processor_module, "enrich_subtitle_entries", lambda *_a, **_kw: enrichment)
+
+    processor = build_processor(config=config, **{**mock_services, "word_filter": WordFilterService(config)})
+    result = processor.process_episode(
+        tmp_path / "ep01.mkv",
+        tmp_path / "ep01.srt",
+        secondary_subtitle_file=tmp_path / "ep01.en.srt",
+    )
+
+    assert result.cards_created == 2
+    submitted = [p.word for p in mock_services["anki_service"].create_cards_batch.call_args.args[0]]
+    assert [(w.lemma, w.sentence_translation, w.sentence_translation_source) for w in submitted] == [
+        ("Haus", "A house.", "subtitle"),
+        ("Baum", "A tree.", "ai"),
+    ]
+
+    doc = json.loads(destination.read_text(encoding="utf-8"))
+    assert doc["schema_version"] == 2
+    assert [
+        (r["expression"], r["sentence_translation"], r["sentence_translation_source"]) for r in doc["records"]
+    ] == [
+        ("Haus", "A house.", "subtitle"),
+        ("Baum", "A tree.", "ai"),
+    ]

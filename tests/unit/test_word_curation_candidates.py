@@ -19,7 +19,9 @@ from anki_miner.gui.widgets.dialogs.word_curation_dialog import (
     WordCurationDialog,
 )
 from anki_miner.models import TokenizedWord
-from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
+from anki_miner.models.curation import merge_colliding_candidates_for_anki, resolve_candidate
+from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate, occurrence_identity
+from anki_miner.services.candidate_matching import merge_occurrences
 from tests.unit._curation_harness import CurationWorker, drain_until
 
 
@@ -320,3 +322,221 @@ def test_word_curation_dialog_skips_colliding_anki_targets_and_retains_rich_expo
     resolved = dialog.get_curation_decisions()
     assert resolved.anki_conflict_targets == frozenset()
     assert len(resolved.items_for_anki) == 2
+
+
+def test_resolve_candidate_updates_sentence_translation_and_provenance_from_chosen_occurrence() -> None:
+    occ1 = CandidateOccurrence(
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="s1",
+        source_sentence="Satz eins.",
+        source_spans=((0, 0),),
+        cue_start=1.0,
+        cue_end=2.0,
+        sentence_translation="Sub 1",
+        sentence_translation_source="subtitle",
+    )
+    occ2 = CandidateOccurrence(
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="s2",
+        source_sentence="Satz zwei.",
+        source_spans=((0, 0),),
+        cue_start=3.0,
+        cue_end=4.0,
+        sentence_translation=None,
+        sentence_translation_source=None,
+    )
+    occ3 = CandidateOccurrence(
+        source="ep02.srt",
+        episode="ep02",
+        sentence_id="s3",
+        source_sentence="Satz drei.",
+        source_spans=((0, 0),),
+        cue_start=5.0,
+        cue_end=6.0,
+        sentence_translation="AI 3",
+        sentence_translation_source="ai",
+    )
+    candidate = LearningCandidate(
+        kind="phrase",
+        canonical_expression="Satz",
+        surface="Satz",
+        category="collocation",
+        extraction_method="ai",
+        occurrences=[occ1, occ2, occ3],
+    )
+    assert candidate.sentence_translation == "Sub 1"
+    assert candidate.sentence_translation_source == "subtitle"
+
+    picked_missing = resolve_candidate(candidate, occurrence_index=1)
+    assert picked_missing.source_sentence == "Satz zwei."
+    assert picked_missing.sentence_translation is None
+    assert picked_missing.sentence_translation_source is None
+
+    picked_ai = resolve_candidate(candidate, occurrence_index=2)
+    assert picked_ai.source_sentence == "Satz drei."
+    assert picked_ai.sentence_translation == "AI 3"
+    assert picked_ai.sentence_translation_source == "ai"
+
+
+def test_merge_occurrences_preserves_distinct_translations_and_upgrades_same_occurrence() -> None:
+    occ1_ai = CandidateOccurrence(
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="s1",
+        source_sentence="Satz eins.",
+        source_spans=((0, 0),),
+        cue_start=1.0,
+        cue_end=2.0,
+        sentence_translation="AI 1",
+        sentence_translation_source="ai",
+    )
+    occ1_sub = CandidateOccurrence(
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="s1",
+        source_sentence="Satz eins.",
+        source_spans=((0, 0),),
+        cue_start=1.0,
+        cue_end=2.0,
+        sentence_translation="Sub 1",
+        sentence_translation_source="subtitle",
+    )
+    occ2_none = CandidateOccurrence(
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="s2",
+        source_sentence="Satz zwei.",
+        source_spans=((0, 0),),
+        cue_start=3.0,
+        cue_end=4.0,
+        sentence_translation=None,
+        sentence_translation_source=None,
+    )
+    assert occurrence_identity(occ1_ai) == occurrence_identity(occ1_sub)
+
+    c1 = LearningCandidate(
+        kind="phrase",
+        canonical_expression="Satz",
+        surface="Satz",
+        category="collocation",
+        extraction_method="ai",
+        occurrences=[occ1_ai],
+    )
+    c1_sub = LearningCandidate(
+        kind="phrase",
+        canonical_expression="Satz",
+        surface="Satz",
+        category="collocation",
+        extraction_method="ai",
+        occurrences=[occ1_sub],
+    )
+    c2 = LearningCandidate(
+        kind="phrase",
+        canonical_expression="Satz",
+        surface="Satz",
+        category="collocation",
+        extraction_method="ai",
+        occurrences=[occ2_none],
+    )
+
+    merged_same = merge_occurrences(c1, c1_sub)
+    assert len(merged_same.occurrences) == 1
+    assert merged_same.occurrences[0].sentence_translation == "Sub 1"
+    assert merged_same.occurrences[0].sentence_translation_source == "subtitle"
+    assert merged_same.sentence_translation == "Sub 1"
+    assert merged_same.sentence_translation_source == "subtitle"
+
+    merged_diff = merge_occurrences(merged_same, c2)
+    assert len(merged_diff.occurrences) == 2
+    assert merged_diff.occurrences[0].sentence_translation == "Sub 1"
+    assert merged_diff.occurrences[1].sentence_translation is None
+    assert merged_diff.occurrences[1].sentence_translation_source is None
+    assert merged_diff.sentence_translation == "Sub 1"
+
+
+def test_merge_colliding_candidates_for_anki_never_mixes_translations_across_occurrences() -> None:
+    primary_missing = LearningCandidate(
+        kind="word",
+        canonical_expression="aufpassen",
+        surface="aufpassen",
+        category="word",
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="s1",
+        source_sentence="Satz eins.",
+        cue_start=1.0,
+        cue_end=2.0,
+        sentence_translation=None,
+        occurrences=[
+            CandidateOccurrence(
+                source="ep01.srt",
+                episode="ep01",
+                sentence_id="s1",
+                source_sentence="Satz eins.",
+                cue_start=1.0,
+                cue_end=2.0,
+            )
+        ],
+    )
+    other_occ = LearningCandidate(
+        kind="phrase",
+        canonical_expression="aufpassen",
+        surface="aufpassen",
+        category="separable_verb",
+        source="ep02.srt",
+        episode="ep02",
+        sentence_id="s9",
+        source_sentence="Ganz anderer Satz.",
+        cue_start=20.0,
+        cue_end=22.0,
+        sentence_translation="Completely different sentence.",
+        sentence_translation_source="ai",
+        occurrences=[
+            CandidateOccurrence(
+                source="ep02.srt",
+                episode="ep02",
+                sentence_id="s9",
+                source_sentence="Ganz anderer Satz.",
+                cue_start=20.0,
+                cue_end=22.0,
+                sentence_translation="Completely different sentence.",
+                sentence_translation_source="ai",
+            )
+        ],
+    )
+    merged_diff = merge_colliding_candidates_for_anki([primary_missing, other_occ])
+    assert merged_diff.source_sentence == "Satz eins."
+    assert merged_diff.sentence_translation is None
+    assert merged_diff.sentence_translation_source is None
+
+    same_occ_other = LearningCandidate(
+        kind="phrase",
+        canonical_expression="aufpassen",
+        surface="aufpassen",
+        category="separable_verb",
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="s1",
+        source_sentence="Satz eins.",
+        cue_start=1.0,
+        cue_end=2.0,
+        sentence_translation="Sentence one.",
+        sentence_translation_source="subtitle",
+        occurrences=[
+            CandidateOccurrence(
+                source="ep01.srt",
+                episode="ep01",
+                sentence_id="s1",
+                source_sentence="Satz eins.",
+                cue_start=1.0,
+                cue_end=2.0,
+                sentence_translation="Sentence one.",
+                sentence_translation_source="subtitle",
+            )
+        ],
+    )
+    merged_same = merge_colliding_candidates_for_anki([primary_missing, same_occ_other])
+    assert merged_same.sentence_translation == "Sentence one."
+    assert merged_same.sentence_translation_source == "subtitle"

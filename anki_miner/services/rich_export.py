@@ -11,7 +11,9 @@ from typing import Any
 
 from anki_miner.models.learning_candidate import (
     LearningCandidate,
+    TranslationSource,
     occurrence_identity,
+    representative_occurrence,
     representative_occurrence_id,
 )
 from anki_miner.models.processing import RichExportAttemptResult
@@ -93,6 +95,7 @@ _JSON_METADATA_FIELDS = (
     "timing_scope",
     "audio_ref",
     "screenshot_ref",
+    "sentence_translation_source",
     "extraction_method",
     "review_flags",
     "curation_state",
@@ -359,7 +362,7 @@ def _serialize_rich_export(
                 failed_count += 1
         if failed_count > 0:
             return b"", expected_count, serialized_count, failed_count
-        document: dict[str, Any] = {"schema_version": 1}
+        document: dict[str, Any] = {"schema_version": 2}
         if metadata:
             for key, value in metadata.items():
                 if key not in {"schema_version", "records"}:
@@ -393,26 +396,45 @@ def _csv_value(value: Any) -> str:
 
 def _record(candidate: Mapping[str, Any] | LearningCandidate) -> Mapping[str, Any]:
     if isinstance(candidate, LearningCandidate):
-        rep_occ = candidate.occurrences[0] if candidate.occurrences else None
-        rep_source_sentence = candidate.source_sentence or (
-            rep_occ.source_sentence if rep_occ is not None else None
+        rep_occ = representative_occurrence(candidate)
+        rep_source_sentence = (
+            rep_occ.source_sentence
+            if rep_occ is not None and rep_occ.source_sentence is not None
+            else candidate.source_sentence
         )
-        rep_source_spans = candidate.source_spans or (rep_occ.source_spans if rep_occ is not None else ())
-        rep_source = candidate.source or (rep_occ.source if rep_occ is not None else None)
-        rep_episode = candidate.episode or (rep_occ.episode if rep_occ is not None else None)
-        rep_sentence_id = candidate.sentence_id or (rep_occ.sentence_id if rep_occ is not None else None)
+        rep_source_spans = (rep_occ.source_spans if rep_occ is not None else ()) or candidate.source_spans
+        rep_source = rep_occ.source if rep_occ is not None and rep_occ.source is not None else candidate.source
+        rep_episode = rep_occ.episode if rep_occ is not None and rep_occ.episode is not None else candidate.episode
+        rep_sentence_id = (
+            rep_occ.sentence_id if rep_occ is not None and rep_occ.sentence_id is not None else candidate.sentence_id
+        )
         rep_cue_start = (
-            candidate.cue_start
-            if candidate.cue_start is not None
-            else (rep_occ.cue_start if rep_occ is not None else None)
+            rep_occ.cue_start if rep_occ is not None and rep_occ.cue_start is not None else candidate.cue_start
         )
-        rep_cue_end = (
-            candidate.cue_end
-            if candidate.cue_end is not None
-            else (rep_occ.cue_end if rep_occ is not None else None)
+        rep_cue_end = rep_occ.cue_end if rep_occ is not None and rep_occ.cue_end is not None else candidate.cue_end
+        rep_audio = rep_occ.audio_ref if rep_occ is not None and rep_occ.audio_ref is not None else candidate.audio_ref
+        rep_screenshot = (
+            rep_occ.screenshot_ref
+            if rep_occ is not None and rep_occ.screenshot_ref is not None
+            else candidate.screenshot_ref
         )
-        rep_audio = candidate.audio_ref or (rep_occ.audio_ref if rep_occ is not None else None)
-        rep_screenshot = candidate.screenshot_ref or (rep_occ.screenshot_ref if rep_occ is not None else None)
+        rep_sentence_translation: str | None
+        rep_sentence_translation_source: TranslationSource | None
+        if rep_occ is not None:
+            if (
+                rep_occ.sentence_translation is None
+                and len(candidate.occurrences) == 1
+                and candidate.sentence_translation is not None
+                and (rep_occ.source_sentence is None or rep_occ.source_sentence == candidate.source_sentence)
+            ):
+                rep_sentence_translation = candidate.sentence_translation
+                rep_sentence_translation_source = candidate.sentence_translation_source
+            else:
+                rep_sentence_translation = rep_occ.sentence_translation
+                rep_sentence_translation_source = rep_occ.sentence_translation_source
+        else:
+            rep_sentence_translation = candidate.sentence_translation
+            rep_sentence_translation_source = candidate.sentence_translation_source
         record: dict[str, Any] = {
             "candidate_id": candidate.candidate_id,
             "kind": candidate.kind,
@@ -420,7 +442,8 @@ def _record(candidate: Mapping[str, Any] | LearningCandidate) -> Mapping[str, An
             "surface": candidate.surface,
             "definition": candidate.definition,
             "source_sentence": rep_source_sentence,
-            "sentence_translation": candidate.sentence_translation,
+            "sentence_translation": rep_sentence_translation,
+            "sentence_translation_source": rep_sentence_translation_source,
             "category": candidate.category,
             "grammar_pattern": candidate.grammar_pattern,
             "example": candidate.example,
@@ -456,6 +479,8 @@ def _record(candidate: Mapping[str, Any] | LearningCandidate) -> Mapping[str, An
                     "cue_end": item.cue_end,
                     "audio_ref": item.audio_ref,
                     "screenshot_ref": item.screenshot_ref,
+                    "sentence_translation": item.sentence_translation,
+                    "sentence_translation_source": item.sentence_translation_source,
                 }
                 for item in candidate.occurrences
             ],
@@ -463,6 +488,19 @@ def _record(candidate: Mapping[str, Any] | LearningCandidate) -> Mapping[str, An
         if rep_cue_start is not None or rep_cue_end is not None:
             record["timing_scope"] = "subtitle_cue"
         return record
+    if "occurrences" in candidate and isinstance(candidate["occurrences"], list):
+        normalized = dict(candidate)
+        normalized["occurrences"] = [
+            {
+                **occ,
+                "sentence_translation": occ.get("sentence_translation"),
+                "sentence_translation_source": occ.get("sentence_translation_source"),
+            }
+            if isinstance(occ, Mapping)
+            else occ
+            for occ in candidate["occurrences"]
+        ]
+        return normalized
     return candidate
 
 

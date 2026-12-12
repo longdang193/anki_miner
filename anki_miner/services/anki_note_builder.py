@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.languages.profile import CARD_FRONT_KEY
 from anki_miner.models import CardPayload
-from anki_miner.models.learning_candidate import LearningCandidate
+from anki_miner.models.learning_candidate import LearningCandidate, representative_occurrence
 from anki_miner.models.word import TokenizedWord
 from anki_miner.utils.text_utils import strip_format_chars
 
@@ -459,10 +459,26 @@ def build_note(
     used_precomputed_bold = False
     used_bold_fallback = False
     if candidate is not None:
-        sentence = candidate.source_sentence or ""
+        rep_occ = representative_occurrence(candidate)
+        sentence = (
+            rep_occ.source_sentence
+            if rep_occ is not None and rep_occ.source_sentence is not None
+            else candidate.source_sentence
+        ) or ""
         sentence_furigana = ""
         sentence_reading = ""
-        sentence_translation = candidate.sentence_translation or ""
+        if rep_occ is not None:
+            if (
+                rep_occ.sentence_translation is None
+                and len(candidate.occurrences) == 1
+                and candidate.sentence_translation is not None
+                and (rep_occ.source_sentence is None or rep_occ.source_sentence == candidate.source_sentence)
+            ):
+                sentence_translation = candidate.sentence_translation
+            else:
+                sentence_translation = rep_occ.sentence_translation or ""
+        else:
+            sentence_translation = candidate.sentence_translation or ""
         expression_furigana = ""
         expression_reading = ""
         card_expression = candidate.canonical_expression

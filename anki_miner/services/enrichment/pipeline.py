@@ -14,7 +14,12 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
 from anki_miner.languages.registry import get_profile
-from anki_miner.models.learning_candidate import CandidateOccurrence, ExtractionMethod, LearningCandidate
+from anki_miner.models.learning_candidate import (
+    CandidateOccurrence,
+    ExtractionMethod,
+    LearningCandidate,
+    TranslationSource,
+)
 from anki_miner.services.ai.client import ConnectionData, Provider
 from anki_miner.services.ai.integration import OSKeyringCredentialBackend
 from anki_miner.services.candidate_matching import merge_occurrences
@@ -29,6 +34,7 @@ from anki_miner.services.enrichment.service import (
     _summarize_run_state,
     enrich_sentences,
 )
+from anki_miner.services.secondary_subtitles import match_secondary_line
 from anki_miner.services.word_filter import CUE_JOINER, merge_cue_window
 
 if TYPE_CHECKING:
@@ -57,6 +63,7 @@ class EpisodeEnrichment:
     error_detail: str = ""
     run_id: str = ""
     diagnostics: tuple[SentenceDiagnostic, ...] = ()
+    sentence_translations: dict[str, tuple[float | None, float | None, str, str]] = field(default_factory=dict)
 
 
 def _sentence_rules(source_language: str):
@@ -243,6 +250,8 @@ def enrich_subtitle_entries(
     progress_callback: Callable[[EnrichmentProgress], None] | None = None,
     prior_sentences: Sequence[SentenceEnrichment] | None = None,
     run_id: str | None = None,
+    secondary_entries: Sequence[SubtitleEntry] | None = None,
+    translation_offset: float = 0.0,
 ) -> EpisodeEnrichment:
     """Enrich cleaned subtitle cues while preserving source identity and timing."""
     active_run_id = run_id or str(uuid.uuid4())
@@ -274,12 +283,37 @@ def enrich_subtitle_entries(
         source_texts: dict[str, str] = {}
         analysis_texts: dict[str, str] = {}
         cue_ranges_by_id: dict[str, tuple[_CueCharRange, ...] | None] = {}
+        subtitle_translations: dict[str, str] = {}
         for index, (entry, cue_ranges) in enumerate(units):
             start, end, text = entry[:3]
             if not any(char.isalnum() for char in text):
                 continue
             sentence_id = f"{episode}:{source_hash}:{index}"
-            sentences.append(make_sentence(sentence_id, text))
+            sentence = make_sentence(sentence_id, text)
+            subtitle_windows = (
+                [(entries[cue_index][0], entries[cue_index][1]) for cue_index, _, _ in cue_ranges]
+                if cue_ranges is not None
+                else [(start, end)]
+            )
+            matched_translations: list[str] = []
+            for window_start, window_end in subtitle_windows:
+                if secondary_entries:
+                    matched = match_secondary_line(
+                        secondary_entries, window_start, window_end, offset=translation_offset
+                    )
+                    if matched and matched not in matched_translations:
+                        matched_translations.append(matched)
+            subtitle_translation = " ".join(matched_translations)
+            if subtitle_translation:
+                subtitle_translations[sentence_id] = subtitle_translation
+            sentence = replace(
+                sentence,
+                translation_requested=(
+                    bool(getattr(config, "ai_sentence_translation_enabled", False)) and not subtitle_translation
+                ),
+                translation_context="",
+            )
+            sentences.append(sentence)
             timings[sentence_id] = (start, end)
             source_texts[sentence_id] = entry[3] if len(entry) == 4 else text
             analysis_texts[sentence_id] = text
@@ -344,6 +378,28 @@ def enrich_subtitle_entries(
             episode=episode,
             timings=timings,
         )
+        for item in run.sentences:
+            unit_start, unit_end = timings.get(item.sentence_id, (None, None))
+            translation = subtitle_translations.get(item.sentence_id) or item.result.sentence_translation
+            if translation:
+                provenance = "subtitle" if item.sentence_id in subtitle_translations else "ai"
+                result.sentence_translations[item.sentence_id] = (unit_start, unit_end, translation, provenance)
+        for candidate in additions:
+            if candidate.sentence_id in result.sentence_translations:
+                _s, _e, translation, raw_provenance = result.sentence_translations[candidate.sentence_id]
+                resolved_provenance: TranslationSource | None = (
+                    "subtitle" if raw_provenance == "subtitle" else "ai" if raw_provenance == "ai" else None
+                )
+                candidate.sentence_translation = translation
+                candidate.sentence_translation_source = resolved_provenance
+                candidate.occurrences = [
+                    replace(
+                        occ,
+                        sentence_translation=translation,
+                        sentence_translation_source=resolved_provenance,
+                    )
+                    for occ in candidate.occurrences
+                ]
         candidate_cue_evidence: dict[int, tuple[_CueEvidenceSpan, ...] | None] = {}
         for candidate in additions:
             candidate_sentence_id = candidate.sentence_id

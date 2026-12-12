@@ -94,6 +94,7 @@ def resolve_sentence_edit(word: TokenizedWord, parse_line: ParseLine) -> Tokeniz
         screenshot_override=word.screenshot_override,
         line_expansion=(0, 0),
         sentence_translation=word.sentence_translation,
+        sentence_translation_source=word.sentence_translation_source,
         sentence_candidates=[],
         sentence_edit=None,
         # F-10: the curator stamps a dictionary pick only when it was made for

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 # Candidate vowel-elongation tail characters a 名詞 surface can carry over its
 # lemma (手ぇ, 気い, 目ー). Small kana and the long-vowel mark prove elongation in
@@ -269,6 +270,7 @@ class TokenizedWord:
     # +line expansion has already moved the window it is matched against.
     # Read by anki_note_builder.build_note only (the sentence_translation field).
     sentence_translation: str = ""
+    sentence_translation_source: Literal["subtitle", "ai"] | None = None
     # Curator "edit word and sentence" intent (a mistranscribed line, a mokuro
     # OCR slip). None = untouched (every non-interactive path). Stamped by the
     # Word Curator via get_selected_words, materialised by EpisodeProcessor

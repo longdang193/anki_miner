@@ -34,6 +34,7 @@ class TestAIConfigDefaults:
         assert cfg.ai_batch_model == ""
         assert cfg.ai_target_cefr == "B2-C1"
         assert cfg.ai_explanation_language == "en"
+        assert cfg.ai_sentence_translation_enabled is False
         assert cfg.ai_sentence_scope == "all"
         assert cfg.ai_categories == (
             "collocation",
@@ -208,6 +209,7 @@ class TestAIConfigPersistenceRoundTrip:
             ai_batch_model="llama3.1:8b",
             ai_target_cefr="B2",
             ai_explanation_language="de",
+            ai_sentence_translation_enabled=True,
             ai_sentence_scope="with_unknown",
             ai_categories=("collocation", "grammar_pattern", "idiom"),
             ai_max_items_per_sentence=4,
@@ -228,6 +230,7 @@ class TestAIConfigPersistenceRoundTrip:
         assert loaded.ai_batch_model == "llama3.1:8b"
         assert loaded.ai_target_cefr == "B2"
         assert loaded.ai_explanation_language == "de"
+        assert loaded.ai_sentence_translation_enabled is True
         assert loaded.ai_sentence_scope == "with_unknown"
         assert loaded.ai_categories == ("collocation", "grammar_pattern", "idiom")
         assert loaded.ai_max_items_per_sentence == 4
@@ -244,6 +247,7 @@ class TestAIConfigPersistenceRoundTrip:
         assert imported.config.ai_enabled is True
         assert imported.config.ai_provider == "custom"
         assert imported.config.ai_default_model == "llama3.1:8b"
+        assert imported.config.ai_sentence_translation_enabled is True
         assert imported.config.ai_categories == ("collocation", "grammar_pattern", "idiom")
 
         # ProfileStore round-trip + verify zero secret keys in JSON artifacts
@@ -251,6 +255,7 @@ class TestAIConfigPersistenceRoundTrip:
         profile_loaded = ProfileStore.read_profile("study")
         assert profile_loaded.ai_provider == "custom"
         assert profile_loaded.ai_default_model == "llama3.1:8b"
+        assert profile_loaded.ai_sentence_translation_enabled is True
 
         for artifact in (cfg_path, export_path, ProfileStore.profiles_dir() / "study.json"):
             payload = json.loads(artifact.read_text(encoding="utf-8"))
@@ -271,3 +276,48 @@ class TestAIConfigPersistenceRoundTrip:
 
         ProfileStore.write_profile("cefr-multi", cfg, name="CEFR Multi")
         assert ProfileStore.read_profile("cefr-multi").ai_target_cefr == "A1,B1,C2"
+
+    def test_legacy_config_and_profile_without_sentence_translation_toggle_default_off(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pytest.importorskip("PyQt6")
+        from anki_miner.gui.utils.config_manager import GUIConfigManager
+        from anki_miner.gui.utils.profile_store import ProfileStore
+
+        cfg_path = tmp_path / "gui_config.json"
+        monkeypatch.setattr(GUIConfigManager, "CONFIG_FILE", cfg_path)
+
+        legacy_payload = {
+            "config_schema_version": GUIConfigManager.CONFIG_SCHEMA_VERSION,
+            "ai_enabled": True,
+            "ai_explanation_language": "de",
+            "anki_fields": {
+                "word": "Expression",
+                "sentence": "Sentence",
+                "definition": "MainDefinition",
+                "sentence_translation": "SentenceTranslation",
+            },
+        }
+        cfg_path.write_text(json.dumps(legacy_payload), encoding="utf-8")
+
+        loaded = GUIConfigManager.load_config()
+        assert loaded.ai_enabled is True
+        assert loaded.ai_sentence_translation_enabled is False
+        assert loaded.ai_explanation_language == "de"
+        assert loaded.anki_fields["sentence_translation"] == "SentenceTranslation"
+
+        profiles_dir = ProfileStore.profiles_dir()
+        profiles_dir.mkdir(parents=True, exist_ok=True)
+        legacy_profile = {**legacy_payload, "profile_name": "Legacy Profile"}
+        (profiles_dir / "legacy.json").write_text(json.dumps(legacy_profile), encoding="utf-8")
+
+        profile_loaded = ProfileStore.read_profile("legacy")
+        assert profile_loaded.ai_enabled is True
+        assert profile_loaded.ai_sentence_translation_enabled is False
+        assert profile_loaded.ai_explanation_language == "de"
+        assert profile_loaded.anki_fields["sentence_translation"] == "SentenceTranslation"
+
+        # Non-boolean stored value falls back safely to default False.
+        invalid_payload = {**legacy_payload, "ai_sentence_translation_enabled": "yes"}
+        cfg_path.write_text(json.dumps(invalid_payload), encoding="utf-8")
+        assert GUIConfigManager.load_config().ai_sentence_translation_enabled is False

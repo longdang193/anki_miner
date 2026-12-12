@@ -104,15 +104,25 @@ def attach_translations(
     entries: Sequence[tuple[float, float, str]],
     *,
     offset: float = 0.0,
+    preserve_ai: bool = False,
 ) -> None:
     """Set ``sentence_translation`` on every word from its own sentence window.
 
     Mutates in place, like ``WordFilterService.attach_occurrence_counts``.
-    Overwrites unconditionally: run it AFTER anything that moves a word's
-    window (a curator sentence pick, a line expansion) and the text follows.
+    Overwrites unconditionally unless ``preserve_ai=True``: run it AFTER
+    anything that moves a word's window (a curator sentence pick, a line
+    expansion) and the text follows. When ``preserve_ai=True``, a word whose
+    existing translation came from AI fallback keeps it whenever the secondary
+    subtitle track has no matching cue for its window.
     """
     for word in words:
-        word.sentence_translation = match_secondary_line(entries, word.start_time, word.end_time, offset=offset)
+        matched = match_secondary_line(entries, word.start_time, word.end_time, offset=offset)
+        if matched:
+            word.sentence_translation = matched
+            word.sentence_translation_source = "subtitle"
+        elif not (preserve_ai and word.sentence_translation_source == "ai" and word.sentence_translation):
+            word.sentence_translation = ""
+            word.sentence_translation_source = None
 
 
 class RawEntryParser(Protocol):
