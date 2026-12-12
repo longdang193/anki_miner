@@ -1100,7 +1100,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # _restore_layout_state) -- a run with a track always shows it.
         self._has_translations = bool(
             (self._media_context is not None and self._media_context.secondary_entries)
-            or any(isinstance(item, LearningCandidate) and item.sentence_translation for item in self._words)
+            or any(
+                isinstance(item, LearningCandidate)
+                and (item.sentence_translation or any(occ.sentence_translation for occ in item.occurrences))
+                for item in self._words
+            )
         )
         self._apply_translation_column_gate()
         self._apply_audio_column_gate()

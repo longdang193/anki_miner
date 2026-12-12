@@ -1447,6 +1447,28 @@ class TestGetJapaneseAudioStream:
 class TestExtractMediaBatch:
     """Tests for extract_media_batch method."""
 
+    def test_keep_partial_preserves_audio_when_screenshot_extraction_fails(
+        self, service, video_file, make_tokenized_word, tmp_path
+    ):
+        word = make_tokenized_word(lemma="partial", start_time=1.0)
+        audio = tmp_path / "partial.mp3"
+        audio.write_bytes(b"audio")
+
+        with patch.object(
+            service,
+            "extract_media",
+            return_value=MediaData(audio_path=audio, audio_filename=audio.name),
+        ):
+            results = service.extract_media_batch(
+                video_file,
+                [word],
+                include_screenshot=True,
+                include_audio=True,
+                keep_partial=True,
+            )
+
+        assert results == [(word, MediaData(audio_path=audio, audio_filename=audio.name))]
+
     def test_returns_list_of_tuples(self, service, video_file, make_tokenized_word, tmp_path):
         """Should return a list of (word, media_data) tuples."""
         words = [

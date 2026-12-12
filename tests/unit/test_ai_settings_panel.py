@@ -14,7 +14,7 @@ import pytest
 pytest.importorskip("PyQt6.QtWidgets")
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QApplication, QLineEdit
+from PyQt6.QtWidgets import QApplication, QLabel, QLineEdit
 
 from anki_miner.config import AnkiMinerConfig, create_default_config
 from anki_miner.config.config import DEFAULT_AI_PROVIDER_BASE_URLS
@@ -101,6 +101,7 @@ class TestAISettingsRoundTrip:
             ai_batch_model="claude-3-5-sonnet-latest",
             ai_target_cefr="C1",
             ai_explanation_language="ja",
+            ai_sentence_translation_enabled=True,
             ai_sentence_scope="without_unknown",
             ai_categories=("collocation", "verb_preposition", "grammar_pattern"),
             ai_max_items_per_sentence=5,
@@ -123,6 +124,7 @@ class TestAISettingsRoundTrip:
             "ai_batch_model",
             "ai_target_cefr",
             "ai_explanation_language",
+            "ai_sentence_translation_enabled",
             "ai_sentence_scope",
             "ai_categories",
             "ai_max_items_per_sentence",
@@ -353,15 +355,24 @@ class TestSettingsTabIntegration:
             assert "ai.api_key" in anchor_ids
             assert "ai.default_model_combo" in anchor_ids
             assert "ai.ai_target_cefr" in anchor_ids
+            assert "ai.ai_sentence_translation_checkbox" in anchor_ids
+            assert "ai.explanation_language_combo" in anchor_ids
+
+            anchors_by_id = {a.stable_id: a for a in tab.setting_anchors()}
+            assert "Explanation and Translation Language" in anchors_by_id["ai.explanation_language_combo"].search_text()[0]
+            assert "Explanation Language" in anchors_by_id["ai.explanation_language_combo"].search_text()
+            assert "Enable AI sentence translation" in anchors_by_id["ai.ai_sentence_translation_checkbox"].search_text()
 
             received: list[AnkiMinerConfig] = []
             tab.config_changed.connect(received.append)
 
             tab.ai_panel.ai_enabled_checkbox.setChecked(True)
+            tab.ai_panel.ai_sentence_translation_checkbox.setChecked(True)
             tab.ai_panel.default_model_combo.setEditText("gpt-4o-mini")
             tab.commit_settings()
             assert len(received) == 1
             assert received[0].ai_enabled is True
+            assert received[0].ai_sentence_translation_enabled is True
             assert received[0].ai_default_model == "gpt-4o-mini"
         finally:
             tab.shutdown()
@@ -557,7 +568,10 @@ class TestDisabledTestConnectionAndStaleResults:
         qtbot.waitUntil(lambda: panel._compute_connection_state() == "ready", timeout=3000)
 
         assert panel.ai_enabled_checkbox.isChecked() is False
+        assert panel.ai_sentence_translation_checkbox.isChecked() is False
+        assert panel.ai_sentence_translation_checkbox.isEnabled() is False
         assert panel.contribute(cfg).ai_enabled is False
+        assert panel.contribute(cfg).ai_sentence_translation_enabled is False
 
     def test_stale_test_result_ignored_when_model_changes_while_disabled(self, qtbot) -> None:
         gate = threading.Event()
@@ -589,3 +603,60 @@ class TestDisabledTestConnectionAndStaleResults:
         finally:
             gate.set()
             qtbot.waitUntil(lambda: not panel._active_workers, timeout=3000)
+
+
+class TestSentenceTranslationSettingsUI:
+    def test_labels_and_default_off_state(self, qtbot) -> None:
+        panel = AISettingsPanel(credential_backend=_FakeCredentialBackend(secure=True))
+        qtbot.addWidget(panel)
+        panel.show()
+        panel.load_from_config(create_default_config())
+
+        assert panel.explanation_language_combo.accessibleName() == "Explanation and Translation Language"
+        label_texts = [label.text() for label in panel.findChildren(QLabel)]
+        assert "Explanation and Translation Language:" in label_texts
+
+        toggle = panel.ai_sentence_translation_checkbox
+        assert toggle.isVisibleTo(panel)
+        assert toggle.text() == "Enable AI sentence translation"
+        assert toggle.isChecked() is False
+        assert toggle.isEnabled() is False
+
+    def test_translation_toggle_disabled_when_ai_disabled_without_affecting_ordinary_controls(self, qtbot) -> None:
+        panel = AISettingsPanel(credential_backend=_FakeCredentialBackend(secure=True))
+        qtbot.addWidget(panel)
+        panel.load_from_config(create_default_config())
+
+        # Ordinary AI enrichment controls stay usable while AI is disabled.
+        assert panel.ai_enabled_checkbox.isChecked() is False
+        assert panel.ai_sentence_translation_checkbox.isEnabled() is False
+        assert panel.explanation_language_combo.isEnabled() is True
+        assert panel.default_model_combo.isEnabled() is True
+        assert panel.sentence_scope_combo.isEnabled() is True
+        assert panel.cache_enabled_checkbox.isEnabled() is True
+        assert panel.cefr_checkboxes["B2"].isEnabled() is True
+        assert panel.category_checkboxes["collocation"].isEnabled() is True
+
+        # Enabling AI unlocks the translation toggle without auto-enabling it.
+        panel.ai_enabled_checkbox.setChecked(True)
+        assert panel.ai_sentence_translation_checkbox.isEnabled() is True
+        assert panel.ai_sentence_translation_checkbox.isChecked() is False
+
+        # Opting into sentence translation, then disabling AI, locks the control
+        # while preserving the saved toggle value.
+        panel.ai_sentence_translation_checkbox.setChecked(True)
+        assert panel.contribute(create_default_config()).ai_sentence_translation_enabled is True
+
+        panel.ai_enabled_checkbox.setChecked(False)
+        assert panel.ai_sentence_translation_checkbox.isEnabled() is False
+        assert panel.ai_sentence_translation_checkbox.isChecked() is True
+        assert panel.explanation_language_combo.isEnabled() is True
+
+        persisted_while_ai_off = panel.contribute(create_default_config())
+        assert persisted_while_ai_off.ai_enabled is False
+        assert persisted_while_ai_off.ai_sentence_translation_enabled is True
+
+        # Loading a config with AI disabled and translation saved True keeps the control unavailable.
+        panel.load_from_config(AnkiMinerConfig(ai_enabled=False, ai_sentence_translation_enabled=True))
+        assert panel.ai_sentence_translation_checkbox.isChecked() is True
+        assert panel.ai_sentence_translation_checkbox.isEnabled() is False

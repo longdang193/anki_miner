@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -379,8 +380,8 @@ def test_changed_sentence_does_not_reuse_prior_success(fake_client, cache):
 
 
 def test_standalone_single_words_are_suppressed_and_prompt_schema_versions_bumped(fake_client, cache):
-    assert PROMPT_VERSION == "sentence-enrichment/v2"
-    assert SCHEMA_VERSION == "sentence-enrichment-schema/v2"
+    assert PROMPT_VERSION == "sentence-enrichment/v3"
+    assert SCHEMA_VERSION == "sentence-enrichment-schema/v3"
     fake_client.handler = lambda _c, messages, _cancel: reply(
         messages,
         lambda ss: [
@@ -407,6 +408,92 @@ def test_standalone_single_words_are_suppressed_and_prompt_schema_versions_bumpe
     assert result.state == "completed"
     assert result.sentences[0].cache_state == "succeeded"
     assert [item.expression for item in result.sentences[0].result.items] == ["nicht in Frage kommen"]
+
+
+def test_translation_fallback_is_shared_cached_and_independent_of_empty_items(fake_client, cache):
+    requests = []
+
+    def handler(_connection, messages, _cancel):
+        sent = json.loads(messages[1]["content"])["sentences"][0]
+        requests.append(sent["request_sentence_translation"])
+        return json.dumps({"sentences": [{
+            "sentence_id": sent["sentence_id"], "items": [], "sentence_translation": "Hello there"
+        }]})
+
+    fake_client.handler = handler
+    result = enrich_sentences(
+        [replace(make_sentence("occurrence-1", "Guten Morgen."), translation_requested=True)],
+        options(),
+        cache,
+    )
+    item = result.sentences[0]
+    assert item.result.state == "success"
+    assert item.result.items == ()
+    assert item.result.sentence_translation == "Hello there"
+    assert item.cache_state == "succeeded"
+
+    # A second source occurrence reuses the AI translation but keeps extraction occurrence-bound.
+    second = enrich_sentences(
+        [replace(make_sentence("occurrence-2", "Guten Morgen."), translation_requested=True)],
+        options(run_id="run-2"),
+        cache,
+    )
+    assert second.sentences[0].result.sentence_translation == "Hello there"
+    assert requests == [True, False]
+
+
+def test_translation_omission_is_non_blocking_and_does_not_correct(fake_client, cache):
+    calls = []
+
+    def handler(_connection, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        calls.append("correction_request" in payload)
+        sent = payload["sentences"][0]
+        return json.dumps({"sentences": [valid_record(sent)]})
+
+    fake_client.handler = handler
+    result = enrich_sentences(
+        [replace(make_sentence("needs-translation", "make a choice"), translation_requested=True)],
+        options(),
+        cache,
+    )
+    sentence = result.sentences[0]
+    assert sentence.result.state == "success"
+    assert sentence.cache_state == "succeeded"
+    assert sentence.result.items
+    assert sentence.result.sentence_translation is None
+    assert "translation_unavailable" in sentence.warning_codes
+    assert calls == [False]
+
+
+def test_correction_and_resume_keep_first_valid_translation(fake_client, cache):
+    calls = []
+
+    def handler(_connection, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        calls.append("correction_request" in payload)
+        sent = payload["sentences"][0]
+        if "correction_request" in payload:
+            corrected = valid_record(sent, "corrected phrase")
+            corrected["sentence_translation"] = ""
+            return json.dumps({"sentences": [corrected]})
+        invalid = valid_record(sent, "bad phrase")
+        invalid["items"][0]["evidence_ranges"] = [{"start": 99, "end": 100}]
+        invalid["sentence_translation"] = "original translation"
+        return json.dumps({"sentences": [invalid]})
+
+    fake_client.handler = handler
+    sentence = replace(make_sentence("correction-translation", "make a choice"), translation_requested=True)
+    result = enrich_sentences([sentence], options(), cache)
+    item = result.sentences[0]
+    assert item.result.state == "success"
+    assert item.result.sentence_translation == "original translation"
+    assert calls == [False, True]
+
+    fake_client.handler = lambda *_: pytest.fail("successful resumed work should be a cache hit")
+    resumed = enrich_sentences([sentence], options(run_id="after-resume"), cache)
+    assert resumed.sentences[0].result.sentence_translation == "original translation"
+    assert resumed.sentences[0].result.items[0].expression == "corrected phrase"
 
 
 def test_response_isolation_keeps_valid_siblings_and_unknown_ids_create_no_cache_or_correction(

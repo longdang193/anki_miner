@@ -234,10 +234,12 @@ def test_profile_authority_and_ai_enrichment_expression_filtering(
             return "sk-secret-from-keyring"
 
     seen_options = []
+    seen_translation_requests = []
 
     def _fake_enrich(sentences, options, _cache, *, cancelled):
         del cancelled
         seen_options.append(options)
+        seen_translation_requests.extend(sentence.translation_requested for sentence in sentences)
         validated = validate_enrichment_response(
             {
                 "sentences": [
@@ -288,6 +290,7 @@ def test_profile_authority_and_ai_enrichment_expression_filtering(
             "de",
             "--sentence-scope",
             "with_unknown",
+            "--sentence-translation",
             "--output",
             str(export_file),
         ]
@@ -298,6 +301,7 @@ def test_profile_authority_and_ai_enrichment_expression_filtering(
     assert seen_options[0].connection.provider.value == "openai"
     assert seen_options[0].target_cefr == "C1"
     assert seen_options[0].explanation_language == "de"
+    assert seen_translation_requests == [True]
     # Profile on disk was never mutated by command-level overrides.
     assert (ProfileStore.profiles_dir() / "german-ai.json").read_bytes() == before_profile_bytes
 

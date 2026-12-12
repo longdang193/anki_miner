@@ -767,6 +767,7 @@ class AnkiMinerConfig:
     ai_batch_model: str = ""
     ai_target_cefr: str = DEFAULT_AI_TARGET_CEFR  # "" | "B2-C1" | comma-separated A1..C2 levels
     ai_explanation_language: str = "en"
+    ai_sentence_translation_enabled: bool = False
     ai_sentence_scope: str = "all"  # "all" | "with_unknown" | "without_unknown"
     ai_categories: tuple[str, ...] = AI_CATEGORIES
     ai_max_items_per_sentence: int = 3

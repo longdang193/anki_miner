@@ -9,7 +9,7 @@ import re
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib.resources import files
 from typing import Literal
 
@@ -35,8 +35,8 @@ from anki_miner.services.enrichment.schemas import (
     validate_enrichment_response,
 )
 
-PROMPT_VERSION = "sentence-enrichment/v2"
-SCHEMA_VERSION = "sentence-enrichment-schema/v2"
+PROMPT_VERSION = "sentence-enrichment/v3"
+SCHEMA_VERSION = "sentence-enrichment-schema/v3"
 TOKENIZER_VERSION = "whitespace/v1"
 _MAX_BATCH_CHARS = 24_000
 _CORRECTION_TRIGGER_CODES = frozenset(
@@ -224,18 +224,36 @@ def enrich_sentences(
     effective_explicit_retry = bool(prior_results) if explicit_retry is None else explicit_retry
     effective_resume_cancelled = bool(prior_results) if resume_cancelled is None else resume_cancelled
 
+    translation_by_id: dict[str, str] = {}
+    translation_cache_unavailable = False
+    translation_keys = {
+        sentence.sentence_id: _translation_cache_key(sentence, options.explanation_language)
+        for sentence in inputs if sentence.translation_requested
+    }
+    if options.cache_enabled and cache is not None:
+        for sentence in inputs:
+            key = translation_keys.get(sentence.sentence_id)
+            if key is None:
+                continue
+            try:
+                cached_translation = cache.get_ai_translation(key)
+            except EnrichmentCacheError:
+                cached_translation = None
+                translation_cache_unavailable = True
+            if cached_translation:
+                translation_by_id[sentence.sentence_id] = cached_translation
     endpoint = normalize_base_url(options.connection.provider, options.connection.base_url)
     keys = {sentence.sentence_id: _cache_key(sentence, options, endpoint) for sentence in inputs}
     by_id = {sentence.sentence_id: sentence for sentence in inputs}
     logical_run_ids = {sentence.sentence_id: options.run_id for sentence in inputs}
     outcomes: dict[str, SentenceEnrichment] = {}
     pending: list[SentenceInput] = []
-    warnings: set[str] = set()
+    warnings: set[str] = {"cache_unavailable"} if translation_cache_unavailable else set()
     use_cache = options.cache_enabled and cache is not None
     if options.cache_enabled and cache is None:
         warnings.add("cache_unavailable")
 
-    if not options.categories:
+    if not options.categories and not any(sentence.translation_requested for sentence in inputs):
         if not use_cache:
             return EnrichmentRunResult(
                 tuple(
@@ -395,7 +413,9 @@ def enrich_sentences(
                 consumed_in_run = False
             if consumed_in_run:
                 correction_attempted_ids.add(sid)
-            if entry.state == "succeeded":
+            if entry.sentence_translation:
+                translation_by_id[sid] = entry.sentence_translation
+            if entry.state == "succeeded" and not (sentence.translation_requested and sid not in translation_by_id):
                 outcomes[sid] = SentenceEnrichment(
                     sid,
                     _cached_result(sentence, entry.items, source_language=options.source_language, max_items=options.max_items),
@@ -501,6 +521,8 @@ def enrich_sentences(
                     "tokens": [
                         {"text": token.text, "start": token.start, "end": token.end} for token in sentence.tokens
                     ],
+                    "request_sentence_translation": sentence.translation_requested
+                    and sentence.sentence_id not in translation_by_id,
                 }
                 for sentence in batch
             ]
@@ -523,6 +545,8 @@ def enrich_sentences(
                     "tokens": [
                         {"text": token.text, "start": token.start, "end": token.end} for token in sentence.tokens
                     ],
+                    "request_sentence_translation": sentence.translation_requested
+                    and sentence.sentence_id not in translation_by_id,
                 }
             ],
             "correction_request": {
@@ -556,6 +580,7 @@ def enrich_sentences(
         cache_state: Literal["succeeded", "partial", "failed", "cancelled"],
         error_code: str | None = None,
         diag_flags: Sequence[ValidationFlag] = (),
+        translation: str | None = None,
     ) -> Literal["succeeded", "partial", "failed", "cancelled", "uncached"]:
         if sid in uncached_ids or not use_cache or sid not in claimed_ids:
             return "uncached" if sid in uncached_ids else cache_state
@@ -568,6 +593,8 @@ def enrich_sentences(
                     owner_id=options.run_id,
                     items={_item_id(item): _item_payload(item) for item in items},
                 )
+            if translation:
+                cache.set_sentence_translation(keys[sid], sid, owner_id=options.run_id, translation=translation)
             cache.finish(
                 keys[sid],
                 sid,
@@ -650,6 +677,7 @@ def enrich_sentences(
                             allow_cancelled=effective_resume_cancelled,
                             allow_nonretryable=effective_explicit_retry,
                             logical_run_id=options.run_id if explicit_retry is True else None,
+                        allow_succeeded=(sentence.translation_requested and sentence_id not in translation_by_id),
                         )
                     except EnrichmentCacheError:
                         warnings.add("cache_unavailable")
@@ -741,6 +769,26 @@ def enrich_sentences(
                         response, batch, max_items=options.max_items, source_language=options.source_language
                     )
                     validated = _restrict_categories(validated, options.categories)
+                    for validated_sentence in validated.sentences:
+                        translation = validated_sentence.sentence_translation
+                        if not translation:
+                            continue
+                        sid = validated_sentence.sentence_id
+                        translation_by_id.setdefault(sid, translation)
+                        translation_key = translation_keys.get(sid)
+                        if translation_key and use_cache and cache is not None:
+                            try:
+                                cache.put_ai_translation(translation_key, translation)
+                            except EnrichmentCacheError:
+                                warnings.add("cache_unavailable")
+                        if sid in claimed_ids and use_cache and cache is not None:
+                            try:
+                                cache.set_sentence_translation(
+                                    keys[sid], sid, owner_id=options.run_id, translation=translation
+                                )
+                            except EnrichmentCacheError:
+                                warnings.add("cache_unavailable")
+                                warning_by_id[sid].add("cache_unavailable")
                     global_codes = {flag.code for flag in validated.flags}
                     batch_failure_code = (
                         "invalid_json"
@@ -1043,7 +1091,24 @@ def enrich_sentences(
             source_fingerprint=_source_fingerprint(by_id[sentence_id]),
         )
 
-    final_sentences = tuple(outcomes[s.sentence_id] for s in inputs)
+    final_sentences = tuple(
+        replace(
+            outcomes[s.sentence_id],
+            result=replace(
+                outcomes[s.sentence_id].result,
+                sentence_translation=translation_by_id.get(s.sentence_id),
+                translation_warning=(
+                    "translation_unavailable"
+                    if s.translation_requested and s.sentence_id not in translation_by_id else None
+                ),
+            ),
+            warning_codes=tuple(sorted(set(outcomes[s.sentence_id].warning_codes) | (
+                {"translation_unavailable"}
+                if s.translation_requested and s.sentence_id not in translation_by_id else set()
+            ))),
+        )
+        for s in inputs
+    )
     final_state = _summarize_run_state(final_sentences, cancelled_requested=cancelled() or stop_code == "cancelled")
     safe_error_detail = error_details[-1] if error_details else ""
     all_diags = _collect_run_diagnostics(final_sentences)
@@ -1123,6 +1188,15 @@ def _cache_key(sentence: SentenceInput, options: EnrichmentRunOptions, endpoint:
             "max_items": options.max_items,
         },
     )
+
+
+def _translation_cache_key(sentence: SentenceInput, target_language: str) -> str:
+    payload = json.dumps(
+        [sentence.text, sentence.translation_context, target_language],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _source_fingerprint(sentence: SentenceInput) -> str:

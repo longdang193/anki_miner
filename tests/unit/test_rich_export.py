@@ -7,7 +7,9 @@ from typing import Iterator
 import pytest
 
 import anki_miner.services.rich_export as rich_export
-from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
+from anki_miner.models.curation import resolve_candidate
+from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate, from_tokenized_word
+from anki_miner.models.word import TokenizedWord
 from anki_miner.services.rich_export import DEFAULT_FIELDS, export_rich_candidates, write_rich_export
 from anki_miner.utils.atomic_io import atomic_write_new_path, atomic_write_path
 
@@ -61,7 +63,7 @@ def test_json_is_deterministic_exact_and_keeps_source_separate(tmp_path: Path) -
     assert write_rich_export(path, [candidate], "json") == 1
     assert path.read_bytes() == first
     document = json.loads(first)
-    assert document["schema_version"] == 1
+    assert document["schema_version"] == 2
     record = document["records"][0]
     assert record["expression"] == "Wort"
     assert record["source_sentence"] == "Er sagt: =ja."
@@ -315,3 +317,260 @@ def test_rich_export_does_not_overwrite_destination_created_during_publication(t
     assert Path(result.path) == tmp_path / "racing (2).json"
     assert destination.read_text(encoding="utf-8") == "concurrent owner"
     assert Path(result.path).is_file()
+
+
+def test_json_v2_preserves_v1_fields_and_occurrence_translation_provenance_independent_of_fields(
+    tmp_path: Path,
+) -> None:
+    occ1 = CandidateOccurrence(
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="ep01:s1",
+        source_sentence="Er gibt sich Mühe.",
+        source_spans=((1, 4),),
+        cue_start=1.0,
+        cue_end=3.0,
+        audio_ref="a1.mp3",
+        sentence_translation="He makes an effort.",
+        sentence_translation_source="subtitle",
+    )
+    occ2 = CandidateOccurrence(
+        source="ep02.srt",
+        episode="ep02",
+        sentence_id="ep02:s5",
+        source_sentence="Gib dir Mühe!",
+        source_spans=((0, 2),),
+        cue_start=12.0,
+        cue_end=14.0,
+        screenshot_ref="s5.webp",
+        sentence_translation="Make an effort!",
+        sentence_translation_source="ai",
+    )
+    candidate = LearningCandidate(
+        kind="phrase",
+        canonical_expression="sich Mühe geben",
+        surface="gibt sich Mühe",
+        category="collocation",
+        definition="to make an effort",
+        example="Er gibt sich immer Mühe.",
+        cefr="B1",
+        extraction_method="ai",
+        occurrences=[occ1, occ2],
+    )
+
+    full_path = tmp_path / "full.json"
+    narrow_path = tmp_path / "narrow.json"
+    assert write_rich_export(full_path, [candidate], "json", DEFAULT_FIELDS) == 1
+    assert write_rich_export(narrow_path, [candidate], "json", ("expression",)) == 1
+
+    full_doc = json.loads(full_path.read_text(encoding="utf-8"))
+    narrow_doc = json.loads(narrow_path.read_text(encoding="utf-8"))
+    assert full_doc["schema_version"] == 2
+    assert narrow_doc["schema_version"] == 2
+
+    full_rec = full_doc["records"][0]
+    narrow_rec = narrow_doc["records"][0]
+
+    # Schema-v1 metadata fields preserved in both exports.
+    for key in (
+        "candidate_id",
+        "kind",
+        "surface",
+        "episode",
+        "sentence_id",
+        "source_spans",
+        "cue_start",
+        "cue_end",
+        "timing_scope",
+        "audio_ref",
+        "extraction_method",
+        "review_flags",
+        "curation_state",
+        "representative_occurrence_id",
+        "occurrences",
+    ):
+        assert key in full_rec
+        assert key in narrow_rec
+
+    assert full_rec["sentence_translation"] == "He makes an effort."
+    assert full_rec["sentence_translation_source"] == "subtitle"
+
+    # Flat display fields omitted when not selected, while per-occurrence provenance stays intact.
+    assert "sentence_translation" not in narrow_rec
+    assert "source_sentence" not in narrow_rec
+    assert narrow_rec["expression"] == "sich Mühe geben"
+    assert narrow_rec["sentence_translation_source"] == "subtitle"
+    assert narrow_rec["occurrences"] == [
+        {
+            "occurrence_id": full_rec["occurrences"][0]["occurrence_id"],
+            "source": "ep01.srt",
+            "episode": "ep01",
+            "sentence_id": "ep01:s1",
+            "source_sentence": "Er gibt sich Mühe.",
+            "source_spans": [[1, 4]],
+            "cue_start": 1.0,
+            "cue_end": 3.0,
+            "audio_ref": "a1.mp3",
+            "screenshot_ref": None,
+            "sentence_translation": "He makes an effort.",
+            "sentence_translation_source": "subtitle",
+        },
+        {
+            "occurrence_id": full_rec["occurrences"][1]["occurrence_id"],
+            "source": "ep02.srt",
+            "episode": "ep02",
+            "sentence_id": "ep02:s5",
+            "source_sentence": "Gib dir Mühe!",
+            "source_spans": [[0, 2]],
+            "cue_start": 12.0,
+            "cue_end": 14.0,
+            "audio_ref": None,
+            "screenshot_ref": "s5.webp",
+            "sentence_translation": "Make an effort!",
+            "sentence_translation_source": "ai",
+        },
+    ]
+
+
+def test_representative_occurrence_selection_pairs_sentence_and_translation_across_formats(tmp_path: Path) -> None:
+    occ1 = CandidateOccurrence(
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="s1",
+        source_sentence="Satz eins.",
+        source_spans=((0, 1),),
+        cue_start=1.0,
+        cue_end=2.0,
+        sentence_translation="Subtitle translation one.",
+        sentence_translation_source="subtitle",
+    )
+    occ2 = CandidateOccurrence(
+        source="ep02.srt",
+        episode="ep02",
+        sentence_id="s2",
+        source_sentence="Satz zwei.",
+        source_spans=((0, 1),),
+        cue_start=5.0,
+        cue_end=6.0,
+        sentence_translation="AI translation two.",
+        sentence_translation_source="ai",
+    )
+    candidate = LearningCandidate(
+        kind="phrase",
+        canonical_expression="Satz",
+        surface="Satz",
+        category="collocation",
+        extraction_method="ai",
+        occurrences=[occ1, occ2],
+    )
+    selected = resolve_candidate(candidate, occurrence_index=1)
+    fields = ("expression", "source_sentence", "sentence_translation", "source")
+
+    md_path = tmp_path / "rep.md"
+    csv_path = tmp_path / "rep.csv"
+    json_path = tmp_path / "rep.json"
+    assert write_rich_export(md_path, [selected], "markdown", fields) == 1
+    assert write_rich_export(csv_path, [selected], "csv", fields) == 1
+    assert write_rich_export(json_path, [selected], "json", fields) == 1
+
+    md_text = md_path.read_text(encoding="utf-8")
+    assert "- **Source sentence:** Satz zwei\\." in md_text
+    assert "- **Sentence translation:** AI translation two\\." in md_text
+    assert "Satz eins" not in md_text
+    assert "Subtitle translation one" not in md_text
+
+    csv_rows = list(csv.reader(csv_path.open(encoding="utf-8-sig", newline="")))
+    assert csv_rows == [
+        list(fields),
+        ["Satz", "Satz zwei.", "AI translation two.", "ep02.srt"],
+    ]
+
+    doc = json.loads(json_path.read_text(encoding="utf-8"))
+    [record] = doc["records"]
+    assert doc["schema_version"] == 2
+    assert record["representative_occurrence_id"] == record["occurrences"][1]["occurrence_id"]
+    assert record["source_sentence"] == "Satz zwei."
+    assert record["sentence_translation"] == "AI translation two."
+    assert record["sentence_translation_source"] == "ai"
+    assert [occ["sentence_translation_source"] for occ in record["occurrences"]] == ["subtitle", "ai"]
+
+
+def test_missing_translation_and_mixed_occurrences_never_leak_and_preserve_native_words(tmp_path: Path) -> None:
+    occ_missing = CandidateOccurrence(
+        source="ep01.srt",
+        episode="ep01",
+        sentence_id="s1",
+        source_sentence="Ohne Übersetzung.",
+        source_spans=((0, 1),),
+        cue_start=1.0,
+        cue_end=2.0,
+        sentence_translation=None,
+        sentence_translation_source=None,
+    )
+    occ_present = CandidateOccurrence(
+        source="ep02.srt",
+        episode="ep02",
+        sentence_id="s2",
+        source_sentence="Mit Übersetzung.",
+        source_spans=((0, 1),),
+        cue_start=3.0,
+        cue_end=4.0,
+        sentence_translation="With translation.",
+        sentence_translation_source="ai",
+    )
+    mixed = LearningCandidate(
+        kind="phrase",
+        canonical_expression="gemischt",
+        surface="gemischt",
+        category="collocation",
+        extraction_method="ai",
+        occurrences=[occ_missing, occ_present],
+    )
+    native_word = TokenizedWord(
+        surface="Haus",
+        lemma="Haus",
+        reading="Haus",
+        sentence="Das ist ein Haus.",
+        start_time=10.0,
+        end_time=12.0,
+        duration=2.0,
+        sentence_translation="That is a house.",
+        sentence_translation_source="ai",
+    )
+    native_cand = from_tokenized_word(native_word)
+
+    fields = ("expression", "source_sentence", "sentence_translation")
+    md_path = tmp_path / "missing.md"
+    csv_path = tmp_path / "missing.csv"
+    json_path = tmp_path / "missing.json"
+
+    assert write_rich_export(md_path, [mixed, native_cand], "markdown", fields) == 2
+    assert write_rich_export(csv_path, [mixed, native_cand], "csv", fields) == 2
+    assert write_rich_export(json_path, [mixed, native_cand], "json", fields) == 2
+
+    md_text = md_path.read_text(encoding="utf-8")
+    assert "With translation" not in md_text
+    assert "- **Source sentence:** Ohne Übersetzung\\." in md_text
+    assert "- **Sentence translation:** That is a house\\." in md_text
+
+    csv_rows = list(csv.reader(csv_path.open(encoding="utf-8-sig", newline="")))
+    assert csv_rows == [
+        list(fields),
+        ["gemischt", "Ohne Übersetzung.", ""],
+        ["Haus", "Das ist ein Haus.", "That is a house."],
+    ]
+
+    doc = json.loads(json_path.read_text(encoding="utf-8"))
+    assert doc["schema_version"] == 2
+    mixed_rec, native_rec = doc["records"]
+    assert mixed_rec["sentence_translation"] is None
+    assert mixed_rec["sentence_translation_source"] is None
+    assert mixed_rec["occurrences"][0]["sentence_translation"] is None
+    assert mixed_rec["occurrences"][0]["sentence_translation_source"] is None
+    assert mixed_rec["occurrences"][1]["sentence_translation"] == "With translation."
+    assert mixed_rec["occurrences"][1]["sentence_translation_source"] == "ai"
+
+    assert native_rec["sentence_translation"] == "That is a house."
+    assert native_rec["sentence_translation_source"] == "ai"
+    assert native_rec["occurrences"][0]["sentence_translation"] == "That is a house."
+    assert native_rec["occurrences"][0]["sentence_translation_source"] == "ai"

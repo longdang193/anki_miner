@@ -73,7 +73,7 @@ After the user confirms native candidate selection, the application MUST offer a
 
 ### Requirement: Rich formats are deterministic and preserve source data
 
-The application MUST export selected logical candidate fields to Markdown, CSV, and versioned JSON. Defaults include expression, definition, source sentence, category, grammar, example, CEFR, and source. CSV MUST use UTF-8 with BOM, stable columns, correct quoting, and formula protection. Markdown MUST escape source markup. JSON MUST preserve exact values and distinguish source from generated text. Missing-field representation MUST be documented.
+The application MUST export selected logical candidate fields to Markdown, CSV, and versioned JSON. Defaults include expression, definition, source sentence, sentence translation, category, grammar, example, CEFR, and source. CSV MUST use UTF-8 with BOM, stable columns, correct quoting, and formula protection. Markdown MUST escape source markup. JSON MUST preserve exact values and distinguish source from generated text. Missing-field representation MUST be documented.
 
 #### Scenario: German text and multiline sentence
 
@@ -87,18 +87,37 @@ The application MUST export selected logical candidate fields to Markdown, CSV, 
 
 ### Requirement: Candidate occurrences remain traceable in exports
 
-Markdown and CSV MUST emit one record per selected candidate using its chosen representative occurrence. Versioned JSON MUST emit one candidate record with a representative occurrence ID and an `occurrences` array. Each occurrence MUST retain source/episode, sentence ID and original sentence, source spans, cue timing, and available media references.
+Markdown and CSV MUST use one selected representative occurrence per candidate. JSON MUST retain the representative occurrence ID and an `occurrences` array. Each occurrence MUST retain source/episode, sentence ID, original sentence, source spans, cue timing, available media, translation, and translation provenance. Sentence and translation in Anki or representative exports MUST come from the same occurrence.
 
 #### Scenario: Candidate has repeated source occurrences
 
 - **WHEN** a selected candidate has multiple occurrences
 - **THEN** Markdown and CSV show the chosen representative occurrence
 - **AND** JSON preserves every occurrence with its own source evidence and timing
+- **AND** each occurrence's translation and provenance remain paired with its own source sentence
 
 #### Scenario: Candidate has one occurrence
 
 - **WHEN** a selected candidate has one source occurrence
 - **THEN** each format identifies that occurrence and its original evidence
+
+### Requirement: JSON preserves sentence translation provenance
+
+JSON schema version 2 MUST preserve version 1 fields and include nullable sentence translation and source (`subtitle` or `ai`) for every occurrence, independent of selected flat display fields. Representative translation values MUST come from the representative occurrence. This addition MUST NOT alter legacy diagnostic or known-word CSV.
+
+#### Scenario: JSON translation schema is versioned
+
+- **WHEN** a selected candidate has one or more translated occurrences
+- **THEN** JSON uses schema version 2 and preserves each occurrence's translation and provenance
+- **AND** representative translation values match the representative occurrence
+- **AND** missing translations use the documented null representation
+
+#### Scenario: Translation is exported without Anki field mapping
+
+- **WHEN** sentence translation is available and selected for file export while the Anki `sentence_translation` field is unmapped
+- **THEN** Markdown and CSV use the selected representative occurrence's translation
+- **AND** JSON preserves translation and provenance per occurrence
+- **AND** file output does not depend on Anki field configuration
 
 ### Requirement: Export writes are atomic and retryable
 
@@ -159,13 +178,19 @@ Activity/Console MUST report Markdown, CSV, and JSON outcomes separately from AI
 
 ### Requirement: All candidate kinds reuse existing Anki field mappings
 
-All candidate kinds MUST use the existing selected note type and common `anki_fields`. `word` carries the canonical target; `definition` carries available meaning and optional pattern/example; `sentence` preserves original dialogue. Reuse existing optional mappings when values are available. Kind, category, CEFR, and extraction method MAY be tags. Do not require per-kind mappings, separate note types, or additional fields. Native word rendering MUST remain compatible.
+All candidate kinds MUST reuse the selected note type and common `anki_fields`: `word` stores the canonical target; `definition` stores available meaning, pattern, and example; `sentence` stores source dialogue; `sentence_translation` stores subtitle or AI-fallback translation when available. Settings labels this mapping `Sentence Translation Field`. Reuse optional mappings when values exist. Do not require per-kind mappings, new fields, or note types. Native rendering MUST remain compatible.
 
 #### Scenario: Phrase and grammar candidates use the common field mapping
 
 - **WHEN** accepted phrase and grammar candidates are selected for Anki
 - **THEN** their canonical learning targets use the existing logical `word` mapping, their available explanations use `definition`, and their original dialogue uses `sentence`
 - **AND** native word candidates retain their existing rendering behavior
+
+#### Scenario: Sentence translation uses the existing mapped field
+
+- **WHEN** a selected native word or accepted AI candidate has a subtitle or AI-generated sentence translation
+- **THEN** the value is written to the configured existing `sentence_translation` Anki field
+- **AND** no new per-kind translation mapping or mandatory note field is required
 
 ### Requirement: AI candidates use the guarded Anki output path
 
@@ -175,6 +200,30 @@ The adapter MUST project structured candidates only at output, reuse existing fi
 
 - **WHEN** an episode has accepted AI candidates and no native unknown words
 - **THEN** the candidates continue through shared curation and selected output paths
+
+### Requirement: AI candidate media uses its representative source occurrence
+
+For accepted AI candidates selected for Anki, requested sentence audio and screenshots MUST use the associated source video and the candidate's representative occurrence cue interval through the existing batched media extraction and Anki storage path. Related card content and media MUST refer to that same occurrence.
+
+#### Scenario: Accepted AI candidates use media from their source occurrence
+
+- **WHEN** accepted AI candidates selected for Anki have a source video and representative occurrence cue timing
+- **THEN** available sentence audio and screenshots are prepared through the existing batched media extraction and storage path
+- **AND** their media is rendered only after Anki confirms the media files were stored
+- **AND** the audio, screenshot, sentence, translation, and source position refer to the same representative occurrence
+- **AND** candidates sharing an equivalent extraction window do not cause repeated encodes for that window
+
+#### Scenario: AI candidate media is unavailable or extraction partially fails
+
+- **WHEN** an accepted AI candidate has no source video or usable cue timing, or requested media extraction fails or produces only some requested media
+- **THEN** the candidate remains eligible for Anki with any successfully prepared media and without references to missing files
+- **AND** media unavailability does not discard an otherwise valid text candidate
+
+#### Scenario: AI media respects destination and curation selection
+
+- **WHEN** an AI candidate is rejected, skipped by Anki duplicate/collision handling, or only selected for export-only output
+- **THEN** it causes no Anki media extraction or upload
+- **AND** export-only output does not gain temporary media paths through the Anki media preparation path
 
 #### Scenario: Optional linguistic content is absent
 

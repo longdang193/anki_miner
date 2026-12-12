@@ -1,11 +1,16 @@
 # Implementation Tasks
 
 Core AI transport, enrichment, candidate, curation, Anki output, rich-export,
-CLI, structured validation recovery, safe diagnostics, and terminal export
-reporting are implemented. The final review-remediation regressions pass in the
-focused suite. Remaining unchecked tasks cover Phase 0 baseline, integration,
-and license evidence; full-suite regression; exact live request count; manual
-layout inspection; human review; and deferred P1/P2 work.
+CLI, structured validation recovery, safe diagnostics, terminal export
+reporting, and optional AI sentence translation are implemented. Translation
+integration passed the focused suite (776 tests). The full repository suite
+was attempted but stopped below 5% after unrelated failures. With the locked
+development/language extras in the project environment, the recorded-failure
+subset reported 7 failed and 16 passed, including the existing silent-exception
+budget violation and subtitle-parser temp-path/log-format assertions. Those
+failures are outside the translation change. Other unchecked work covers Phase
+0 baseline and license evidence; full-suite regression; exact live request
+count; manual layout inspection; human review; and deferred P1/P2 work.
 
 ## Phase 0 — Baseline and integration boundaries
 
@@ -48,9 +53,19 @@ layout inspection; human review; and deferred P1/P2 work.
 - [x] Add deterministic mock-provider coverage for short sentences, discontinuous spans, empty success, malformed/partial responses, invalidation, and resume.
 - [x] Cover source token-span binding, repeated normalized sentences with changed token boundaries, stale running recovery, and duplicate-free partial-result merge.
 - [x] Verify cleaned or merged analyzed text maps validated spans back to original subtitle cue text and cue timing.
+- [x] Add an opt-in sentence-translation setting, disabled by default, using the configured explanation language and including translation behavior in prompt/schema/cache identity.
+- [x] Extend sentence-level AI response handling to return at most one translation per analyzed sentence, without a separate provider call per candidate.
+- [x] Prefer matched secondary-subtitle translations and use AI translation only as a fallback; retain translation provenance internally.
+- [x] Attach the resolved sentence translation to associated AI candidates and selected native words without duplicating native words in the AI-only list.
+- [x] Require one translation in the combined enrichment response when enabled and no subtitle match exists; keep a translation-only omission/malformed response non-blocking and outside item-correction/resume scheduling.
+- [x] Resolve subtitle text with existing `match_secondary_line` semantics per original cue window; compose merged-unit results in source order and bind them by stable occurrence identity.
+- [x] Separate reusable AI-translation cache data from occurrence-specific subtitle translations; a cache hit must satisfy the current occurrence's fallback requirement, toggle, and target language.
+- [x] Persist valid translations with sentence results, including empty-item results, and preserve them through correction and resume without allowing later omission to clear them.
 
 ## Phase 4 — End-to-end integration
 
+- [x] Prepare requested AI candidate sentence audio/screenshots from the representative source occurrence through the existing batched media extractor and Anki storage path; keep missing media non-fatal and skip extraction for rejected, duplicate-skipped, and export-only candidates.
+- [x] Cover AI-only, mixed, resumed, missing-source, partial-media, cancellation, occurrence-consistency, and shared-window deduplication behavior for candidate media.
 - [x] Integrate subtitle discovery, unified filtering, curation, selected media preparation, and output modes without changing AI-disabled defaults.
 - [x] Cover complete-expression matches versus component-word matches, editable/rejected candidates across destinations, and missing optional grammar content remaining reviewable.
 - [x] Cover shared Anki field projection for words/phrases/grammar, missing optional linguistic values, AI-only and mixed runs, cross-kind target collisions, ambiguous add acknowledgment, and retry after each destination's partial success.
@@ -73,6 +88,10 @@ layout inspection; human review; and deferred P1/P2 work.
 - [x] Retain cross-kind duplicate protection while automatically skipping colliding Anki targets and preserving all candidates for file export, without routine user conflict resolution.
 - [x] Verify Activity/Console retained progress and resume behavior without re-requesting successful sentence results.
 - [x] Preserve bounded diagnostics built only from application-controlled IDs/codes/templates; isolate response-, sentence-, and item-level failures, and retain valid sibling results without leaking provider values, exception text, dialogue, or credentials.
+- [x] Add the opt-in toggle and clarify Settings labels as `Explanation and Translation Language` and `Sentence Translation Field`, preserving the existing language/mapping keys and saved profile compatibility.
+- [x] Verify sentence translations reach the configured Anki field for both selected native words and accepted AI candidates, with subtitle precedence and non-blocking AI translation failure.
+- [x] Ensure Anki and representative Markdown/CSV outputs pair sentence and translation from the same occurrence; JSON schema version 2 retains nullable translation provenance per occurrence independently of Anki mapping.
+- [x] Test legacy profiles/default-off behavior, subtitle precedence and partial/merged matching, selected/all-sentence scope, shared sentence translations for multiple candidates and zero AI items, occurrence-sensitive cache reuse, correction/resume preservation, translation-only failure, unmapped Anki fields, JSON v2, and saved-profile CLI propagation.
 - [x] Persist valid partial items and diagnostics before correction; durably consume at most one correction operation per known sentence and logical run, use bounded transport retries, and define complete/empty/malformed correction outcomes.
 - [x] Define and verify resumable state-to-retryability behavior, correction-budget survival across interruption, and aggregate item limits across retries.
 - [x] Report terminal success/failure/cancellation and reconciled expected/serialized/published/failed counts for Markdown, CSV, and JSON independently from AI and Anki outcomes; serialization or publication failure MUST NOT report complete success.

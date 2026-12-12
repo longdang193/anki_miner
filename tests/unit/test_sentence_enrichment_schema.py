@@ -152,7 +152,7 @@ def test_prompt_is_versioned_and_declares_placeholders_and_source_safety() -> No
     from pathlib import Path
 
     prompt = Path("anki_miner/services/enrichment/prompts/sentence_enrichment.md").read_text(encoding="utf-8")
-    assert "sentence-enrichment/v2" in prompt
+    assert "sentence-enrichment/v3" in prompt
     assert all(
         value in prompt
         for value in ("{target_cefr}", "{explanation_language}", "{max_items_per_sentence}", "{allowed_categories}")

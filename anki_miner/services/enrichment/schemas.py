@@ -36,6 +36,8 @@ class SentenceInput:
     sentence_id: str
     text: str
     tokens: tuple[Token, ...]
+    translation_requested: bool = False
+    translation_context: str = ""
 
 
 @dataclass(frozen=True)
@@ -113,6 +115,8 @@ class SentenceResult:
     state: SentenceState
     items: tuple[EnrichmentItem, ...]
     flags: tuple[ValidationFlag, ...]
+    sentence_translation: str | None = None
+    translation_warning: str | None = None
 
 
 @dataclass(frozen=True)
@@ -184,7 +188,12 @@ def validate_enrichment_response(
         raw_items = record.get("items") if isinstance(record, dict) else None
         if not isinstance(raw_items, list):
             flags.append(ValidationFlag("invalid_items", "Sentence items must be an array"))
-            output.append(SentenceResult(sentence.sentence_id, "partial", (), bound_validation_flags(flags)))
+            translation, translation_warning = _parse_translation(record, sentence)
+            output.append(
+                SentenceResult(
+                    sentence.sentence_id, "partial", (), bound_validation_flags(flags), translation, translation_warning
+                )
+            )
             continue
 
         valid: list[EnrichmentItem] = []
@@ -198,8 +207,27 @@ def validate_enrichment_response(
             flags.append(ValidationFlag("excess_items", f"Only the first {max_items} valid items are retained"))
             valid = valid[:max_items]
         state: SentenceState = "partial" if flags else "success"
-        output.append(SentenceResult(sentence.sentence_id, state, tuple(valid), bound_validation_flags(flags)))
+        translation, translation_warning = _parse_translation(record, sentence)
+        output.append(
+            SentenceResult(
+                sentence.sentence_id,
+                state,
+                tuple(valid),
+                bound_validation_flags(flags),
+                translation,
+                translation_warning,
+            )
+        )
     return EnrichmentResult(tuple(output), bound_validation_flags(global_flags))
+
+
+def _parse_translation(record: object, sentence: SentenceInput) -> tuple[str | None, str | None]:
+    if not sentence.translation_requested:
+        return None, None
+    raw = record.get("sentence_translation") if isinstance(record, dict) else None
+    if isinstance(raw, str) and raw.strip() and len(raw.strip()) <= 2000:
+        return raw.strip(), None
+    return None, "translation_unavailable"
 
 
 def _parse_item(raw: object, sentence: SentenceInput, item_index: int) -> EnrichmentItem | ValidationFlag:

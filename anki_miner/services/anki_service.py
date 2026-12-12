@@ -259,6 +259,15 @@ class AnkiService:
     REQUIRED_FIELD_KEYS = _REQUIRED_FIELD_KEYS
     OPTIONAL_FIELD_KEYS = _OPTIONAL_FIELD_KEYS
 
+    def _candidate_note_query(self, expression: str | None = None) -> str:
+        query = f'note:"{escape_anki_search(self.config.anki_note_type)}"'
+        if expression:
+            query += f' "{escape_anki_search(expression)}"'
+        if self.config.allow_duplicate_cards:
+            deck = escape_anki_search(self.config.anki_deck_name)
+            query += f' deck:"{deck}" -deck:"{deck}::*"'
+        return query
+
     def match_existing_candidate(self, candidate: LearningCandidate, kind_fields: Mapping[str, str]) -> DuplicateCheck:
         """Check one complete learning expression in its configured note field."""
         return self.match_existing_candidates([candidate], kind_fields)[0]
@@ -284,7 +293,7 @@ class AnkiService:
         try:
             available_fields = self.note_type_field_names(self.config.anki_note_type)
             expressions_by_field: dict[str, list[str]] = {field: [] for field in field_names & available_fields}
-            note_ids = self._find_note_ids(f'note:"{escape_anki_search(self.config.anki_note_type)}"')
+            note_ids = self._find_note_ids(self._candidate_note_query())
             for model, fields in self._notes_fields(note_ids):
                 if model != self.config.anki_note_type:
                     continue
@@ -758,13 +767,7 @@ class AnkiService:
         )
 
     def _matching_candidate_note_ids(self, candidate: LearningCandidate) -> list[int]:
-        query = (
-            f'note:"{escape_anki_search(self.config.anki_note_type)}" '
-            f'"{escape_anki_search(candidate.canonical_expression)}"'
-        )
-        if self.config.allow_duplicate_cards:
-            deck = escape_anki_search(self.config.anki_deck_name)
-            query += f' deck:"{deck}" -deck:"{deck}::*"'
+        query = self._candidate_note_query(candidate.canonical_expression)
         matched: list[int] = []
         word_field = self.config.anki_fields["word"]
         for note_id in self._find_note_ids(query):

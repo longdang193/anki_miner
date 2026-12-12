@@ -53,10 +53,11 @@ from anki_miner.models.curation import (
     resolve_handoff_ai_sentence_scope,
 )
 from anki_miner.models.learning_candidate import (
-    CandidateOccurrence,
     LearningCandidate,
+    TranslationSource,
     from_tokenized_word,
     normalize_expression,
+    representative_occurrence,
 )
 from anki_miner.models.reading import ReadingUnit
 from anki_miner.models.youtube import FetchedMedia, SubMode
@@ -2664,6 +2665,9 @@ class EpisodeProcessor:
         pitch_data: list[tuple[str | None, str | None]],
         progress_callback: ProgressCallback | None,
         candidates: Sequence[LearningCandidate] = (),
+        audio_track_override: int | None = None,
+        audio_only: bool = False,
+        cancelled_check: Callable[[], bool] | None = None,
     ) -> tuple[int, list[int], list[str]]:
         """Phase 5: build CardPayloads and submit them to Anki.
 
@@ -2803,9 +2807,9 @@ class EpisodeProcessor:
             )
 
         for candidate in candidates:
-            position = (
-                f" @ {_position_label(candidate.cue_start, ctx.unit_labels)}" if candidate.cue_start is not None else ""
-            )
+            rep_occ = representative_occurrence(candidate)
+            rep_cue_start = rep_occ.cue_start if rep_occ is not None else candidate.cue_start
+            position = f" @ {_position_label(rep_cue_start, ctx.unit_labels)}" if rep_cue_start is not None else ""
             candidate_fields = {"source": f"{ctx.source_label}{position}"}
             if card_tags is not None:
                 candidate_fields[CARD_TAGS_KEY] = card_tags
@@ -2851,11 +2855,22 @@ class EpisodeProcessor:
                 ctx.errors.append(msg)
             self.presenter.show_warning(msg)
 
+        ai_media_temp_folder = self._prepare_ai_candidate_media(
+            ctx,
+            card_data,
+            progress_callback,
+            audio_track_override=audio_track_override,
+            audio_only=audio_only,
+            cancelled_check=cancelled_check,
+        )
+
         self.anki_service.set_cancelled_check(lambda: self.cancelled)
         try:
             created_note_ids = self.anki_service.create_cards_batch(card_data, progress_callback)
         finally:
             self.anki_service.set_cancelled_check(None)
+            if ai_media_temp_folder is not None and not os.environ.get("ANKI_MINER_KEEP_TEMP"):
+                shutil.rmtree(ai_media_temp_folder, ignore_errors=True)
         cards_created = len(created_note_ids)
         confirmed_mined_forms = list(self.anki_service.last_created_mined_forms)
         if self.cancelled and CANCELLED_ERROR not in ctx.errors:
@@ -2907,6 +2922,174 @@ class EpisodeProcessor:
             media_failures=media_failure_count,
         )
         return cards_created, created_note_ids, mined_forms_for_undo
+
+    def _prepare_ai_candidate_media(
+        self,
+        ctx: _EpisodeContext,
+        card_data: list[CardPayload],
+        progress_callback: ProgressCallback | None,
+        *,
+        audio_track_override: int | None = None,
+        audio_only: bool = False,
+        cancelled_check: Callable[[], bool] | None = None,
+    ) -> Path | None:
+        """Prepare requested AI candidate media in one source-window batch.
+
+        Candidate payloads reach this shared funnel only after curation and
+        destination selection.  The read-only duplicate probe avoids doing
+        optional extraction for candidates that Anki already has; Anki repeats
+        its guarded duplicate check immediately before storage and note writes.
+        """
+        def cancellation_requested() -> bool:
+            return self.cancelled or (cancelled_check is not None and cancelled_check())
+
+        if cancellation_requested():
+            return None
+        include_screenshot = bool(self.config.anki_fields.get("picture"))
+        include_audio = bool(self.config.anki_fields.get("audio"))
+        if not include_screenshot and not include_audio:
+            return None
+
+        candidate_payloads = [
+            payload
+            for payload in card_data
+            if isinstance(payload.word, LearningCandidate)
+            and payload.word.extraction_method in {"ai", "both"}
+        ]
+        if not candidate_payloads:
+            return None
+
+        # `_filter_unresolved_target_collisions` has already removed unresolved
+        # cross-kind collisions. Probe the actual write set before invoking
+        # ffmpeg; unavailable duplicate status leaves text delivery to the
+        # existing guarded Anki path and simply omits optional media.
+        matcher = getattr(self.anki_service, "match_existing_candidates", None)
+        candidates = [payload.word for payload in candidate_payloads]
+        if callable(matcher):
+            try:
+                checks = matcher(
+                    candidates,
+                    dict.fromkeys(("word", "phrase", "grammar"), self.config.anki_fields.get("word", "")),
+                )
+            except Exception as exc:
+                logger.warning("AI candidate media duplicate probe failed: error_type=%s", type(exc).__name__)
+                return None
+            if not isinstance(checks, list) or len(checks) != len(candidate_payloads):
+                return None
+            candidate_payloads = [
+                payload
+                for payload, check in zip(candidate_payloads, checks, strict=True)
+                if getattr(getattr(check, "status", None), "value", None) != "match"
+            ]
+        if not candidate_payloads or cancellation_requested():
+            return None
+
+        from anki_miner.models.learning_candidate import representative_occurrence
+
+        extraction_words: list[TokenizedWord] = []
+        extraction_payloads: list[CardPayload] = []
+        for payload in candidate_payloads:
+            candidate = payload.word
+            occurrence = representative_occurrence(candidate)
+            if occurrence is not None:
+                start = occurrence.cue_start
+                end = occurrence.cue_end
+                sentence = occurrence.source_sentence or ""
+                video = occurrence.video_file or (Path(ctx.video_file_str) if ctx.video_file_str else None)
+            else:
+                start = candidate.cue_start
+                end = candidate.cue_end
+                sentence = candidate.source_sentence or ""
+                video = candidate.video_file or (Path(ctx.video_file_str) if ctx.video_file_str else None)
+            if video is None or not video.is_file() or start is None or end is None or end <= start:
+                continue
+            expression = candidate.canonical_expression
+            extraction_words.append(
+                TokenizedWord(
+                    surface=expression,
+                    lemma=expression,
+                    reading="",
+                    sentence=sentence or "",
+                    start_time=start,
+                    end_time=end,
+                    duration=end - start,
+                    video_file=video,
+                )
+            )
+            extraction_payloads.append(payload)
+        if not extraction_words or cancellation_requested():
+            return None
+
+        animated_format = None
+        try:
+            if include_screenshot and self.config.screenshot_animated and not audio_only:
+                animated_format = self.media_extractor.resolve_animated_format()
+                if animated_format == "webp" and self.config.screenshot_animated_format == "avif":
+                    self.presenter.show_warning(
+                        QCoreApplication.translate(
+                            "EpisodeProcessor",
+                            "Using WebP for animated screenshots — this ffmpeg build has no AVIF encoder.",
+                        )
+                    )
+                elif animated_format is None:
+                    self.presenter.show_warning(
+                        QCoreApplication.translate(
+                            "EpisodeProcessor",
+                            "Animated screenshots unavailable — this ffmpeg build has no AVIF or "
+                            "WebP encoder (Settings → Card Media).",
+                        )
+                    )
+            temp_folder = self._allocate_run_temp_folder()
+        except Exception as exc:
+            logger.warning("AI candidate media setup failed: error_type=%s", type(exc).__name__)
+            return None
+        try:
+            words_by_video: dict[Path, list[TokenizedWord]] = {}
+            for word in extraction_words:
+                if word.video_file is not None:
+                    words_by_video.setdefault(word.video_file, []).append(word)
+            results = []
+            for video, words in words_by_video.items():
+                if cancellation_requested():
+                    break
+                results.extend(
+                    self.media_extractor.extract_media_batch(
+                        video,
+                        words,
+                        progress_callback,
+                        cancelled_check=cancellation_requested,
+                        temp_folder=temp_folder,
+                        audio_track_override=audio_track_override,
+                        audio_only=audio_only,
+                        include_screenshot=include_screenshot,
+                        include_audio=include_audio,
+                        keep_partial=True,
+                        animated_format=animated_format,
+                    )
+                )
+        except Exception as exc:
+            logger.warning("AI candidate media extraction failed: error_type=%s", type(exc).__name__)
+            shutil.rmtree(temp_folder, ignore_errors=True)
+            return None
+        if not isinstance(results, list):
+            shutil.rmtree(temp_folder, ignore_errors=True)
+            return None
+
+        try:
+            media_by_id = {
+                id(word): media
+                for word, media in results
+                if isinstance(word, TokenizedWord) and isinstance(media, MediaData)
+            }
+        except (TypeError, ValueError):
+            shutil.rmtree(temp_folder, ignore_errors=True)
+            return None
+        payload_positions = {id(payload): index for index, payload in enumerate(card_data)}
+        for word, payload in zip(extraction_words, extraction_payloads, strict=True):
+            media = media_by_id.get(id(word))
+            if media is not None:
+                card_data[payload_positions[id(payload)]] = replace(payload, media=media)
+        return temp_folder
 
     def _record_mined_receipt(self, mined_words: set[str]) -> list[str]:
         """Insert Anki-confirmed fronts as 'mined' known words; return Undo's receipt.
@@ -4168,6 +4351,7 @@ class EpisodeProcessor:
                             native_words=list(confirmed_native_words),
                             handoff_decision=resolved_handoff_decision,
                             audio_track_override=audio_track_override,
+                            audio_only=audio_only,
                         )
                     if self.cancelled:
                         return self._cancelled_result_from_ctx(ctx)
@@ -4260,7 +4444,7 @@ class EpisodeProcessor:
 
             if secondary_entries is not None:
                 # Apply after curation and sentence edits, before either destination.
-                attach_translations(unknown_words, secondary_entries, offset=translation_offset)
+                attach_translations(unknown_words, secondary_entries, offset=translation_offset, preserve_ai=True)
 
             effective_mode = self._effective_output_mode(ctx, self.config)
             if effective_mode in {"export_only", "anki_and_export"}:
@@ -4316,7 +4500,7 @@ class EpisodeProcessor:
                     anki_words = self._materialize_line_expansions(anki_words, subtitle_file, subtitle_offset)
                     anki_words = self._materialize_sentence_edits(anki_words)
                     if secondary_entries is not None:
-                        attach_translations(anki_words, secondary_entries, offset=translation_offset)
+                        attach_translations(anki_words, secondary_entries, offset=translation_offset, preserve_ai=True)
                 anki_candidates = [
                     item for item in curation_decisions.items_for_anki if isinstance(item, LearningCandidate)
                 ]
@@ -4345,7 +4529,15 @@ class EpisodeProcessor:
                     self._record_session(ctx, result)
                     return result
                 cards_created, created_note_ids, mined_forms = self._phase5_create(
-                    ctx, [], [], [], [], progress_callback, candidates=anki_candidates
+                    ctx,
+                    [],
+                    [],
+                    [],
+                    [],
+                    progress_callback,
+                    candidates=anki_candidates,
+                    audio_track_override=audio_track_override,
+                    audio_only=audio_only,
                 )
                 result = ctx.build_result(
                     new_words_found=0,
@@ -4371,6 +4563,33 @@ class EpisodeProcessor:
             if self.cancelled:
                 return self._cancelled_result_from_ctx(ctx)
             if not media_results:
+                if anki_candidates:
+                    ctx.errors.append("Media extraction failed for all words")
+                    self.presenter.show_warning(
+                        QCoreApplication.translate(
+                            "EpisodeProcessor",
+                            "Could not extract media for native words; continuing with accepted AI candidates",
+                        )
+                    )
+                    cards_created, created_note_ids, mined_forms = self._phase5_create(
+                        ctx,
+                        [],
+                        [],
+                        [],
+                        [],
+                        progress_callback,
+                        candidates=anki_candidates,
+                        audio_track_override=audio_track_override,
+                        audio_only=audio_only,
+                    )
+                    result = ctx.build_result(
+                        cards_created=cards_created,
+                        card_ids=created_note_ids,
+                        mined_forms=mined_forms,
+                        mined_forms_language=config_language(self.config),
+                    )
+                    self._record_session(ctx, result)
+                    return result
                 self.presenter.show_warning(
                     QCoreApplication.translate(
                         "EpisodeProcessor", "Could not extract media for any word — no cards created"
@@ -4395,6 +4614,8 @@ class EpisodeProcessor:
                     pitch_data,
                     progress_callback,
                     candidates=anki_candidates,
+                    audio_track_override=audio_track_override,
+                    audio_only=audio_only,
                 )
             result = ctx.build_result(
                 cards_created=cards_created,
@@ -4549,7 +4770,7 @@ class EpisodeProcessor:
                 unknown_words = self._materialize_line_expansions(unknown_words, subtitle_file, subtitle_offset)
                 unknown_words = self._materialize_sentence_edits(unknown_words)
                 if secondary_entries is not None:
-                    attach_translations(unknown_words, secondary_entries, offset=translation_offset)
+                    attach_translations(unknown_words, secondary_entries, offset=translation_offset, preserve_ai=True)
                 unknown_words = self._apply_strict_card_order(unknown_words, all_words)
                 ctx.new_words_found = len(unknown_words)
 
@@ -4710,6 +4931,26 @@ class EpisodeProcessor:
             if not media_results:
                 anki_error = "Media extraction failed for all words"
                 ctx.errors.append(anki_error)
+                if accepted_ai_candidates:
+                    self.presenter.show_warning(
+                        QCoreApplication.translate(
+                            "EpisodeProcessor",
+                            "Could not extract media for native words; continuing with accepted AI candidates",
+                        )
+                    )
+                    cards_created, created_note_ids, mined_forms = self._phase5_create(
+                        ctx, [], [], [], [], progress_callback, candidates=accepted_ai_candidates
+                    )
+                    result = ctx.build_result(
+                        new_words_found=len(unknown_words),
+                        cards_created=cards_created,
+                        card_ids=created_note_ids,
+                        mined_forms=mined_forms,
+                        mined_forms_language=config_language(self.config),
+                    )
+                    if record_stats:
+                        self._record_session(ctx, result)
+                    return result
                 self.presenter.show_warning(
                     QCoreApplication.translate(
                         "EpisodeProcessor", "Could not extract media for any word — no cards created"
@@ -4920,22 +5161,43 @@ class EpisodeProcessor:
         """Run the optional AI branch on cleaned source cues, independently of mined words."""
         selected_entries: list[tuple[float, float, str] | tuple[float, float, str, str]] = []
         try:
-            dialogue_entries = self._eligible_dialogue_entries(subtitle_file, subtitle_offset)
+            source_entries = self.subtitle_parser.parse_raw_entries_with_source(subtitle_file, subtitle_offset)
+            dialogue_entries = (
+                merge_dialogue_entries(
+                    source_entries,
+                    source_language=config_language(self.config),
+                    audio_padding=self.config.audio_padding,
+                )
+                if self.config.merge_incomplete_cues
+                else list(source_entries)
+            )
             effective_scope = sentence_scope if sentence_scope is not None else self.config.ai_sentence_scope
-            selected_entries = select_sentence_entries(
+            selected_dialogue_entries = select_sentence_entries(
                 dialogue_entries,
                 [(word.start_time, word.end_time) for word in unknown_words],
                 effective_scope,
             )
-            enrich_kwargs: dict[str, Any] = {}
             if self.config.merge_incomplete_cues:
-                enrich_kwargs["merge_cues"] = False
+                selected_entries = [
+                    source_entry
+                    for source_entry in source_entries
+                    if any(
+                        dialogue_entry[0] <= source_entry[0] and source_entry[1] <= dialogue_entry[1]
+                        for dialogue_entry in selected_dialogue_entries
+                    )
+                ]
+            else:
+                selected_entries = selected_dialogue_entries
+            enrich_kwargs: dict[str, Any] = {}
             if progress_callback is not None:
                 enrich_kwargs["progress_callback"] = progress_callback
             if prior_sentences:
                 enrich_kwargs["prior_sentences"] = prior_sentences
             if run_id:
                 enrich_kwargs["run_id"] = run_id
+            if secondary_entries:
+                enrich_kwargs["secondary_entries"] = secondary_entries
+                enrich_kwargs["translation_offset"] = translation_offset
             enrichment = enrich_subtitle_entries(
                 self.config,
                 subtitle_file=subtitle_file,
@@ -4946,24 +5208,119 @@ class EpisodeProcessor:
                 **enrich_kwargs,
             )
             ctx.learning_candidates = enrichment.candidates
-            if secondary_entries:
-                source_windows = {(entry[0], entry[1]) for entry in dialogue_entries}
-                for candidate in ctx.learning_candidates:
-                    occurrences = candidate.occurrences or [
-                        CandidateOccurrence(cue_start=candidate.cue_start, cue_end=candidate.cue_end)
-                    ]
-                    translations = []
-                    for occurrence in occurrences:
-                        window = (occurrence.cue_start, occurrence.cue_end)
-                        if window[0] is None or window[1] is None or window not in source_windows:
-                            continue
-                        translation = match_secondary_line(
-                            secondary_entries, window[0], window[1], offset=translation_offset
+            for word in unknown_words:
+                if getattr(word, "sentence_translation", ""):
+                    continue
+                if secondary_entries:
+                    matched_sub = match_secondary_line(
+                        secondary_entries, word.start_time, word.end_time, offset=translation_offset
+                    )
+                    if matched_sub:
+                        word.sentence_translation = matched_sub
+                        word.sentence_translation_source = "subtitle"
+                        continue
+                exact_matches = [
+                    value
+                    for value in enrichment.sentence_translations.values()
+                    if value[0] == word.start_time and value[1] == word.end_time and value[2]
+                ]
+                matched_entries = exact_matches or [
+                    value
+                    for value in enrichment.sentence_translations.values()
+                    if value[0] is not None
+                    and value[1] is not None
+                    and value[0] <= word.end_time
+                    and word.start_time <= value[1]
+                    and value[2]
+                ]
+                if matched_entries:
+                    word.sentence_translation = " ".join(dict.fromkeys(value[2] for value in matched_entries))
+                    sources = {value[3] for value in matched_entries if value[3] in ("subtitle", "ai")}
+                    if "subtitle" in sources and "ai" not in sources:
+                        word.sentence_translation_source = "subtitle"
+                    elif "ai" in sources:
+                        word.sentence_translation_source = "ai"
+
+            source_windows = {(entry[0], entry[1]) for entry in selected_entries} if secondary_entries else set()
+
+            def _resolve_occurrence_translation(
+                occ_sentence_id: str | None,
+                cue_start: float | None,
+                cue_end: float | None,
+                existing_trans: str | None,
+                existing_src: TranslationSource | None,
+            ) -> tuple[str | None, TranslationSource | None]:
+                if occ_sentence_id and occ_sentence_id in enrichment.sentence_translations:
+                    _s, _e, trans, prov = enrichment.sentence_translations[occ_sentence_id]
+                    if trans:
+                        if prov == "subtitle":
+                            return trans, "subtitle"
+                        if (
+                            secondary_entries
+                            and cue_start is not None
+                            and cue_end is not None
+                            and (cue_start, cue_end) in source_windows
+                        ):
+                            matched = match_secondary_line(
+                                secondary_entries, cue_start, cue_end, offset=translation_offset
+                            )
+                            if matched:
+                                return matched, "subtitle"
+                        return trans, "ai" if prov == "ai" else existing_src
+                if (
+                    secondary_entries
+                    and cue_start is not None
+                    and cue_end is not None
+                    and (cue_start, cue_end) in source_windows
+                ):
+                    matched = match_secondary_line(secondary_entries, cue_start, cue_end, offset=translation_offset)
+                    if matched:
+                        return matched, "subtitle"
+                if existing_trans:
+                    return existing_trans, existing_src
+                if occ_sentence_id is None and cue_start is not None and cue_end is not None:
+                    for value in enrichment.sentence_translations.values():
+                        if value[0] == cue_start and value[1] == cue_end and value[2]:
+                            prov_val = value[3]
+                            resolved_src: TranslationSource | None = (
+                                "subtitle" if prov_val == "subtitle" else "ai" if prov_val == "ai" else None
+                            )
+                            return value[2], resolved_src
+                return None, None
+
+            for candidate in ctx.learning_candidates:
+                if candidate.occurrences:
+                    candidate.occurrences = [
+                        replace(
+                            occ,
+                            sentence_translation=resolved[0],
+                            sentence_translation_source=resolved[1],
                         )
-                        if translation and translation not in translations:
-                            translations.append(translation)
-                    if translations:
-                        candidate.sentence_translation = " ".join(translations)
+                        for occ in candidate.occurrences
+                        for resolved in [
+                            _resolve_occurrence_translation(
+                                occ.sentence_id,
+                                occ.cue_start,
+                                occ.cue_end,
+                                occ.sentence_translation,
+                                occ.sentence_translation_source,
+                            )
+                        ]
+                    ]
+                    rep_occ = representative_occurrence(candidate)
+                    if rep_occ is not None:
+                        candidate.sentence_translation = rep_occ.sentence_translation
+                        candidate.sentence_translation_source = rep_occ.sentence_translation_source
+                else:
+                    trans, src = _resolve_occurrence_translation(
+                        candidate.sentence_id,
+                        candidate.cue_start,
+                        candidate.cue_end,
+                        candidate.sentence_translation,
+                        candidate.sentence_translation_source,
+                    )
+                    candidate.sentence_translation = trans
+                    candidate.sentence_translation_source = src
             ctx.ai_warning_codes.extend(enrichment.warning_codes)
             ctx.ai_sentence_counts = enrichment.sentence_counts
             matcher = getattr(self.anki_service, "match_existing_candidates", None)
@@ -5038,6 +5395,9 @@ class EpisodeProcessor:
         source_label: str = "",
         decisions: CurationDecisions | None = None,
         progress_callback: ProgressCallback | None = None,
+        audio_track_override: int | None = None,
+        audio_only: bool = False,
+        cancelled_check: Callable[[], bool] | None = None,
     ) -> ProcessingResult:
         """Deliver curated AI candidates (e.g. from resumed Activity work) to chosen destinations."""
         resolved_episode = episode_name or (video_file.stem if video_file is not None else subtitle_file.stem)
@@ -5083,9 +5443,24 @@ class EpisodeProcessor:
 
         try:
             self._preflight_card_target()
-            cards_created, created_note_ids, mined_forms = self._phase5_create(
-                ctx, [], [], [], [], progress_callback, candidates=anki_candidates
-            )
+            previous_cancel_check = self._external_cancel
+            if cancelled_check is not None:
+                self._external_cancel = cancelled_check
+            try:
+                cards_created, created_note_ids, mined_forms = self._phase5_create(
+                    ctx,
+                    [],
+                    [],
+                    [],
+                    [],
+                    progress_callback,
+                    candidates=anki_candidates,
+                    audio_track_override=audio_track_override,
+                    audio_only=audio_only,
+                    cancelled_check=cancelled_check,
+                )
+            finally:
+                self._external_cancel = previous_cancel_check
             return self._stamp_write_provenance(
                 ctx.build_result(
                     cards_created=cards_created,

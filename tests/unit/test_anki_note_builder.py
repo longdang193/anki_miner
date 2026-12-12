@@ -15,7 +15,8 @@ import pytest
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.languages.profile import CARD_FRONT_KEY
 from anki_miner.models import CardPayload, MediaData, TokenizedWord
-from anki_miner.models.learning_candidate import LearningCandidate
+from anki_miner.models.curation import resolve_candidate
+from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
 from anki_miner.services.anki_note_builder import (
     _strip_for_dedup,
     build_note,
@@ -661,3 +662,118 @@ class TestCardFrontOverride:
         built = build_note(self._payload({CARD_FRONT_KEY: ""}), _config(), set())
         assert built.note["fields"][word_field] == "學校"
         assert built == build_note(self._payload({}), _config(), set())
+
+
+class TestSentenceTranslationProjection:
+    """Common ``sentence_translation`` Anki field mapping across native and AI candidates."""
+
+    @pytest.mark.parametrize("kind", ["word", "phrase", "grammar"])
+    def test_candidate_projects_sentence_translation_when_mapped_and_omits_when_unmapped(self, kind: str) -> None:
+        candidate = LearningCandidate(
+            kind=kind,
+            canonical_expression="aufpassen",
+            surface="passt auf",
+            category=kind,
+            definition="to pay attention",
+            source_sentence="Pass bitte <gut> auf!",
+            sentence_translation="Please <pay> attention!",
+            sentence_translation_source="ai",
+            extraction_method="ai",
+        )
+        mapped_fields = build_note(
+            CardPayload(word=candidate, media=MediaData(), definition=""),
+            _config(
+                word="Expression",
+                definition="Meaning",
+                sentence="Sentence",
+                sentence_translation="SentenceTranslation",
+            ),
+            set(),
+        ).note["fields"]
+        assert mapped_fields["Sentence"] == "Pass bitte &lt;gut&gt; auf!"
+        assert mapped_fields["SentenceTranslation"] == "Please &lt;pay&gt; attention!"
+
+        unmapped_fields = build_note(
+            CardPayload(word=candidate, media=MediaData(), definition=""),
+            _config(word="Expression", definition="Meaning", sentence="Sentence", sentence_translation=""),
+            set(),
+        ).note["fields"]
+        assert "SentenceTranslation" not in unmapped_fields
+
+    def test_missing_sentence_translation_is_non_blocking_for_candidate_and_native_word(self) -> None:
+        candidate = LearningCandidate(
+            kind="phrase",
+            canonical_expression="keine Ahnung",
+            surface="keine Ahnung",
+            category="collocation",
+            source_sentence="Ich habe keine Ahnung.",
+            sentence_translation=None,
+            extraction_method="ai",
+        )
+        cand_fields = build_note(
+            CardPayload(word=candidate, media=MediaData(), definition=""),
+            _config(word="Expression", sentence="Sentence", sentence_translation="SentenceTranslation"),
+            set(),
+        ).note["fields"]
+        assert cand_fields["Expression"] == "keine Ahnung"
+        assert cand_fields["SentenceTranslation"] == ""
+
+        word = _word(sentence_translation="", sentence_translation_source=None)
+        word_fields = build_note(
+            _payload(word),
+            _config(sentence_translation="SentenceTranslation"),
+            set(),
+        ).note["fields"]
+        assert word_fields["SentenceTranslation"] == ""
+
+    def test_anki_projection_pairs_sentence_and_translation_from_representative_occurrence(self) -> None:
+        occ1 = CandidateOccurrence(
+            source="ep01.srt",
+            episode="ep01",
+            sentence_id="s1",
+            source_sentence="Erster Satz.",
+            source_spans=((0, 1),),
+            cue_start=1.0,
+            cue_end=2.0,
+            sentence_translation=None,
+            sentence_translation_source=None,
+        )
+        occ2 = CandidateOccurrence(
+            source="ep02.srt",
+            episode="ep02",
+            sentence_id="s2",
+            source_sentence="Zweiter Satz.",
+            source_spans=((0, 1),),
+            cue_start=4.0,
+            cue_end=5.0,
+            sentence_translation="Second sentence.",
+            sentence_translation_source="subtitle",
+        )
+        candidate = LearningCandidate(
+            kind="phrase",
+            canonical_expression="Satz",
+            surface="Satz",
+            category="collocation",
+            extraction_method="ai",
+            occurrences=[occ1, occ2],
+        )
+        config = _config(word="Expression", sentence="Sentence", sentence_translation="SentenceTranslation")
+
+        first_fields = build_note(CardPayload(word=candidate, media=MediaData(), definition=""), config, set()).note[
+            "fields"
+        ]
+        assert first_fields["Sentence"] == "Erster Satz."
+        assert first_fields["SentenceTranslation"] == ""
+
+        chosen_second = resolve_candidate(candidate, occurrence_index=1)
+        second_fields = build_note(
+            CardPayload(word=chosen_second, media=MediaData(), definition=""), config, set()
+        ).note["fields"]
+        assert second_fields["Sentence"] == "Zweiter Satz."
+        assert second_fields["SentenceTranslation"] == "Second sentence."
+
+    def test_native_word_with_ai_translation_projects_to_sentence_translation_field(self) -> None:
+        word = _word(sentence_translation="I returned home.", sentence_translation_source="ai")
+        config = _config(sentence_translation="SentenceTranslation")
+        fields = build_note(_payload(word), config, set()).note["fields"]
+        assert fields["SentenceTranslation"] == "I returned home."

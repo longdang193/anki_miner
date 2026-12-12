@@ -929,8 +929,15 @@ def test_auto_map_still_prefers_the_singular_when_both_exist():
 
 
 def test_sentence_translation_field_round_trips_and_auto_maps(qtbot):
+    from PyQt6.QtWidgets import QLabel
+
     panel = AnkiSettingsPanel()
     qtbot.addWidget(panel)
+    label_texts = [label.text() for label in panel.findChildren(QLabel)]
+    assert "Sentence Translation Field:" in label_texts
+    anchors_by_id = {a.stable_id: a for a in panel.setting_anchors()}
+    assert "Sentence Translation Field" in anchors_by_id["anki.sentence_translation_field_input"].search_text()
+
     assert panel.get_card_fields()["sentence_translation"] == ""
     panel.set_card_fields({"sentence_translation": "SentenceTranslation"})
     assert panel.get_card_fields()["sentence_translation"] == "SentenceTranslation"

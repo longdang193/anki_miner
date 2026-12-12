@@ -196,6 +196,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     disc.add_argument("--sentence-scope", default=None, help="AI sentence scope (all, with_unknown, without_unknown).")
     disc.add_argument(
+        "--sentence-translation",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Request AI sentence translations when no secondary subtitle matches.",
+    )
+    disc.add_argument(
         "--categories",
         nargs="+",
         action="extend",

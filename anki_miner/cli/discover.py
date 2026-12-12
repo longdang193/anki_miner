@@ -122,6 +122,7 @@ _ALLOWED_EXTRACTION_KEYS = frozenset(
     {
         "ai_target_cefr",
         "ai_explanation_language",
+        "ai_sentence_translation_enabled",
         "ai_sentence_scope",
         "ai_categories",
         "ai_max_items_per_sentence",
@@ -263,6 +264,10 @@ def _validate_extraction_value(key: str, value: Any) -> Any:
         if not isinstance(value, str) or not value.strip():
             raise DiscoverUsageError("ai_explanation_language must be a non-empty string.")
         return value.strip()
+    if key == "ai_sentence_translation_enabled":
+        if not isinstance(value, bool):
+            raise DiscoverUsageError("ai_sentence_translation_enabled must be a boolean.")
+        return value
     if key == "ai_sentence_scope":
         if not isinstance(value, str) or value not in AI_SENTENCE_SCOPES:
             raise DiscoverUsageError(f"Invalid ai_sentence_scope value: {value!r}")
@@ -475,6 +480,10 @@ def validate_discover_inputs(args: argparse.Namespace) -> dict[str, Any]:
     if args.explanation_language is not None:
         overrides["ai_explanation_language"] = _validate_extraction_value(
             "ai_explanation_language", args.explanation_language
+        )
+    if args.sentence_translation is not None:
+        overrides["ai_sentence_translation_enabled"] = _validate_extraction_value(
+            "ai_sentence_translation_enabled", args.sentence_translation
         )
     if args.sentence_scope is not None:
         overrides["ai_sentence_scope"] = _validate_extraction_value("ai_sentence_scope", args.sentence_scope)

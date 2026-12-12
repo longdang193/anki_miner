@@ -18,8 +18,11 @@ from anki_miner.models.learning_candidate import (
     CurationStatus,
     ExtractionMethod,
     LearningCandidate,
+    TranslationSource,
     from_tokenized_word,
     normalize_expression,
+    occurrence_identity,
+    representative_occurrence_id,
 )
 from anki_miner.models.word import TokenizedWord
 
@@ -238,7 +241,9 @@ def merge_colliding_candidates_for_anki(
     reasons: list[str] = []
     cefr: str | None = primary.cefr
     sentence_translation: str | None = primary.sentence_translation
-    occurrences: list[CandidateOccurrence] = []
+    sentence_translation_source: TranslationSource | None = primary.sentence_translation_source
+    primary_rep_id = representative_occurrence_id(primary)
+    occurrences_by_id: dict[str, CandidateOccurrence] = {}
     methods: set[ExtractionMethod] = set()
     flags: set[str] = set()
 
@@ -256,12 +261,46 @@ def merge_colliding_candidates_for_anki(
             reasons.append(cand.reason)
         if cefr is None and cand.cefr:
             cefr = cand.cefr
-        if sentence_translation is None and cand.sentence_translation:
-            sentence_translation = cand.sentence_translation
+        same_occurrence = False
+        if primary_rep_id is not None:
+            same_occurrence = representative_occurrence_id(cand) == primary_rep_id or any(
+                occurrence_identity(occ) == primary_rep_id for occ in cand.occurrences
+            )
+        elif (
+            cand.source_sentence == primary.source_sentence
+            and cand.cue_start == primary.cue_start
+            and cand.cue_end == primary.cue_end
+        ):
+            same_occurrence = True
+        if same_occurrence and cand.sentence_translation:
+            matching_occ = next(
+                (occ for occ in cand.occurrences if primary_rep_id and occurrence_identity(occ) == primary_rep_id),
+                None,
+            )
+            cand_trans = matching_occ.sentence_translation if matching_occ is not None else cand.sentence_translation
+            cand_src = (
+                matching_occ.sentence_translation_source
+                if matching_occ is not None
+                else cand.sentence_translation_source
+            )
+            if cand_trans and (
+                sentence_translation is None or (cand_src == "subtitle" and sentence_translation_source != "subtitle")
+            ):
+                sentence_translation = cand_trans
+                sentence_translation_source = cand_src
         for occ in cand.occurrences:
-            if occ not in occurrences:
-                occurrences.append(occ)
+            occ_id = occurrence_identity(occ)
+            prev = occurrences_by_id.get(occ_id)
+            if prev is None or (
+                occ.sentence_translation
+                and (
+                    prev.sentence_translation is None
+                    or (occ.sentence_translation_source == "subtitle" and prev.sentence_translation_source != "subtitle")
+                )
+            ):
+                occurrences_by_id[occ_id] = occ
 
+    occurrences = list(occurrences_by_id.values())
     method: ExtractionMethod = "both" if len(methods) > 1 or "both" in methods else primary.extraction_method
     return replace(
         primary,
@@ -271,6 +310,7 @@ def merge_colliding_candidates_for_anki(
         reason="; ".join(reasons) if reasons else None,
         cefr=cefr,
         sentence_translation=sentence_translation,
+        sentence_translation_source=sentence_translation_source,
         extraction_method=method,
         review_flags=flags,
         occurrences=occurrences,
@@ -339,6 +379,10 @@ def resolve_candidate(
     cue_end = occ.cue_end if occ is not None else candidate.cue_end
     audio_ref = occ.audio_ref if occ is not None else candidate.audio_ref
     screenshot_ref = occ.screenshot_ref if occ is not None else candidate.screenshot_ref
+    sentence_translation = occ.sentence_translation if occ is not None else candidate.sentence_translation
+    sentence_translation_source = (
+        occ.sentence_translation_source if occ is not None else candidate.sentence_translation_source
+    )
     video_file = occ.video_file if occ is not None and occ.video_file is not None else candidate.video_file
 
     canonical_expression = (
@@ -383,6 +427,8 @@ def resolve_candidate(
         cue_end=cue_end,
         audio_ref=audio_ref,
         screenshot_ref=screenshot_ref,
+        sentence_translation=sentence_translation,
+        sentence_translation_source=sentence_translation_source,
         video_file=video_file,
         review_flags=set(candidate.review_flags),
         occurrences=list(candidate.occurrences),

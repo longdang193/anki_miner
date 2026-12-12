@@ -144,6 +144,7 @@ class RetainedAIEnrichmentRun:
     candidates: list[LearningCandidate]
     run_id: str
     state: str
+    audio_only: bool = False
     error_detail: str = ""
     warning_codes: tuple[str, ...] = ()
 
@@ -1486,6 +1487,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 native_words=list(cast("Sequence[Any]", payload.get("native_words") or ())),
                 handoff_decision=handoff_decision,
                 audio_track_override=track,
+                audio_only=bool(payload.get("audio_only", False)),
                 sentences=sentences,
                 candidates=list(enrichment.candidates),
                 run_id=enrichment.run_id,
@@ -1607,8 +1609,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 episode=retained.episode_name,
                 source_language=config_language(retained.config),
                 entries=retained.dialogue_entries,
+                secondary_entries=retained.secondary_entries,
+                translation_offset=retained.translation_offset,
                 cancelled=lambda: cancel_check() or self.is_ai_enrichment_cancelled(),
-                merge_cues=not retained.config.merge_incomplete_cues,
                 progress_callback=self.on_ai_enrichment_progress,
                 prior_sentences=retained.sentences,
                 run_id=retained.run_id,
@@ -1632,6 +1635,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     "native_words": retained.native_words,
                     "handoff_decision": retained.handoff_decision,
                     "audio_track_override": retained.audio_track_override,
+                    "audio_only": retained.audio_only,
                 }
             )
             if res.candidates:
@@ -1660,6 +1664,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     "native_words": retained.native_words,
                     "handoff_decision": retained.handoff_decision,
                     "audio_track_override": retained.audio_track_override,
+                    "audio_only": retained.audio_only,
                 }
             )
 
@@ -1766,7 +1771,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         stats_service = getattr(self, "stats_service", None) or getattr(self, "_stats_service", None)
         effective_decision = output_decision or retained.handoff_decision
 
-        def _deliver() -> ProcessingResult:
+        def _deliver(cancel_check: Callable[[], bool]) -> ProcessingResult:
             proc = create_episode_processor(retained.config, presenter, stats_service)
             try:
                 return proc.deliver_candidates_for_handoff(
@@ -1777,6 +1782,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     episode_name=retained.episode_name,
                     source_label=retained.source_label,
                     decisions=decisions,
+                    audio_track_override=retained.audio_track_override,
+                    audio_only=retained.audio_only,
+                    cancelled_check=lambda: cancel_check() or self.is_ai_enrichment_cancelled(),
                 )
             finally:
                 try:
@@ -1815,7 +1823,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             if log_widget is not None:
                 log_widget.append_error("[AI] Candidate delivery failed.")
 
-        run_off_thread(self, _deliver, _done, _err)
+        run_off_thread(self, _deliver, _done, _err, pass_cancel_check=True)
 
     def _report_export_outcome(
         self,
