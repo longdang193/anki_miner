@@ -201,6 +201,30 @@ The adapter MUST project structured candidates only at output, reuse existing fi
 - **WHEN** an episode has accepted AI candidates and no native unknown words
 - **THEN** the candidates continue through shared curation and selected output paths
 
+### Requirement: AI candidate media uses its representative source occurrence
+
+For accepted AI candidates selected for Anki, requested sentence audio and screenshots MUST use the associated source video and the candidate's representative occurrence cue interval through the existing batched media extraction and Anki storage path. Related card content and media MUST refer to that same occurrence.
+
+#### Scenario: Accepted AI candidates use media from their source occurrence
+
+- **WHEN** accepted AI candidates selected for Anki have a source video and representative occurrence cue timing
+- **THEN** available sentence audio and screenshots are prepared through the existing batched media extraction and storage path
+- **AND** their media is rendered only after Anki confirms the media files were stored
+- **AND** the audio, screenshot, sentence, translation, and source position refer to the same representative occurrence
+- **AND** candidates sharing an equivalent extraction window do not cause repeated encodes for that window
+
+#### Scenario: AI candidate media is unavailable or extraction partially fails
+
+- **WHEN** an accepted AI candidate has no source video or usable cue timing, or requested media extraction fails or produces only some requested media
+- **THEN** the candidate remains eligible for Anki with any successfully prepared media and without references to missing files
+- **AND** media unavailability does not discard an otherwise valid text candidate
+
+#### Scenario: AI media respects destination and curation selection
+
+- **WHEN** an AI candidate is rejected, skipped by Anki duplicate/collision handling, or only selected for export-only output
+- **THEN** it causes no Anki media extraction or upload
+- **AND** export-only output does not gain temporary media paths through the Anki media preparation path
+
 #### Scenario: Optional linguistic content is absent
 
 - **WHEN** an accepted candidate lacks an optional meaning, grammar pattern, example, CEFR, or media value

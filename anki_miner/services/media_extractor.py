@@ -552,6 +552,7 @@ class MediaExtractorService:
         audio_only: bool = False,
         include_screenshot: bool = True,
         include_audio: bool = True,
+        keep_partial: bool = False,
         animated_format: Any = _RESOLVE,
     ) -> list[tuple[TokenizedWord, MediaData]]:
         """Extract media for multiple words in parallel.
@@ -579,6 +580,9 @@ class MediaExtractorService:
                 pool so every worker shares one value; the orchestrator passes
                 the format it already resolved (for the Activity Log) so the
                 warning and the encode are always the same value.
+            keep_partial: Keep a video-backed item when any requested medium
+                succeeded. Defaults to the established screenshot-primary
+                policy used by native word mining.
 
         Returns:
             List of (word, media_data) tuples — only words whose screenshot
@@ -759,6 +763,8 @@ class MediaExtractorService:
                             # mode keeps the original screenshot-based filter.
                             if audio_only:
                                 keep = has_audio if include_audio else True
+                            elif keep_partial:
+                                keep = (include_screenshot and has_screenshot) or (include_audio and has_audio)
                             else:
                                 keep = has_screenshot if include_screenshot else include_audio and has_audio
                             if keep:

@@ -144,6 +144,7 @@ class RetainedAIEnrichmentRun:
     candidates: list[LearningCandidate]
     run_id: str
     state: str
+    audio_only: bool = False
     error_detail: str = ""
     warning_codes: tuple[str, ...] = ()
 
@@ -1486,6 +1487,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 native_words=list(cast("Sequence[Any]", payload.get("native_words") or ())),
                 handoff_decision=handoff_decision,
                 audio_track_override=track,
+                audio_only=bool(payload.get("audio_only", False)),
                 sentences=sentences,
                 candidates=list(enrichment.candidates),
                 run_id=enrichment.run_id,
@@ -1634,6 +1636,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     "native_words": retained.native_words,
                     "handoff_decision": retained.handoff_decision,
                     "audio_track_override": retained.audio_track_override,
+                    "audio_only": retained.audio_only,
                 }
             )
             if res.candidates:
@@ -1662,6 +1665,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     "native_words": retained.native_words,
                     "handoff_decision": retained.handoff_decision,
                     "audio_track_override": retained.audio_track_override,
+                    "audio_only": retained.audio_only,
                 }
             )
 
@@ -1779,6 +1783,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     episode_name=retained.episode_name,
                     source_label=retained.source_label,
                     decisions=decisions,
+                    audio_track_override=retained.audio_track_override,
+                    audio_only=retained.audio_only,
                 )
             finally:
                 try:

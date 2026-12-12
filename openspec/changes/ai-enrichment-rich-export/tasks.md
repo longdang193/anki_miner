@@ -64,6 +64,8 @@ count; manual layout inspection; human review; and deferred P1/P2 work.
 
 ## Phase 4 — End-to-end integration
 
+- [x] Prepare requested AI candidate sentence audio/screenshots from the representative source occurrence through the existing batched media extractor and Anki storage path; keep missing media non-fatal and skip extraction for rejected, duplicate-skipped, and export-only candidates.
+- [x] Cover AI-only, mixed, resumed, missing-source, partial-media, cancellation, occurrence-consistency, and shared-window deduplication behavior for candidate media.
 - [x] Integrate subtitle discovery, unified filtering, curation, selected media preparation, and output modes without changing AI-disabled defaults.
 - [x] Cover complete-expression matches versus component-word matches, editable/rejected candidates across destinations, and missing optional grammar content remaining reviewable.
 - [x] Cover shared Anki field projection for words/phrases/grammar, missing optional linguistic values, AI-only and mixed runs, cross-kind target collisions, ambiguous add acknowledgment, and retry after each destination's partial success.

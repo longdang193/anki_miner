@@ -2665,6 +2665,8 @@ class EpisodeProcessor:
         pitch_data: list[tuple[str | None, str | None]],
         progress_callback: ProgressCallback | None,
         candidates: Sequence[LearningCandidate] = (),
+        audio_track_override: int | None = None,
+        audio_only: bool = False,
     ) -> tuple[int, list[int], list[str]]:
         """Phase 5: build CardPayloads and submit them to Anki.
 
@@ -2856,11 +2858,21 @@ class EpisodeProcessor:
                 ctx.errors.append(msg)
             self.presenter.show_warning(msg)
 
+        ai_media_temp_folder = self._prepare_ai_candidate_media(
+            ctx,
+            card_data,
+            progress_callback,
+            audio_track_override=audio_track_override,
+            audio_only=audio_only,
+        )
+
         self.anki_service.set_cancelled_check(lambda: self.cancelled)
         try:
             created_note_ids = self.anki_service.create_cards_batch(card_data, progress_callback)
         finally:
             self.anki_service.set_cancelled_check(None)
+            if ai_media_temp_folder is not None and not os.environ.get("ANKI_MINER_KEEP_TEMP"):
+                shutil.rmtree(ai_media_temp_folder, ignore_errors=True)
         cards_created = len(created_note_ids)
         confirmed_mined_forms = list(self.anki_service.last_created_mined_forms)
         if self.cancelled and CANCELLED_ERROR not in ctx.errors:
@@ -2912,6 +2924,170 @@ class EpisodeProcessor:
             media_failures=media_failure_count,
         )
         return cards_created, created_note_ids, mined_forms_for_undo
+
+    def _prepare_ai_candidate_media(
+        self,
+        ctx: _EpisodeContext,
+        card_data: list[CardPayload],
+        progress_callback: ProgressCallback | None,
+        *,
+        audio_track_override: int | None = None,
+        audio_only: bool = False,
+    ) -> Path | None:
+        """Prepare requested AI candidate media in one source-window batch.
+
+        Candidate payloads reach this shared funnel only after curation and
+        destination selection.  The read-only duplicate probe avoids doing
+        optional extraction for candidates that Anki already has; Anki repeats
+        its guarded duplicate check immediately before storage and note writes.
+        """
+        if self.cancelled:
+            return None
+        include_screenshot = bool(self.config.anki_fields.get("picture"))
+        include_audio = bool(self.config.anki_fields.get("audio"))
+        if not include_screenshot and not include_audio:
+            return None
+
+        candidate_payloads = [
+            payload
+            for payload in card_data
+            if isinstance(payload.word, LearningCandidate)
+            and payload.word.extraction_method in {"ai", "both"}
+        ]
+        if not candidate_payloads:
+            return None
+
+        # `_filter_unresolved_target_collisions` has already removed unresolved
+        # cross-kind collisions. Probe the actual write set before invoking
+        # ffmpeg; unavailable duplicate status leaves text delivery to the
+        # existing guarded Anki path and simply omits optional media.
+        matcher = getattr(self.anki_service, "match_existing_candidates", None)
+        candidates = [payload.word for payload in candidate_payloads]
+        if callable(matcher):
+            try:
+                checks = matcher(
+                    candidates,
+                    dict.fromkeys(("word", "phrase", "grammar"), self.config.anki_fields.get("word", "")),
+                )
+            except Exception as exc:
+                logger.warning("AI candidate media duplicate probe failed: error_type=%s", type(exc).__name__)
+                return None
+            if not isinstance(checks, list) or len(checks) != len(candidate_payloads):
+                return None
+            candidate_payloads = [
+                payload
+                for payload, check in zip(candidate_payloads, checks, strict=True)
+                if getattr(getattr(check, "status", None), "value", None) != "match"
+            ]
+        if not candidate_payloads or self.cancelled:
+            return None
+
+        from anki_miner.models.learning_candidate import representative_occurrence
+
+        extraction_words: list[TokenizedWord] = []
+        extraction_payloads: list[CardPayload] = []
+        for payload in candidate_payloads:
+            candidate = payload.word
+            occurrence = representative_occurrence(candidate)
+            if occurrence is not None:
+                start = occurrence.cue_start
+                end = occurrence.cue_end
+                sentence = occurrence.source_sentence or ""
+                video = occurrence.video_file or (Path(ctx.video_file_str) if ctx.video_file_str else None)
+            else:
+                start = candidate.cue_start
+                end = candidate.cue_end
+                sentence = candidate.source_sentence or ""
+                video = candidate.video_file or (Path(ctx.video_file_str) if ctx.video_file_str else None)
+            if video is None or not video.is_file() or start is None or end is None or end <= start:
+                continue
+            expression = candidate.canonical_expression
+            extraction_words.append(
+                TokenizedWord(
+                    surface=expression,
+                    lemma=expression,
+                    reading="",
+                    sentence=sentence or "",
+                    start_time=start,
+                    end_time=end,
+                    duration=end - start,
+                    video_file=video,
+                )
+            )
+            extraction_payloads.append(payload)
+        if not extraction_words or self.cancelled:
+            return None
+
+        animated_format = None
+        try:
+            if include_screenshot and self.config.screenshot_animated and not audio_only:
+                animated_format = self.media_extractor.resolve_animated_format()
+                if animated_format == "webp" and self.config.screenshot_animated_format == "avif":
+                    self.presenter.show_warning(
+                        QCoreApplication.translate(
+                            "EpisodeProcessor",
+                            "Using WebP for animated screenshots — this ffmpeg build has no AVIF encoder.",
+                        )
+                    )
+                elif animated_format is None:
+                    self.presenter.show_warning(
+                        QCoreApplication.translate(
+                            "EpisodeProcessor",
+                            "Animated screenshots unavailable — this ffmpeg build has no AVIF or "
+                            "WebP encoder (Settings → Card Media).",
+                        )
+                    )
+            temp_folder = self._allocate_run_temp_folder()
+        except Exception as exc:
+            logger.warning("AI candidate media setup failed: error_type=%s", type(exc).__name__)
+            return None
+        try:
+            words_by_video: dict[Path, list[TokenizedWord]] = {}
+            for word in extraction_words:
+                if word.video_file is not None:
+                    words_by_video.setdefault(word.video_file, []).append(word)
+            results = []
+            for video, words in words_by_video.items():
+                if self.cancelled:
+                    break
+                results.extend(
+                    self.media_extractor.extract_media_batch(
+                        video,
+                        words,
+                        progress_callback,
+                        cancelled_check=lambda: self.cancelled,
+                        temp_folder=temp_folder,
+                        audio_track_override=audio_track_override,
+                        audio_only=audio_only,
+                        include_screenshot=include_screenshot,
+                        include_audio=include_audio,
+                        keep_partial=True,
+                        animated_format=animated_format,
+                    )
+                )
+        except Exception as exc:
+            logger.warning("AI candidate media extraction failed: error_type=%s", type(exc).__name__)
+            shutil.rmtree(temp_folder, ignore_errors=True)
+            return None
+        if not isinstance(results, list):
+            shutil.rmtree(temp_folder, ignore_errors=True)
+            return None
+
+        try:
+            media_by_id = {
+                id(word): media
+                for word, media in results
+                if isinstance(word, TokenizedWord) and isinstance(media, MediaData)
+            }
+        except (TypeError, ValueError):
+            shutil.rmtree(temp_folder, ignore_errors=True)
+            return None
+        payload_positions = {id(payload): index for index, payload in enumerate(card_data)}
+        for word, payload in zip(extraction_words, extraction_payloads, strict=True):
+            media = media_by_id.get(id(word))
+            if media is not None:
+                card_data[payload_positions[id(payload)]] = replace(payload, media=media)
+        return temp_folder
 
     def _record_mined_receipt(self, mined_words: set[str]) -> list[str]:
         """Insert Anki-confirmed fronts as 'mined' known words; return Undo's receipt.
@@ -4173,6 +4349,7 @@ class EpisodeProcessor:
                             native_words=list(confirmed_native_words),
                             handoff_decision=resolved_handoff_decision,
                             audio_track_override=audio_track_override,
+                            audio_only=audio_only,
                         )
                     if self.cancelled:
                         return self._cancelled_result_from_ctx(ctx)
@@ -4350,7 +4527,15 @@ class EpisodeProcessor:
                     self._record_session(ctx, result)
                     return result
                 cards_created, created_note_ids, mined_forms = self._phase5_create(
-                    ctx, [], [], [], [], progress_callback, candidates=anki_candidates
+                    ctx,
+                    [],
+                    [],
+                    [],
+                    [],
+                    progress_callback,
+                    candidates=anki_candidates,
+                    audio_track_override=audio_track_override,
+                    audio_only=audio_only,
                 )
                 result = ctx.build_result(
                     new_words_found=0,
@@ -4376,6 +4561,33 @@ class EpisodeProcessor:
             if self.cancelled:
                 return self._cancelled_result_from_ctx(ctx)
             if not media_results:
+                if anki_candidates:
+                    ctx.errors.append("Media extraction failed for all words")
+                    self.presenter.show_warning(
+                        QCoreApplication.translate(
+                            "EpisodeProcessor",
+                            "Could not extract media for native words; continuing with accepted AI candidates",
+                        )
+                    )
+                    cards_created, created_note_ids, mined_forms = self._phase5_create(
+                        ctx,
+                        [],
+                        [],
+                        [],
+                        [],
+                        progress_callback,
+                        candidates=anki_candidates,
+                        audio_track_override=audio_track_override,
+                        audio_only=audio_only,
+                    )
+                    result = ctx.build_result(
+                        cards_created=cards_created,
+                        card_ids=created_note_ids,
+                        mined_forms=mined_forms,
+                        mined_forms_language=config_language(self.config),
+                    )
+                    self._record_session(ctx, result)
+                    return result
                 self.presenter.show_warning(
                     QCoreApplication.translate(
                         "EpisodeProcessor", "Could not extract media for any word — no cards created"
@@ -4400,6 +4612,8 @@ class EpisodeProcessor:
                     pitch_data,
                     progress_callback,
                     candidates=anki_candidates,
+                    audio_track_override=audio_track_override,
+                    audio_only=audio_only,
                 )
             result = ctx.build_result(
                 cards_created=cards_created,
@@ -4715,6 +4929,26 @@ class EpisodeProcessor:
             if not media_results:
                 anki_error = "Media extraction failed for all words"
                 ctx.errors.append(anki_error)
+                if accepted_ai_candidates:
+                    self.presenter.show_warning(
+                        QCoreApplication.translate(
+                            "EpisodeProcessor",
+                            "Could not extract media for native words; continuing with accepted AI candidates",
+                        )
+                    )
+                    cards_created, created_note_ids, mined_forms = self._phase5_create(
+                        ctx, [], [], [], [], progress_callback, candidates=accepted_ai_candidates
+                    )
+                    result = ctx.build_result(
+                        new_words_found=len(unknown_words),
+                        cards_created=cards_created,
+                        card_ids=created_note_ids,
+                        mined_forms=mined_forms,
+                        mined_forms_language=config_language(self.config),
+                    )
+                    if record_stats:
+                        self._record_session(ctx, result)
+                    return result
                 self.presenter.show_warning(
                     QCoreApplication.translate(
                         "EpisodeProcessor", "Could not extract media for any word — no cards created"
@@ -5141,6 +5375,8 @@ class EpisodeProcessor:
         source_label: str = "",
         decisions: CurationDecisions | None = None,
         progress_callback: ProgressCallback | None = None,
+        audio_track_override: int | None = None,
+        audio_only: bool = False,
     ) -> ProcessingResult:
         """Deliver curated AI candidates (e.g. from resumed Activity work) to chosen destinations."""
         resolved_episode = episode_name or (video_file.stem if video_file is not None else subtitle_file.stem)
@@ -5187,7 +5423,15 @@ class EpisodeProcessor:
         try:
             self._preflight_card_target()
             cards_created, created_note_ids, mined_forms = self._phase5_create(
-                ctx, [], [], [], [], progress_callback, candidates=anki_candidates
+                ctx,
+                [],
+                [],
+                [],
+                [],
+                progress_callback,
+                candidates=anki_candidates,
+                audio_track_override=audio_track_override,
+                audio_only=audio_only,
             )
             return self._stamp_write_provenance(
                 ctx.build_result(

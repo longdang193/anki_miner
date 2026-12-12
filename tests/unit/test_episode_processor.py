@@ -603,6 +603,49 @@ class TestProcessEpisode:
         assert len(calls) == 1
         mock_services["anki_service"].get_existing_vocabulary.assert_not_called()
 
+    def test_native_media_failure_does_not_drop_accepted_ai_candidate(
+        self, processor, mock_services, tmp_path, monkeypatch
+    ):
+        from anki_miner.models.learning_candidate import LearningCandidate
+        from anki_miner.orchestration import episode_processor as processor_module
+        from anki_miner.services.candidate_matching import DuplicateCheck, DuplicateCheckStatus
+        from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+        processor.config = replace(processor.config, ai_enabled=True)
+        word = _make_word("食べる")
+        mock_services["subtitle_parser"].parse_subtitle_file.return_value = [word]
+        mock_services["subtitle_parser"].parse_subtitle_file_with_index.return_value = ([word], [])
+        mock_services["subtitle_parser"].parse_raw_entries.return_value = [(1.0, 2.0, "食べる")]
+        mock_services["word_filter"].filter_unknown.return_value = [word]
+        mock_services["media_extractor"].extract_media_batch.return_value = []
+        candidate = LearningCandidate(
+            kind="phrase",
+            canonical_expression="Wie bitte?",
+            surface="Wie bitte?",
+            category="conversational_chunk",
+            source_sentence="Wie bitte?",
+            cue_start=1.0,
+            cue_end=2.0,
+            extraction_method="ai",
+        )
+        monkeypatch.setattr(
+            processor_module,
+            "enrich_subtitle_entries",
+            lambda *_args, **_kwargs: EpisodeEnrichment(candidates=[candidate]),
+        )
+        mock_services["anki_service"].match_existing_candidates.return_value = [
+            DuplicateCheck(DuplicateCheckStatus.NO_MATCH),
+        ]
+        mock_services["anki_service"].create_cards_batch.return_value = [77]
+
+        result = processor.process_episode(tmp_path / "v.mkv", tmp_path / "s.ass")
+
+        assert result.cards_created == 1
+        assert result.card_ids == [77]
+        submitted = mock_services["anki_service"].create_cards_batch.call_args.args[0]
+        assert len(submitted) == 1
+        assert submitted[0].word.canonical_expression == "Wie bitte?"
+
     def test_export_only_writes_ai_candidates_without_anki_or_media(
         self, processor, mock_services, tmp_path, monkeypatch
     ):
