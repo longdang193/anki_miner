@@ -2076,10 +2076,15 @@ class TestProcessEpisode:
 
         seen_entries = []
 
-        def fake_enrich(cfg, *, entries, **_kwargs):
+        def fake_enrich(cfg, *, entries, **kwargs):
             del cfg
             seen_entries.extend(entries)
-            start, end, cleaned = entries[0][:3]
+            merge_cues = kwargs.get("merge_cues", True)
+            if merge_enabled:
+                assert merge_cues is True
+                start, end, cleaned = 0.0, 2.0, "Ich werde mir Mühe geben."
+            else:
+                start, end, cleaned = entries[0][:3]
             return EpisodeEnrichment(
                 candidates=[
                     LearningCandidate(
@@ -2104,7 +2109,8 @@ class TestProcessEpisode:
         assert submitted[0].word.sentence_translation == "shared sentence translation"
         if merge_enabled:
             assert seen_entries == [
-                (0.0, 2.0, "Ich werde mir Mühe geben.", "<i>Ich werde mir</i> <i>Mühe geben.</i>")
+                (0.0, 1.0, "Ich werde mir", "<i>Ich werde mir</i>"),
+                (1.2, 2.0, "Mühe geben.", "<i>Mühe geben.</i>"),
             ]
             assert submitted[0].word.sentence == "Ich werde mir Mühe geben."
         else:

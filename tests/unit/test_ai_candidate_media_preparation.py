@@ -13,6 +13,7 @@ from anki_miner.models import CardPayload, MediaData
 from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
 from anki_miner.orchestration.episode_processor import PostCurationHandoffDecision, _EpisodeContext
 from anki_miner.presenters import NullPresenter
+from anki_miner.services.anki_note_builder import build_note
 from anki_miner.services.anki_service import AnkiService
 from anki_miner.services.candidate_matching import DuplicateCheck, DuplicateCheckStatus
 from tests.conftest import build_processor
@@ -201,6 +202,118 @@ def test_duplicate_probe_failure_preserves_candidate_and_skips_optional_media(te
     mock_services["media_extractor"].extract_media_batch.assert_not_called()
     assert payload.word is candidate
     assert payload.media.screenshot_path is None
+
+
+def test_duplicate_probe_uses_deck_scope_when_duplicate_cards_are_allowed(
+    test_config, mock_services, tmp_path, monkeypatch
+):
+    video = tmp_path / "episode.mkv"
+    video.touch()
+    config = replace(
+        test_config,
+        allow_duplicate_cards=True,
+        anki_deck_name="Target",
+        anki_note_type="Basic",
+        anki_fields={**test_config.anki_fields, "word": "Expression"},
+    )
+    service = AnkiService(config)
+    queries = []
+    monkeypatch.setattr(service, "note_type_field_names", lambda _note_type: {"Expression"})
+    monkeypatch.setattr(service, "_find_note_ids", lambda query: queries.append(query) or [])
+    processor = build_processor(config=config, **{**mock_services, "anki_service": service}, presenter=NullPresenter())
+    candidate = _candidate("allowed in another deck", video, 10.0, 12.0)
+    payload = CardPayload(candidate, MediaData(), "")
+    mock_services["media_extractor"].extract_media_batch.return_value = []
+
+    processor._prepare_ai_candidate_media(_context(video), [payload], None)
+
+    assert queries == ['note:"Basic" deck:"Target" -deck:"Target::*"']
+    mock_services["media_extractor"].extract_media_batch.assert_called_once()
+
+
+def test_resumed_candidate_delivery_cancels_media_extraction_before_anki_writes(
+    test_config, mock_services, tmp_path, monkeypatch
+):
+    video = tmp_path / "episode.mkv"
+    video.touch()
+    config = replace(test_config, media_temp_folder=tmp_path / "media-temp")
+    processor = build_processor(config=config, **mock_services, presenter=NullPresenter())
+    anki_service = AnkiService(config)
+    monkeypatch.setattr(anki_service, "_ordered_note_type_field_names", lambda _note_type: ["word"])
+    monkeypatch.setattr(
+        anki_service,
+        "match_existing_candidates",
+        lambda candidates, _fields: [DuplicateCheck(DuplicateCheckStatus.NO_MATCH) for _ in candidates],
+    )
+    write_probes = {
+        method_name: Mock(side_effect=AssertionError(f"unsafe Anki side effect: {method_name}"))
+        for method_name in (
+            "_probe_duplicates",
+            "_store_media_files_batch",
+            "_upload_dict_media_batch",
+            "_submit_add_notes",
+            "_save_candidate_add_snapshots",
+        )
+    }
+    for method_name, spy in write_probes.items():
+        monkeypatch.setattr(anki_service, method_name, spy)
+    processor.anki_service = anki_service
+    candidate = _candidate("cancel resumed delivery", video, 10.0, 12.0)
+    state = {"cancelled": False}
+
+    def extract(_video, words, *_args, **kwargs):
+        state["cancelled"] = True
+        assert kwargs["cancelled_check"]() is True
+        return []
+
+    mock_services["media_extractor"].extract_media_batch.side_effect = extract
+    monkeypatch.setattr(processor, "_preflight_card_target", lambda: None)
+
+    result = processor.deliver_candidates_for_handoff(
+        [candidate],
+        PostCurationHandoffDecision(output_mode="anki_only"),
+        subtitle_file=tmp_path / "episode.ass",
+        video_file=video,
+        cancelled_check=lambda: state["cancelled"],
+    )
+
+    assert result.cards_created == 0
+    assert mock_services["media_extractor"].extract_media_batch.call_count == 1
+    for spy in write_probes.values():
+        spy.assert_not_called()
+
+
+def test_candidate_source_position_uses_representative_timing_through_note_rendering(
+    test_config, mock_services, tmp_path
+):
+    config = replace(
+        test_config,
+        anki_fields={**test_config.anki_fields, "picture": "", "audio": "", "source": "Source"},
+    )
+    processor = build_processor(config=config, **mock_services, presenter=NullPresenter())
+    candidate = LearningCandidate(
+        kind="phrase",
+        canonical_expression="representative position",
+        surface="representative position",
+        category="phrase",
+        extraction_method="ai",
+        cue_start=2.0,
+        cue_end=3.0,
+        occurrences=[
+            CandidateOccurrence(
+                source_sentence="Selected sentence",
+                cue_start=20.0,
+                cue_end=22.0,
+            )
+        ],
+    )
+    ctx = _context(tmp_path / "episode.mkv")
+
+    processor._phase5_create(ctx, [], [], [], [], None, candidates=[candidate])
+
+    payload = mock_services["anki_service"].create_cards_batch.call_args.args[0][0]
+    rendered = build_note(payload, config, set()).note["fields"]
+    assert rendered["Source"] == "series / episode @ 00:00:20"
 
 
 def test_resumed_anki_delivery_uses_original_video_track_and_audio_only_setting(

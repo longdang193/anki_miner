@@ -1160,6 +1160,8 @@ class TestActivityResumeAndPartialRecovery:
             from anki_miner.models import ProcessingResult
             from anki_miner.services.rich_export import write_rich_export
 
+            assert callable(_kw["cancelled_check"])
+            assert _kw["cancelled_check"]() is False
             count = write_rich_export(handoff_dec.rich_export_path, candidates, handoff_dec.rich_export_format)
             return ProcessingResult(
                 total_words_found=0,

@@ -2667,6 +2667,7 @@ class EpisodeProcessor:
         candidates: Sequence[LearningCandidate] = (),
         audio_track_override: int | None = None,
         audio_only: bool = False,
+        cancelled_check: Callable[[], bool] | None = None,
     ) -> tuple[int, list[int], list[str]]:
         """Phase 5: build CardPayloads and submit them to Anki.
 
@@ -2807,11 +2808,7 @@ class EpisodeProcessor:
 
         for candidate in candidates:
             rep_occ = representative_occurrence(candidate)
-            rep_cue_start = (
-                candidate.cue_start
-                if candidate.cue_start is not None
-                else (rep_occ.cue_start if rep_occ is not None else None)
-            )
+            rep_cue_start = rep_occ.cue_start if rep_occ is not None else candidate.cue_start
             position = f" @ {_position_label(rep_cue_start, ctx.unit_labels)}" if rep_cue_start is not None else ""
             candidate_fields = {"source": f"{ctx.source_label}{position}"}
             if card_tags is not None:
@@ -2864,6 +2861,7 @@ class EpisodeProcessor:
             progress_callback,
             audio_track_override=audio_track_override,
             audio_only=audio_only,
+            cancelled_check=cancelled_check,
         )
 
         self.anki_service.set_cancelled_check(lambda: self.cancelled)
@@ -2933,6 +2931,7 @@ class EpisodeProcessor:
         *,
         audio_track_override: int | None = None,
         audio_only: bool = False,
+        cancelled_check: Callable[[], bool] | None = None,
     ) -> Path | None:
         """Prepare requested AI candidate media in one source-window batch.
 
@@ -2941,7 +2940,10 @@ class EpisodeProcessor:
         optional extraction for candidates that Anki already has; Anki repeats
         its guarded duplicate check immediately before storage and note writes.
         """
-        if self.cancelled:
+        def cancellation_requested() -> bool:
+            return self.cancelled or (cancelled_check is not None and cancelled_check())
+
+        if cancellation_requested():
             return None
         include_screenshot = bool(self.config.anki_fields.get("picture"))
         include_audio = bool(self.config.anki_fields.get("audio"))
@@ -2979,7 +2981,7 @@ class EpisodeProcessor:
                 for payload, check in zip(candidate_payloads, checks, strict=True)
                 if getattr(getattr(check, "status", None), "value", None) != "match"
             ]
-        if not candidate_payloads or self.cancelled:
+        if not candidate_payloads or cancellation_requested():
             return None
 
         from anki_miner.models.learning_candidate import representative_occurrence
@@ -3015,7 +3017,7 @@ class EpisodeProcessor:
                 )
             )
             extraction_payloads.append(payload)
-        if not extraction_words or self.cancelled:
+        if not extraction_words or cancellation_requested():
             return None
 
         animated_format = None
@@ -3048,14 +3050,14 @@ class EpisodeProcessor:
                     words_by_video.setdefault(word.video_file, []).append(word)
             results = []
             for video, words in words_by_video.items():
-                if self.cancelled:
+                if cancellation_requested():
                     break
                 results.extend(
                     self.media_extractor.extract_media_batch(
                         video,
                         words,
                         progress_callback,
-                        cancelled_check=lambda: self.cancelled,
+                        cancelled_check=cancellation_requested,
                         temp_folder=temp_folder,
                         audio_track_override=audio_track_override,
                         audio_only=audio_only,
@@ -5159,16 +5161,34 @@ class EpisodeProcessor:
         """Run the optional AI branch on cleaned source cues, independently of mined words."""
         selected_entries: list[tuple[float, float, str] | tuple[float, float, str, str]] = []
         try:
-            dialogue_entries = self._eligible_dialogue_entries(subtitle_file, subtitle_offset)
+            source_entries = self.subtitle_parser.parse_raw_entries_with_source(subtitle_file, subtitle_offset)
+            dialogue_entries = (
+                merge_dialogue_entries(
+                    source_entries,
+                    source_language=config_language(self.config),
+                    audio_padding=self.config.audio_padding,
+                )
+                if self.config.merge_incomplete_cues
+                else list(source_entries)
+            )
             effective_scope = sentence_scope if sentence_scope is not None else self.config.ai_sentence_scope
-            selected_entries = select_sentence_entries(
+            selected_dialogue_entries = select_sentence_entries(
                 dialogue_entries,
                 [(word.start_time, word.end_time) for word in unknown_words],
                 effective_scope,
             )
-            enrich_kwargs: dict[str, Any] = {}
             if self.config.merge_incomplete_cues:
-                enrich_kwargs["merge_cues"] = False
+                selected_entries = [
+                    source_entry
+                    for source_entry in source_entries
+                    if any(
+                        dialogue_entry[0] <= source_entry[0] and source_entry[1] <= dialogue_entry[1]
+                        for dialogue_entry in selected_dialogue_entries
+                    )
+                ]
+            else:
+                selected_entries = selected_dialogue_entries
+            enrich_kwargs: dict[str, Any] = {}
             if progress_callback is not None:
                 enrich_kwargs["progress_callback"] = progress_callback
             if prior_sentences:
@@ -5221,7 +5241,7 @@ class EpisodeProcessor:
                     elif "ai" in sources:
                         word.sentence_translation_source = "ai"
 
-            source_windows = {(entry[0], entry[1]) for entry in dialogue_entries} if secondary_entries else set()
+            source_windows = {(entry[0], entry[1]) for entry in selected_entries} if secondary_entries else set()
 
             def _resolve_occurrence_translation(
                 occ_sentence_id: str | None,
@@ -5377,6 +5397,7 @@ class EpisodeProcessor:
         progress_callback: ProgressCallback | None = None,
         audio_track_override: int | None = None,
         audio_only: bool = False,
+        cancelled_check: Callable[[], bool] | None = None,
     ) -> ProcessingResult:
         """Deliver curated AI candidates (e.g. from resumed Activity work) to chosen destinations."""
         resolved_episode = episode_name or (video_file.stem if video_file is not None else subtitle_file.stem)
@@ -5422,17 +5443,24 @@ class EpisodeProcessor:
 
         try:
             self._preflight_card_target()
-            cards_created, created_note_ids, mined_forms = self._phase5_create(
-                ctx,
-                [],
-                [],
-                [],
-                [],
-                progress_callback,
-                candidates=anki_candidates,
-                audio_track_override=audio_track_override,
-                audio_only=audio_only,
-            )
+            previous_cancel_check = self._external_cancel
+            if cancelled_check is not None:
+                self._external_cancel = cancelled_check
+            try:
+                cards_created, created_note_ids, mined_forms = self._phase5_create(
+                    ctx,
+                    [],
+                    [],
+                    [],
+                    [],
+                    progress_callback,
+                    candidates=anki_candidates,
+                    audio_track_override=audio_track_override,
+                    audio_only=audio_only,
+                    cancelled_check=cancelled_check,
+                )
+            finally:
+                self._external_cancel = previous_cancel_check
             return self._stamp_write_provenance(
                 ctx.build_result(
                     cards_created=cards_created,

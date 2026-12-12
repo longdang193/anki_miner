@@ -300,6 +300,65 @@ def test_secondary_subtitle_translation_suppresses_ai_fallback(tmp_path, monkeyp
     assert next(iter(result.sentence_translations.values()))[3] == "subtitle"
 
 
+def test_merged_secondary_translation_uses_original_cue_windows_without_gap_text(tmp_path, monkeypatch):
+    source = tmp_path / "episode.srt"
+    source.write_text("placeholder", encoding="utf-8")
+
+    def enrich(sentences, _options, _cache, *, cancelled):
+        del cancelled
+        validated = validate_enrichment_response(
+            {
+                "sentences": [
+                    {
+                        "sentence_id": sentences[0].sentence_id,
+                        "items": [
+                            {
+                                "expression": "Zeit haben",
+                                "category": "collocation",
+                                "evidence_ranges": [{"start": 1, "end": 3}],
+                            }
+                        ],
+                    }
+                ]
+            },
+            sentences,
+        )
+        return SimpleNamespace(
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=sentences[0].sentence_id,
+                    result=validated.sentences[0],
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=(),
+                )
+            ],
+            warning_codes=(),
+        )
+
+    monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
+    result = pipeline.enrich_subtitle_entries(
+        configured(tmp_path, merge_incomplete_cues=True, ai_sentence_translation_enabled=True),
+        subtitle_file=source,
+        episode="S01E01",
+        source_language="de",
+        entries=[
+            (0.5, 1.5, "Wenn du", "Wenn du"),
+            (1.7, 3.0, "Zeit hast.", "Zeit hast."),
+        ],
+        secondary_entries=[
+            (0.5, 1.5, "When you"),
+            (1.55, 1.65, "gap text"),
+            (1.7, 3.0, "have time."),
+        ],
+        credential_backend=CredentialBackend(),
+    )
+
+    [candidate] = result.candidates
+    assert candidate.sentence_translation == "When you have time."
+    assert next(iter(result.sentence_translations.values()))[2:] == ("When you have time.", "subtitle")
+
+
 def test_merge_incomplete_cues_merges_dialogue_and_preserves_source_and_timing(tmp_path, monkeypatch):
     source = tmp_path / "episode.srt"
     source.write_text("placeholder", encoding="utf-8")
