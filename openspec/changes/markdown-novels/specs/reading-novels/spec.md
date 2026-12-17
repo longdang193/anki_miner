@@ -23,15 +23,25 @@ Reading → Novels MUST accept `.md` and `.markdown` files, matched case-insensi
 - **THEN** top-level supported files are included in natural-sorted order
 - **AND** nested folders remain excluded, matching current folder behavior
 
-#### Scenario: Unsupported or unreadable Markdown input
+#### Scenario: Unreadable Markdown input
 
-- **WHEN** a file is malformed, cannot be decoded, or cannot be read
+- **WHEN** a file cannot be read or decoded, exceeds the Markdown size limit, or encounters an unexpected parser failure
 - **THEN** its source item reports a readable failure
 - **AND** other books in the same folder run continue independently
 
-### Requirement: Markdown syntax is normalized to readable novel text
+### Requirement: Markdown syntax errors are recovered best-effort
 
-Before sentence splitting, the application MUST convert Markdown blocks into plain text without exposing Markdown delimiters, link destinations, image URLs, frontmatter, or raw HTML wrappers as mined prose. It MUST retain visible prose, link labels, image alt text, inline/fenced code content, list items, and blockquote text. Paragraph, list-item, and blockquote boundaries MUST remain available to the existing Reading segmentation rules.
+Minor syntax errors or unsupported Markdown syntax MUST NOT, by themselves, fail a source. The parser MUST preserve readable text where practical. An unexpected parser failure may fail the affected source item.
+
+#### Scenario: Imperfect Markdown remains processable
+
+- **WHEN** a Markdown file has incomplete emphasis, unmatched delimiters, or unsupported Markdown syntax
+- **THEN** the application best-effort extracts its readable text
+- **AND** syntax imperfections alone do not fail the source
+
+### Requirement: Markdown formatting becomes readable prose
+
+Before sentence splitting, the application MUST convert Markdown inline formatting into readable text without exposing delimiters, link destinations, or image URLs as mined prose. Visible prose, link labels, and image alt text MUST be retained. Raw HTML MUST be processed inertly: retain visible text while omitting tags, comments, and script/style contents; do not execute scripts or fetch external resources.
 
 #### Scenario: Inline Markdown formatting
 
@@ -45,17 +55,49 @@ Before sentence splitting, the application MUST convert Markdown blocks into pla
 - **THEN** link labels and image alt text are retained as visible text
 - **AND** destinations and image URLs are not mined as prose
 
-#### Scenario: Lists, quotes, and code blocks
+#### Scenario: Raw HTML is inert
 
-- **WHEN** a Markdown book contains list items, block quotes, or fenced code
-- **THEN** each item's visible text is preserved with block boundaries
-- **AND** Markdown markers and code fences are removed before sentence splitting
+- **WHEN** a Markdown document contains raw HTML, comments, or script/style elements
+- **THEN** visible prose text is retained and tags/comments are omitted
+- **AND** scripts are not executed and external resources are not fetched
+
+### Requirement: Code blocks are excluded from natural-language mining
+
+Fenced and indented code blocks MUST be excluded from mining input. Inline code content MUST be retained with its delimiters removed.
+
+#### Scenario: Inline and block code
+
+- **WHEN** a Markdown book contains inline code and fenced or indented code blocks
+- **THEN** inline code text is retained without backticks
+- **AND** block code text and fence/indent markers are excluded
+
+### Requirement: Markdown block boundaries are preserved
+
+Paragraphs, list items, block quotes, and table cells MUST remain separate semantic text blocks for Reading segmentation. The application MUST NOT merge adjacent list items or table cells. Language-specific hard-wrap joining MAY join lines within one eligible text block, but MUST NOT cross block boundaries.
+
+#### Scenario: Lists, quotes, and paragraphs
+
+- **WHEN** a Markdown book contains multiple paragraphs, list items, or block quotes
+- **THEN** each block's visible text is preserved independently and in source order
+- **AND** list markers and quote markers do not appear in sentence text
+
+#### Scenario: Table cells remain independent
+
+- **WHEN** a Markdown book contains a supported table
+- **THEN** non-empty cell text is preserved in document order as independent text blocks
+- **AND** pipes and header separator rows are excluded
+- **AND** cells are not concatenated into a fabricated paragraph
+
+### Requirement: Markdown frontmatter is metadata
+
+A recognized leading YAML frontmatter block MUST be excluded from mined text. The application MUST read an optional scalar `title` with safe YAML parsing. Invalid metadata MUST fall back to the filename stem and MUST NOT prevent body parsing.
 
 #### Scenario: Frontmatter does not become card content
 
 - **WHEN** a file begins with a YAML frontmatter block
 - **THEN** frontmatter keys and values are excluded from mined text
-- **AND** a scalar `title` supplies the book title when present, with the filename stem as fallback
+- **AND** a safely parsed scalar `title` supplies the book title when present
+- **AND** invalid or absent title metadata falls back to the filename stem without preventing body parsing
 
 ### Requirement: Markdown headings provide source locations
 
@@ -74,16 +116,22 @@ Markdown headings MUST provide location context for following sentence units and
 
 ### Requirement: Markdown novels preserve Reading resource boundaries
 
-Markdown loading MUST use the existing Reading decoding policy, cancellation behavior, and bounded-input safeguards. Any internal splitting MUST preserve the active frontmatter and heading context across parts. Existing EPUB, TXT, PDF, subtitle, manga, and pasted-text behavior MUST remain unchanged.
+Markdown loading MUST prefer UTF-8/UTF-8 BOM and then use the existing configured text-file decoding fallback. It MUST parse one whole file with a 32 MiB raw-file limit and MUST NOT split it at arbitrary byte ranges. Existing EPUB, TXT, PDF, subtitle, manga, and pasted-text behavior MUST remain unchanged.
 
 #### Scenario: Cancel a Markdown load
 
-- **WHEN** a Reading run is cancelled while a Markdown source is being read or parsed
+- **WHEN** a Reading run is cancelled before decoding/parsing or while semantic blocks are being converted
 - **THEN** the loader observes cancellation through the existing Reading cancellation path
 - **AND** it does not report the source as successfully loaded
 
 #### Scenario: Large Markdown source
 
-- **WHEN** a Markdown source reaches the existing large-source handling path
-- **THEN** it remains within configured memory/read bounds
-- **AND** any resulting parts retain correct heading context and source order
+- **WHEN** a Markdown source is at or below 32 MiB
+- **THEN** the parser reads it as one bounded document without byte-range parts
+- **AND** cancellation is checked before and after the synchronous parse and during block conversion
+
+#### Scenario: Oversized Markdown source
+
+- **WHEN** a Markdown source exceeds 32 MiB
+- **THEN** its source item reports a clear size-limit failure
+- **AND** other books in a folder run continue
