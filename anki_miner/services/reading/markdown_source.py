@@ -32,7 +32,7 @@ _FRONTMATTER_OPEN = re.compile(r"\A---[ \t]*(?:\r\n|\r|\n)")
 _FRONTMATTER_END = re.compile(r"(?<![^\r\n])(?:---|\.\.\.)[ \t]*(?:\r\n|\r|\n|$)")
 _FRONTMATTER_KEY = re.compile(r"^[^\W\d][\w.-]{0,80}$")
 _HTML_BLOCK_TAGS = frozenset({
-    "address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "figcaption",
+    "address", "article", "aside", "blockquote", "dd", "div", "dl", "dt", "figcaption",
     "figure", "footer", "header", "hr", "li", "main", "ol", "p", "section", "table", "td",
     "th", "tr", "ul",
 })
@@ -65,11 +65,16 @@ class _VisibleHtml(HTMLParser):
             if tag not in _HTML_VOID_TAGS:
                 self._skipped_tags.append(tag)
                 self._skipped_counts[tag] = self._skipped_counts.get(tag, 0) + 1
+        elif tag == "br":
+            # A hard line break is still inside the current prose block.
+            self.parts.append("\n")
         elif tag in _HTML_BLOCK_TAGS:
             self.parts.append(None)
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if not self._skipped_tags and tag in _HTML_BLOCK_TAGS:
+        if tag == "br":
+            self.handle_starttag(tag, attrs)
+        elif not self._skipped_tags and tag in _HTML_BLOCK_TAGS:
             self.parts.append(None)
 
     def handle_endtag(self, tag: str) -> None:
@@ -209,7 +214,9 @@ def _parse_blocks(
 
         content_blocks = _text_blocks(markup, rules, visible_html)
         if heading_level is not None:
-            content = " ".join(content_blocks)
+            content = " ".join(
+                line.strip() for block in content_blocks for line in block.splitlines() if line.strip()
+            )
             if content:
                 while len(headings) < heading_level:
                     headings.append("")

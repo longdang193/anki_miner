@@ -237,7 +237,7 @@ def test_oversized_frontmatter_is_skipped_without_running_yaml(tmp_path, monkeyp
     assert [unit.text for unit in document.units] == ["Body survives."]
 
 
-def test_html_and_explicit_markdown_line_breaks_remain_separate(tmp_path):
+def test_html_blocks_stay_separate_but_markdown_line_break_reflows(tmp_path):
     document = _load(
         tmp_path,
         "<div><p>First paragraph</p><p>Second paragraph</p><ul><li>One item</li><li>Two items</li></ul></div>\n\n"
@@ -245,9 +245,43 @@ def test_html_and_explicit_markdown_line_breaks_remain_separate(tmp_path):
         rules=get_profile("en").sentence_rules,
     )
     assert [unit.text for unit in document.units] == [
-        "First paragraph", "Second paragraph", "One item", "Two items", "First verse", "Second verse",
+        "First paragraph", "Second paragraph", "One item", "Two items", "First verse Second verse",
     ]
-    assert len({unit.location_label for unit in document.units}) == 6
+    assert len({unit.location_label for unit in document.units}) == 5
+
+
+@pytest.mark.parametrize("separator", ["  \n", "\\\n", "<br>", "<br />"])
+def test_hard_breaks_do_not_change_mining_paragraph(tmp_path, separator):
+    path = tmp_path / "chapter.md"
+    path.write_text(
+        f"# Chapter\n\nThe first{separator}sentence.{separator}Another sentence.\n\nNew paragraph.",
+        encoding="utf-8",
+    )
+    [ref] = detector.detect(path)
+    document = detector.load(ref, rules=get_profile("en").sentence_rules)
+
+    assert [(unit.text, unit.location_label) for unit in document.units] == [
+        ("The first sentence.", "Chapter · ¶1"),
+        ("Another sentence.", "Chapter · ¶1"),
+        ("New paragraph.", "Chapter · ¶2"),
+    ]
+
+
+def test_hard_breaks_keep_japanese_sentences_in_one_paragraph(tmp_path):
+    document = _load(
+        tmp_path, "これは  \n続きです。  \n次です。\n\n最後です。",
+        rules=get_profile("ja").sentence_rules,
+    )
+    assert [(unit.text, unit.location_label) for unit in document.units] == [
+        ("これは\n続きです。", "¶1"),
+        ("次です。", "¶1"),
+        ("最後です。", "¶2"),
+    ]
+
+
+def test_html_break_in_heading_yields_one_line_location(tmp_path):
+    document = _load(tmp_path, "# Chapter<br/>One\n\nStory.")
+    assert document.units[0].location_label == "Chapter One · ¶1"
 
 
 def test_html_hidden_state_crosses_markdown_tokens_and_recovers_after_close(tmp_path):
