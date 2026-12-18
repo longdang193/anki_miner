@@ -76,10 +76,10 @@ __all__ = [
     "root_member_present",
 ]
 
-#: The largest pinned artifact is the ~88 MB Korean model, then the ~40 MB
-#: Linux ctranslate2 wheel; cap well below resource_downloader's 600 MB default
-#: so a wrong or oversized download fails fast instead of filling the disk.
-MAX_ARTIFACT_BYTES = 200 * 1024 * 1024
+#: The German transformer model wheel is ~391 MiB; keep enough headroom for it
+#: while staying below resource_downloader's 600 MiB default so a wrong or
+#: oversized download still fails fast instead of filling the disk.
+MAX_ARTIFACT_BYTES = 512 * 1024 * 1024
 
 
 def artifact_for(comp: PackComponent) -> ArtifactSpec | None:

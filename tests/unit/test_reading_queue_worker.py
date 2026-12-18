@@ -216,6 +216,40 @@ def test_load_setuperror_on_first_item_continues_queue(make_worker, mock_process
     assert len(caps["queue_finished"].calls) == 1
 
 
+def test_oversized_markdown_source_does_not_stop_sibling_book(
+    tmp_path, monkeypatch, make_worker, mock_processor, fake_load
+):
+    from anki_miner.services.reading import markdown_source
+
+    markdown_path = tmp_path / "oversized.md"
+    markdown_path.write_text("Markdown source exceeds test limit.", encoding="utf-8")
+    monkeypatch.setattr(markdown_source, "_MAX_MARKDOWN_BYTES", 4)
+    markdown_ref = ReadingSourceRef(kind="markdown", path=markdown_path, title="oversized")
+    items = [
+        ReadingQueueItem(source=markdown_ref, title="oversized", kind="markdown"),
+        _make_item("survivor", kind="txt"),
+    ]
+
+    def _load(source, **kwargs):
+        if source.kind == "markdown":
+            return _load_reading_document(source, **kwargs)
+        return SimpleNamespace(doc_for=source.title)
+
+    fake_load.side_effect = _load
+    mock_processor.process_reading.side_effect = lambda *a, **kw: _result(5)
+
+    worker = make_worker(items=items)
+    caps = _connect_all(worker)
+    worker.run()
+
+    assert items[0].status is ReadyItemStatus.ERROR
+    assert "too large to mine as Markdown" in items[0].error_message
+    assert items[1].status is ReadyItemStatus.COMPLETED
+    assert items[1].cards_created == 5
+    assert mock_processor.process_reading.call_count == 1
+    assert len(caps["queue_finished"].calls) == 1
+
+
 def test_mining_exception_on_first_item_continues_queue(make_worker, mock_processor, fake_load):
     items = [_make_item("vol01"), _make_item("vol02")]
 

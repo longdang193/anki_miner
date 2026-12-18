@@ -942,7 +942,7 @@ def test_book_folder_empty_errors_with_name(tmp_path):
     with pytest.raises(SetupError) as excinfo:
         detector.detect_book_folder(empty)
 
-    assert str(excinfo.value) == "No .epub, .txt or .pdf books found in 'Comics'."
+    assert str(excinfo.value) == "No .epub, .txt, .pdf, .md, .markdown books found in 'Comics'."
 
 
 def test_book_folder_mokuro_only_does_not_guess_manga(tmp_path):

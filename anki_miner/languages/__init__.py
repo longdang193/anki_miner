@@ -54,7 +54,7 @@ AVAILABLE_LANGUAGES: tuple[str, ...] = (
 #: AVAILABLE_LANGUAGES, never discovered as profiles, but every consumer that
 #: walks packs (installer boot injection, the .spec hiddenimports derivation,
 #: the manifest test, the seeder) walks these too.
-SHARED_PACK_CODES: tuple[str, ...] = ("_spacy",)
+SHARED_PACK_CODES: tuple[str, ...] = ("_spacy", "_spacy_transformer")
 
 #: Every ``config.script_variant`` value any profile may use: "" (no variants)
 #: plus zh's Han scripts and pt's two national varieties. Duplicated as

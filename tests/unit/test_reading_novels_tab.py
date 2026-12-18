@@ -40,8 +40,10 @@ from PyQt6.QtGui import QDropEvent
 
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.exceptions import SetupError
+from anki_miner.gui.widgets import reading_novels_tab
 from anki_miner.gui.widgets.reading_novels_tab import ReadingNovelsTab
 from anki_miner.models.reading import ReadingSourceRef
+from anki_miner.services.reading import detector
 
 _WORKER_TARGET = "anki_miner.gui.widgets._reading_mining_base.ReadingQueueWorker"
 _CREATE_TARGET = "anki_miner.gui.widgets._reading_mining_base.create_episode_processor"
@@ -80,7 +82,7 @@ def tab(qtbot, test_config: AnkiMinerConfig):
 
 def _make_ref(kind: str = "epub", title: str = "My Book") -> ReadingSourceRef:
     """Build a ReadingSourceRef for a single book."""
-    ext = {"epub": ".epub", "txt": ".txt"}[kind]
+    ext = {"epub": ".epub", "txt": ".txt", "pdf": ".pdf", "markdown": ".md"}[kind]
     return ReadingSourceRef(
         kind=kind,  # type: ignore[arg-type]
         path=Path(f"/src/{title}{ext}"),
@@ -141,6 +143,18 @@ class TestInitialState:
 
         assert tab.findChildren(SectionHeader) == []
 
+    def test_book_filter_and_extensions_derived_from_detector(self, tab):
+        expected_exts = tuple(ext.lower() for ext in detector.BOOK_KIND_BY_EXT)
+        expected_glob = " ".join(f"*{ext}" for ext in detector.BOOK_KIND_BY_EXT)
+        actual_exts = reading_novels_tab._NOVEL_EXTS
+        actual_glob = reading_novels_tab._BOOK_FILTER_GLOB
+        assert actual_exts == expected_exts
+        assert actual_glob == expected_glob
+        assert tab.book_selector._file_filter == f"Books ({expected_glob})"
+        tooltip = tab.book_selector.toolTip()
+        for ext in detector.BOOK_KIND_BY_EXT:
+            assert ext in tooltip
+
 
 class TestStartRun:
     """A valid book launches one ephemeral item through the base."""
@@ -177,6 +191,13 @@ class TestStartRun:
         queue_cls = tab._queue_worker_cls
         _run(tab, _book_file(tmp_path, "book.txt"), [_make_ref("txt", "Plain")])
         assert queue_cls.call_count == 1
+
+    @pytest.mark.parametrize("filename", ["guide.md", "guide.MD", "guide.markdown", "guide.Markdown"])
+    def test_markdown_book_accepted(self, tmp_path, tab, filename):
+        queue_cls = tab._queue_worker_cls
+        _run(tab, _book_file(tmp_path, filename), [_make_ref("markdown", "Guide")])
+        assert queue_cls.call_count == 1
+        assert [i.kind for i in queue_cls.call_args.kwargs["items"]] == ["markdown"]
 
     def test_ephemeral_item_not_stored(self, tmp_path, tab):
         _run(tab, _book_file(tmp_path), [_make_ref()])
@@ -288,6 +309,15 @@ class TestFolderRun:
         _run_folder(tab, tmp_path, [_make_ref("epub", "A"), _make_ref("epub", "B")])
         assert len(tab._run_items) == 2
         assert not hasattr(tab, "_queue")
+
+    def test_mine_folder_includes_markdown_items(self, tmp_path, tab):
+        queue_cls = tab._queue_worker_cls
+        refs = [_make_ref("epub", "Vol1"), _make_ref("markdown", "Notes"), _make_ref("txt", "Afterword")]
+        _run_folder(tab, tmp_path, refs)
+
+        assert queue_cls.call_count == 1
+        items = queue_cls.call_args.kwargs["items"]
+        assert [(i.title, i.kind) for i in items] == [("Vol1", "epub"), ("Notes", "markdown"), ("Afterword", "txt")]
 
 
 class TestFolderRunSignals:
@@ -422,6 +452,10 @@ class TestInvalidPath:
             tab._on_mine_clicked()
         detect.assert_not_called()  # rejected before detect
         assert queue_cls.call_count == 0
+        summary = tab.issue_banner().current_issue().summary
+        for ext in detector.BOOK_KIND_BY_EXT:
+            assert ext in summary
+        assert summary in tab.log_widget.text_edit.toPlainText()
 
     def test_detect_error_surfaced_no_run(self, tmp_path, tab):
         queue_cls = tab._queue_worker_cls
@@ -659,14 +693,14 @@ class TestDragDrop:
         event = MagicMock()
         with patch(_URLS, return_value=[_url("/src/novel.epub")]):
             tab.dropEvent(event)
-        assert tab.book_selector.get_path() == "/src/novel.epub"
+        assert tab.book_selector.get_path() == str(Path("/src/novel.epub"))
         event.acceptProposedAction.assert_called_once()
 
     def test_drop_first_book_wins(self, tab):
         event = MagicMock()
         with patch(_URLS, return_value=[_url("/src/a.epub"), _url("/src/b.txt")]):
             tab.dropEvent(event)
-        assert tab.book_selector.get_path() == "/src/a.epub"
+        assert tab.book_selector.get_path() == str(Path("/src/a.epub"))
 
     def test_drop_manga_file_hints_no_path(self, tab):
         event = MagicMock()
@@ -697,7 +731,7 @@ class TestDragDrop:
 
         with patch(_URLS, return_value=[_url("/src/c.epub"), _url(str(second))]):
             tab.dropEvent(MagicMock())
-        assert tab.book_selector.get_path() == "/src/c.epub"
+        assert tab.book_selector.get_path() == str(Path("/src/c.epub"))
 
     @pytest.mark.parametrize("name", ["/src/ep01.srt", "/src/ep01.smi"])
     def test_drop_subtitle_file_hints_no_path(self, tab, name):
@@ -721,6 +755,41 @@ class TestDragDrop:
 
     def test_drag_enter_none_event_is_noop(self, tab):
         tab.dragEnterEvent(None)  # must not raise
+
+    @pytest.mark.parametrize("filename", ["notes.md", "notes.MD", "notes.markdown", "notes.MARKDOWN"])
+    def test_drag_enter_accepts_markdown_case_insensitive(self, tmp_path, tab, filename):
+        event = MagicMock()
+        with patch(_URLS, return_value=[_url(str(tmp_path / filename))]):
+            tab.dragEnterEvent(event)
+        event.acceptProposedAction.assert_called_once()
+
+    @pytest.mark.parametrize("filename", ["notes.md", "notes.MD", "notes.markdown", "notes.MARKDOWN"])
+    def test_drop_markdown_fills_selector_case_insensitive(self, tmp_path, tab, filename):
+        book = tmp_path / filename
+        event = MagicMock()
+        with patch(_URLS, return_value=[_url(str(book))]):
+            tab.dropEvent(event)
+        assert tab.book_selector.get_path() == str(book)
+        event.acceptProposedAction.assert_called_once()
+
+    def test_drop_markdown_on_input_field_routes_to_tab(self, tmp_path, tab):
+        book = _book_file(tmp_path, "notes.Markdown")
+        target = _resolve_drop_target(tab.book_selector.input)
+        assert target is tab
+
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(book))])
+        event = QDropEvent(
+            QPointF(1.0, 1.0),
+            Qt.DropAction.CopyAction,
+            mime,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        target.dropEvent(event)
+
+        assert tab.book_selector.get_path() == str(book)
+        assert event.isAccepted()
 
 
 class TestCurationContext:

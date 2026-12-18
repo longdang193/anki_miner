@@ -338,7 +338,7 @@ def real_taggers():
 @pytest.mark.parametrize(
     ("code", "words", "rows"),
     [
-        # de_core_news_sm alone: welt -> Weln, karte -> karn.
+        # de_dep_news_trf alone: welt -> Weln, karte -> karn.
         ("de", ["welt", "karte"], [headword("Welt", "n"), headword("Karte", "n")]),
         # it_core_news_sm alone: ragazza -> ragazzare, torta -> tortare; AttestedLemmaPass needs the probe.
         ("it", ["ragazza", "torta"], [headword("ragazza", "n"), headword("torta", "n")]),

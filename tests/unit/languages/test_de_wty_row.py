@@ -17,7 +17,7 @@ from anki_miner.services.dictionary.providers.indexed_provider import IndexedDic
 FIXTURE = json.loads((Path(__file__).parents[2] / "fixtures" / "de" / "wty_row.json").read_text(encoding="utf-8"))
 CONFIG = AnkiMinerConfig()
 
-#: term -> (token morph, expected hook output). Morph values are what de_core_news_sm gives the noun in context.
+#: term -> (token morph, expected hook output). Morph values are what de_dep_news_trf gives the noun in context.
 EXPECTED = {
     "Fuchs": ("Case=Nom|Gender=Masc|Number=Sing", {"noun_gender": "der", "noun_plural": "Füchse"}),  # umlaut plural
     "Hund": ("Case=Nom|Gender=Masc|Number=Sing", {"noun_gender": "der", "noun_plural": "Hunde"}),

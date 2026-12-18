@@ -165,7 +165,7 @@ class _Downloader:
         resume_root=None,
     ) -> Path:
         _assert_stable_resume_key(resume_key)
-        assert max_bytes == 200 * 1024 * 1024, f"artifact download is uncapped: {max_bytes}"
+        assert max_bytes == 512 * 1024 * 1024, f"artifact download is uncapped: {max_bytes}"
         self.urls.append(url)
         self.resume_keys.append(resume_key)
         payload = self.payloads[url]

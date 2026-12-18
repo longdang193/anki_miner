@@ -27,7 +27,13 @@ ROOT = Path(__file__).resolve().parents[3]
 def test_registration_and_the_extra():
     assert "de" in AVAILABLE_LANGUAGES and _LANGUAGE_CODES == AVAILABLE_LANGUAGES
     extras = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]
-    assert extras["de"] == ["spacy>=3.8,<3.8.15"]
+    assert extras["de"] == [
+        "spacy>=3.8,<3.8.15",
+        "spacy-curated-transformers==0.2.2",
+        "torch==2.2.2; python_version < '3.13' and sys_platform == 'darwin' and platform_machine == 'x86_64'",
+        "torch==2.4.1; python_version < '3.13' and (sys_platform != 'darwin' or platform_machine != 'x86_64')",
+        "torch==2.6.0; python_version >= '3.13' and (sys_platform != 'darwin' or platform_machine != 'x86_64')",
+    ]
     assert "anki-miner[de]" in extras["languages"]
 
 

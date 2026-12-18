@@ -143,6 +143,9 @@ dependencies = [
     # required dependencies (an AES-encrypted PDF would need `cryptography`,
     # which is not added: such a book is refused as password-protected).
     "pypdf>=6.0",
+    # Runtime: services/reading/markdown_source.py parses Markdown novels into
+    # semantic text blocks before the existing Reading sentence pipeline.
+    "markdown-it-py>=4.2.0,<5",
 ]
 
 [project.optional-dependencies]
@@ -203,10 +206,17 @@ en = [
 ca = [
     "spacy>=3.8,<3.8.15",
 ]
-# German mining engine: the same spaCy cap as en (R3). The de_core_news_sm model
-# wheel is a GitHub release asset, downloaded in Settings -> Mining Language.
+# German mining engine: spaCy plus the curated-transformer runtime. The
+# de_dep_news_trf model wheel is a GitHub release asset, downloaded in Settings
+# -> Mining Language.
 de = [
     "spacy>=3.8,<3.8.15",
+    "spacy-curated-transformers==0.2.2",
+    # PyTorch 2.4 dropped Intel Mac wheels; 2.2.2 retains that release target.
+    # PyTorch 2.6 adds Python 3.13 wheels outside Intel Mac; 2.4.1 remains the 3.11/3.12 pin.
+    "torch==2.2.2; python_version < '3.13' and sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "torch==2.4.1; python_version < '3.13' and (sys_platform != 'darwin' or platform_machine != 'x86_64')",
+    "torch==2.6.0; python_version >= '3.13' and (sys_platform != 'darwin' or platform_machine != 'x86_64')",
 ]
 # Portuguese mining engine: the same capped spaCy as en (R3). The model wheel
 # is a GitHub release asset: pip users download it in Settings -> Mining Language.

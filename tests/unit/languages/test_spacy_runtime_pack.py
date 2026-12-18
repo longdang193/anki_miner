@@ -12,11 +12,12 @@ from tests.unit.languages.test_zh_bundling import _list_body
 
 ROOT = Path(__file__).resolve().parents[3]
 RESOLVED = ROOT / "tests" / "fixtures" / "language_packs" / "_spacy.resolved.json"
+TRANSFORMER_RESOLVED = ROOT / "tests" / "fixtures" / "language_packs" / "_spacy_transformer.resolved.json"
 
 #: Every spaCy model package the repo pins (Stage SP pre-lands their excludes and CI wheels).
 SPACY_MODEL_PACKAGES = (
     "ca_core_news_sm",
-    "de_core_news_sm",
+    "de_dep_news_trf",
     "el_core_news_sm",
     "en_core_web_sm",
     "es_core_news_sm",
@@ -50,6 +51,29 @@ def test_the_runtime_pack_is_shared_and_carries_spacy():
     assert {"spacy", "thinc", "blis", "srsly", "preshed", "cymem", "murmurhash", "pydantic"} <= names
 
 
+def test_the_transformer_runtime_pack_is_shared_cpu_only_and_additive():
+    pack = load_pack("_spacy_transformer")
+    spacy_pack = load_pack("_spacy")
+    assert pack is not None and pack.code == "_spacy_transformer" and pack.requires == ()
+    assert spacy_pack is not None
+    names = {comp.import_name for comp in pack.components}
+    assert {"curated_tokenizers", "curated_transformers", "spacy_curated_transformers", "torch"} <= names
+    assert names.isdisjoint({comp.import_name for comp in spacy_pack.components})
+    assert not names.intersection({"nvidia", "triton"})
+    torch = next(comp for comp in pack.components if comp.import_name == "torch")
+    assert torch.per_platform is not None and set(torch.per_platform) == {
+        ("linux", "x86_64"),
+        ("linux", "aarch64"),
+        ("win32", "AMD64"),
+        ("darwin", "arm64"),
+        ("darwin", "x86_64"),
+    }
+    assert all("download.pytorch.org/whl/cpu/" in artifact.url for artifact in torch.per_platform.values())
+    assert all({"functorch/", "torchgen/"} <= set(artifact.root_members) for artifact in torch.per_platform.values())
+    excludes = _list_body("excludes")
+    assert '"functorch",' in excludes and '"torchgen",' in excludes
+
+
 #: Lock pins only the [asr] extra's closure brings. The frozen bundle carries none of them (the ASR pack owns
 #: httpx/httpcore/h11/anyio; typer, shellingham and annotated_doc arrived with huggingface_hub), yet weasel
 #: imports typer and httpx at `import spacy`, so the runtime pack must carry them. Any OTHER lock pin is bundle
@@ -80,8 +104,9 @@ _WINDOWS = "win32/AMD64"
 def test_every_pack_package_and_every_model_is_excluded_from_the_bundle():
     excludes = _list_body("excludes")
     pack = load_pack("_spacy")
-    assert pack is not None
-    names = [comp.import_name for comp in pack.components]
+    transformer_pack = load_pack("_spacy_transformer")
+    assert pack is not None and transformer_pack is not None
+    names = [comp.import_name for comp in (*pack.components, *transformer_pack.components)]
     assert set(names) >= _BUNDLED_THROUGH_A_PLATFORM_MARKER  # an exception the manifest no longer needs goes
     for name in [name for name in names if name not in _BUNDLED_THROUGH_A_PLATFORM_MARKER] + list(SPACY_MODEL_PACKAGES):
         assert f'"{name}",' in excludes, f"anki_miner.spec does not exclude {name}"
@@ -105,6 +130,9 @@ def test_size_report_every_platform_fits_the_advertised_download():
     assert max(totals.values()) <= resolved["approx_download_mb"] * 1_000_000
     assert resolved["approx_download_mb"] <= 100  # the ko model pack precedent
 
+    transformer = json.loads(TRANSFORMER_RESOLVED.read_text(encoding="utf-8"))
+    assert transformer["approx_download_mb"] <= 250
+
 
 #: The uv target's glibc. The macOS floor is asserted for every pack in
 #: tests/unit/services/test_pinned_wheel_macos_floors.py, which lists ``_spacy``.
@@ -123,14 +151,18 @@ def _glibc_floor(filename: str) -> tuple[int, int] | None:
 
 def test_every_linux_wheel_loads_on_the_glibc_floor():
     """Packs honour no OS-version tag (memory pinned-wheel-macos-floor): the manifest must not outrun the app."""
-    pack = load_pack("_spacy")
-    assert pack is not None
-    for comp in pack.components:
-        for (os_name, machine), spec in (comp.per_platform or {}).items():
-            filename = spec.url.rsplit("/", 1)[-1]
-            if os_name == "linux":
-                floor = _glibc_floor(filename)
-                assert floor is not None and floor <= _MANYLINUX_FLOOR, (comp.import_name, machine, filename)
+    for code in ("_spacy", "_spacy_transformer"):
+        pack = load_pack(code)
+        assert pack is not None
+        for comp in pack.components:
+            for (os_name, machine), spec in (comp.per_platform or {}).items():
+                filename = spec.url.rsplit("/", 1)[-1]
+                if os_name == "linux":
+                    floor = _glibc_floor(filename)
+                    if comp.import_name == "torch" and machine == "x86_64":
+                        assert "linux_x86_64" in filename  # official CPU wheel uses the manylinux-compatible tag
+                    else:
+                        assert floor is not None and floor <= _MANYLINUX_FLOOR, (comp.import_name, machine, filename)
 
 
 def test_mypy_ignores_the_untyped_engine_modules():

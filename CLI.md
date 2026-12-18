@@ -33,7 +33,7 @@ anki-miner version
   `anki-miner mine batch ~/anime/show ~/subs/show`
 - `pairs` mines the video/subtitle pairs you name. One pair is a single episode.
   `anki-miner mine pairs --pair ep01.mkv ep01.ja.srt --pair ep02.mkv ep02.ja.srt`
-- `reading` mines subtitle files without video. It also accepts what Reading accepts in the app: `.txt`/`.epub`/`.pdf` books, mokuro manga, and web article addresses (`http://` or `https://`), whose main text is fetched and mined like pasted text.
+- `reading` mines subtitle files without video. It also accepts what Reading accepts in the app: `.txt`/`.epub`/`.pdf`/`.md`/`.markdown` books, mokuro manga, and web article addresses (`http://` or `https://`), whose main text is fetched and mined like pasted text.
   `anki-miner mine reading ep01.ja.srt ep02.ja.srt`
   `anki-miner mine reading "https://example.com/article"`
 - `youtube` downloads and mines YouTube videos. Playlist links are refused; pass video links.

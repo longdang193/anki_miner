@@ -469,7 +469,7 @@ def _parse_both(monkeypatch, parser, path: Path, units: list[ReadingUnit]):
 
 
 def test_german_parses_the_same_batched_and_line_by_line(tmp_path, monkeypatch):
-    pytest.importorskip("de_core_news_sm")
+    pytest.importorskip("de_dep_news_trf")
     parser = get_profile("de").create_parser(switch_language(AnkiMinerConfig(), "de"))
     sentences = [json.loads(row)["sentence"] for row in DE_CORPUS.read_text(encoding="utf-8").splitlines()]
     lines = (sentences * (PREFETCH_BATCH // len(sentences) + 2))[: PREFETCH_BATCH + 40]

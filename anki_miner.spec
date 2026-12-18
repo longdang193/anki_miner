@@ -14,9 +14,9 @@ block_cipher = None
 
 project_root = os.path.abspath(".")
 unidic_data = os.path.dirname(unidic_lite.__file__)
-# budoux opens its data relative to its own __file__ (no importlib.resources):
-# the ML model JSONs on parser load, and skip_nodes.json at IMPORT time
-# (html_processor reads it module-level), so both must land beside the module.
+# budoux opens its model data relative to its own __file__ (no
+# importlib.resources), so the ML model JSONs must land beside the module.
+# Older releases also ship skip_nodes.json; include it only when present.
 budoux_dir = os.path.dirname(budoux.__file__)
 budoux_models = os.path.join(budoux_dir, "models")
 budoux_skip_nodes = os.path.join(budoux_dir, "skip_nodes.json")
@@ -243,14 +243,14 @@ en_model_license_datas = []
 if os.path.isdir(en_model_license_dir):
     en_model_license_datas.append((en_model_license_dir, os.path.join("licenses", "en_core_web_sm")))
 
-# de_core_news_sm (German spaCy model) MIT notice: shipped whenever the license
-# dir exists. Lands at sys._MEIPASS/licenses/de_core_news_sm/. The model itself is
+# de_dep_news_trf (German spaCy model) MIT notice: shipped whenever the license
+# dir exists. Lands at sys._MEIPASS/licenses/de_dep_news_trf/. The model itself is
 # excluded below and arrives as a language pack the app downloads; the MIT notice
 # travels with the app that delivers it.
-de_model_license_dir = os.path.join(project_root, "licenses", "de_core_news_sm")
+de_model_license_dir = os.path.join(project_root, "licenses", "de_dep_news_trf")
 de_model_license_datas = []
 if os.path.isdir(de_model_license_dir):
-    de_model_license_datas.append((de_model_license_dir, os.path.join("licenses", "de_core_news_sm")))
+    de_model_license_datas.append((de_model_license_dir, os.path.join("licenses", "de_dep_news_trf")))
 
 # es_core_news_sm (Spanish spaCy model) GPL-3.0 notice: shipped whenever the
 # license dir exists. Lands at sys._MEIPASS/licenses/es_core_news_sm/. The model
@@ -642,7 +642,7 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
         (unidic_data, "unidic_lite"),
         # BudouX phrase-segmentation data (curator sentence wrapping)
         (budoux_models, os.path.join("budoux", "models")),
-        (budoux_skip_nodes, "budoux"),
+        *([(budoux_skip_nodes, "budoux")] if os.path.isfile(budoux_skip_nodes) else []),
     ]
     + app_license_datas
     + ffmpeg_license_datas
@@ -725,6 +725,10 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
         # here like budoux so a refactor of the lazy dispatch never drops it.
         # Pure Python, no data files.
         "pypdf",
+        # markdown-it-py (Reading → Novels Markdown books): imported by the
+        # function-locally dispatched Markdown loader. Keep the parser present
+        # in frozen builds alongside its dynamically enabled table/strike rules.
+        *collect_submodules("markdown_it"),
         # Modules the ASR engine pack imports at package load that nothing in
         # the BASE graph reaches once the pack packages are excluded below. The
         # base imports bare `tqdm` (ffsubsync/speech_transformers.py,
@@ -865,10 +869,16 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
         "catalogue",
         "cloudpathlib",
         "confection",
+        "curated_tokenizers",
+        "curated_transformers",
         "cymem",
+        "filelock",
+        "fsspec",
         "jinja2",
         "markupsafe",
+        "mpmath",
         "murmurhash",
+        "networkx",
         "preshed",
         "pydantic",
         "pydantic_core",
@@ -877,8 +887,13 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
         "spacy",
         "spacy_legacy",
         "spacy_loggers",
+        "spacy_curated_transformers",
         "srsly",
+        "sympy",
         "thinc",
+        "torch",
+        "functorch",
+        "torchgen",
         "typer",
         "typing_inspection",
         "wasabi",
@@ -886,7 +901,7 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
         "wrapt",
         "ca_core_news_sm",
         "da_core_news_sm",
-        "de_core_news_sm",
+        "de_dep_news_trf",
         "el_core_news_sm",
         "en_core_web_sm",
         "es_core_news_sm",

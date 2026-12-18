@@ -35,6 +35,8 @@ def test_a_file_that_is_no_reading_source_is_a_bad_run_file(tmp_path) -> None:
     video.write_bytes(b"x")
     assert _refused(sources.reading_ref, video).code == "BAD_RUN_FILE"
     assert sources.reading_kind(tmp_path / "book.EPUB") == "book"
+    assert sources.reading_kind(tmp_path / "book.MD") == "book"
+    assert sources.reading_kind(tmp_path / "book.markdown") == "book"
     assert sources.reading_kind(tmp_path / "ep01.ja.srt") == "subtitle"
     assert sources.reading_kind(tmp_path / "vol.cbz") == "manga"
 
@@ -70,6 +72,11 @@ def test_open_reading_loads_a_book_and_refuses_a_missing_one(tmp_path, test_conf
     parser = create_line_parser(test_config)
     document = sources.open_reading(test_config, parser, book, cancel_check=lambda: False)
     assert [unit.index for unit in document.units] == list(range(len(document.units))) and document.units
+    markdown_book = tmp_path / "markdown-book.md"
+    markdown_book.write_text("# Kapitel\n\n吾輩は猫である。\n", encoding="utf-8")
+    markdown_doc = sources.open_reading(test_config, parser, markdown_book, cancel_check=lambda: False)
+    assert [unit.text for unit in markdown_doc.units] == ["吾輩は猫である。"]
+    assert markdown_doc.units[0].location_label == "Kapitel · ¶1"
     missing = _refused(sources.open_reading, test_config, parser, tmp_path / "gone.epub", cancel_check=lambda: False)
     assert missing.code == "SOURCE_UNREADABLE"
     cancelled = _refused(sources.open_reading, test_config, parser, book, cancel_check=lambda: True)

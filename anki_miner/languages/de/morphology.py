@@ -1,6 +1,6 @@
 """German data for the shared spaCy substrate (spec A.1 de column, §4.3 items 1–2).
 
-``DE_EXCLUDED_SUBTYPES`` comes from real ``de_core_news_sm`` 3.8.0 output, not
+``DE_EXCLUDED_SUBTYPES`` comes from real ``de_dep_news_trf`` 3.8.0 output, not
 from the STTS documentation. German ``pos_`` is the morphologizer's and ``tag_``
 the tagger's, two independent predictions, so a closed-class fine tag can sit
 under an allowed UPOS. Over 16,055 German example sentences (wty-de-en
@@ -41,7 +41,7 @@ from types import MappingProxyType
 from anki_miner.languages._spaced.pos import UPOS_ALLOWED, UPOS_RESCUABLE
 from anki_miner.languages.token import LanguageToken
 
-DE_MODEL_PACKAGE = "de_core_news_sm"
+DE_MODEL_PACKAGE = "de_dep_news_trf"
 
 DE_ALLOWED_POS: tuple[str, ...] = UPOS_ALLOWED
 DE_EXCLUDED_SUBTYPES: tuple[str, ...] = ("CARD", "ITJ", "NE", "PTKANT", "PTKVZ", "TRUNC", "XY")
@@ -73,7 +73,7 @@ DE_ABBREVIATIONS: frozenset[str] = frozenset(
 #: Words a German deck front carries that the mined lemma never does (S3): ``der Hund`` meets ``Hund``.
 DE_LEADING_WORDS: frozenset[str] = frozenset({"der", "die", "das", "sich"})
 
-#: The dependency label de_core_news_sm puts on a separable particle (TIGER ``svp``).
+#: The dependency label de_dep_news_trf puts on a separable particle (TIGER ``svp``).
 SEPARABLE_VERB_DEPS: frozenset[str] = frozenset({"svp"})
 
 _PREFIXES = (

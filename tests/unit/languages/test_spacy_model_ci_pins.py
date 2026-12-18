@@ -11,7 +11,7 @@ from tests.unit.languages.test_spacy_runtime_pack import SPACY_MODEL_PACKAGES
 
 CI = (Path(__file__).resolve().parents[3] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 PIN = re.compile(
-    r'"(?P<pkg>[a-z]{2}_core_(?:web|news)_sm) @ (?P<url>https://github\.com/explosion/spacy-models/releases/download/\S+?\.whl)#sha256=(?P<sha>[0-9a-f]{64})"'
+    r'"(?P<pkg>[a-z]{2}_core_(?:web|news)_sm|de_dep_news_trf) @ (?P<url>https://github\.com/explosion/spacy-models/releases/download/\S+?\.whl)#sha256=(?P<sha>[0-9a-f]{64})"'
 )
 
 
@@ -44,7 +44,7 @@ def test_every_model_pack_matches_its_ci_pin():
     checked = 0
     for code in AVAILABLE_LANGUAGES:
         pack = load_pack(code)
-        if pack is None or pack.requires != ("_spacy",):
+        if pack is None or "_spacy" not in pack.requires:
             continue
         # A model pack may carry the model's own runtime companions (ru: pymorphy3); the pin is the model's.
         (component,) = [comp for comp in pack.components if comp.import_name in SPACY_MODEL_PACKAGES]

@@ -45,7 +45,7 @@ ReadingInput = Path | str
 NEEDS_OCR = "{name} has no OCR text yet (no .mokuro beside or inside it). Run ocr on it first."
 _SEVERAL = "{name} holds {count} manga volumes; name one of them (its .mokuro, archive or page folder)."
 _NOT_READING = (
-    "{name} is not a reading source. Supported: .epub, .txt, .pdf, subtitle files "
+    f"{{name}} is not a reading source. Supported: {detector.BOOK_EXTENSIONS_TEXT}, subtitle files "
     "(.srt/.ass/.ssa/.vtt/.smi/.lrc), a manga volume (.mokuro, .cbz/.zip, a page folder) or a web address."
 )
 

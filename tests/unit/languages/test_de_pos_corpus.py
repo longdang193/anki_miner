@@ -18,7 +18,7 @@ from anki_miner.models.reading import ReadingUnit
 
 CORPUS = Path(__file__).resolve().parents[2] / "fixtures" / "de" / "pos_corpus.jsonl"
 RECORDS = [json.loads(line) for line in CORPUS.read_text(encoding="utf-8").splitlines() if line.strip()]
-#: Every STTS tag de_core_news_sm put under ADJ/ADV/NOUN/VERB over this corpus once the abbreviation rule ran (a
+#: Every STTS tag de_dep_news_trf put under ADJ/ADV/NOUN/VERB over this corpus once the abbreviation rule ran (a
 #: stashed separable particle keeps its PTKVZ ADV until the parser's join demotes it). A new one fails here and is
 #: judged against DE_EXCLUDED_SUBTYPES.
 DE_OBSERVED_FINE_TAGS = {"ADJA", "ADJD", "NN", "PTKVZ", "PWAV", "VAFIN", "VVFIN", "VVINF", "VVIZU", "VVPP"}
@@ -95,3 +95,8 @@ def test_the_reflexive_deck_front_meets_the_mined_verb(parser):
     assert fold is not None
     (word,) = [w for w in _words(parser, "Ich freue mich sehr auf die Ferien.") if w.mined_form == "freuen"]
     assert fold("sich freuen") == fold(word.mined_form)
+
+
+def test_second_person_plural_of_wissen_is_lemmatised_as_a_verb(parser):
+    (word,) = [word for word in _words(parser, "Und? Nur, dass ihr wisst, wie ernst ich es meine") if word.surface == "wisst"]
+    assert (word.mined_form, word.pos) == ("wissen", "VERB")

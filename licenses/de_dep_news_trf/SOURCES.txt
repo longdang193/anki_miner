@@ -1,0 +1,16 @@
+de_dep_news_trf - spaCy German transformer pipeline (MIT)
+Release: https://github.com/explosion/spacy-models/releases/tag/de_dep_news_trf-3.8.0
+Model source and training configuration: https://github.com/explosion/spacy-models
+
+Training data and base model, as listed in the model's meta.json:
+  TIGER Corpus - https://www.ims.uni-stuttgart.de/forschung/ressourcen/korpora/tiger.html
+  Tiger2Dep - https://www.ims.uni-stuttgart.de/forschung/ressourcen/werkzeuge/tiger2dep/
+  bert-base-german-cased - https://huggingface.co/bert-base-german-cased
+The full upstream terms are in the wheel's LICENSES_SOURCES file, which stays
+beside the model data after extraction
+(~/.anki_miner/language_packs/de/de_dep_news_trf/de_dep_news_trf-3.8.0/LICENSES_SOURCES).
+
+The binary downloaded by the application is the unmodified wheel
+de_dep_news_trf-3.8.0-py3-none-any.whl. Its URL and SHA-256 digest are pinned in
+anki_miner/languages/de/pack.py; source for this exact version is available
+from the release and repository URLs above.

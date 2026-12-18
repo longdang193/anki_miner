@@ -17,8 +17,9 @@ hand. Two modes:
   also pins the optional extras' closures, which a frozen bundle excludes or
   never imports); sha256 and URL from the PyPI JSON
   index; import names from each wheel's ``RECORD`` (``build/pin-cache`` holds
-  the one wheel per distribution this reads). ``--dist-info-root NAME`` works
-  here too.
+  the one wheel per distribution this reads). ``--subtract-pack`` removes a
+  shared runtime's components from an additive pack; torch uses its official
+  CPU wheel index. ``--dist-info-root NAME`` works here too.
 
 Both write the manifest and ``tests/fixtures/language_packs/<code>.resolved.json``;
 ``tests/unit/test_pin_language_pack.py`` re-renders every committed fixture, so a
@@ -27,7 +28,7 @@ like the yt-dlp pin check. ``UV`` names the uv binary when the one on ``PATH``
 is a shim that refuses ``pip compile``.
 
 Usage:
-    python scripts/pin_language_pack.py model --code de --package de_core_news_sm --version 3.8.0 --requires _spacy
+    python scripts/pin_language_pack.py model --code de --package de_dep_news_trf --version 3.8.0 --requires _spacy --requires _spacy_transformer
     python scripts/pin_language_pack.py runtime --code _spacy --requirement "spacy>=3.8,<3.8.15" --abi 3.12
     python scripts/pin_language_pack.py model --code ru --package ru_core_news_sm --version 3.8.0 --requires _spacy \\
         --with-wheel pymorphy3==2.0.6 --with-wheel dawg2-python==0.9.0 \\
@@ -38,15 +39,18 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html.parser
 import json
 import math
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
 import tomllib
 import urllib.request
+import urllib.parse
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -62,6 +66,26 @@ PIN_CACHE = REPO_ROOT / "build" / "pin-cache"
 #: spaCy's metadata still requires setuptools, whose only mention is a setup.py
 #: template string in spacy/cli/package.py.
 NOT_IMPORTED_AT_RUNTIME = frozenset({"setuptools"})
+# The default PyPI torch wheels bundle CUDA libraries on Linux. spaCy's
+# transformer pipeline uses torch's CPU runtime from the official CPU index.
+TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu/torch/"
+TORCH_CPU_ONLY_CLOSURE = frozenset(
+    {
+        "triton",
+        "nvidia-cublas-cu12",
+        "nvidia-cuda-cupti-cu12",
+        "nvidia-cuda-nvrtc-cu12",
+        "nvidia-cuda-runtime-cu12",
+        "nvidia-cudnn-cu12",
+        "nvidia-cufft-cu12",
+        "nvidia-curand-cu12",
+        "nvidia-cusolver-cu12",
+        "nvidia-cusparse-cu12",
+        "nvidia-nccl-cu12",
+        "nvidia-nvjitlink-cu12",
+        "nvidia-nvtx-cu12",
+    }
+)
 
 #: (sys.platform, platform.machine()) -> uv --python-platform, in manifest order.
 PLATFORMS: dict[tuple[str, str], str] = {
@@ -284,6 +308,33 @@ def _base_names(lock_path: Path, python: str, run_compile: RunCompile, pyproject
     return set(_pins(run_compile(args, "\n".join(dependencies))))
 
 
+def _pack_pins(code: str) -> tuple[list[str], list[str]]:
+    """Return import names and exact distribution pins from one generated runtime pack."""
+    from packaging.utils import parse_wheel_filename
+
+    manifest = REPO_ROOT / "anki_miner" / "languages" / code / "pack.py"
+    pack = runpy.run_path(str(manifest))["PACK"]
+    import_names: list[str] = []
+    requirements: list[str] = []
+    for component in pack.components:
+        import_names.append(component.import_name)
+        artifacts = (
+            [component.universal] if component.universal is not None else list((component.per_platform or {}).values())
+        )
+        versions = set()
+        for artifact in artifacts:
+            filename = urllib.parse.unquote(urllib.parse.urlsplit(artifact.url).path.rsplit("/", 1)[-1])
+            distribution, version, _build, _tags = parse_wheel_filename(filename)
+            versions.add((str(distribution), str(version)))
+        if len(versions) != 1:
+            raise SystemExit(
+                f"{code}/{component.import_name}: shared pack has different per-platform versions: {versions}"
+            )
+        distribution, version = versions.pop()
+        requirements.append(f"{distribution}=={version}")
+    return import_names, requirements
+
+
 def _pins(output: str) -> dict[str, str]:
     pins: dict[str, str] = {}
     for line in output.splitlines():
@@ -306,9 +357,76 @@ def _wheel_for(
         if key is None:
             if tag.endswith("none-any"):
                 return entry
-        elif (abi_tag in tag or "abi3" in tag) and _TAG_MATCH[key](tag):
+        elif (abi_tag in tag or "abi3" in tag or tag.startswith("py3-none-")) and _TAG_MATCH[key](tag):
             return entry
     return None
+
+
+def _torch_cpu_wheel(version: str, key: tuple[str, str], abi_tag: str) -> Mapping[str, Any] | None:
+    """Find an official CPU-only torch wheel and its published digest for one target platform."""
+    from packaging.utils import parse_wheel_filename
+
+    class Links(html.parser.HTMLParser):
+        hrefs: list[str]
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.hrefs = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag == "a":
+                href = dict(attrs).get("href")
+                if href:
+                    self.hrefs.append(href)
+
+    parser = Links()
+    with urllib.request.urlopen(TORCH_CPU_INDEX, timeout=60) as response:  # noqa: S310 - fixed https host
+        parser.feed(response.read().decode("utf-8"))
+    entries = []
+    for link in parser.hrefs:
+        parsed = urllib.parse.urlsplit(link)
+        filename = urllib.parse.unquote(parsed.path.rsplit("/", 1)[-1])
+        if not filename.endswith(".whl"):
+            continue
+        try:
+            wheel_version = parse_wheel_filename(filename)[1].base_version
+        except ValueError:
+            continue
+        if wheel_version != version:
+            continue
+        digest = urllib.parse.parse_qs(parsed.fragment).get("sha256", [None])[0]
+        if digest is None:
+            continue
+        entries.append(
+            {
+                "filename": filename,
+                "url": urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, parsed.query, "")),
+                "digests": {"sha256": digest},
+                "size": 1,
+                "packagetype": "bdist_wheel",
+            }
+        )
+    entry = next(
+        (
+            item
+            for item in entries
+            if (
+                abi_tag in str(item["filename"])
+                or "abi3" in str(item["filename"])
+                or str(item["filename"]).startswith(f"torch-{version}+cpu-py3-none-")
+            )
+            and (
+                _TAG_MATCH[key](str(item["filename"]).split("-", 2)[-1][:-4])
+                or (key == ("linux", "x86_64") and "linux_x86_64" in str(item["filename"]))
+            )
+        ),
+        None,
+    )
+    if entry is None:
+        return None
+    request = urllib.request.Request(str(entry["url"]), method="HEAD")
+    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - wheel URL from official index
+        return {**entry, "size": int(response.headers["Content-Length"])}
 
 
 def read_top_level(artifact: Mapping[str, Any], cache: Path = PIN_CACHE) -> list[str]:
@@ -335,6 +453,7 @@ def resolve_runtime(
     read_top_level: ReadTopLevel,
     pyproject: Path = REPO_ROOT / "pyproject.toml",
     dist_info_roots: Sequence[str] = (),
+    exclude_packages: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Resolve a runtime closure per platform, minus what the bundle already carries.
 
@@ -342,6 +461,7 @@ def resolve_runtime(
     reads its own ``importlib.metadata.version()`` (zeyrek 0.2) fails to import from its package directory alone.
     """
     roots = {_canonical(name) for name in dist_info_roots}
+    excluded = {_canonical(name) for name in exclude_packages}
     bundled = _lock_names(lock_path) & _base_names(lock_path, python, run_compile, pyproject)
     abi_tag = "cp" + python.replace(".", "")
     per_key: dict[tuple[str, str], dict[str, str]] = {}
@@ -365,53 +485,123 @@ def resolve_runtime(
         per_key[key] = {
             name: version
             for name, version in pins.items()
-            if name not in bundled and name not in NOT_IMPORTED_AT_RUNTIME
+            if name not in bundled
+            and name not in excluded
+            and name not in NOT_IMPORTED_AT_RUNTIME
+            and name not in TORCH_CPU_ONLY_CLOSURE
         }
 
     components: list[dict[str, Any]] = []
     sizes: dict[tuple[str, str], int] = dict.fromkeys(PLATFORMS, 0)
     for name in sorted({name for pins in per_key.values() for name in pins}):
-        versions = {pins[name] for pins in per_key.values() if name in pins}
-        if len(versions) != 1:
-            raise SystemExit(f"{name}: resolved to different versions per platform: {sorted(versions)}")
-        version = versions.pop()
-        urls = fetch_json(PYPI_JSON.format(name=name, version=version))["urls"]
-        universal = _wheel_for(urls, None, abi_tag)
         wanted = [key for key in PLATFORMS if name in per_key[key]]
-        platform_wheels = {} if universal is not None else {key: _wheel_for(urls, key, abi_tag) for key in wanted}
-        missing = [f"{key[0]}/{key[1]}" for key, entry in platform_wheels.items() if entry is None]
-        if missing:
-            raise SystemExit(f"{name}=={version}: no wheel for {', '.join(missing)}")
-        sample = universal if universal is not None else platform_wheels[wanted[0]]
-        packages = read_top_level(sample)
-        if len(packages) != 1:
-            raise SystemExit(f"{name}=={version}: expected one top-level package directory, found {packages or 'none'}")
-        package = packages[0]
 
         def as_artifact(
-            entry: Mapping[str, Any], package: str = package, keep: bool = _canonical(name) in roots
+            entry: Mapping[str, Any],
+            package: str,
+            extra_roots: Sequence[str] = (),
+            keep: bool = _canonical(name) in roots,
         ) -> dict[str, Any]:
             artifact = _artifact(
                 entry["filename"], entry["url"], entry["digests"]["sha256"], int(entry["size"]), f"{package}/"
             )
+            artifact["root_members"].extend(f"{root}/" for root in extra_roots)
             if keep:
                 artifact["root_members"] = _dist_info_root(str(entry["filename"]))
             return artifact
 
+        version_by_platform = {key: per_key[key][name] for key in wanted}
+        if name == "torch":
+            package_name = "torch"
+            platform_artifacts = {}
+            for key, version in version_by_platform.items():
+                entry = _torch_cpu_wheel(version, key, abi_tag)
+                if entry is None:
+                    raise SystemExit(f"torch=={version}: no CPU wheel for {key[0]}/{key[1]}")
+                packages = read_top_level(entry)
+                if "torch" not in packages:
+                    raise SystemExit(f"torch=={version}: wheel has no torch package")
+                extras = [candidate for candidate in packages if candidate != "torch"]
+                platform_artifacts[f"{key[0]}/{key[1]}"] = as_artifact(entry, package_name, extras)
+                sizes[key] += int(entry["size"])
+            components.append(
+                {
+                    "import_name": package_name,
+                    "required": True,
+                    "sentinels": ["__init__.py"],
+                    "abi": [int(part) for part in python.split(".")],
+                    "universal": None,
+                    "per_platform": platform_artifacts,
+                }
+            )
+            continue
+        if len(set(version_by_platform.values())) == 1:
+            version = next(iter(version_by_platform.values()))
+            urls = fetch_json(PYPI_JSON.format(name=name, version=version))["urls"]
+            universal = _wheel_for(urls, None, abi_tag)
+            platform_wheels = {} if universal is not None else {key: _wheel_for(urls, key, abi_tag) for key in wanted}
+            missing = [f"{key[0]}/{key[1]}" for key, entry in platform_wheels.items() if entry is None]
+            if missing:
+                raise SystemExit(f"{name}=={version}: no wheel for {', '.join(missing)}")
+            sample = universal if universal is not None else platform_wheels[wanted[0]]
+            packages = read_top_level(sample)
+            if len(packages) != 1 and not (name == "torch" and "torch" in packages):
+                raise SystemExit(
+                    f"{name}=={version}: expected one top-level package directory, found {packages or 'none'}"
+                )
+            package = "torch" if name == "torch" else packages[0]
+            extra_roots = [candidate for candidate in packages if candidate != package]
+            for key in wanted:
+                sizes[key] += int((universal if universal is not None else platform_wheels[key])["size"])
+            components.append(
+                {
+                    "import_name": package,
+                    "required": True,
+                    "sentinels": ["__init__.py"],
+                    "abi": None if universal is not None else [int(part) for part in python.split(".")],
+                    "universal": as_artifact(universal, package, extra_roots) if universal is not None else None,
+                    "per_platform": (
+                        None
+                        if universal is not None
+                        else {
+                            f"{key[0]}/{key[1]}": as_artifact(platform_wheels[key], package, extra_roots)
+                            for key in wanted
+                        }
+                    ),
+                }
+            )
+            continue
+
+        package_name: str | None = None
+        platform_artifacts: dict[str, dict[str, Any]] = {}
         for key in wanted:
-            sizes[key] += int((universal if universal is not None else platform_wheels[key])["size"])
+            version = version_by_platform[key]
+            urls = fetch_json(PYPI_JSON.format(name=name, version=version))["urls"]
+            entry = _wheel_for(urls, None, abi_tag) or _wheel_for(urls, key, abi_tag)
+            if entry is None:
+                raise SystemExit(f"{name}=={version}: no wheel for {key[0]}/{key[1]}")
+            packages = read_top_level(entry)
+            if len(packages) != 1 and not (name == "torch" and "torch" in packages):
+                raise SystemExit(
+                    f"{name}=={version}: expected one top-level package directory, found {packages or 'none'}"
+                )
+            current_package = "torch" if name == "torch" else packages[0]
+            if package_name is not None and current_package != package_name:
+                raise SystemExit(
+                    f"{name}: import package differs by platform: {package_name!r} and {current_package!r}"
+                )
+            package_name = current_package
+            extras = [candidate for candidate in packages if candidate != package_name]
+            platform_artifacts[f"{key[0]}/{key[1]}"] = as_artifact(entry, package_name, extras)
+            sizes[key] += int(entry["size"])
         components.append(
             {
-                "import_name": package,
+                "import_name": package_name,
                 "required": True,
                 "sentinels": ["__init__.py"],
-                "abi": None if universal is not None else [int(part) for part in python.split(".")],
-                "universal": as_artifact(universal) if universal is not None else None,
-                "per_platform": (
-                    None
-                    if universal is not None
-                    else {f"{key[0]}/{key[1]}": as_artifact(entry) for key, entry in platform_wheels.items()}
-                ),
+                "abi": [int(part) for part in python.split(".")],
+                "universal": None,
+                "per_platform": platform_artifacts,
             }
         )
     unresolved = roots - {_canonical(name) for pins in per_key.values() for name in pins}
@@ -544,6 +734,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     runtime.add_argument("--abi", default="3.12")
     runtime.add_argument("--lock", type=Path, default=REPO_ROOT / "requirements.lock")
     runtime.add_argument("--dist-info-root", action="append", default=[], metavar="NAME")
+    runtime.add_argument("--subtract-pack", action="append", default=[], metavar="CODE")
     args = parser.parse_args(argv)
     if args.mode == "model":
         resolved = resolve_model(args.code, args.package, args.version, args.requires, fetch_json)
@@ -551,16 +742,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             resolved = with_companion_wheels(resolved, args.with_wheel, args.dist_info_root, fetch_json, read_top_level)
         _write(resolved)
     else:
+        excluded_packages = []
+        shared_requirements = []
+        for code in args.subtract_pack:
+            names, pins = _pack_pins(code)
+            excluded_packages.extend(names)
+            shared_requirements.extend(pins)
         _write(
             resolve_runtime(
                 args.code,
-                args.requirement,
+                [*args.requirement, *shared_requirements],
                 args.abi,
                 args.lock,
                 run_compile,
                 fetch_json,
                 read_top_level,
                 dist_info_roots=args.dist_info_root,
+                exclude_packages=excluded_packages,
             )
         )
     return 0

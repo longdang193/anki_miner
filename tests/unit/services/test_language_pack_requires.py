@@ -29,12 +29,15 @@ def _component(import_name: str, *, abi=None) -> PackComponent:
 
 
 ENGINE = LanguagePack(code="_spacy", approx_download_mb=30, components=(_component("zzengine"),))
+TRANSFORMER_ENGINE = LanguagePack(
+    code="_spacy_transformer", approx_download_mb=30, components=(_component("zztransformer"),)
+)
 MODEL = LanguagePack(code="zz", approx_download_mb=12, components=(_component("zzmodel"),), requires=("_spacy",))
 
 
 @pytest.fixture
 def installs(monkeypatch, tmp_path):
-    packs = {"_spacy": ENGINE, "zz": MODEL}
+    packs = {"_spacy": ENGINE, "_spacy_transformer": TRANSFORMER_ENGINE, "zz": MODEL}
     monkeypatch.setattr(installer, "load_pack", lambda code: packs.get(code))
     monkeypatch.setattr(installer.paths, "ANKI_MINER_HOME", tmp_path)
     calls: list[tuple[str, object]] = []
@@ -64,7 +67,7 @@ def _write_package(directory) -> None:
 
 
 def test_shared_pack_codes_name_the_spacy_engine():
-    assert SHARED_PACK_CODES == ("_spacy",)
+    assert SHARED_PACK_CODES == ("_spacy", "_spacy_transformer")
     assert LanguagePack(code="x", approx_download_mb=1).requires == ()
 
 

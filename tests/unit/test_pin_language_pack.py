@@ -58,8 +58,8 @@ def test_a_model_pack_renders_to_the_expected_manifest():
     release = {
         "assets": [
             {
-                "name": "de_core_news_sm-3.8.0-py3-none-any.whl",
-                "browser_download_url": "https://github.com/explosion/spacy-models/releases/download/de_core_news_sm-3.8.0/de_core_news_sm-3.8.0-py3-none-any.whl",
+                "name": "de_dep_news_trf-3.8.0-py3-none-any.whl",
+                "browser_download_url": "https://github.com/explosion/spacy-models/releases/download/de_dep_news_trf-3.8.0/de_dep_news_trf-3.8.0-py3-none-any.whl",
                 "digest": None,  # the real spaCy model assets report none
                 "size": 14_000_000,
             }
@@ -67,9 +67,9 @@ def test_a_model_pack_renders_to_the_expected_manifest():
     }
     resolved = pin.resolve_model(
         "de",
-        "de_core_news_sm",
+        "de_dep_news_trf",
         "3.8.0",
-        ("_spacy",),
+        ("_spacy", "_spacy_transformer"),
         fetch_json=lambda url: release,
         hash_download=lambda url: ("a" * 64, 14_000_000),
     )
@@ -79,17 +79,17 @@ def test_a_model_pack_renders_to_the_expected_manifest():
     assert pack == LanguagePack(
         code="de",
         approx_download_mb=14,
-        requires=("_spacy",),
+        requires=("_spacy", "_spacy_transformer"),
         components=(
             PackComponent(
-                import_name="de_core_news_sm",
+                import_name="de_dep_news_trf",
                 required=True,
-                sentinels=("__init__.py", "de_core_news_sm-3.8.0/config.cfg", "de_core_news_sm-3.8.0/meta.json"),
+                sentinels=("__init__.py", "de_dep_news_trf-3.8.0/config.cfg", "de_dep_news_trf-3.8.0/meta.json"),
                 universal=ArtifactSpec(
                     url=release["assets"][0]["browser_download_url"],
                     sha256="a" * 64,
                     kind="wheel",
-                    member_prefix="de_core_news_sm/",
+                    member_prefix="de_dep_news_trf/",
                 ),
             ),
         ),
@@ -149,6 +149,69 @@ def test_a_runtime_pack_resolves_per_platform_and_subtracts_the_lock(tmp_path):
     # The committed fixture is written with sorted keys; re-rendering it must not
     # reorder the per-platform table, or the regeneration test below would fail.
     assert pin.render_manifest(json.loads(json.dumps(resolved, sort_keys=True))) == pin.render_manifest(resolved)
+
+
+def test_a_platform_wheel_tagged_py3_none_is_accepted():
+    wheel = {
+        "filename": "nvidia_cublas_cu12-12.1.3.1-py3-none-manylinux1_x86_64.whl",
+        "packagetype": "bdist_wheel",
+    }
+    assert pin._wheel_for([wheel], ("linux", "x86_64"), "cp312") is wheel
+
+
+def test_a_runtime_pack_can_pin_different_versions_by_platform(tmp_path):
+    lock = tmp_path / "requirements.lock"
+    lock.write_text("# pins\n", encoding="utf-8")
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text("[project]\ndependencies = []\n", encoding="utf-8")
+
+    def run_compile(args, stdin):
+        platform = args[args.index("--python-platform") + 1]
+        version = "1.2.0" if platform == "x86_64-apple-darwin" else "1.3.0"
+        return f"spacy==3.8.14\ndemo=={version}\n"
+
+    tags = {
+        "x86_64-manylinux_2_28": "cp312-cp312-manylinux_2_17_x86_64",
+        "aarch64-manylinux_2_28": "cp312-cp312-manylinux_2_17_aarch64",
+        "x86_64-pc-windows-msvc": "cp312-cp312-win_amd64",
+        "aarch64-apple-darwin": "cp312-none-macosx_11_0_arm64",
+        "x86_64-apple-darwin": "cp312-none-macosx_10_9_x86_64",
+    }
+
+    def fetch_json(url):
+        version = url.rsplit("/", 1)[-1]
+        return {
+            "urls": [
+                {
+                    "filename": f"demo-{version}-{tag}.whl",
+                    "url": f"https://files.pythonhosted.org/packages/xx/demo-{version}-{tag}.whl",
+                    "digests": {"sha256": str(index + 1) * 64},
+                    "size": 1_000,
+                    "packagetype": "bdist_wheel",
+                }
+                for index, tag in enumerate(tags.values())
+            ]
+        }
+
+    def read_top_level(artifact):
+        return ["demo"]
+
+    resolved = pin.resolve_runtime(
+        "_spacy_transformer",
+        ["demo"],
+        "3.12",
+        lock,
+        run_compile=run_compile,
+        fetch_json=fetch_json,
+        read_top_level=read_top_level,
+        pyproject=pyproject,
+        exclude_packages=("spacy",),
+    )
+    component = resolved["components"][0]
+    assert component["import_name"] == "demo"
+    assert component["universal"] is None
+    assert component["per_platform"]["darwin/x86_64"]["filename"].startswith("demo-1.2.0-")
+    assert component["per_platform"]["linux/x86_64"]["filename"].startswith("demo-1.3.0-")
 
 
 def test_a_lock_pin_only_an_extra_brings_stays_in_the_runtime_pack(tmp_path):

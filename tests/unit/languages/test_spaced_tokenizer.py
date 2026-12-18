@@ -177,7 +177,7 @@ def test_a_split_off_abbreviation_dot_never_yields_a_front():
 
 
 def test_a_model_without_a_dash_rule_gets_one_and_keeps_its_compounds():
-    german = tokenizer.build_spacy_tagger("de_core_news_sm")
+    german = tokenizer.build_spacy_tagger("de_dep_news_trf")
     assert [t.surface for t in german("so—wirklich")] == ["so", "—", "wirklich"]
     assert [t.surface for t in german("Die E-Mail kam.")][1] == "E-Mail"
 

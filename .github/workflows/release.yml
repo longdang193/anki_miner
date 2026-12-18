@@ -990,8 +990,9 @@ jobs:
       # anki_miner/services/asr/asr_pack_installer.py), so the smoke has to be
       # handed one or the leg cannot run at all. Every platform needs them —
       # BUNDLE_SMOKE_LANGS carries every seeded language on all legs and the asr leg runs on
-      # all four. en also seeds _spacy beside it: the seeder installs what a
-      # pack requires. A new language's code goes before asr. videoocr seeds
+      # all four. en seeds _spacy and de also seeds _spacy_transformer beside
+      # them: the seeder installs what each pack requires. A new language's code
+      # goes before asr. videoocr seeds
       # the onnxruntime pack + the OCR models for the Video OCR smoke.
       #
       # One step for every OS (shell: bash), driving the app's OWN installers

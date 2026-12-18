@@ -12,6 +12,7 @@ pytest.importorskip("PyQt6.QtWidgets")
 from PyQt6.QtWidgets import QLabel
 
 from anki_miner.gui.widgets.reading_novels_tab import ReadingNovelsTab
+from anki_miner.services.reading import detector
 
 _WORKER_TARGET = "anki_miner.gui.widgets._reading_mining_base.ReadingQueueWorker"
 _URLS = "anki_miner.gui.widgets.reading_novels_tab.urls_from_event"
@@ -78,7 +79,18 @@ def test_a_wrong_kind_of_file_is_refused_in_the_banner(tab, tmp_path):
 
     tab._on_mine_clicked()
 
-    assert tab.issue_banner().current_issue().summary == "Choose an .epub, .txt or .pdf book, or a folder of books."
+    summary = tab.issue_banner().current_issue().summary
+    assert summary == f"Choose a book ({', '.join(detector.BOOK_KIND_BY_EXT)}), or a folder of books."
+    assert ".md" in summary
+    assert ".markdown" in summary
+
+
+def test_file_filter_and_tooltip_cover_all_detector_book_extensions(tab):
+    expected_glob = " ".join(f"*{ext}" for ext in detector.BOOK_KIND_BY_EXT)
+    assert tab.book_selector._file_filter == f"Books ({expected_glob})"
+    tooltip = tab.book_selector.toolTip()
+    for ext in detector.BOOK_KIND_BY_EXT:
+        assert ext in tooltip
 
 
 def test_a_dropped_subtitle_names_the_right_tab(tab, tmp_path):
@@ -111,3 +123,43 @@ def test_a_dropped_pdf_fills_the_field(tab, tmp_path):
 
     event.acceptProposedAction.assert_called()
     assert tab.book_selector.path_or_none() == str(book)
+
+
+@pytest.mark.parametrize("filename", ["notes.md", "notes.MD", "notes.markdown", "notes.MARKDOWN"])
+def test_a_markdown_book_is_mined(tab, tmp_path, filename):
+    """Novels mines .md and .markdown books case-insensitively like other books."""
+    book = tmp_path / filename
+    book.write_text("# Chapter 1\n\n吾輩は猫である。\n", encoding="utf-8")
+    tab.book_selector.set_path(str(book))
+
+    tab._on_mine_clicked()
+
+    assert [(item.title, item.kind) for item in tab._run_items] == [("notes", "markdown")]
+
+
+@pytest.mark.parametrize("filename", ["notes.md", "notes.MD", "notes.markdown", "notes.MARKDOWN"])
+def test_a_dropped_markdown_fills_the_field(tab, tmp_path, filename):
+    book = tmp_path / filename
+    book.touch()
+    event = MagicMock()
+    with patch(_URLS, return_value=[_url(book)]):
+        tab.dragEnterEvent(event)
+        tab.dropEvent(event)
+
+    event.acceptProposedAction.assert_called()
+    assert tab.book_selector.path_or_none() == str(book)
+
+
+def test_mine_on_a_folder_includes_markdown_books(tab, tmp_path):
+    (tmp_path / "01.txt").write_text("一", encoding="utf-8")
+    (tmp_path / "02.md").write_text("# 二", encoding="utf-8")
+    (tmp_path / "03.MARKDOWN").write_text("# 三", encoding="utf-8")
+    tab.book_selector.set_path(str(tmp_path))
+
+    tab._on_mine_clicked()
+
+    assert [(item.title, item.kind) for item in tab._run_items] == [
+        ("01", "txt"),
+        ("02", "markdown"),
+        ("03", "markdown"),
+    ]

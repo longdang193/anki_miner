@@ -85,7 +85,7 @@ def test_predicative_adjectives_are_adjectives(german):
 def test_hyphen_compounds_are_one_token_and_the_infix_removal_is_refused(german):
     assert "U-Bahn" in [token.surface for token in german("Wir nehmen die U-Bahn.")]
     with pytest.raises(ValueError, match="hyphen"):
-        build_spacy_tagger("de_core_news_sm", join_hyphenated=True)
+        build_spacy_tagger("de_dep_news_trf", join_hyphenated=True)
 
 
 def test_a_shouted_cue_capitalises_its_nouns(german):

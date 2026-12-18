@@ -9,24 +9,24 @@ from anki_miner.languages.pack_spec import ArtifactSpec, LanguagePack, PackCompo
 
 COMPONENTS = (
     PackComponent(
-        import_name="de_core_news_sm",
+        import_name="de_dep_news_trf",
         required=True,
-        sentinels=("__init__.py", "de_core_news_sm-3.8.0/config.cfg", "de_core_news_sm-3.8.0/meta.json"),
+        sentinels=("__init__.py", "de_dep_news_trf-3.8.0/config.cfg", "de_dep_news_trf-3.8.0/meta.json"),
         universal=ArtifactSpec(
-            # de_core_news_sm-3.8.0-py3-none-any.whl
-            url="https://github.com/explosion/spacy-models/releases/download/de_core_news_sm-3.8.0/de_core_news_sm-3.8.0-py3-none-any.whl",
-            sha256="fec69fec52b1780f2d269d5af7582a5e28028738bd3190532459aeb473bfa3e7",
+            # de_dep_news_trf-3.8.0-py3-none-any.whl
+            url="https://github.com/explosion/spacy-models/releases/download/de_dep_news_trf-3.8.0/de_dep_news_trf-3.8.0-py3-none-any.whl",
+            sha256="6da411d41d5b0465beb1725549039e05caf00fec9ae1dc41794c8f7555824905",
             kind="wheel",
-            member_prefix="de_core_news_sm/",
+            member_prefix="de_dep_news_trf/",
         ),
     ),
 )
 
 PACK = LanguagePack(
     code="de",
-    approx_download_mb=15,
+    approx_download_mb=411,
     components=COMPONENTS,
-    requires=("_spacy",),
+    requires=("_spacy", "_spacy_transformer"),
 )
 
 __all__ = ["PACK"]

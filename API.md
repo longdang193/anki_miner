@@ -240,7 +240,7 @@ It takes every key a video episode takes. An audio file that does not open gives
 ## Books, text and manga
 
 An episode with `reading_file` mines what Reading mines, without a clip:
-- a book: `.epub`, `.txt` (Aozora too) or `.pdf` (its text layer);
+- a book: `.epub`, `.txt` (Aozora too), `.pdf` (its text layer), `.md` or `.markdown`;
 - a subtitle file with no video: `.srt`, `.ass`, `.ssa`, `.vtt`, `.smi`, `.lrc`;
 - a manga volume: a `.mokuro` file, or a `.cbz`/`.zip` or page folder with its `.mokuro` beside it (`ocr` makes one);
 - a web address (`http://` or `https://`), whose article is fetched and read as text.
@@ -350,7 +350,7 @@ Per episode it probes the video, downloads it with its subtitle into `fetch-<n>/
 | Key | Value |
 |---|---|
 | `path` | as given |
-| `kind` | `book` (`.epub`, `.txt`, `.pdf`, a web article), `manga`, `subtitle`, `audio` or `video` |
+| `kind` | `book` (`.epub`, `.txt`, `.pdf`, `.md`, `.markdown`, a web article), `manga`, `subtitle`, `audio` or `video` |
 | `title`, `series`, `episode` | what `mine` labels its cards with; a manga volume's `episode` is the volume |
 | `cover` | a book's cover, an audio file's embedded picture, a manga volume's page images |
 | `units` | how many units a reading source has; `null` for audio and video |
@@ -489,7 +489,7 @@ Output and errors:
 
 ## sync
 
-`sync SYNC_FILE` times a book to its audiobook, as Utilities → Audiobook Sync does: the book's own sentences become the audiobook's subtitles. An episode has `book` (`.epub` or `.txt`) and `audio`: one file, or a list of chapter files in reading order.
+`sync SYNC_FILE` times a book to its audiobook, as Utilities → Audiobook Sync does: the book's own sentences become the audiobook's subtitles. An episode has `book` (`.epub`, `.txt`, `.pdf`, `.md` or `.markdown`) and `audio`: one file, or a list of chapter files in reading order.
 - Each audio file gets its own subtitle, `sync-<n>/<audio file name>.srt`, timed from the start of that file. Mine each audio file with its own subtitle.
 - `sync-<n>.json` holds `files` and the report.
 - `files`, one entry per audio file, in order:

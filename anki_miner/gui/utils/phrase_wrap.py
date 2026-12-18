@@ -57,10 +57,9 @@ _parser: budoux.Parser | None = None
 def _japanese_parser() -> budoux.Parser:
     """Load the default Japanese parser once, on first use (~15 KB of JSON).
 
-    budoux is imported here, not at module level: it reads ``skip_nodes.json``
-    at import time, and a broken install (say, a bundle missing the data files)
-    should degrade this feature to plain unwrapped display via the caller's
-    catch — never take app startup down with it.
+    budoux is imported here, not at module level. A broken install (for example,
+    a bundle missing its model data files) should degrade this feature to plain
+    unwrapped display via the caller's catch — never take app startup down.
     """
     global _parser
     if _parser is None:

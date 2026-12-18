@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Generic, Protocol, TypeVar
 
 from anki_miner.cli.api.contract import BAD_RUN_FILE, ApiError
-from anki_miner.services.reading.detector import source_kind
+from anki_miner.services.reading.detector import BOOK_EXTENSIONS_TEXT, source_kind
 from anki_miner.services.reading.web_article import is_web_url
 from anki_miner.utils.bounded_reader import read_json_bounded
 from anki_miner.utils.youtube_url import classify_youtube_url
@@ -73,7 +73,7 @@ _NOT_FOR_READING = (
     "secondary_subtitle_offset",
 )
 _NOT_READING = (
-    "{where}.reading_file is not a reading source: {name}. Supported: .epub, .txt, .pdf, subtitle files "
+    f"{{where}}.reading_file is not a reading source: {{name}}. Supported: {BOOK_EXTENSIONS_TEXT}, subtitle files "
     "(.srt/.ass/.ssa/.vtt/.smi/.lrc), a manga volume (.mokuro, .cbz/.zip, a page folder) or a web address."
 )
 _FETCH_EPISODE_KEYS = frozenset({"run_id", "youtube_url", "youtube_subtitle_source", "youtube_align_captions"})
@@ -134,7 +134,7 @@ def opt_int(value: object, where: str) -> int | None:
 def opt_float(value: object, where: str) -> float | None:
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, int | float):
         raise bad(f"{where} must be a number.")
     try:
         number = float(value)

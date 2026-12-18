@@ -1,4 +1,4 @@
-"""German tokenizer: ``de_core_news_sm`` through the shared spaCy adapter, parser kept.
+"""German tokenizer: ``de_dep_news_trf`` through the shared spaCy adapter, parser kept.
 
 The parser stays in the pipeline for the ``svp`` arc (separable particles, spec
 §4.3 item 2). Hyphen compounds need no infix removal: spaCy's German punctuation

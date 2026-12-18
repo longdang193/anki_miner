@@ -65,8 +65,15 @@ _SUBTITLE_EXTS: tuple[str, ...] = (".srt", ".ass", ".ssa", ".vtt", ".smi", ".lrc
 
 # Book-file extensions (Reading → Novels sub-tab); matched case-insensitively.
 # ``.pdf`` (TS-05) reads the embedded text layer only.
-_BOOK_EXTS: tuple[str, ...] = (".epub", ".txt", ".pdf")
-_BOOK_KIND_BY_EXT: dict[str, Literal["epub", "txt", "pdf"]] = {".epub": "epub", ".txt": "txt", ".pdf": "pdf"}
+BOOK_KIND_BY_EXT: dict[str, Literal["epub", "txt", "pdf", "markdown"]] = {
+    ".epub": "epub",
+    ".txt": "txt",
+    ".pdf": "pdf",
+    ".md": "markdown",
+    ".markdown": "markdown",
+}
+BOOK_EXTENSIONS_TEXT = ", ".join(BOOK_KIND_BY_EXT)
+_BOOK_EXTS = tuple(BOOK_KIND_BY_EXT)
 
 
 def source_kind(path: Path) -> Literal["manga", "book", "subtitle"] | None:
@@ -145,17 +152,10 @@ def detect(
                 skipped_archives=len(degraded_archives) - diagnostic_start,
             )
             return refs
-        if suffix == ".epub":
-            refs = [_book_ref(path, "epub")]
-            _log_detected(path, refs, format_="epub", reason="extension", marker=suffix)
-            return refs
-        if suffix == ".txt":
-            refs = [_book_ref(path, "txt")]
-            _log_detected(path, refs, format_="txt", reason="extension", marker=suffix)
-            return refs
-        if suffix == ".pdf":
-            refs = [_book_ref(path, "pdf")]
-            _log_detected(path, refs, format_="pdf", reason="extension", marker=suffix)
+        if suffix in BOOK_KIND_BY_EXT:
+            kind = BOOK_KIND_BY_EXT[suffix]
+            refs = [_book_ref(path, kind)]
+            _log_detected(path, refs, format_=kind, reason="extension", marker=suffix)
             return refs
         if suffix in _SUBTITLE_EXTS:
             refs = [_subtitle_ref(path)]
@@ -164,7 +164,8 @@ def detect(
 
         raise SetupError(
             f"'{path.name}' is not a recognized reading source. Supported: .mokuro, "
-            ".cbz/.zip (with a matching .mokuro beside or inside it), .epub, .txt, .pdf, "
+            ".cbz/.zip (with a matching .mokuro beside or inside it), "
+            f"{BOOK_EXTENSIONS_TEXT}, "
             "subtitle files (.srt/.ass/.ssa/.vtt/.smi/.lrc), or a folder of .mokuro volumes."
         )
     except SetupError:
@@ -253,6 +254,10 @@ def load(
         from . import epub_source
 
         return epub_source.load(ref, **common, **splitting)
+    if ref.kind == "markdown":
+        from . import markdown_source
+
+        return markdown_source.load(ref, **common, **sniffing, **splitting)
     if ref.kind == "txt":
         from . import aozora_source
 
@@ -288,7 +293,7 @@ def load(
 
 
 def detect_book_folder(directory: Path) -> list[ReadingSourceRef]:
-    """Enumerate the top-level ``.epub``/``.txt``/``.pdf`` books in a directory.
+    """Enumerate top-level supported book files in a directory.
 
     The Novels sub-tab's folder-mining path: one ref per book, natural-sorted
     by filename. Deliberately non-recursive — a folder pick must not sweep a
@@ -333,8 +338,8 @@ def detect_book_folder(directory: Path) -> list[ReadingSourceRef]:
             input=directory,
             found=found_extensions,
         )
-        raise SetupError(f"No .epub, .txt or .pdf books found in '{directory.name}'.")
-    refs = [_book_ref(child, _BOOK_KIND_BY_EXT[child.suffix.lower()]) for child in books]
+        raise SetupError(f"No {BOOK_EXTENSIONS_TEXT} books found in '{directory.name}'.")
+    refs = [_book_ref(child, BOOK_KIND_BY_EXT[child.suffix.lower()]) for child in books]
     _log_detected(
         directory,
         refs,
@@ -397,7 +402,7 @@ def _mokuro_ref(mokuro_path: Path) -> ReadingSourceRef:
     )
 
 
-def _book_ref(path: Path, kind: Literal["epub", "txt", "pdf"]) -> ReadingSourceRef:
+def _book_ref(path: Path, kind: Literal["epub", "txt", "pdf", "markdown"]) -> ReadingSourceRef:
     """Build a provisional book ref by extension alone (no file open)."""
     return ReadingSourceRef(
         kind=kind,

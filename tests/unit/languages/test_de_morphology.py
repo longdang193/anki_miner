@@ -33,7 +33,7 @@ RULE = TokenInclusionRule(
 
 
 def test_the_pos_gate_is_upos_plus_the_derived_stts_table():
-    assert DE_MODEL_PACKAGE == "de_core_news_sm"
+    assert DE_MODEL_PACKAGE == "de_dep_news_trf"
     assert DE_ALLOWED_POS == UPOS_ALLOWED
     assert DE_EXCLUDED_SUBTYPES == ("CARD", "ITJ", "NE", "PTKANT", "PTKVZ", "TRUNC", "XY")
 
