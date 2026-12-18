@@ -137,7 +137,9 @@ def natural_sort_key(s: str) -> list[int | str]:
     Splitting on a captured ``(\\d+)`` yields alternating text/number chunks;
     numeric chunks are int-cast so "Vol2" sorts before "Vol10".
     """
-    return [int(chunk) if chunk.isdigit() else chunk for chunk in _NUM_RE.split(s)]
+    # Only decimal runs match \d and can be passed to int(); other Unicode
+    # digits (e.g. superscript ²) are ordinary filename text.
+    return [int(chunk) if chunk.isdecimal() else chunk for chunk in _NUM_RE.split(s)]
 
 
 # --- line wraps (shared by the aozora, text and epub loaders) --------------

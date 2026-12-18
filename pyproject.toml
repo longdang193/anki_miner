@@ -146,6 +146,8 @@ dependencies = [
     # Runtime: services/reading/markdown_source.py parses Markdown novels into
     # semantic text blocks before the existing Reading sentence pipeline.
     "markdown-it-py>=4.2.0,<5",
+    # Markdown novel frontmatter is parsed with the safe YAML loader.
+    "PyYAML>=6.0,<7",
 ]
 
 [project.optional-dependencies]
@@ -366,7 +368,6 @@ dev = [
     # Workflow-parsing tests (test_support_docs, test_workflow_qt_deps) import it
     # directly. It only ever arrived transitively via pre-commit, so a pre-commit
     # release that drops it would turn those CI gates into a bare ImportError.
-    "pyyaml>=6.0",
     # health.sh's dead-code step; skipped when the binary is missing.
     "vulture>=2.16",
 ]

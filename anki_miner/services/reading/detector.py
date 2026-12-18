@@ -308,8 +308,22 @@ def detect_book_folder(directory: Path) -> list[ReadingSourceRef]:
     Raises :class:`SetupError` on an unreadable path or a folder with no
     top-level books.
     """
+    books: list[Path] = []
+    found_extensions: set[str] = set()
     try:
-        entries = list(directory.iterdir())
+        for child in directory.iterdir():
+            suffix = child.suffix.lower()
+            if suffix:
+                found_extensions.add(suffix)
+            if suffix not in _BOOK_EXTS or is_junk_path(child.name):
+                continue  # Do not stat unrelated entries in a large folder.
+            try:
+                if child.is_file():
+                    books.append(child)
+            except OSError:
+                # The per-book loader reports an inaccessible candidate. A
+                # single child probe must not block its readable siblings.
+                books.append(child)
     except OSError as e:
         log_summary(
             logger,
@@ -321,24 +335,16 @@ def detect_book_folder(directory: Path) -> list[ReadingSourceRef]:
         )
         raise SetupError(f"Cannot read folder '{directory.name}': {e}") from e
 
-    books = sorted(
-        (
-            child
-            for child in entries
-            if child.is_file() and child.suffix.lower() in _BOOK_EXTS and not is_junk_path(child.name)
-        ),
-        key=lambda child: natural_sort_key(child.name),
-    )
     if not books:
-        found_extensions = sorted({child.suffix.lower() for child in entries if child.is_file() and child.suffix})
         log_summary(
             logger,
             "Reading detect failed",
             level=logging.WARNING,
             input=directory,
-            found=found_extensions,
+            found=sorted(found_extensions),
         )
         raise SetupError(f"No {BOOK_EXTENSIONS_TEXT} books found in '{directory.name}'.")
+    books.sort(key=lambda child: natural_sort_key(child.name))
     refs = [_book_ref(child, BOOK_KIND_BY_EXT[child.suffix.lower()]) for child in books]
     _log_detected(
         directory,
