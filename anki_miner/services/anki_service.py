@@ -30,6 +30,7 @@ from anki_miner.services.anki_media_store import (
     _MEDIA_FIELD_ATTRS,
     NOTE_MEDIA_KINDS,
     AnkiMediaStore,
+    note_media_ref,
     replay_note_media,
 )
 from anki_miner.services.anki_note_builder import (
@@ -422,6 +423,8 @@ class AnkiService:
         # warn the user when cards land with empty media fields. Mirrored from
         # the media store after each upload pass.
         self.last_media_store_failures: int = 0
+        # Requested media fields absent on new video-derived AI candidate notes.
+        self.last_missing_candidate_media: int = 0
         # Why each payload of the last create_cards_batch call did not become a
         # note, by mined_form: "duplicate" (the pre-add probe or the scanned-
         # vocabulary admission refused it, or Anki did when it was added on its
@@ -1603,6 +1606,7 @@ class AnkiService:
         bold_used = 0
         bold_fallback = 0
         media_store_failures = 0
+        missing_candidate_media = 0
         in_flight: list[str] = []
         cancelled_between_batches = False
         # Whether card media travels inside addNotes this call; None until the
@@ -1610,7 +1614,12 @@ class AnkiService:
         note_media: bool | None = None
 
         def settle(
-            payloads: list[CardPayload], built: list[dict], note_ids: list[int | None], reason: str | None = None
+            payloads: list[CardPayload],
+            built: list[dict],
+            note_ids: list[int | None],
+            reason: str | None = None,
+            *,
+            reconciled: bool = False,
         ) -> None:
             """Record what Anki made of *built*: ids align with *payloads*, None = not created.
 
@@ -1621,13 +1630,22 @@ class AnkiService:
             folded into the skipped-duplicates count; a refusal with any other
             reason is not a duplicate and reaches the user as refused.
             """
-            nonlocal skipped_duplicates, total_created
+            nonlocal skipped_duplicates, total_created, missing_candidate_media
             total_created += sum(1 for nid in note_ids if nid is not None)
             for item, note, nid in zip(payloads, built, note_ids, strict=True):
                 form = _payload_expression(item)
                 outcome_key = _payload_outcome_key(item)
                 if nid is not None:
                     all_created_ids.append(nid)
+                    if item.expected_source_media and not reconciled:
+                        fields = replay_note_media(note["fields"], note)
+                        for kind in item.expected_source_media:
+                            field = self.config.anki_fields.get(kind, "")
+                            filename = item.media.screenshot_filename if kind == "picture" else item.media.audio_filename
+                            if not filename or note_media_ref(
+                                kind, html.escape(filename) if kind == "picture" else filename
+                            ) not in fields.get(field, ""):
+                                missing_candidate_media += 1
                     if isinstance(item.word, TokenizedWord):
                         created_forms.append(form)
                         created_lemmas.append(item.word.lemma)
@@ -1675,7 +1693,7 @@ class AnkiService:
                     if isinstance(item.word, LearningCandidate):
                         outcome, note_id = self._reconcile_candidate_add(item.word)
                         if outcome == "confirmed":
-                            settle([item], [note], [note_id])
+                            settle([item], [note], [note_id], reconciled=True)
                             continue
                         if outcome == "unresolved":
                             not_created[_payload_outcome_key(item)] = "uncertain"
@@ -1817,6 +1835,7 @@ class AnkiService:
             self.last_created_lemmas = created_lemmas
             self.last_skipped_duplicates = skipped_duplicates
             self.last_media_store_failures = media_store_failures
+            self.last_missing_candidate_media = missing_candidate_media
             # Incremental merge: if the cache is already populated, union the
             # mined_forms of cards actually CREATED this run into it, plus each
             # one's rendered front, so subsequent episodes (within the same batch
@@ -1902,6 +1921,7 @@ class AnkiService:
         self.last_created_lemmas = []
         self.last_skipped_duplicates = 0
         self.last_media_store_failures = 0
+        self.last_missing_candidate_media = 0
         self.last_not_created = {}
         self.last_refusal_reasons = {}
 

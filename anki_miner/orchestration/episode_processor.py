@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -18,7 +19,7 @@ import zipfile
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 import requests
 from PyQt6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication
@@ -96,6 +97,7 @@ from anki_miner.services.rich_export import (
     RichExportAttemptResult,
     export_rich_candidates,
 )
+from anki_miner.services.rich_export_media import export_with_selected_media, usable_media_file
 from anki_miner.services.secondary_subtitles import attach_translations, load_auto_translation, match_secondary_line
 from anki_miner.services.sentence_edit import resolve_sentence_edit
 from anki_miner.services.subtitle_cleaner import op_ed_skip_ranges
@@ -603,6 +605,10 @@ class _EpisodeContext:
         }
         defaults.update(overrides)
         return ProcessingResult(**defaults)
+
+
+class _AnimatedMediaOptions(TypedDict, total=False):
+    animated_format: str | None
 
 
 @dataclass
@@ -2383,7 +2389,7 @@ class EpisodeProcessor:
         # own default resolves to the static path.
         picture_mapped = bool(self.config.anki_fields.get("picture"))
         audio_mapped = bool(self.config.anki_fields.get("audio"))
-        extra_kwargs: dict[str, str | None] = {}
+        extra_kwargs: _AnimatedMediaOptions = {}
         if picture_mapped and self.config.screenshot_animated and not audio_only:
             animated_fmt = self.media_extractor.resolve_animated_format()
             extra_kwargs["animated_format"] = animated_fmt
@@ -2869,6 +2875,18 @@ class EpisodeProcessor:
             created_note_ids = self.anki_service.create_cards_batch(card_data, progress_callback)
         finally:
             self.anki_service.set_cancelled_check(None)
+            missing_media = getattr(self.anki_service, "last_missing_candidate_media", 0)
+            if isinstance(missing_media, int) and missing_media > 0:
+                message = QCoreApplication.translate(
+                    "EpisodeProcessor",
+                    "%n requested media field(s) are missing from newly created Anki cards. "
+                    "The text cards were kept. Check the source video, cue times and Anki media settings; "
+                    "fix the existing notes or undo the additions before retrying.",
+                    "",
+                    missing_media,
+                )
+                ctx.errors.append(message)
+                self.presenter.show_warning(message)
             if ai_media_temp_folder is not None and not os.environ.get("ANKI_MINER_KEEP_TEMP"):
                 shutil.rmtree(ai_media_temp_folder, ignore_errors=True)
         cards_created = len(created_note_ids)
@@ -2920,6 +2938,7 @@ class EpisodeProcessor:
             failures=max(0, len(card_data) - cards_created - duplicate_count),
             no_definition=len(skipped_words),
             media_failures=media_failure_count,
+            missing_candidate_media=missing_media if isinstance(missing_media, int) else 0,
         )
         return cards_created, created_note_ids, mined_forms_for_undo
 
@@ -2940,22 +2959,37 @@ class EpisodeProcessor:
         optional extraction for candidates that Anki already has; Anki repeats
         its guarded duplicate check immediately before storage and note writes.
         """
+
         def cancellation_requested() -> bool:
             return self.cancelled or (cancelled_check is not None and cancelled_check())
 
         if cancellation_requested():
             return None
-        include_screenshot = bool(self.config.anki_fields.get("picture"))
+        include_screenshot = bool(self.config.anki_fields.get("picture")) and not audio_only
         include_audio = bool(self.config.anki_fields.get("audio"))
         if not include_screenshot and not include_audio:
             return None
 
-        candidate_payloads = [
-            payload
-            for payload in card_data
-            if isinstance(payload.word, LearningCandidate)
-            and payload.word.extraction_method in {"ai", "both"}
-        ]
+        expected_media = tuple(
+            kind for kind, mapped in (("picture", include_screenshot), ("audio", include_audio)) if mapped
+        )
+        candidate_payloads: list[tuple[CardPayload, LearningCandidate]] = []
+        # Stamp expectations before the optional extraction probe. Only newly
+        # confirmed notes are counted; existing matches never receive an update.
+        for index, payload in enumerate(card_data):
+            candidate = payload.word
+            if (
+                ctx.kind == "reading"
+                or not isinstance(candidate, LearningCandidate)
+                or candidate.extraction_method not in {"ai", "both"}
+            ):
+                continue
+            occurrence = representative_occurrence(candidate)
+            if not (ctx.video_file_str or candidate.video_file or (occurrence and occurrence.video_file)):
+                continue
+            expected = replace(payload, expected_source_media=expected_media)
+            card_data[index] = expected
+            candidate_payloads.append((expected, candidate))
         if not candidate_payloads:
             return None
 
@@ -2964,7 +2998,7 @@ class EpisodeProcessor:
         # ffmpeg; unavailable duplicate status leaves text delivery to the
         # existing guarded Anki path and simply omits optional media.
         matcher = getattr(self.anki_service, "match_existing_candidates", None)
-        candidates = [payload.word for payload in candidate_payloads]
+        candidates = [candidate for _, candidate in candidate_payloads]
         if callable(matcher):
             try:
                 checks = matcher(
@@ -2984,24 +3018,34 @@ class EpisodeProcessor:
         if not candidate_payloads or cancellation_requested():
             return None
 
-        from anki_miner.models.learning_candidate import representative_occurrence
-
         extraction_words: list[TokenizedWord] = []
         extraction_payloads: list[CardPayload] = []
-        for payload in candidate_payloads:
-            candidate = payload.word
+        for payload, candidate in candidate_payloads:
             occurrence = representative_occurrence(candidate)
             if occurrence is not None:
                 start = occurrence.cue_start
                 end = occurrence.cue_end
                 sentence = occurrence.source_sentence or ""
-                video = occurrence.video_file or (Path(ctx.video_file_str) if ctx.video_file_str else None)
+                video = (
+                    occurrence.video_file
+                    or candidate.video_file
+                    or (Path(ctx.video_file_str) if ctx.video_file_str else None)
+                )
             else:
                 start = candidate.cue_start
                 end = candidate.cue_end
                 sentence = candidate.source_sentence or ""
                 video = candidate.video_file or (Path(ctx.video_file_str) if ctx.video_file_str else None)
-            if video is None or not video.is_file() or start is None or end is None or end <= start:
+            if (
+                video is None
+                or not video.is_file()
+                or start is None
+                or end is None
+                or not math.isfinite(start)
+                or not math.isfinite(end)
+                or start < 0
+                or end <= start
+            ):
                 continue
             expression = candidate.canonical_expression
             extraction_words.append(
@@ -3022,7 +3066,7 @@ class EpisodeProcessor:
 
         animated_format = None
         try:
-            if include_screenshot and self.config.screenshot_animated and not audio_only:
+            if include_screenshot and self.config.screenshot_animated:
                 animated_format = self.media_extractor.resolve_animated_format()
                 if animated_format == "webp" and self.config.screenshot_animated_format == "avif":
                     self.presenter.show_warning(
@@ -3084,11 +3128,25 @@ class EpisodeProcessor:
         except (TypeError, ValueError):
             shutil.rmtree(temp_folder, ignore_errors=True)
             return None
+        # The media store handles upload failures, but empty files and
+        # stale references should never reach Anki in the first place.
         payload_positions = {id(payload): index for index, payload in enumerate(card_data)}
         for word, payload in zip(extraction_words, extraction_payloads, strict=True):
             media = media_by_id.get(id(word))
             if media is not None:
-                card_data[payload_positions[id(payload)]] = replace(payload, media=media)
+                picture_ok = (
+                    include_screenshot and bool(media.screenshot_filename) and usable_media_file(media.screenshot_path)
+                )
+                audio_ok = include_audio and bool(media.audio_filename) and usable_media_file(media.audio_path)
+                card_data[payload_positions[id(payload)]] = replace(
+                    payload,
+                    media=MediaData(
+                        screenshot_path=media.screenshot_path if picture_ok else None,
+                        screenshot_filename=media.screenshot_filename if picture_ok else None,
+                        audio_path=media.audio_path if audio_ok else None,
+                        audio_filename=media.audio_filename if audio_ok else None,
+                    ),
+                )
         return temp_folder
 
     def _record_mined_receipt(self, mined_words: set[str]) -> list[str]:
@@ -4788,6 +4846,7 @@ class EpisodeProcessor:
             for word, definition in zip(unknown_words, definitions, strict=True):
                 candidate = from_tokenized_word(word)
                 candidate.definition = candidate.definition or definition
+                candidate.video_file = word.video_file or video_file
                 if candidate.source is None:
                     candidate.source = str(subtitle_file)
                     candidate.episode = ctx.episode_name
@@ -4848,11 +4907,14 @@ class EpisodeProcessor:
                     progress_callback,
                     QCoreApplication.translate("EpisodeProcessor", "Writing export file"),
                 )
-                export_outcome = export_rich_candidates(
+                export_outcome = export_with_selected_media(
                     path,
                     discovered_candidates,
                     format=export_format,
                     fields=export_fields,
+                    extractor=self.media_extractor,
+                    fallback_video=video_file,
+                    progress=progress_callback,
                     title=ctx.episode_name,
                     metadata=metadata,
                     cancelled=lambda: self.cancelled,
@@ -5128,11 +5190,13 @@ class EpisodeProcessor:
                 progress_callback,
                 QCoreApplication.translate("EpisodeProcessor", "Writing export file"),
             )
-            return export_rich_candidates(
+            return export_with_selected_media(
                 target,
                 candidates,
                 format=format,
                 fields=fields,
+                extractor=self.media_extractor,
+                progress=progress_callback,
                 title=title,
                 metadata=metadata,
                 cancelled=lambda: self.cancelled,

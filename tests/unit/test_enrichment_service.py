@@ -989,3 +989,121 @@ def test_resume_eligibility_matrix_and_exception_redaction(fake_client, cache, m
     assert "secret-credential" not in err_run.error_detail
     assert "sk-leak123456" not in err_run.error_detail
     assert all("RAW_DIALOGUE" not in d.message for d in err_run.diagnostics)
+
+
+def test_translation_cache_respects_current_context_and_model(fake_client, cache):
+    calls = []
+
+    def handler(connection, messages, _cancel):
+        sentence = json.loads(messages[1]["content"])["sentences"][0]
+        calls.append((connection.model, sentence.get("translation_context")))
+        return json.dumps({"sentences": [{
+            "sentence_id": sentence["sentence_id"], "items": [],
+            "sentence_translation": f"translation {len(calls)}",
+        }]})
+
+    fake_client.handler = handler
+    sentence = replace(
+        make_sentence("same-id", "The bank is closed."),
+        translation_requested=True,
+        translation_context="money",
+    )
+    old = options()
+    changed = replace(sentence, translation_context="river")
+    for run_input, run_options, translation in [
+        (sentence, old, "translation 1"),
+        (changed, old, "translation 2"),
+        (changed, old, "translation 2"),
+        (changed, replace(old, connection=replace(old.connection, model="updated")), "translation 3"),
+    ]:
+        result = enrich_sentences([run_input], run_options, cache)
+        assert result.sentences[0].result.sentence_translation == translation
+    assert calls == [("model", "money"), ("model", "river"), ("updated", "river")]
+
+
+def test_retry_retains_matching_uncached_translation_but_not_changed_settings(fake_client):
+    calls = []
+
+    def handler(connection, messages, _cancel):
+        sentence = json.loads(messages[1]["content"])["sentences"][0]
+        calls.append(connection.model)
+        return json.dumps({"sentences": [{
+            **valid_record(sentence, expression=connection.model),
+            "sentence_translation": f"{connection.model} translation",
+        }]})
+
+    fake_client.handler = handler
+    sentence = replace(make_sentence("resume", "make a choice"), translation_requested=True)
+    old = options(cache_enabled=False)
+    first = enrich_sentences([sentence], old, None).sentences[0]
+    retry_kwargs = {"prior_results": {first.sentence_id: first}}
+    same = enrich_sentences([sentence], old, None, **retry_kwargs).sentences[0]
+    assert same.result.sentence_translation == "model translation"
+    assert calls == ["model"]
+    new = replace(old, connection=replace(old.connection, model="new model"))
+    changed = enrich_sentences([sentence], new, None, **retry_kwargs).sentences[0]
+    assert changed.result.sentence_translation == "new model translation"
+    assert [item.expression for item in changed.result.items] == ["new model"]
+    assert calls == ["model", "new model"]
+
+
+def test_enabling_translation_reopens_uncached_success(fake_client):
+    calls = []
+
+    def handler(_connection, messages, _cancel):
+        sentence = json.loads(messages[1]["content"])["sentences"][0]
+        calls.append(sentence["request_sentence_translation"])
+        result = valid_record(sentence)
+        if sentence["request_sentence_translation"]:
+            result["sentence_translation"] = "English translation"
+        return json.dumps({"sentences": [result]})
+
+    fake_client.handler = handler
+    original = make_sentence("retry", "make a choice")
+    run_options = options(cache_enabled=False)
+    previous = enrich_sentences([original], run_options, None).sentences[0]
+    result = enrich_sentences(
+        [replace(original, translation_requested=True)], run_options, None,
+        prior_results={previous.sentence_id: previous},
+    )
+    assert result.sentences[0].result.sentence_translation == "English translation"
+    assert calls == [False, True]
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_request_rejection_does_not_stop_later_batches_and_can_resume(status, fake_client, cache):
+    calls = []
+
+    def handler(_connection, messages, _cancel):
+        sentence = json.loads(messages[1]["content"])["sentences"][0]
+        sid = sentence["sentence_id"]
+        calls.append(sid)
+        if calls == ["invalid-request"]:
+            raise AIError(f"The provider returned HTTP {status}; check the URL, credential, and model ID.")
+        return json.dumps({"sentences": [valid_record(sentence)]})
+
+    fake_client.handler = handler
+    inputs = [make_sentence("invalid-request", "make a choice"), make_sentence("good", "take the lead")]
+    first = enrich_sentences(inputs, options(), cache)
+    assert first.sentences[0].error_code == "provider_error"
+    assert first.sentences[1].result.state == "success"
+    assert calls == ["invalid-request", "good"]
+    retried = enrich_sentences(inputs, options(run_id="resume"), cache)
+    assert retried.state == "completed"
+    assert calls == ["invalid-request", "good", "invalid-request"]
+
+
+def test_translation_recovered_from_other_occurrence_clears_previous_warning(fake_client, cache):
+    fake_client.handler = lambda _c, messages, _cancel: reply(messages, lambda ss: [valid_record(ss[0])])
+    source = replace(make_sentence("old-id", "make a choice"), translation_requested=True)
+    prior = enrich_sentences([source], options(), cache).sentences[0]
+    assert "translation_unavailable" in prior.warning_codes
+
+    fake_client.handler = lambda _c, messages, _cancel: reply(messages, lambda ss: [{
+        **valid_record(ss[0]), "sentence_translation": "English translation",
+    }])
+    enrich_sentences([replace(source, sentence_id="new-id")], options(), cache)
+    fake_client.handler = lambda *_: pytest.fail("a matching cached translation should satisfy the retry")
+    retried = enrich_sentences([source], options(), cache, prior_results={source.sentence_id: prior}).sentences[0]
+    assert retried.result.sentence_translation == "English translation"
+    assert "translation_unavailable" not in retried.warning_codes

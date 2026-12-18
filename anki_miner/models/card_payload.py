@@ -15,3 +15,4 @@ class CardPayload:
     media: MediaData
     definition: str
     extra_fields: dict[str, str] | None = None
+    expected_source_media: tuple[str, ...] = ()
