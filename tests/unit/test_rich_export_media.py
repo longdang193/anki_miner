@@ -137,3 +137,48 @@ def test_text_only_export_does_not_require_or_fabricate_media(tmp_path):
     assert json.loads(target.read_text())["records"][0]["audio_ref"] is None
     extractor.extract_media_batch.assert_not_called()
     assert not list(tmp_path.glob("anki-media-*"))
+
+
+@pytest.mark.parametrize("start,end", [(None, None), (float("nan"), 3.0), (2.0, 1.0)])
+def test_export_falls_back_to_candidate_timing_for_the_same_untimed_occurrence(tmp_path, start, end):
+    video = tmp_path / "synthetic.mp4"
+    video.touch()
+    candidate = _candidate("timed candidate", video)
+    candidate.occurrences = [
+        CandidateOccurrence(source_sentence=candidate.source_sentence, cue_start=start, cue_end=end, video_file=video)
+    ]
+    target = tmp_path / "export.json"
+    extractor = Mock(extract_media_batch=Mock(side_effect=_extract))
+
+    outcome = export_with_selected_media(
+        target, [candidate], format="json", fields=("audio", "screenshot"), extractor=extractor
+    )
+
+    assert outcome.status == "succeeded"
+    source, words, _ = extractor.extract_media_batch.call_args.args
+    assert source == video
+    assert [(word.start_time, word.end_time) for word in words] == [(1.0, 3.0)]
+    record = json.loads(target.read_text())["records"][0]
+    assert record["occurrences"][0]["cue_start"] == 1.0
+    assert record["occurrences"][0]["cue_end"] == 3.0
+    assert (target.parent / record["audio"]).is_file()
+
+
+def test_export_never_pairs_candidate_timing_with_a_different_occurrence_video(tmp_path):
+    candidate_video = tmp_path / "candidate.mp4"
+    occurrence_video = tmp_path / "occurrence.mp4"
+    candidate_video.touch()
+    occurrence_video.touch()
+    candidate = _candidate("timed candidate", candidate_video)
+    candidate.video_file = candidate_video
+    candidate.occurrences = [
+        CandidateOccurrence(source_sentence=candidate.source_sentence, video_file=occurrence_video)
+    ]
+    target = tmp_path / "export.json"
+    extractor = Mock()
+
+    outcome = export_with_selected_media(target, [candidate], format="json", fields=("audio",), extractor=extractor)
+
+    assert outcome.error_code == "export_required_media_missing"
+    assert not target.exists()
+    extractor.extract_media_batch.assert_not_called()

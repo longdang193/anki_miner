@@ -312,6 +312,8 @@ class ProcessingResult:
     prepared_export_format: str = ""
     prepared_export_path: str = ""
     prepared_export_title: str = ""
+    prepared_export_fields: tuple[str, ...] | None = None
+    prepared_export_metadata: dict[str, str] | None = None
 
     @property
     def success(self) -> bool:

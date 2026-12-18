@@ -515,6 +515,8 @@ class _EpisodeContext:
     #: Rendered on both halves of the run's ``Pipeline start``/``Pipeline end``
     #: receipt so a phase count can be tied back to the run that produced it.
     kind: str = "episode"
+    # True for video workflows even when the path is no longer available.
+    video_source_expected: bool = False
     #: Ordered ``Pipeline start`` fields, or ``None`` when an OUTER entry point
     #: (``process_youtube_url``) already logged this run's receipt and owns the
     #: matching ``Pipeline end``. ``None`` is what keeps a delegated run from
@@ -575,6 +577,8 @@ class _EpisodeContext:
     prepared_export_format: str = ""
     prepared_export_path: str = ""
     prepared_export_title: str = ""
+    prepared_export_fields: tuple[str, ...] | None = None
+    prepared_export_metadata: dict[str, str] | None = None
 
     def build_result(self, **overrides: Any) -> ProcessingResult:
         """Construct a ProcessingResult from accumulated state.
@@ -602,6 +606,8 @@ class _EpisodeContext:
             "prepared_export_format": self.prepared_export_format,
             "prepared_export_path": self.prepared_export_path,
             "prepared_export_title": self.prepared_export_title,
+            "prepared_export_fields": self.prepared_export_fields,
+            "prepared_export_metadata": self.prepared_export_metadata,
         }
         defaults.update(overrides)
         return ProcessingResult(**defaults)
@@ -1082,6 +1088,8 @@ class EpisodeProcessor:
             prepared_export_format=ctx.prepared_export_format,
             prepared_export_path=ctx.prepared_export_path,
             prepared_export_title=ctx.prepared_export_title,
+            prepared_export_fields=ctx.prepared_export_fields,
+            prepared_export_metadata=ctx.prepared_export_metadata,
         )
 
     def _announce_stage(
@@ -2985,7 +2993,8 @@ class EpisodeProcessor:
             ):
                 continue
             occurrence = representative_occurrence(candidate)
-            if not (ctx.video_file_str or candidate.video_file or (occurrence and occurrence.video_file)):
+            has_video_ref = bool(ctx.video_file_str or candidate.video_file or (occurrence and occurrence.video_file))
+            if not (ctx.video_source_expected or has_video_ref):
                 continue
             expected = replace(payload, expected_source_media=expected_media)
             card_data[index] = expected
@@ -4100,6 +4109,7 @@ class EpisodeProcessor:
             series_name=series_name,
             source_label=source_label_override or _source_label(series_name, episode_name),
             kind=_outer_kind or "episode",
+            video_source_expected=True,
             tag_values=_episode_tag_values(series_name, episode_name),
             defer_destination_preflight=active_handoff is not None and fixed_subset is None,
             receipt=(
@@ -4712,6 +4722,8 @@ class EpisodeProcessor:
             prepared_export_format=ctx.prepared_export_format,
             prepared_export_path=ctx.prepared_export_path,
             prepared_export_title=ctx.prepared_export_title,
+            prepared_export_fields=ctx.prepared_export_fields,
+            prepared_export_metadata=ctx.prepared_export_metadata,
         )
 
     def discover_subtitles(
@@ -4898,25 +4910,37 @@ class EpisodeProcessor:
             if self.config.output_mode in {"export_only", "anki_and_export"}:
                 path = self.config.rich_export_path
                 export_format = self.config.rich_export_format
-                ctx.prepared_export_candidates = list(discovered_candidates)
+                # Freeze the file destination's input video on detached candidates,
+                # not on the original Anki delivery or discovery objects.
+                ctx.prepared_export_candidates = [
+                    replace(candidate, video_file=video_file, occurrences=list(candidate.occurrences))
+                    if video_file is not None and candidate.video_file is None
+                    and (
+                        (occurrence := representative_occurrence(candidate)) is None
+                        or occurrence.video_file is None
+                    )
+                    else candidate
+                    for candidate in discovered_candidates
+                ]
                 ctx.prepared_export_format = export_format
                 ctx.prepared_export_path = str(path) if path is not None else ""
                 ctx.prepared_export_title = ctx.episode_name
-                metadata = {"discovery_id": discovery_id} if export_format == "json" else None
+                ctx.prepared_export_fields = tuple(export_fields)
+                ctx.prepared_export_metadata = {"discovery_id": discovery_id} if export_format == "json" else None
                 self._announce_operation(
                     progress_callback,
                     QCoreApplication.translate("EpisodeProcessor", "Writing export file"),
                 )
                 export_outcome = export_with_selected_media(
                     path,
-                    discovered_candidates,
+                    ctx.prepared_export_candidates,
                     format=export_format,
-                    fields=export_fields,
+                    fields=ctx.prepared_export_fields,
                     extractor=self.media_extractor,
                     fallback_video=video_file,
                     progress=progress_callback,
                     title=ctx.episode_name,
-                    metadata=metadata,
+                    metadata=ctx.prepared_export_metadata,
                     cancelled=lambda: self.cancelled,
                 )
                 ctx.export_outcome = export_outcome
@@ -5455,6 +5479,7 @@ class EpisodeProcessor:
         *,
         subtitle_file: Path,
         video_file: Path | None = None,
+        video_source_expected: bool = False,
         episode_name: str = "",
         source_label: str = "",
         decisions: CurationDecisions | None = None,
@@ -5474,6 +5499,7 @@ class EpisodeProcessor:
             series_name=series_name,
             source_label=source_label or _source_label(series_name, resolved_episode),
             kind="episode",
+            video_source_expected=video_source_expected,
             tag_values=_episode_tag_values(series_name, resolved_episode),
             effective_output_mode=decision.output_mode,
             effective_rich_export_format=decision.rich_export_format,

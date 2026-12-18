@@ -433,3 +433,72 @@ def test_cli_discover_reports_reconciled_export_counts_when_export_fails_and_ank
     assert exp["failed_count"] == 1
     assert exp["path"] is None
     assert not export_file.exists()
+
+
+def test_retry_discovery_media_retains_source_fields_and_acceptance_metadata(
+    processor, mock_services, tmp_path, qtbot, monkeypatch
+):
+    sub = tmp_path / "ep01.srt"
+    video = tmp_path / "ep01.mp4"
+    target = tmp_path / "candidates.json"
+    sub.touch()
+    video.touch()
+    processor.config = replace(
+        processor.config, ai_enabled=True, output_mode="export_only", rich_export_path=target, rich_export_format="json"
+    )
+    candidate = _sample_ai_candidate()
+    mock_services["subtitle_parser"].parse_subtitle_file.return_value = []
+    mock_services["subtitle_parser"].parse_subtitle_file_with_index.return_value = ([], [])
+    mock_services["subtitle_parser"].parse_raw_entries.return_value = [(1.0, 2.5, "Ich habe keine Ahnung.")]
+    extractor = mock_services["media_extractor"]
+    extractor.extract_media_batch.return_value = []
+
+    ai_calls = 0
+
+    def fake_enrich(ctx, *_args, **_kwargs):
+        nonlocal ai_calls
+        ai_calls += 1
+        ctx.learning_candidates = [candidate]
+
+    monkeypatch.setattr(processor, "_enrich_episode_sentences", fake_enrich)
+    fields = ("expression", "audio", "screenshot")
+    discovery = processor.discover_subtitles(sub, video_file=video, export_fields=fields)
+    result = discovery.result
+    assert result.export_outcome is not None
+    assert result.export_outcome.error_code == "export_required_media_missing"
+    assert not target.exists()
+    assert result.prepared_export_fields == fields
+    assert result.prepared_export_candidates[0].video_file == video
+    assert candidate.video_file is None
+
+    def extract(source, words, _progress, *, temp_folder, include_screenshot, include_audio, **_kwargs):
+        from anki_miner.models.media import MediaData
+
+        assert source == video
+        assert include_screenshot and include_audio
+        audio = temp_folder / "clip.mp3"
+        picture = temp_folder / "frame.png"
+        audio.write_bytes(b"synthetic audio")
+        picture.write_bytes(b"synthetic image")
+        return [(word, MediaData(audio_path=audio, screenshot_path=picture)) for word in words]
+
+    extractor.extract_media_batch.side_effect = extract
+    monkeypatch.setattr(
+        "anki_miner.gui.utils.service_factory.create_episode_processor",
+        lambda cfg, _pres, _stats: build_processor(config=cfg, **mock_services, presenter=NullPresenter()),
+    )
+    tab = _ActivityTab(processor.config)
+    qtbot.addWidget(tab)
+    try:
+        tab._record_receipt_result(result)
+        tab.log_widget.export_retry_button.click()
+        qtbot.waitUntil(lambda: tab.log_widget.export_activity_state() == "succeeded", timeout=3000)
+        data = json.loads(target.read_text())
+        record = data["records"][0]
+        assert data["discovery_id"] == discovery.discovery_id
+        assert (target.parent / record["audio"]).is_file()
+        assert (target.parent / record["screenshot"]).is_file()
+        assert ai_calls == 1
+        mock_services["anki_service"].create_cards_batch.assert_not_called()
+    finally:
+        tab.registry.shutdown()

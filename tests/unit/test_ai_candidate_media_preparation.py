@@ -569,3 +569,25 @@ def test_text_and_audio_only_handoffs_do_not_require_screenshot(
     else:
         extract.assert_not_called()
         assert fields["SentenceAudio"] == ""
+
+
+def test_video_handoff_with_lost_reference_reports_missing_requested_media(
+    test_config, mock_services, tmp_path, monkeypatch
+):
+    processor, anki, submitted = _real_anki_delivery(test_config, mock_services, monkeypatch)
+    candidate = _candidate("new phrase", None, 10.0, 12.0)
+
+    result = processor.deliver_candidates_for_handoff(
+        [candidate],
+        PostCurationHandoffDecision(output_mode="anki_only"),
+        subtitle_file=tmp_path / "source.ass",
+        video_source_expected=True,
+    )
+
+    assert result.card_ids == [1]
+    assert not result.success
+    assert anki.last_missing_candidate_media == 2
+    assert any("2 requested media field(s)" in error for error in result.errors)
+    fields = submitted.call_args.args[0][0]["fields"]
+    assert fields["Picture"] == fields["SentenceAudio"] == ""
+    mock_services["media_extractor"].extract_media_batch.assert_not_called()
