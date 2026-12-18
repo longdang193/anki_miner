@@ -390,10 +390,15 @@ class FileSelector(QWidget):
 
         path = Path(path_str)
 
-        if self._allow_folder:
-            is_valid = path.is_file() or path.is_dir()
-        else:
-            is_valid = path.is_file() if self._file_mode else path.is_dir()
+        try:
+            if self._allow_folder:
+                is_valid = path.is_file() or path.is_dir()
+            else:
+                is_valid = path.is_file() if self._file_mode else path.is_dir()
+        except OSError:
+            # Removable/offline or inaccessible paths must not raise from a Qt
+            # text-change slot; the owning operation reports the detailed error.
+            is_valid = False
 
         self._is_valid = is_valid
 

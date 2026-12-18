@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -208,3 +209,80 @@ def test_markdown_detector_accepts_case_insensitive_extensions_and_folder(tmp_pa
     folder_refs = detector.detect_book_folder(tmp_path)
     assert [ref.path.name for ref in folder_refs] == ["Book.MARKDOWN", "Book.MD"]
     assert [ref.kind for ref in folder_refs] == ["markdown", "markdown"]
+
+
+def test_thematic_breaks_do_not_remove_opening_prose(tmp_path):
+    document = _load(
+        tmp_path, "---\n\n# First chapter\n\nOpening prose with a colon: an example.\n\n---\n\nLast part.",
+    )
+    assert document.title == "novel"
+    assert [unit.text for unit in document.units] == ["Opening prose with a colon: an example.", "Last part."]
+
+
+def test_over_nested_yaml_title_does_not_prevent_body_parsing(tmp_path):
+    nested = "[" * 1500 + "title" + "]" * 1500
+    document = _load(tmp_path, f"---\ntitle: {nested}\n---\n\nBody survives.")
+    assert document.title == "novel"
+    assert [unit.text for unit in document.units] == ["Body survives."]
+
+
+def test_oversized_frontmatter_is_skipped_without_running_yaml(tmp_path, monkeypatch):
+    def should_not_parse(_text):
+        pytest.fail("oversized YAML frontmatter should not be parsed")
+
+    monkeypatch.setattr(markdown_source.yaml, "safe_load", should_not_parse)
+    metadata = "title: " + "x" * markdown_source._MAX_FRONTMATTER_CHARS
+    document = _load(tmp_path, f"---\n{metadata}\n---\n\nBody survives.")
+    assert document.title == "novel"
+    assert [unit.text for unit in document.units] == ["Body survives."]
+
+
+def test_html_and_explicit_markdown_line_breaks_remain_separate(tmp_path):
+    document = _load(
+        tmp_path,
+        "<div><p>First paragraph</p><p>Second paragraph</p><ul><li>One item</li><li>Two items</li></ul></div>\n\n"
+        "First verse  \nSecond verse",
+        rules=get_profile("en").sentence_rules,
+    )
+    assert [unit.text for unit in document.units] == [
+        "First paragraph", "Second paragraph", "One item", "Two items", "First verse", "Second verse",
+    ]
+    assert len({unit.location_label for unit in document.units}) == 6
+
+
+def test_html_hidden_state_crosses_markdown_tokens_and_recovers_after_close(tmp_path):
+    document = _load(
+        tmp_path,
+        "Opening.\n\n<template>\n\nNot book text.\n\n</template>\n\n"
+        '<div hidden><p>Also hidden.</p><img src="local.jpg"></div>\n\n'
+        '<div style="color:red; display: none !important">Not visible.</div>\n\n'
+        "Closing.",
+    )
+    assert [unit.text for unit in document.units] == ["Opening.", "Closing."]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX named pipes")
+def test_named_pipe_is_rejected_without_opening_it(tmp_path):
+    path = tmp_path / "book.md"
+    os.mkfifo(path)
+    with pytest.raises(SetupError, match="not a regular Markdown file"):
+        markdown_source.load(_ref(path))
+
+
+def test_cli_reading_entry_opens_relative_markdown_path(tmp_path, monkeypatch):
+    from anki_miner.cli.api.sources import open_reading
+    from anki_miner.config.config import AnkiMinerConfig
+
+    path = tmp_path / "Überblick.MARKDOWN"
+    path.write_text("# Kapitel\n\nLesbarer Text.", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    document = open_reading(
+        AnkiMinerConfig(), None, Path(path.name), cancel_check=lambda: False,
+    )
+    assert [unit.text for unit in document.units] == ["Lesbarer Text."]
+    assert document.units[0].location_label == "Kapitel · ¶1"
+
+
+def test_thematic_breaks_do_not_remove_a_markdown_heading(tmp_path):
+    document = _load(tmp_path, "---\n# First chapter\n---\n\nOpening prose.")
+    assert document.units[0].location_label == "First chapter · ¶1"

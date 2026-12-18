@@ -107,3 +107,19 @@ def test_read_zip_member_text_capped_non_utf8(tmp_path):
     archive = _zip_with(tmp_path / "vol.cbz", {"vol.mokuro": "日本".encode("cp932")})
     with pytest.raises(SetupError, match="vol.mokuro"):
         read_zip_member_text_capped(archive, "vol.mokuro", 1024, ".mokuro member")
+
+
+def test_book_folder_sorts_unicode_filenames_without_losing_other_books(tmp_path):
+    from anki_miner.services.reading.detector import detect_book_folder
+
+    names = ("Part10²2.md", "Part2²2.md", "Part1²2.MARKDOWN", "Part12.txt")
+    for name in names:
+        (tmp_path / name).write_text("A chapter.", encoding="utf-8")
+
+    assert [ref.path.name for ref in detect_book_folder(tmp_path) if ref.path is not None] == [
+        "Part1²2.MARKDOWN",
+        "Part2²2.md",
+        "Part10²2.md",
+        "Part12.txt",
+    ]
+    assert natural_sort_key("Book٢") == ["Book", 2, ""]

@@ -348,17 +348,18 @@ class TestFolderRunSignals:
 
         self._folder_run(tab, tmp_path, n=2)
         tab._run_items[0].status = ReadyItemStatus.ERROR
+        # The worker is free to finish the second book before the GUI gets the
+        # first queued signal. That signal alone must not show 100%.
+        tab._run_items[1].status = ReadyItemStatus.COMPLETED
         tab._on_item_finished(0, None, "DRM-protected", 1)
         # Terminal advance counts ERROR too: 1 of 2 done -> 50%.
         assert tab.progress_widget.progress_bar.value() == 50
 
     def test_queue_finished_multi_logs_summary(self, tmp_path, tab):
-        from anki_miner.models.mining_queue import ReadyItemStatus
-
         self._folder_run(tab, tmp_path)
-        tab._run_items[0].status = ReadyItemStatus.COMPLETED
-        tab._run_items[1].status = ReadyItemStatus.COMPLETED
-        tab._run_items[2].status = ReadyItemStatus.ERROR
+        tab._on_item_finished(0, MagicMock(cards_created=1), None, 1)
+        tab._on_item_finished(1, MagicMock(cards_created=1), None, 1)
+        tab._on_item_finished(2, None, "Cannot read Markdown book", 1)
         tab._on_queue_finished()
         assert "2 succeeded, 1 failed" in tab.log_widget.text_edit.toPlainText()
 
@@ -368,10 +369,8 @@ class TestFolderRunSignals:
         Its counts cover only the books the loop reached, so the clean-path
         lead claimed a three-book run finished after one.
         """
-        from anki_miner.models.mining_queue import ReadyItemStatus
-
         self._folder_run(tab, tmp_path)
-        tab._run_items[0].status = ReadyItemStatus.COMPLETED
+        tab._on_item_finished(0, MagicMock(cards_created=1), None, 1)
         tab._on_cancel_clicked()
 
         tab._on_queue_finished()
@@ -828,3 +827,37 @@ class TestShutdownRelease:
         assert tab.release_dictionary_resources() is True
         processor.release_dictionary_resources.assert_called_once()
         assert tab._processor is None
+
+
+def test_remote_url_drop_never_selects_the_working_directory(tab):
+    mime = QMimeData()
+    mime.setUrls([QUrl("https://example.test/novel.md")])
+    event = QDropEvent(
+        QPointF(1.0, 1.0),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    tab.dropEvent(event)
+    assert not event.isAccepted()
+    assert tab.book_selector.get_path() == ""
+
+
+def test_inaccessible_markdown_selection_reports_without_starting_worker(tab, tmp_path, monkeypatch):
+    book = _book_file(tmp_path, "blocked.md")
+    original_stat = Path.stat
+
+    def inaccessible(path, *args, **kwargs):
+        if path == book:
+            raise PermissionError("test: cannot read the selected source")
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", inaccessible)
+    tab.book_selector.set_path(str(book))
+    assert not tab.book_selector.is_valid()
+    tab._on_mine_clicked()
+    issue = tab.issue_banner().current_issue()
+    assert issue is not None
+    assert "could not be accessed" in issue.summary
+    tab._queue_worker_cls.assert_not_called()

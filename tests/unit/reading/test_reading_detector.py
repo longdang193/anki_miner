@@ -1027,3 +1027,24 @@ def test_load_hands_the_op_ed_switch_to_the_subtitle_loader_only_when_set(tmp_pa
         assert "skip_non_dialogue" not in load.call_args.kwargs
         detector.load(ref, skip_non_dialogue=True)
         assert load.call_args.kwargs["skip_non_dialogue"] is True
+
+
+def test_book_folder_only_probes_supported_paths_and_keeps_other_books_on_child_error(tmp_path, monkeypatch):
+    blocked = tmp_path / "Book 1.md"
+    readable = tmp_path / "Book 2.markdown"
+    unrelated = tmp_path / "ignore.bin"
+    for path in (blocked, readable, unrelated):
+        path.touch()
+    original_is_file = Path.is_file
+    calls: list[Path] = []
+
+    def probe(path):
+        calls.append(path)
+        if path == blocked:
+            raise PermissionError("cannot stat this book")
+        return original_is_file(path)
+
+    monkeypatch.setattr(Path, "is_file", probe)
+    refs = detector.detect_book_folder(tmp_path)
+    assert [ref.path for ref in refs] == [blocked, readable]
+    assert set(calls) == {blocked, readable}

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+import re
+import stat
+from collections import deque
+from collections.abc import Callable, Iterator
 from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -24,52 +27,81 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _MAX_MARKDOWN_BYTES = 32 * 1024 * 1024
-_HTML_BLOCK_TAGS = frozenset({"address", "article", "blockquote", "br", "div", "li", "ol", "p", "pre", "section", "ul"})
+_MAX_FRONTMATTER_CHARS = 64 * 1024
+_FRONTMATTER_OPEN = re.compile(r"\A---[ \t]*(?:\r\n|\r|\n)")
+_FRONTMATTER_END = re.compile(r"(?<![^\r\n])(?:---|\.\.\.)[ \t]*(?:\r\n|\r|\n|$)")
+_FRONTMATTER_KEY = re.compile(r"^[^\W\d][\w.-]{0,80}$")
+_HTML_BLOCK_TAGS = frozenset({
+    "address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "figcaption",
+    "figure", "footer", "header", "hr", "li", "main", "ol", "p", "section", "table", "td",
+    "th", "tr", "ul",
+})
+_HTML_HIDDEN_TAGS = frozenset({"head", "script", "style", "template"})
+_HTML_VOID_TAGS = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
+    "source", "track", "wbr",
+})
+_HTML_HIDDEN_STYLE = re.compile(
+    r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)",
+    re.IGNORECASE,
+)
 
 
 class _VisibleHtml(HTMLParser):
-    """Extract visible HTML text without exposing tags or executable content."""
+    """Extract visible HTML blocks. Tags and embedded resources remain inert."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.parts: list[str] = []
+        self.parts: list[str | None] = []
         self._skipped_tags: list[str] = []
+        self._skipped_counts: dict[str, int] = {}
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if self._skipped_tags:
-            if tag in {"script", "style"}:
+        hidden = tag in _HTML_HIDDEN_TAGS or any(
+            key == "hidden" or (key == "style" and _HTML_HIDDEN_STYLE.search(value or ""))
+            for key, value in attrs
+        )
+        if self._skipped_tags or hidden:
+            if tag not in _HTML_VOID_TAGS:
                 self._skipped_tags.append(tag)
-            return
-        if tag in {"script", "style"}:
-            self._skipped_tags.append(tag)
+                self._skipped_counts[tag] = self._skipped_counts.get(tag, 0) + 1
         elif tag in _HTML_BLOCK_TAGS:
-            self.parts.append("\n")
+            self.parts.append(None)
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if not self._skipped_tags and tag in _HTML_BLOCK_TAGS:
-            self.parts.append("\n")
+            self.parts.append(None)
 
     def handle_endtag(self, tag: str) -> None:
         if self._skipped_tags:
-            if tag == self._skipped_tags[-1]:
-                self._skipped_tags.pop()
-            return
-        if tag in _HTML_BLOCK_TAGS:
-            self.parts.append("\n")
+            if tag not in self._skipped_counts:
+                return
+            while self._skipped_tags:
+                skipped = self._skipped_tags.pop()
+                self._skipped_counts[skipped] -= 1
+                if not self._skipped_counts[skipped]:
+                    del self._skipped_counts[skipped]
+                if skipped == tag:
+                    break
+        elif tag in _HTML_BLOCK_TAGS:
+            self.parts.append(None)
 
     def handle_data(self, data: str) -> None:
         if not self._skipped_tags:
             self.parts.append(data)
 
-    def handle_comment(self, data: str) -> None:
-        return
-
-
-def _visible_text(markup: str) -> str:
-    parser = _VisibleHtml()
-    parser.feed(markup)
-    parser.close()
-    return "".join(parser.parts)
+    def take_blocks(self) -> Iterator[str]:
+        parts, self.parts = self.parts, []
+        group: list[str] = []
+        for part in parts:
+            if part is None:
+                if group:
+                    yield "".join(group)
+                    group.clear()
+            else:
+                group.append(part)
+        if group:
+            yield "".join(group)
 
 
 def _inline_markup(children: list, cancel_check: Callable[[], bool] | None) -> str:
@@ -83,37 +115,61 @@ def _inline_markup(children: list, cancel_check: Callable[[], bool] | None) -> s
             parts.append(_inline_markup(token.children or [], cancel_check))
         elif token.type == "html_inline":
             parts.append(token.content)
-        elif token.type in {"softbreak", "hardbreak"}:
+        elif token.type == "softbreak":
             parts.append("\n")
+        elif token.type == "hardbreak":
+            parts.append("<br>")
     return "".join(parts)
 
 
-def _text_block(markup: str, rules: SentenceRules | None) -> str:
-    visible = _visible_text(markup)
-    lines = visible.splitlines() or [visible]
-    joined = join_hard_wraps(lines, rules)
-    return "\n".join(joined).strip()
+def _text_blocks(markup: str, rules: SentenceRules | None, parser: _VisibleHtml) -> Iterator[str]:
+    parser.feed(markup)
+    for visible in parser.take_blocks():
+        content = "\n".join(join_hard_wraps(visible.splitlines() or [visible], rules)).strip()
+        if content:
+            yield content
 
 
 def _frontmatter(text: str, fallback_title: str) -> tuple[str, str]:
-    """Strip a closed leading YAML block and read a safe scalar title if valid."""
-    lines = text.splitlines(keepends=True)
-    if not lines or lines[0].strip() != "---":
+    """Strip recognized leading YAML without scanning or copying an ordinary book."""
+    opening = _FRONTMATTER_OPEN.match(text)
+    if opening is None:
         return text, fallback_title
-    closing = next((i for i in range(1, len(lines)) if lines[i].strip() in {"---", "..."}), None)
+    closing = _FRONTMATTER_END.search(text, opening.end())
     if closing is None:
         return text, fallback_title
 
+    length = closing.start() - opening.end()
+    sample = text[opening.end() : opening.end() + min(length, _MAX_FRONTMATTER_CHARS)]
+    first_field = next(
+        (line.strip() for line in sample.splitlines() if line.strip() and not line.lstrip().startswith("#")), "",
+    )
+    first_key, delimiter, _ = first_field.partition(":")
+    looks_like_metadata = not sample.strip() or bool(delimiter and _FRONTMATTER_KEY.fullmatch(first_key.strip()))
+    metadata = None
+    if length <= _MAX_FRONTMATTER_CHARS:
+        try:
+            metadata = yaml.safe_load(sample)
+        except (yaml.YAMLError, RecursionError, ValueError):
+            if not looks_like_metadata:
+                return text, fallback_title
+        else:
+            recognized_keys = isinstance(metadata, dict) and any(
+                isinstance(key, str) and _FRONTMATTER_KEY.fullmatch(key) for key in metadata
+            )
+            if not recognized_keys and (metadata is not None or not looks_like_metadata):
+                # PyYAML can read prose with a colon as a mapping, and Markdown
+                # headings as YAML comments. Require metadata-shaped keys.
+                return text, fallback_title
+    elif not looks_like_metadata:
+        return text, fallback_title
+
     title = fallback_title
-    try:
-        metadata = yaml.safe_load("".join(lines[1:closing]))
-    except yaml.YAMLError:
-        metadata = None
     if isinstance(metadata, dict):
         candidate = metadata.get("title")
         if isinstance(candidate, str | int | float | bool) and str(candidate).strip():
             title = str(candidate).strip()
-    return "".join(lines[closing + 1 :]), title
+    return text[closing.end() :], title
 
 
 def _parse_blocks(
@@ -121,19 +177,22 @@ def _parse_blocks(
     *,
     rules: SentenceRules | None,
     cancel_check: Callable[[], bool] | None,
-) -> tuple[list[tuple[str, str]], int]:
+) -> Iterator[tuple[str, str]]:
     try:
         parser = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
-        tokens = parser.parse(text)
+        # Parse the document as a whole, then release tokens during conversion
+        # rather than retaining both the full token tree and all emitted units.
+        tokens = deque(parser.parse(text))
     except Exception as exc:
         raise SetupError("The Markdown parser could not process this book.") from exc
 
-    blocks: list[tuple[str, str]] = []
+    visible_html = _VisibleHtml()
     headings: list[str] = []
     heading_level: int | None = None
     paragraph_number = 0
-    for token in tokens:
+    while tokens:
         raise_if_cancelled(cancel_check, READING_CANCELLED)
+        token = tokens.popleft()
         if token.type == "heading_open":
             heading_level = int(token.tag[1:])
             continue
@@ -141,28 +200,28 @@ def _parse_blocks(
             heading_level = None
             continue
         if token.type == "inline":
-            content = _text_block(_inline_markup(token.children or [], cancel_check), rules)
+            markup = _inline_markup(token.children or [], cancel_check)
         elif token.type == "html_block":
-            content = _text_block(token.content, rules)
+            markup = token.content
         else:
             # Fenced and indented code tokens intentionally do not become prose.
             continue
 
-        if not content:
-            continue
+        content_blocks = _text_blocks(markup, rules, visible_html)
         if heading_level is not None:
-            while len(headings) < heading_level:
-                headings.append("")
-            headings[heading_level - 1] = content
-            del headings[heading_level:]
+            content = " ".join(content_blocks)
+            if content:
+                while len(headings) < heading_level:
+                    headings.append("")
+                headings[heading_level - 1] = content
+                del headings[heading_level:]
             continue
 
-        paragraph_number += 1
-        active_headings = [heading for heading in headings if heading]
-        location = " > ".join(active_headings)
-        location = f"{location} · ¶{paragraph_number}" if location else f"¶{paragraph_number}"
-        blocks.append((content, location))
-    return blocks, paragraph_number
+        for content in content_blocks:
+            paragraph_number += 1
+            location = " > ".join(heading for heading in headings if heading)
+            location = f"{location} · ¶{paragraph_number}" if location else f"¶{paragraph_number}"
+            yield content, location
 
 
 def load(
@@ -178,7 +237,10 @@ def load(
     assert ref.path is not None
     path: Path = ref.path
     try:
-        if path.stat().st_size > _MAX_MARKDOWN_BYTES:
+        file_info = path.stat()
+        if not stat.S_ISREG(file_info.st_mode):
+            raise SetupError(f"'{path.name}' is not a regular Markdown file.")
+        if file_info.st_size > _MAX_MARKDOWN_BYTES:
             raise SetupError(f"'{path.name}' is too large to mine as Markdown (over 32 MiB).")
         with path.open("rb") as stream:
             raw = stream.read(_MAX_MARKDOWN_BYTES + 1)
@@ -196,20 +258,21 @@ def load(
         except SetupError as exc:
             raise SetupError(f"Cannot decode Markdown book '{path.name}'.") from exc
 
+    del raw
     text, title = _frontmatter(text, path.stem)
     # Parsing is synchronous. Cancellation is observed immediately before and
     # after the parser call, then while converting its tokens into blocks.
     raise_if_cancelled(cancel_check, READING_CANCELLED)
-    blocks, paragraph_count = _parse_blocks(text, rules=rules, cancel_check=cancel_check)
-    raise_if_cancelled(cancel_check, READING_CANCELLED)
-
     units: list[ReadingUnit] = []
-    for block, location in blocks:
+    paragraph_count = 0
+    for block, location in _parse_blocks(text, rules=rules, cancel_check=cancel_check):
+        paragraph_count += 1
         raise_if_cancelled(cancel_check, READING_CANCELLED)
         for sentence in split_sentences(block, rules=rules):
             raise_if_cancelled(cancel_check, READING_CANCELLED)
             units.append(ReadingUnit(text=sentence, index=len(units), location_label=location))
 
+    raise_if_cancelled(cancel_check, READING_CANCELLED)
     document = ReadingDocument(title=title, kind="book", series="Books", episode=title, units=units)
     log_summary(
         logger,

@@ -26,6 +26,7 @@ immediately.
 from __future__ import annotations
 
 import contextlib
+import stat
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -54,7 +55,6 @@ from anki_miner.gui.widgets.log_widget import LogWidget
 from anki_miner.gui.widgets.progress_widget import ProgressWidget
 from anki_miner.gui.widgets.reading_subtitles_tab import _SUBTITLE_EXTS
 from anki_miner.models import MiningOutcome, result_error_text
-from anki_miner.models.mining_queue import ReadyItemStatus
 from anki_miner.models.reading_queue import ReadingQueueItem
 from anki_miner.services.reading import aozora_source, detector
 from anki_miner.utils.i18n import tr_format
@@ -74,6 +74,13 @@ _NOVEL_EXTS: tuple[str, ...] = tuple(ext.lower() for ext in detector.BOOK_KIND_B
 _BOOK_FILTER_GLOB = " ".join(f"*{ext}" for ext in detector.BOOK_KIND_BY_EXT)
 _BOOK_EXTENSIONS_TEXT = ", ".join(detector.BOOK_KIND_BY_EXT)
 _MANGA_EXTS = (".mokuro", ".cbz", ".zip")
+
+
+def _is_folder(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
 
 
 class ReadingNovelsTab(_ReadingMiningTabBase):
@@ -123,6 +130,7 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         """
         super().__init__(config, processor, presenter, parent, stats_service)
 
+        self._run_book_positions: dict[Path | None, int] = {}
         self._setup_ui()
         self._setup_drag_drop()
         # Route ALL drops through this tab's handler: the FileSelector sets any
@@ -239,9 +247,12 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         if event is None:
             return
         for url in urls_from_event(event):
-            local = Path(url.toLocalFile())
+            local_path = url.toLocalFile()
+            if not local_path:
+                continue  # Non-file URLs must not become Path("") (the current directory).
+            local = Path(local_path)
             suffix = local.suffix.lower()
-            if suffix in _NOVEL_EXTS or local.is_dir() or suffix in _MANGA_EXTS or suffix in _SUBTITLE_EXTS:
+            if suffix in _NOVEL_EXTS or suffix in _MANGA_EXTS or suffix in _SUBTITLE_EXTS or _is_folder(local):
                 event.acceptProposedAction()
                 return
 
@@ -259,9 +270,12 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         subtitle_seen = False
         source_set = False
         for url in urls_from_event(event):
-            local = Path(url.toLocalFile())
+            local_path = url.toLocalFile()
+            if not local_path:
+                continue
+            local = Path(local_path)
             suffix = local.suffix.lower()
-            if suffix in _NOVEL_EXTS or local.is_dir():
+            if suffix in _NOVEL_EXTS or _is_folder(local):
                 if not source_set:
                     self.book_selector.set_path(str(local))
                     source_set = True
@@ -274,7 +288,8 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         if subtitle_seen:
             # A22: name a tab that exists.
             self.log_widget.append_info(self.tr("Subtitle files are mined in Reading → Subtitle Files."))
-        event.acceptProposedAction()
+        if source_set or manga_seen or subtitle_seen:
+            event.acceptProposedAction()
 
     # ------------------------------------------------------------------
     # Run lifecycle
@@ -301,16 +316,21 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
             self._report_refusal(self.tr("Choose a book or a folder of books first."))
             return
         path = Path(raw)
-        if not path.exists():
+        try:
+            mode = path.stat().st_mode
+        except (FileNotFoundError, NotADirectoryError):
             # A stale history entry: say it is gone, not that it is the wrong kind.
             self._report_refusal(self.tr("That file or folder no longer exists."), details=raw)
             return
-        if path.is_dir():
+        except (OSError, ValueError) as exc:
+            self._report_refusal(self.tr("That file or folder could not be accessed."), details=str(exc))
+            return
+        if stat.S_ISDIR(mode):
             refs = self._detect_or_report(path, detect_fn=detector.detect_book_folder)
             if refs is None:
                 return
             items = self._items_for(refs)
-        elif path.is_file() and path.suffix.lower() in _NOVEL_EXTS:
+        elif stat.S_ISREG(mode) and path.suffix.lower() in _NOVEL_EXTS:
             refs = self._detect_or_report(path)
             if refs is None:
                 return
@@ -321,6 +341,9 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
                 details=raw,
             )
             return
+        self._run_book_positions = {
+            book: number for number, book in enumerate(dict.fromkeys(item.source.path for item in items), start=1)
+        }
         if self._launch_run(items):
             self._begin_run()
 
@@ -381,10 +404,10 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         item = self._item_at(idx)
         if item is None:
             return
-        books = list(dict.fromkeys(i.source.path for i in self._run_items))
-        if len(books) > 1:
+        book_count = len(self._run_book_positions)
+        if book_count > 1:
             self._current_item_title = tr_format(
-                self.tr("Book %1/%2: %3"), books.index(item.source.path) + 1, len(books), item.title
+                self.tr("Book %1/%2: %3"), self._run_book_positions[item.source.path], book_count, item.title
             )
             self.progress_widget.set_status(self._current_item_title)
             self._publish_reading_status(self._current_item_title)
@@ -436,10 +459,9 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
             message = str(error) if error is not None else result_error_text(result)
             self.log_widget.append_error(tr_format(self.tr("Failed %1: %2."), item.title, message))
 
-        # Bar-only advance over items that reached a terminal state — keeps the
-        # composed fill correct when a book errors mid-run. Count-unit writes
-        # (set_progress) are banned on the composition-driven widget.
-        done = sum(1 for i in self._run_items if i.status in (ReadyItemStatus.COMPLETED, ReadyItemStatus.ERROR))
+        # The worker may already have completed later items when Qt delivers
+        # this signal. Count received outcomes, not its mutable statuses.
+        done = self._run_succeeded + self._run_failed_count
         self.progress_widget.set_composed(done, len(self._run_items))
         self._publish_reading_done(done)
 
@@ -455,9 +477,9 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         total = len(self._run_items)
         if total <= 1:
             return
-        succeeded = sum(1 for i in self._run_items if i.status == ReadyItemStatus.COMPLETED)
-        failed = sum(1 for i in self._run_items if i.status == ReadyItemStatus.ERROR)
-        self._log_queue_summary(self.tr("Done: %1 succeeded, %2 failed."), succeeded, failed)
+        self._log_queue_summary(
+            self.tr("Done: %1 succeeded, %2 failed."), self._run_succeeded, self._run_failed_count
+        )
 
     def _after_run_cleanup(self) -> None:
         """Per-tab UI recovery after a run ends (called from the base cleanup slot).
@@ -465,6 +487,7 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         Restores the Cancel button, resets the progress bar, and recomputes
         button state. Runs on every run-exit path (success, cancel, exception).
         """
+        self._run_book_positions.clear()
         self.cancel_button.setText(self.tr("Cancel"))
         self.cancel_button.setEnabled(True)
         self._apply_terminal_bar_state(self.progress_widget)
