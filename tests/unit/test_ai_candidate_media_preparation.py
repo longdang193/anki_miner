@@ -19,7 +19,7 @@ from anki_miner.services.candidate_matching import DuplicateCheck, DuplicateChec
 from tests.conftest import build_processor
 
 
-def _candidate(expression: str, video: Path, start: float | None, end: float | None) -> LearningCandidate:
+def _candidate(expression: str, video: Path | None, start: float | None, end: float | None) -> LearningCandidate:
     earlier = CandidateOccurrence(
         source_sentence="Earlier line",
         cue_start=1.0,
@@ -458,3 +458,136 @@ def test_cancellation_during_ai_media_preparation_skips_anki_writes_and_obeys_te
         assert config.media_temp_folder in extraction_temp["folder"].parents
     for spy in write_probes.values():
         spy.assert_not_called()
+
+
+def _real_anki_delivery(test_config, mock_services, monkeypatch):
+    config = replace(
+        test_config,
+        anki_fields={**test_config.anki_fields, "word": "Expression", "picture": "Picture", "audio": "SentenceAudio"},
+    )
+    anki = AnkiService(config)
+    monkeypatch.setattr(anki, "_ordered_note_type_field_names", lambda _note_type: ["Expression", "Picture", "SentenceAudio"])
+    monkeypatch.setattr(anki, "_reconcile_candidate_add", lambda _candidate: ("new", None))
+    monkeypatch.setattr(anki, "_save_candidate_add_snapshots", Mock())
+    monkeypatch.setattr(anki, "_upload_dict_media_batch", Mock())
+    monkeypatch.setattr(anki, "match_existing_candidates", lambda candidates, _fields: [
+        DuplicateCheck(DuplicateCheckStatus.MATCH if candidate.canonical_expression == "existing" else DuplicateCheckStatus.NO_MATCH)
+        for candidate in candidates
+    ])
+    monkeypatch.setattr(anki, "_probe_duplicates", lambda notes: [
+        note["fields"]["Expression"] == "existing" for note in notes
+    ])
+    submitted = Mock(side_effect=lambda notes: list(range(1, len(notes) + 1)))
+    monkeypatch.setattr(anki, "_submit_add_notes", submitted)
+    processor = build_processor(config=config, **{**mock_services, "anki_service": anki}, presenter=Mock())
+    monkeypatch.setattr(processor, "_preflight_card_target", Mock())
+    return processor, anki, submitted
+
+
+def test_new_ai_notes_surface_missing_extraction_and_store_failures_without_bad_references(
+    test_config, mock_services, tmp_path, monkeypatch
+):
+    video = tmp_path / "source.mkv"
+    video.write_bytes(b"fixture")
+    missing_video = tmp_path / "missing.mkv"
+    candidates = [
+        _candidate("existing", video, 10.0, 12.0),
+        _candidate("missing timing", video, None, None),
+        _candidate("missing video", missing_video, 10.0, 12.0),
+        _candidate("partial", video, 10.0, 12.0),
+    ]
+    processor, anki, submitted = _real_anki_delivery(test_config, mock_services, monkeypatch)
+    screenshot = tmp_path / "empty.jpg"
+    screenshot.touch()
+    audio = tmp_path / "clip.mp3"
+    audio.write_bytes(b"fixture")
+
+    def extract(_video, words, *_args, **_kwargs):
+        assert [word.surface for word in words] == ["partial"]
+        return [(words[0], MediaData(screenshot, audio, screenshot.name, audio.name))]
+
+    def store(batch):
+        assert all(item.media.screenshot_path is None for item in batch)
+        assert [item.media.audio_path for item in batch if item.media.audio_path] == [audio]
+        anki.last_media_store_failures = 1
+        return set()
+
+    mock_services["media_extractor"].extract_media_batch.side_effect = extract
+    monkeypatch.setattr(anki._media_store, "store_by_path_only", Mock(return_value={}))
+    monkeypatch.setattr(anki, "_store_media_files_batch", store)
+    result = processor.deliver_candidates_for_handoff(
+        candidates,
+        PostCurationHandoffDecision(output_mode="anki_only"),
+        subtitle_file=tmp_path / "source.ass",
+        video_file=video,
+    )
+
+    assert result.card_ids == [1, 2, 3]
+    assert not result.success
+    assert anki.last_missing_candidate_media == 6
+    assert any("6 requested media field(s)" in error and "before retrying" in error for error in result.errors)
+    assert all(not note["fields"]["Picture"] and not note["fields"]["SentenceAudio"] for note in submitted.call_args.args[0])
+
+
+@pytest.mark.parametrize(("with_video", "by_path"), [(False, False), (True, False), (True, True)])
+def test_text_and_audio_only_handoffs_do_not_require_screenshot(
+    test_config, mock_services, tmp_path, monkeypatch, with_video, by_path
+):
+    video = tmp_path / "source.mkv" if with_video else None
+    if video is not None:
+        video.write_bytes(b"fixture")
+    processor, anki, submitted = _real_anki_delivery(test_config, mock_services, monkeypatch)
+    candidate = _candidate("new phrase", video, 10.0, 12.0)
+    audio = tmp_path / "clip.mp3"
+    audio.write_bytes(b"fixture")
+    extract = mock_services["media_extractor"].extract_media_batch
+    extract.side_effect = lambda _video, words, *_args, **_kwargs: [
+        (words[0], MediaData(audio_path=audio, audio_filename=audio.name))
+    ]
+    monkeypatch.setattr(anki._media_store, "store_by_path_only", Mock(return_value={audio.name: audio.name} if by_path else {}))
+    monkeypatch.setattr(anki, "_store_media_files_batch", Mock(return_value={audio.name}))
+    result = processor.deliver_candidates_for_handoff(
+        [candidate],
+        PostCurationHandoffDecision(output_mode="anki_only"),
+        subtitle_file=tmp_path / "source.ass",
+        video_file=video,
+        audio_only=with_video,
+    )
+
+    assert result.card_ids == [1] and result.success
+    assert anki.last_missing_candidate_media == 0
+    note = submitted.call_args.args[0][0]
+    fields = note["fields"]
+    assert fields["Picture"] == ""
+    if with_video:
+        assert extract.call_args.kwargs["include_screenshot"] is False
+        if by_path:
+            assert note["audio"][0]["fields"] == ["SentenceAudio"]
+            assert fields["SentenceAudio"] == ""
+        else:
+            assert fields["SentenceAudio"] == "[sound:clip.mp3]"
+    else:
+        extract.assert_not_called()
+        assert fields["SentenceAudio"] == ""
+
+
+def test_video_handoff_with_lost_reference_reports_missing_requested_media(
+    test_config, mock_services, tmp_path, monkeypatch
+):
+    processor, anki, submitted = _real_anki_delivery(test_config, mock_services, monkeypatch)
+    candidate = _candidate("new phrase", None, 10.0, 12.0)
+
+    result = processor.deliver_candidates_for_handoff(
+        [candidate],
+        PostCurationHandoffDecision(output_mode="anki_only"),
+        subtitle_file=tmp_path / "source.ass",
+        video_source_expected=True,
+    )
+
+    assert result.card_ids == [1]
+    assert not result.success
+    assert anki.last_missing_candidate_media == 2
+    assert any("2 requested media field(s)" in error for error in result.errors)
+    fields = submitted.call_args.args[0][0]["fields"]
+    assert fields["Picture"] == fields["SentenceAudio"] == ""
+    mock_services["media_extractor"].extract_media_batch.assert_not_called()

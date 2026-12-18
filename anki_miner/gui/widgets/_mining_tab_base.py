@@ -78,7 +78,7 @@ from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.processing import NOT_MINED_FAILURES
 from anki_miner.services.enrichment.pipeline import EpisodeEnrichment, enrich_subtitle_entries
 from anki_miner.services.enrichment.service import EnrichmentProgress, SentenceEnrichment
-from anki_miner.services.rich_export import RichExportAttemptResult, export_format_label
+from anki_miner.services.rich_export import DEFAULT_FIELDS, RichExportAttemptResult, export_format_label
 from anki_miner.services.subtitle_parser import SubtitleParserService
 from anki_miner.utils.i18n import tr_format
 from anki_miner.utils.logging_ext import log_summary
@@ -175,6 +175,8 @@ class RetainedExportAttempt:
     path: Path
     title: str
     attempt: int = 1
+    fields: tuple[str, ...] = DEFAULT_FIELDS
+    metadata: dict[str, str] | None = None
 
 logger = logging.getLogger(__name__)
 
@@ -1779,6 +1781,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     effective_decision,
                     subtitle_file=retained.subtitle_file,
                     video_file=retained.video_file,
+                    video_source_expected=True,
                     episode_name=retained.episode_name,
                     source_label=retained.source_label,
                     decisions=decisions,
@@ -1847,6 +1850,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         prepared_path_str = str(getattr(result, "prepared_export_path", "") or outcome.path or "")
         prepared_title = str(getattr(result, "prepared_export_title", "") or "")
         prepared_format = str(getattr(result, "prepared_export_format", "") or outcome.format)
+        prepared_fields = getattr(result, "prepared_export_fields", None)
+        prepared_metadata = getattr(result, "prepared_export_metadata", None)
         can_retry = (
             outcome.status in {"failed", "cancelled"}
             and bool(prepared_candidates)
@@ -1860,6 +1865,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 path=Path(prepared_path_str),
                 title=prepared_title,
                 attempt=outcome.attempt,
+                fields=DEFAULT_FIELDS if prepared_fields is None else tuple(prepared_fields),
+                metadata=dict(prepared_metadata) if prepared_metadata is not None else None,
             )
         elif outcome.status == "succeeded":
             self._retained_export_attempt = None
@@ -1935,6 +1942,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     format=retained.format,
                     title=retained.title or None,
                     attempt=next_attempt,
+                    fields=retained.fields,
+                    metadata=retained.metadata,
                 )
             finally:
                 with contextlib.suppress(Exception):
@@ -1953,6 +1962,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     "prepared_export_format": retained.format,
                     "prepared_export_path": str(retained.path),
                     "prepared_export_title": retained.title,
+                    "prepared_export_fields": retained.fields,
+                    "prepared_export_metadata": retained.metadata,
                 },
             )()
             self._report_export_outcome(dummy_result, outcome_override=outcome, config_override=retained.config)

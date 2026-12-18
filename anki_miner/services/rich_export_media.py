@@ -1,0 +1,279 @@
+"""Generate durable local media for explicitly selected rich export fields."""
+
+from __future__ import annotations
+
+import math
+import shutil
+import tempfile
+from collections import defaultdict
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from anki_miner.interfaces import ProgressCallback
+from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate, representative_occurrence
+from anki_miner.models.media import MediaData
+from anki_miner.models.processing import RichExportAttemptResult
+from anki_miner.models.word import TokenizedWord
+from anki_miner.services.rich_export import export_format_label, export_rich_candidates
+
+if TYPE_CHECKING:
+    from anki_miner.services.media_extractor import MediaExtractorService
+
+_MEDIA_FIELDS = ("audio", "screenshot")
+_AUDIO_EXTENSIONS = {".mp3", ".ogg", ".opus", ".wav", ".m4a", ".aac", ".flac"}
+_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".avif"}
+_MediaWindow = tuple[Path, float, float]
+
+
+def usable_media_file(path: Path | None) -> bool:
+    """Reject missing files, directories and zero-byte outputs."""
+    try:
+        return path is not None and path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _valid_timing(cue: CandidateOccurrence | LearningCandidate) -> tuple[float, float] | None:
+    start, end = cue.cue_start, cue.cue_end
+    if start is None or end is None or not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start:
+        return None
+    return (start, end)
+
+
+def _candidate_window(candidate: LearningCandidate, fallback_video: Path | None) -> _MediaWindow | None:
+    occurrence = representative_occurrence(candidate)
+    candidate_video = candidate.video_file or fallback_video
+    occurrence_video = occurrence.video_file if occurrence is not None else None
+    video = occurrence_video or candidate_video
+    if video is None or not video.is_file():
+        return None
+    if occurrence is not None:
+        timing = _valid_timing(occurrence)
+        if timing is not None:
+            return (video.resolve(), *timing)
+        # Untimed legacy occurrences can use the candidate-level cue only
+        # when explicit provenance does not identify a different video/cue.
+        if (
+            occurrence_video is not None
+            and candidate_video is not None
+            and (occurrence_video.resolve() != candidate_video.resolve())
+        ):
+            return None
+        if any(
+            old and current and old != current
+            for old, current in (
+                (occurrence.source, candidate.source),
+                (occurrence.episode, candidate.episode),
+                (occurrence.sentence_id, candidate.sentence_id),
+                (occurrence.source_sentence, candidate.source_sentence),
+            )
+        ):
+            return None
+    candidate_timing = _valid_timing(candidate)
+    return (video.resolve(), *candidate_timing) if candidate_timing is not None else None
+
+
+def _with_media_refs(candidate: LearningCandidate, refs: Mapping[str, str], window: _MediaWindow) -> LearningCandidate:
+    chosen = representative_occurrence(candidate)
+    audio = refs.get("audio")
+    image = refs.get("screenshot")
+    _video, start, end = window
+    return replace(
+        candidate,
+        audio_ref=audio,
+        screenshot_ref=image,
+        occurrences=[
+            (
+                replace(occ, audio_ref=audio, screenshot_ref=image, cue_start=start, cue_end=end)
+                if occ is chosen
+                else replace(occ, audio_ref=None, screenshot_ref=None)
+            )
+            for occ in candidate.occurrences
+        ],
+    )
+
+
+def _extract_sidecar(
+    candidates: Sequence[LearningCandidate],
+    extractor: MediaExtractorService,
+    folder: Path,
+    fields: tuple[str, ...],
+    *,
+    fallback_video: Path | None,
+    cancelled: Callable[[], bool],
+    progress: ProgressCallback | None,
+) -> tuple[list[LearningCandidate], int]:
+    windows = [_candidate_window(candidate, fallback_video) for candidate in candidates]
+    by_video: dict[Path, dict[_MediaWindow, TokenizedWord]] = defaultdict(dict)
+    for window in dict.fromkeys(windows):
+        if window is None:
+            continue
+        video, start, end = window
+        by_video[video][window] = TokenizedWord(
+            surface="clip",
+            lemma="clip",
+            reading="",
+            sentence="",
+            start_time=start,
+            end_time=end,
+            duration=end - start,
+            video_file=video,
+        )
+    refs_by_window: dict[_MediaWindow, dict[str, str]] = {}
+    next_asset = 1
+    with tempfile.TemporaryDirectory(prefix=".staging-", dir=folder) as staging:
+        staged = Path(staging).resolve()
+        for video, words in by_video.items():
+            if cancelled():
+                break
+            media_by_id = {
+                id(word): data
+                for word, data in extractor.extract_media_batch(
+                    video,
+                    list(words.values()),
+                    progress,
+                    cancelled_check=cancelled,
+                    temp_folder=staged,
+                    include_audio="audio" in fields,
+                    include_screenshot="screenshot" in fields,
+                    keep_partial=True,
+                )
+            }
+            if cancelled():
+                break
+            for window, word in words.items():
+                data = media_by_id.get(id(word), MediaData())
+                refs: dict[str, str] = {}
+                local: dict[str, Path] = {}
+                for field in fields:
+                    path = data.audio_path if field == "audio" else data.screenshot_path
+                    allowed = _AUDIO_EXTENSIONS if field == "audio" else _IMAGE_EXTENSIONS
+                    if path is None or path.suffix.lower() not in allowed or not usable_media_file(path):
+                        break
+                    resolved = path.resolve()
+                    if not resolved.is_relative_to(staged):
+                        break
+                    local[field] = resolved
+                if len(local) != len(fields):
+                    continue
+                for field, asset in local.items():
+                    target = folder / f"{next_asset:06d}{asset.suffix.lower()}"
+                    next_asset += 1
+                    asset.replace(target)
+                    refs[field] = f"{folder.name}/{target.name}"
+                refs_by_window[window] = refs
+    prepared = [
+        _with_media_refs(candidate, refs_by_window[window], window)
+        for candidate, window in zip(candidates, windows, strict=True)
+        if window is not None and window in refs_by_window
+    ]
+    return prepared, len(candidates) - len(prepared)
+
+
+def export_with_selected_media(
+    path: Path | None,
+    candidates: Sequence[LearningCandidate],
+    *,
+    format: str,  # noqa: A002 - matches the rich export public contract.
+    fields: Sequence[str],
+    extractor: MediaExtractorService,
+    title: str | None = None,
+    metadata: Mapping[str, Any] | None = None,
+    fallback_video: Path | None = None,
+    cancelled: Callable[[], bool] = lambda: False,
+    progress: ProgressCallback | None = None,
+    attempt: int = 1,
+    is_retry: bool = False,
+) -> RichExportAttemptResult:
+    """Publish all rows only when each explicitly requested candidate asset is present.
+
+    The export file is the last artifact published. Media stays in a sibling
+    directory after success; any failed or cancelled attempt removes its own
+    directory. Retrying uses saved candidate timings, never another AI call.
+    """
+
+    def publish(entries: Sequence[LearningCandidate]) -> RichExportAttemptResult:
+        return export_rich_candidates(
+            path,
+            entries,
+            format=format,
+            fields=fields,
+            title=title,
+            metadata=metadata,
+            cancelled=cancelled,
+            attempt=attempt,
+            is_retry=is_retry,
+        )
+
+    requested = tuple(field for field in _MEDIA_FIELDS if field in fields)
+    if path is None or not requested or not candidates:
+        return publish(candidates)
+    label = export_format_label(format)
+
+    def failed(code: str, message: str, count: int) -> RichExportAttemptResult:
+        return RichExportAttemptResult(
+            format=format,
+            status="failed",
+            expected_count=len(candidates),
+            failed_count=count,
+            error_code=code,
+            error_message=message,
+            attempt=attempt,
+            is_retry=is_retry,
+        )
+
+    def cancelled_result() -> RichExportAttemptResult:
+        return RichExportAttemptResult(
+            format=format,
+            status="cancelled",
+            expected_count=len(candidates),
+            failed_count=len(candidates),
+            error_code="export_cancelled",
+            error_message=f"{label} export was cancelled before publication.",
+            attempt=attempt,
+            is_retry=is_retry,
+        )
+
+    if cancelled():
+        return cancelled_result()
+    try:
+        folder = Path(tempfile.mkdtemp(prefix="anki-media-", dir=path.parent))
+    except OSError:
+        return failed("export_publish_failed", f"{label} export could not create its media folder.", len(candidates))
+    published = False
+    try:
+        try:
+            prepared, missing = _extract_sidecar(
+                candidates,
+                extractor,
+                folder,
+                requested,
+                fallback_video=fallback_video,
+                cancelled=cancelled,
+                progress=progress,
+            )
+        except Exception:  # noqa: BLE001 - never expose raw paths, content, or encoder errors.
+            if cancelled():
+                return cancelled_result()
+            return failed(
+                "export_media_preparation_failed",
+                f"{label} export could not prepare the requested media.",
+                len(candidates),
+            )
+        if cancelled():
+            return cancelled_result()
+        if missing:
+            return failed(
+                "export_required_media_missing",
+                f"{label} export was not written: {missing} of {len(candidates)} candidate(s) lack requested "
+                "media. Check source video and cue timings, or export without audio and screenshot fields.",
+                missing,
+            )
+        result = publish(prepared)
+        published = result.status == "succeeded"
+        return result
+    finally:
+        if not published:
+            shutil.rmtree(folder, ignore_errors=True)

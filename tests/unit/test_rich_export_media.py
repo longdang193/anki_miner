@@ -1,0 +1,184 @@
+"""Rich export media is local, complete, and independent of Anki writes."""
+
+from __future__ import annotations
+
+import csv
+import json
+import re
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
+from anki_miner.models.media import MediaData
+from anki_miner.services.rich_export_media import export_with_selected_media
+
+
+def _candidate(expression: str, video: Path | None, start: float | None = 1.0) -> LearningCandidate:
+    chosen = CandidateOccurrence(
+        source_sentence="Chosen subtitle.",
+        cue_start=start,
+        cue_end=3.0 if start is not None else None,
+        video_file=video,
+    )
+    return LearningCandidate(
+        kind="phrase",
+        canonical_expression=expression,
+        surface=expression,
+        category="collocation",
+        source_sentence=chosen.source_sentence,
+        cue_start=chosen.cue_start,
+        cue_end=chosen.cue_end,
+        occurrences=[CandidateOccurrence(source_sentence="Other subtitle.", cue_start=8.0, cue_end=9.0), chosen],
+        extraction_method="ai",
+    )
+
+
+def _extract(source, words, _progress, *, temp_folder, include_screenshot, include_audio, **kwargs):
+    assert source.is_file()
+    assert kwargs["keep_partial"] is True
+    assert {word.start_time for word in words} <= {1.0, 2.0}
+    results = []
+    for index, word in enumerate(words):
+        audio = temp_folder / f"clip-{index}.mp3" if include_audio else None
+        image = temp_folder / f"frame-{index}.png" if include_screenshot else None
+        if audio:
+            audio.write_bytes(b"synthetic audio")
+        if image:
+            image.write_bytes(b"synthetic screenshot")
+        results.append((word, MediaData(audio_path=audio, screenshot_path=image)))
+    return results
+
+
+@pytest.mark.parametrize(("format_name", "suffix"), [("json", "json"), ("csv", "csv"), ("markdown", "md")])
+def test_export_all_candidates_reference_durable_media_and_share_cue_windows(tmp_path, format_name, suffix):
+    video = tmp_path / "synthetic.mp4"
+    video.touch()
+    candidates = [_candidate("first", video), _candidate("second", video), _candidate("third", video, 2.0)]
+    extractor = Mock(extract_media_batch=Mock(side_effect=_extract))
+    target = tmp_path / f"export.{suffix}"
+
+    outcome = export_with_selected_media(
+        target, candidates, format=format_name, fields=("expression", "audio", "screenshot"), extractor=extractor
+    )
+
+    assert outcome.status == "succeeded"
+    assert outcome.expected_count == outcome.published_count == 3
+    assert extractor.extract_media_batch.call_count == 1
+    assert len(extractor.extract_media_batch.call_args.args[1]) == 2  # Three entries, only two actual cue windows.
+    raw = target.read_text()
+    if format_name == "json":
+        records = json.loads(raw)["records"]
+        pairs = [(r["audio"], r["screenshot"]) for r in records]
+        for record in records:
+            assert record["occurrences"][0]["audio_ref"] is None
+            assert record["occurrences"][1]["audio_ref"] == record["audio"]
+            assert record["occurrences"][1]["screenshot_ref"] == record["screenshot"]
+    elif format_name == "csv":
+        pairs = [(r["audio"], r["screenshot"]) for r in csv.DictReader(raw.splitlines())]
+    else:
+        audio = re.findall(r"\[Audio\]\(([^)]+)\)", raw)
+        image = re.findall(r"!\[Screenshot\]\(([^)]+)\)", raw)
+        pairs = list(zip(audio, image, strict=True))
+    assert len(pairs) == 3
+    assert pairs[0] == pairs[1] != pairs[2]
+    for audio, image in pairs:
+        assert not Path(audio).is_absolute()
+        assert (target.parent / audio).read_bytes() == b"synthetic audio"
+        assert (target.parent / image).read_bytes() == b"synthetic screenshot"
+    assert len(list(tmp_path.glob("anki-media-*/*"))) == 4
+    assert all(candidate.audio_ref is None and candidate.screenshot_ref is None for candidate in candidates)
+
+
+@pytest.mark.parametrize("failure", ["no_timing", "missing_file", "zero_size"])
+def test_missing_required_media_prevents_publication_and_cleans_only_own_files(tmp_path, failure):
+    video = tmp_path / "synthetic.mp4"
+    video.touch()
+    candidates = [_candidate("first", video), _candidate("second", video, None if failure == "no_timing" else 2.0)]
+    target = tmp_path / "export.json"
+    target.write_text("original output")
+
+    def extract(*args, **kwargs):
+        results = _extract(*args, **kwargs)
+        if failure != "no_timing":
+            bad = results[1][1].audio_path
+            assert bad is not None
+            if failure == "missing_file":
+                bad.unlink()
+            else:
+                bad.write_bytes(b"")
+        return results
+
+    outcome = export_with_selected_media(
+        target,
+        candidates,
+        format="json",
+        fields=("expression", "audio", "screenshot"),
+        extractor=Mock(extract_media_batch=Mock(side_effect=extract)),
+    )
+    assert outcome.status == "failed"
+    assert outcome.error_code == "export_required_media_missing"
+    assert outcome.expected_count == 2
+    assert outcome.failed_count == 1
+    assert outcome.published_count == 0
+    assert target.read_text() == "original output"
+    assert not list(tmp_path.glob("export (2).*"))
+    assert not list(tmp_path.glob("anki-media-*"))
+
+
+def test_text_only_export_does_not_require_or_fabricate_media(tmp_path):
+    extractor = Mock()
+    target = tmp_path / "reading.json"
+    outcome = export_with_selected_media(
+        target, [_candidate("text only", None, None)], format="json", fields=("expression",), extractor=extractor
+    )
+    assert outcome.status == "succeeded"
+    assert json.loads(target.read_text())["records"][0]["audio_ref"] is None
+    extractor.extract_media_batch.assert_not_called()
+    assert not list(tmp_path.glob("anki-media-*"))
+
+
+@pytest.mark.parametrize("start,end", [(None, None), (float("nan"), 3.0), (2.0, 1.0)])
+def test_export_falls_back_to_candidate_timing_for_the_same_untimed_occurrence(tmp_path, start, end):
+    video = tmp_path / "synthetic.mp4"
+    video.touch()
+    candidate = _candidate("timed candidate", video)
+    candidate.occurrences = [
+        CandidateOccurrence(source_sentence=candidate.source_sentence, cue_start=start, cue_end=end, video_file=video)
+    ]
+    target = tmp_path / "export.json"
+    extractor = Mock(extract_media_batch=Mock(side_effect=_extract))
+
+    outcome = export_with_selected_media(
+        target, [candidate], format="json", fields=("audio", "screenshot"), extractor=extractor
+    )
+
+    assert outcome.status == "succeeded"
+    source, words, _ = extractor.extract_media_batch.call_args.args
+    assert source == video
+    assert [(word.start_time, word.end_time) for word in words] == [(1.0, 3.0)]
+    record = json.loads(target.read_text())["records"][0]
+    assert record["occurrences"][0]["cue_start"] == 1.0
+    assert record["occurrences"][0]["cue_end"] == 3.0
+    assert (target.parent / record["audio"]).is_file()
+
+
+def test_export_never_pairs_candidate_timing_with_a_different_occurrence_video(tmp_path):
+    candidate_video = tmp_path / "candidate.mp4"
+    occurrence_video = tmp_path / "occurrence.mp4"
+    candidate_video.touch()
+    occurrence_video.touch()
+    candidate = _candidate("timed candidate", candidate_video)
+    candidate.video_file = candidate_video
+    candidate.occurrences = [
+        CandidateOccurrence(source_sentence=candidate.source_sentence, video_file=occurrence_video)
+    ]
+    target = tmp_path / "export.json"
+    extractor = Mock()
+
+    outcome = export_with_selected_media(target, [candidate], format="json", fields=("audio",), extractor=extractor)
+
+    assert outcome.error_code == "export_required_media_missing"
+    assert not target.exists()
+    extractor.extract_media_batch.assert_not_called()

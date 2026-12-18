@@ -687,6 +687,7 @@ def _destinations_payload(spec: DiscoverSpec, outcome: DiscoveryOutcome, *, canc
             "failed_count": int(export_outcome.failed_count),
             "attempt": int(export_outcome.attempt),
             "is_retry": bool(export_outcome.is_retry),
+            "error_code": export_outcome.error_code,
             "error": (export_outcome.error_message or outcome.export_error) if export_outcome.status != "succeeded" else None,
         }
     elif result.export_path:

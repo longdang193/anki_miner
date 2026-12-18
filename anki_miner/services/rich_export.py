@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -105,6 +106,7 @@ _JSON_METADATA_FIELDS = (
     "cue_timing",
 )
 _MARKDOWN_SPECIAL = str.maketrans({char: f"\\{char}" for char in r"\`*_{}[]<>()#+-.!|"})
+_EXPORT_MEDIA_LINK = re.compile(r"anki-media-[a-z0-9_]+/[0-9]+\.[a-z0-9]+")
 
 
 def write_rich_export(
@@ -511,7 +513,12 @@ def _markdown_record_lines(index: int, candidate: Mapping[str, Any], fields: Seq
     for field in fields:
         value = candidate.get(field)
         if value is not None:
-            lines.append(f"- **{_FIELD_LABELS[field]}:** {_markdown_value(value)}")
+            if field in {"audio", "screenshot"} and isinstance(value, str) and _EXPORT_MEDIA_LINK.fullmatch(value):
+                label = _FIELD_LABELS[field]
+                formatted = f"![{label}]({value})" if field == "screenshot" else f"[{label}]({value})"
+            else:
+                formatted = _markdown_value(value)
+            lines.append(f"- **{_FIELD_LABELS[field]}:** {formatted}")
     lines.append("")
     return lines
 
