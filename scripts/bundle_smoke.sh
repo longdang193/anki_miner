@@ -64,7 +64,21 @@ cleanup_smoke_home() {
   fi
 }
 trap cleanup_smoke_home EXIT
-export ANKI_MINER_HOME="$SMOKE_HOME"
+if [ "${BUNDLE_SMOKE_PREVIEW:-0}" = "1" ]; then
+  case " ${BUNDLE_SMOKE_LANGS:-} " in
+    *' de '*) ;;
+    *) echo '::error::Windows preview smoke must test German'; exit 2 ;;
+  esac
+  export BUNDLE_SMOKE_REQUIRE_LANGS=1
+  # The preview runtime deliberately ignores ANKI_MINER_HOME and always lives
+  # below LOCALAPPDATA. Give Windows a disposable, native absolute path and
+  # seed that precise profile. Do not copy any data from a stable install.
+  export LOCALAPPDATA="$(cygpath -aw "$SMOKE_HOME")"
+  export ANKI_MINER_HOME="$SMOKE_HOME/Anki Miner Preview/profile"
+  mkdir -p "$ANKI_MINER_HOME"
+else
+  export ANKI_MINER_HOME="$SMOKE_HOME"
+fi
 
 FAILED=()
 
@@ -533,12 +547,18 @@ echo
 
 # --- 2d. language smokes: each mining language's tokenizer data survived -------
 # OPT-IN, empty by default. BUNDLE_SMOKE_LANGS is a space-separated list of
-# mining language codes; release.yml sets it to "zh ko". Empty means the loop runs
+# mining language codes; BUNDLE_SMOKE_REQUIRE_LANGS=1 makes a missing seed a
+# failure and requires that specific language to report actual tokenization.
+# Empty means the loop runs
 # zero times, which is what keeps the app-invocation count (and therefore
 # tests/unit/test_bundle_smoke.py's len(homes) == 8: youtube, asr-absent,
 # dictimport, cli, the CUDA probe, the Vulkan probe, whispercpp, mpv — the seeded
 # asr and videoocr legs skip without a seed)
 # unchanged for every caller that does not opt in.
+if [ "${BUNDLE_SMOKE_REQUIRE_LANGS:-0}" = "1" ] && [ -z "${BUNDLE_SMOKE_LANGS:-}" ]; then
+  echo '::error::Required language smoke has no selected language'
+  FAILED+=("required-language")
+fi
 if [ -n "${BUNDLE_SMOKE_LANGS:-}" ]; then
   read -r -a SMOKE_LANGS <<<"${BUNDLE_SMOKE_LANGS}"
   for lang in "${SMOKE_LANGS[@]}"; do
@@ -570,13 +590,26 @@ if [ -n "${BUNDLE_SMOKE_LANGS:-}" ]; then
         [ -e "$ANKI_MINER_HOME/language_packs/${shared##*/}" ] || cp -R "$shared" "$ANKI_MINER_HOME/language_packs/${shared##*/}"
       done
     else
-      echo "::warning::no $lang seed under BUNDLE_SMOKE_PACK_SEEDS — the $lang language pack was not fetched, so the $lang leg cannot run"
+      if [ "${BUNDLE_SMOKE_REQUIRE_LANGS:-0}" = "1" ]; then
+        echo "::error::no $lang seed under BUNDLE_SMOKE_PACK_SEEDS - the required $lang smoke could not run"
+        FAILED+=("language-$lang")
+        echo
+        continue
+      fi
+      echo "::warning::no $lang seed under BUNDLE_SMOKE_PACK_SEEDS - the $lang language pack was not fetched, so the $lang leg cannot run"
       echo "SKIP language-$lang"
       echo
       continue
     fi
-    if ANKI_MINER_SMOKE="$lang" QT_QPA_PLATFORM=offscreen "$APP" 2>&1 | tee "smoke_lang_$lang.log" \
-      && grep -q "BUNDLED_SMOKE_PASS" "smoke_lang_$lang.log"; then
+    PASS_PATTERN='BUNDLED_SMOKE_PASS'
+    LANGUAGE_OFFLINE_ENV=()
+    if [ "${BUNDLE_SMOKE_REQUIRE_LANGS:-0}" = "1" ]; then
+      LANGUAGE_OFFLINE_ENV=(HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1)
+      PASS_PATTERN="^BUNDLED_SMOKE_PASS: language $lang tokenized [1-9][0-9]* words[[:space:]]*$"
+    fi
+    if env "${LANGUAGE_OFFLINE_ENV[@]}" ANKI_MINER_SMOKE="$lang" QT_QPA_PLATFORM=offscreen \
+      "$APP" 2>&1 | tee "smoke_lang_$lang.log" \
+      && grep -Eq "$PASS_PATTERN" "smoke_lang_$lang.log"; then
       echo "PASS language-$lang"
     else
       echo "FAIL language-$lang"

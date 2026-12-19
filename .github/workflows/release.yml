@@ -1,12 +1,13 @@
 name: Build Executables
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.preview && format('Windows preview [{0}]', inputs.preview_request_id) || '' }}
 
 on:
   push:
     tags:
       - "v*"
-  # Manual dispatch = release DRY-RUN. Builds the full matrix + bundle smokes but
-  # NEVER creates a tag, GitHub Release, or PyPI upload — every real-vs-dry
-  # decision keys off github.event_name (the ci-gate and release jobs are
+  # A manual dispatch is a release dry-run by default, or a Windows-only portable
+  # preview when explicitly requested. Neither creates a tag, GitHub Release,
+  # or PyPI upload. Publication decisions key off github.event_name (the ci-gate and release jobs are
   # push-only). There is deliberately NO dry_run input: it would be behaviorally
   # inert (both values dispatch the same non-releasing build), and `gh workflow
   # run` passing any -f key not declared here is HTTP 422. Run via
@@ -14,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: "Which platforms to build (dispatch = dry-run; never releases)"
+        description: "Which platforms to build for a dry-run (preview always builds Windows)"
         type: choice
         default: linux-windows
         options:
@@ -23,11 +24,24 @@ on:
           - linux
           - windows
           - macos
+      preview:
+        description: "Build a Windows portable preview instead of a release dry-run"
+        type: boolean
+        default: false
+      preview_sha:
+        description: "Expected full commit SHA (required for preview)"
+        type: string
+        required: false
+      preview_request_id:
+        description: "Optional preview correlation ID (letters, digits, underscore or hyphen)"
+        type: string
+        required: false
 
 # Serialize per ref so a tag delete/re-push can't race two release runs onto the
 # same uploads. Never cancel an in-flight release (publishes a GitHub Release).
+# Preview dispatches do not compete with pending stable dry-runs on the same ref.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.preview && '-preview' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -42,6 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.filter.outputs.matrix }}
+      preview: ${{ steps.filter.outputs.preview }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build matrix from platforms selection
@@ -49,10 +64,29 @@ jobs:
         shell: bash
         env:
           # push (real release) always builds everything; dispatch honors the
-          # input. On push, inputs.platforms is empty, so the ternary yields 'all'.
+          # input unless preview overrides it to Windows. On push the ternary yields 'all'.
           PLATFORMS: ${{ github.event_name == 'push' && 'all' || inputs.platforms }}
+          PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.preview }}
+          PREVIEW_SHA: ${{ inputs.preview_sha }}
+          PREVIEW_REQUEST_ID: ${{ inputs.preview_request_id }}
         run: |
           set -euo pipefail
+          if [[ "$PREVIEW" == true ]]; then
+            if ! [[ "$PREVIEW_SHA" =~ ^[0-9a-f]{40}$ && "$PREVIEW_SHA" == "$GITHUB_SHA" \
+                    && "$PREVIEW_SHA" == "$(git rev-parse HEAD)" ]]; then
+              echo '::error::A preview requires preview_sha to match the exact checked-out workflow commit.'
+              exit 1
+            fi
+            if [[ -n "$PREVIEW_REQUEST_ID" && ! "$PREVIEW_REQUEST_ID" =~ ^[a-zA-Z0-9_-]{1,64}$ ]]; then
+              echo '::error::Invalid preview request ID.'
+              exit 1
+            fi
+            PLATFORMS=windows
+          elif [[ -n "$PREVIEW_SHA" || -n "$PREVIEW_REQUEST_ID" ]]; then
+            echo '::error::Preview SHA and request ID require preview=true.'
+            exit 1
+          fi
+          echo "preview=$PREVIEW" >> "$GITHUB_OUTPUT"
           case "$PLATFORMS" in
             all)           SEL='["linux","windows","macos-arm64","macos-intel"]' ;;
             linux)         SEL='["linux"]' ;;
@@ -905,7 +939,23 @@ jobs:
           # installs [asr], not [asr-vulkan].
           pip install platformdirs requests tqdm
 
+      - name: Stamp preview-only embedded commit
+        if: needs.setup.outputs.preview == 'true'
+        shell: pwsh
+        env:
+          PREVIEW_SHA: ${{ inputs.preview_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $checkedOut = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $env:PREVIEW_SHA -cnotmatch '^[0-9a-f]{40}$' -or
+              $checkedOut -cne $env:PREVIEW_SHA -or $checkedOut -cne $env:GITHUB_SHA) {
+            throw 'The preview build checkout does not match the requested SHA.'
+          }
+          Set-Content -LiteralPath 'anki_miner/_preview_build.py' -Encoding utf8 -Value ('PREVIEW_COMMIT = "' + $checkedOut + '"')
+
       - name: Build with PyInstaller
+        env:
+          ANKI_MINER_PREVIEW_BUILD: ${{ needs.setup.outputs.preview == 'true' && '1' || '' }}
         run: pyinstaller anki_miner.spec
 
       # macOS only, after every file is in place and before anything reads the
@@ -963,7 +1013,7 @@ jobs:
           echo "Fetched ggml-tiny.bin for decode smoke: ${DEST}"
 
       - name: Fetch ggml-tiny model for whispercpp decode smoke (Windows)
-        if: runner.os == 'Windows' && matrix.build_vulkan == '1'
+        if: runner.os == 'Windows' && matrix.build_vulkan == '1' && needs.setup.outputs.preview != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -1005,8 +1055,14 @@ jobs:
       # skipped. An HTTP 4xx (a wrong pin) and a checksum mismatch still fail
       # the step closed.
       - name: Seed the language packs and the ASR pack for the smokes
+        if: needs.setup.outputs.preview != 'true'
         shell: bash
         run: python scripts/fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds" zh ko en ca de pt fr es it nl nb ro el fi hu hr sv pl lt da tr ru ar th fa sl uk vi yue videoocr asr
+
+      - name: Seed the German language pack for the Windows preview smoke
+        if: needs.setup.outputs.preview == 'true'
+        shell: bash
+        run: python scripts/fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds" de
 
       # Pack-less mining languages (ruling R-PACKLESS-SMOKE): nothing to fetch, but
       # bundle_smoke.sh runs a language leg only when BUNDLE_SMOKE_PACK_SEEDS/<code> exists.
@@ -1015,6 +1071,7 @@ jobs:
       # normalised the way bundle_smoke.sh normalises it (RUNNER_TEMP is a backslash
       # path on Windows), or the Windows leg would look elsewhere and skip silently.
       - name: Create the seed dirs of the pack-less languages
+        if: needs.setup.outputs.preview != 'true'
         shell: bash
         run: |
           SEED_ROOT="${{ runner.temp }}/lang_pack_seeds"
@@ -1027,6 +1084,7 @@ jobs:
       # warning if the download fails (a GitHub outage must not red a release) —
       # bundle_smoke.sh then skips the youtube leg. A digest mismatch fails closed.
       - name: Seed the app-managed yt-dlp for the youtube smoke
+        if: needs.setup.outputs.preview != 'true'
         shell: bash
         run: python scripts/fetch_ytdlp_seed.py "$RUNNER_TEMP/ytdlp_seed"
 
@@ -1082,7 +1140,9 @@ jobs:
           BUNDLE_SMOKE_PACK_SEEDS: ${{ runner.temp }}/lang_pack_seeds
           # Mining-language tokenizer legs (opt-in in bundle_smoke.sh so the
           # local invocation-count test stays valid).
-          BUNDLE_SMOKE_LANGS: zh ko en ca de pt fr es it nl nb ro el fi hu hr sv pl lt da tr id ru ar th fa sl uk vi yue he
+          BUNDLE_SMOKE_LANGS: ${{ needs.setup.outputs.preview == 'true' && 'de' || 'zh ko en ca de pt fr es it nl nb ro el fi hu hr sv pl lt da tr id ru ar th fa sl uk vi yue he' }}
+          BUNDLE_SMOKE_REQUIRE_LANGS: ${{ needs.setup.outputs.preview == 'true' && '1' || '0' }}
+          BUNDLE_SMOKE_PREVIEW: ${{ needs.setup.outputs.preview == 'true' && '1' || '0' }}
           # yt-dlp seed from the step above: bundle_smoke.sh copies it into the
           # isolated smoke home so the resolver's app-managed tier has something
           # to find. No seed -> the youtube leg skips instead of failing.
@@ -1104,7 +1164,7 @@ jobs:
         run: scripts/launcher_smoke.sh dist/AnkiMiner
 
       - name: Install Inno Setup (pinned)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && needs.setup.outputs.preview != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -1144,7 +1204,7 @@ jobs:
           $installDir | Out-File -FilePath $env:GITHUB_PATH -Append
 
       - name: Build Windows installer
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && needs.setup.outputs.preview != 'true'
         shell: pwsh
         run: |
           iscc /DAppVersion=${{ steps.version.outputs.version }} packaging\innosetup\anki_miner.iss
@@ -1155,7 +1215,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Smoke Windows installer
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && needs.setup.outputs.preview != 'true'
         shell: pwsh
         timeout-minutes: 25
         env:
@@ -1171,7 +1231,7 @@ jobs:
             -RepoRoot $PWD.Path
 
       - name: Smoke Windows installer upgrade (leg3)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && needs.setup.outputs.preview != 'true'
         shell: pwsh
         timeout-minutes: 30
         env:
@@ -1192,7 +1252,7 @@ jobs:
             -RepoRoot $PWD.Path
 
       - name: Upload Windows installer smoke logs
-        if: ${{ failure() && runner.os == 'Windows' }}
+        if: ${{ failure() && runner.os == 'Windows' && needs.setup.outputs.preview != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ matrix.artifact_name }}-installer-smoke-logs
@@ -1324,8 +1384,38 @@ jobs:
           if-no-files-found: error
           path: dist/AnkiMiner-${{ steps.version.outputs.version }}-${{ matrix.asset_slug }}.dmg
 
+      - name: Verify and stage Windows portable preview
+        if: runner.os == 'Windows' && needs.setup.outputs.preview == 'true'
+        id: portable-preview
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = (Resolve-Path -LiteralPath 'dist/AnkiMiner').Path
+          $launcher = Join-Path $bundle 'Launch-AnkiMinerPreview.ps1'
+          Copy-Item -LiteralPath 'scripts/Launch-AnkiMinerPreview.ps1' -Destination $launcher
+          $identity = @(& $launcher -VerifyCommit $env:GITHUB_SHA)
+          if ($identity.Count -ne 1 -or $identity[0] -cne $env:GITHUB_SHA) {
+            throw 'The frozen preview executable did not attest the exact workflow SHA.'
+          }
+          $name = 'AnkiMiner-Windows-preview-' + $env:GITHUB_SHA.Substring(0, 12)
+          "name=$name" >> $env:GITHUB_OUTPUT
+          Write-Host "Verified Windows preview commit $($identity[0])."
+
+      # The Actions artifact is the portable ZIP. Its root contains the EXE,
+      # PyInstaller runtime directory and preview-only launcher, not an installer.
+      - name: Upload Windows portable preview
+        if: runner.os == 'Windows' && needs.setup.outputs.preview == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.portable-preview.outputs.name }}
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 7
+          path: dist/AnkiMiner/
+
       - name: Upload artifact (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && needs.setup.outputs.preview != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ matrix.artifact_name }}

@@ -84,12 +84,13 @@ def test_release_yml_builds_every_asset_path_from_the_template():
 
 def test_release_yml_keeps_if_no_files_found_error_on_every_upload():
     """The suffix-based release glob cannot catch a drifted filename; these
-    three per-OS uploads are the only literal-name guard in CI."""
+    three per-OS uploads are the literal-name guards. The portable preview
+    is an independent Actions artifact and must also fail on missing files."""
     # Match the directive, not the prose — the comment above the upload steps
     # quotes "if-no-files-found: error" too.
     lines = RELEASE_YML.read_text(encoding="utf-8").splitlines()
     directives = [ln for ln in lines if ln.strip() == "if-no-files-found: error"]
-    assert len(directives) == 3
+    assert len(directives) == 4
 
 
 def test_appimage_script_matches_the_linux_slug():
