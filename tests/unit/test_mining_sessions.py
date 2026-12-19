@@ -83,6 +83,31 @@ def test_review_draft_keys_detect_reordered_rows_changed_examples_and_distinct_s
     assert baseline != native_curation_stage([replace(one, sentence_candidates=[two]), two], "ch1")
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"expression_audio_available": True},
+        {"occurrence_count": 3},
+        {"line_unknown_count": 4},
+        {"sentence_translation": "Hello."},
+        {"clip_override": (2.1, 3.2)},
+        {"line_expansion": (1, 0)},
+    ],
+)
+def test_review_draft_keys_detect_changed_offered_row_state(change):
+    original = _word("Hallo", "Hallo zusammen.")
+    alternate = _word("Hallo", "Hallo Alex.")
+    assert native_curation_stage([original], "ch1") != native_curation_stage([replace(original, **change)], "ch1")
+    assert native_curation_stage(
+        [replace(original, sentence_candidates=[alternate])], "ch1"
+    ) != native_curation_stage([replace(original, sentence_candidates=[replace(alternate, **change)])], "ch1")
+
+
+def test_review_without_fingerprintable_row_can_still_open():
+    original = _word("Hallo", "Hallo zusammen.")
+    assert native_curation_stage([replace(original, duration=float("nan"))], "ch1") is None
+
+
 def test_draft_token_roundtrip_keeps_edit_and_media_intent(tmp_path):
     word = replace(
         _word("Hallo", "Hallo zusammen."),
@@ -147,5 +172,15 @@ def test_pausing_actual_curator_restores_inclusions_and_edits_without_prefetch(q
     assert len(selected) == 1
     assert selected[0].sentence_edit == SentenceEdit(edited.sentence, 0, 5)
     reopened._curation_audio_fetch_fn.assert_not_called()
+    dialog.close()
+
+    # Same visible words, changed audio metadata: don't load stale checkboxes
+    # or sentence/media edits over the newly offered review.
+    changed = tab()
+    current_words = [replace(words[0], expression_audio_available=True), words[1]]
+    changed._show_curation_dialog(current_words, None, None)
+    dialog = changed._active_curation_dialog
+    assert dialog is not None
+    assert dialog.get_selected_words() == current_words
     dialog.close()
 
