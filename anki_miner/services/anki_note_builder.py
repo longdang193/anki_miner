@@ -511,9 +511,9 @@ def build_note(
         expression_reading = word.expression_reading
         card_expression = word.mined_form
         definition_field = definition or ""
-    # Native reading examples keep the source on the token, but the study
-    # text is the primary card sentence. Never reuse offsets or sidecars from
-    # the source as if they were synchronized to this different text.
+    # A study sentence is display text, not a transcription. Keep recorded
+    # audio only when the extractor attests its source bounds, and label it
+    # separately rather than presenting it as audio of the new text.
     native_study = native_word.study_sentence if native_word is not None else None
     if native_study and native_study != sentence:
         source_details = [f"<b>Source sentence:</b> {html.escape(sentence)}"]
@@ -524,7 +524,12 @@ def build_note(
         definition_field = "<br>".join(part for part in (definition_field, *source_details) if part)
         sentence = native_study
         sentence_furigana = sentence_reading = sentence_translation = ""
-        audio_ref = picture_html = ""
+        picture_html = ""
+        audio_ref = (
+            f"<b>Source audio:</b> {audio_ref}"
+            if audio_ref and media.audio_source_range is not None
+            else ""
+        )
     if native_word is not None and not native_study and config.bold_target_in_sentence and native_word.sentence_bolded:
         sentence_field = native_word.sentence_bolded
         used_precomputed_bold = True

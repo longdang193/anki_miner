@@ -92,6 +92,38 @@ def test_export_all_candidates_reference_durable_media_and_share_cue_windows(tmp
     assert all(candidate.audio_ref is None and candidate.screenshot_ref is None for candidate in candidates)
 
 
+def test_rewritten_study_export_marks_actual_clip_as_source_audio(tmp_path):
+    media_file = tmp_path / "source.mp4"
+    media_file.touch()
+    candidate = _candidate("subtitle", media_file)
+    candidate.study_sentence = "Edited subtitle."
+    candidate.study_sentence_source = "ai"
+    extractor = Mock(extract_media_batch=Mock(side_effect=_extract))
+    fields = ("expression", "study_sentence", "source_sentence", "audio")
+    for kind, suffix in (("markdown", "md"), ("json", "json")):
+        path = tmp_path / f"study.{suffix}"
+        outcome = export_with_selected_media(path, [candidate], format=kind, fields=fields, extractor=extractor)
+        assert outcome.status == "succeeded"
+        output = path.read_text(encoding="utf-8")
+        if kind == "markdown":
+            assert "- **Source audio:** [Source audio](" in output
+        else:
+            record = json.loads(output)["records"][0]
+            assert record["audio_origin"] == "source"
+            assert record["source_sentence"] == "Chosen subtitle."
+            assert record["study_sentence"] == candidate.study_sentence
+            assert (tmp_path / record["audio"]).read_bytes() == b"synthetic audio"
+
+    # Selected-fields mode still exports exactly what the caller chose.
+    selected_path = tmp_path / "minimal.json"
+    assert export_with_selected_media(
+        selected_path, [candidate], format="json", fields=("audio",), extractor=extractor,
+        policy=RichExportPolicy(json_scope="selected_fields"),
+    ).status == "succeeded"
+    selected = json.loads(selected_path.read_text(encoding="utf-8"))["records"][0]
+    assert set(selected) == {"audio"}
+
+
 @pytest.mark.parametrize("failure", ["no_timing", "missing_file", "zero_size"])
 def test_missing_required_media_prevents_publication_and_cleans_only_own_files(tmp_path, failure):
     video = tmp_path / "synthetic.mp4"

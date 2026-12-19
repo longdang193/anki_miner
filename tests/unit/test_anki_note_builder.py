@@ -68,6 +68,33 @@ def _config(**field_overrides) -> AnkiMinerConfig:
     return AnkiMinerConfig(anki_fields=fields)
 
 
+@pytest.mark.parametrize(("source_clip", "stored"), [(False, True), (True, False), (True, True)])
+def test_native_study_sentence_labels_only_the_stored_source_clip(source_clip, stored):
+    word = _word(
+        sentence="Original subtitle with context.",
+        study_sentence="Edited subtitle with context.",
+        sentence_translation="Translation of the original.",
+    )
+    media = MediaData(
+        audio_filename="source.mp3",
+        screenshot_filename="frame.png",
+        audio_source_range=(1.0, 3.0) if source_clip else None,
+    )
+    config = _config(
+        sentence="Sentence", definition="Meaning", audio="Audio",
+        picture="Picture", sentence_translation="Translation",
+    )
+    payload = CardPayload(word=word, media=media, definition="Test definition")
+    stored_files = {"source.mp3", "frame.png"} if stored else {"frame.png"}
+    fields = build_note(payload, config, stored_files).note["fields"]
+    assert fields["Sentence"] == word.study_sentence
+    assert "Source sentence:</b> Original subtitle with context." in fields["Meaning"]
+    assert "Source translation:</b> Translation of the original." in fields["Meaning"]
+    assert fields["Translation"] == ""
+    assert fields["Picture"] == ""
+    assert fields["Audio"] == ("<b>Source audio:</b> [sound:source.mp3]" if source_clip and stored else "")
+
+
 def test_configured_target_field_names_uses_nonempty_mappings_and_active_marker():
     fields = dict.fromkeys(AnkiMinerConfig().anki_fields, "")
     fields.update(word="Expression", source="MiningSource")

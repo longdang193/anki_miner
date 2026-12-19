@@ -220,6 +220,14 @@ def _extract_sidecar(
             details.update({f"{field}_status": "available" if field in refs else "missing" for field in fields})
         if window is not None and window in audio_clips:
             details["audio_clip_start"], details["audio_clip_end"] = audio_clips[window]
+        if "audio" in refs and candidate.study_sentence:
+            occurrence = representative_occurrence(candidate)
+            source_sentence = (
+                occurrence.source_sentence if occurrence is not None and occurrence.source_sentence is not None
+                else candidate.source_sentence
+            )
+            if candidate.study_sentence != source_sentence:
+                details["audio_origin"] = "source"
         prepared.append(ExportMediaCandidate(_with_media_refs(candidate, refs, window), details))
     return prepared, missing, next_asset > 1
 

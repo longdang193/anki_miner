@@ -225,7 +225,10 @@ def from_tokenized_word(word: TokenizedWord) -> LearningCandidate:
     translation = word.sentence_translation or None
     translation_source: TranslationSource | None = word.sentence_translation_source if translation else None
     flags = {"ai_generated_example"} if word.example_is_generated else set()
-    if word.study_sentence:
+    study_source: StudySentenceSource | None = word.study_sentence_source
+    if study_source is None and word.study_sentence:
+        study_source = "ai"  # Legacy native records with only a study sentence.
+    if word.study_sentence and study_source == "ai":
         flags.add("ai_study_sentence")
     occurrence = CandidateOccurrence(
         source=source,
@@ -256,6 +259,6 @@ def from_tokenized_word(word: TokenizedWord) -> LearningCandidate:
         extraction_method="native",
         review_flags=flags,
         study_sentence=word.study_sentence,
-        study_sentence_source="ai" if word.study_sentence else None,
+        study_sentence_source=study_source,
         occurrences=[occurrence],
     )
