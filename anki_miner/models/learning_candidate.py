@@ -121,6 +121,9 @@ class CandidateOccurrence:
     video_file: Path | None = field(default=None, repr=False, compare=False)
     sentence_audio_window: tuple[float, float] | None = None
     sentence_audio_sources: tuple[AudioSourceStamp, ...] = field(default=(), repr=False, compare=False)
+    sentence_audio_original: tuple[str, tuple[tuple[int, int], ...]] | None = field(
+        default=None, repr=False, compare=False,
+    )
 
 
 @dataclass

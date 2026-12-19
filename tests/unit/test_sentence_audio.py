@@ -212,6 +212,55 @@ def test_sidecar_is_optional_and_bound_to_both_files(tmp_path):
     assert not read_word_timings(srt, media, track_language="de")
 
 
+@pytest.mark.parametrize("changed", [None, "media", "subtitle", "unstamped"])
+def test_anki_restores_original_phrase_after_prepared_timing_becomes_stale(
+    test_config, mock_services, tmp_path, changed,
+):
+    media = tmp_path / "lesson.wav"
+    media.write_bytes(b"synthetic audio")
+    subtitle = tmp_path / "lesson.srt"
+    subtitle.write_text(_TEXT, encoding="utf-8")
+    candidate = _ai_phrase(subtitle)
+    candidate.curation_state = "accepted"
+    timings = build_sentence_timings([(0.0, 4.0, _TEXT)], _WORDS, _RULES)
+    (prepared,) = apply_candidate_sentence_audio([candidate], timings, subtitle=subtitle, media=media)
+    occurrence = representative_occurrence(prepared)
+    assert occurrence.sentence_audio_window == pytest.approx((1.76, 3.44))
+    if changed == "media":
+        media.write_bytes(b"replacement audio")
+    elif changed == "subtitle":
+        subtitle.write_text("Replacement subtitles", encoding="utf-8")
+    elif changed == "unstamped":
+        prepared.occurrences = [replace(occurrence, sentence_audio_sources=())]
+
+    processor = build_processor(config=test_config, **mock_services, presenter=NullPresenter())
+    anki = mock_services["anki_service"]
+    anki.match_existing_candidates.return_value = [DuplicateCheck(DuplicateCheckStatus.NO_MATCH)]
+    anki.create_cards_batch.return_value = [99]
+    extracted = mock_services["media_extractor"].extract_media_batch
+    extracted.return_value = []
+    result = processor.deliver_candidates_for_handoff(
+        [prepared],
+        PostCurationHandoffDecision(output_mode="anki_only"),
+        subtitle_file=subtitle,
+        video_file=media,
+        audio_only=True,
+    )
+    assert result.card_ids == [99], result.errors
+    (extraction_word,) = extracted.call_args.args[1]
+    delivered = anki.create_cards_batch.call_args.args[0][0].word
+    assert (extraction_word.start_time, extraction_word.end_time) == (0.0, 4.0)
+    assert prepared.source_sentence == "Heute lesen wir ein Buch."
+    if changed is None:
+        assert extraction_word.sentence_audio_window == pytest.approx((1.76, 3.44))
+        assert delivered.source_sentence == "Heute lesen wir ein Buch."
+        assert delivered.source_spans == ((3, 4),)
+    else:
+        assert extraction_word.sentence_audio_window is None
+        assert extraction_word.sentence == delivered.source_sentence == _TEXT
+        assert delivered.source_spans == ((5, 6),)
+
+
 @pytest.mark.parametrize(
     ("audio_only", "fallback"),
     [(False, None), (True, None), (True, "invalid"), (True, "offset"), (False, "track")],

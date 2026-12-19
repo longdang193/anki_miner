@@ -179,6 +179,7 @@ def apply_candidate_sentence_audio(
             video_file=resolved_media,
             sentence_audio_window=match.audio_window,
             sentence_audio_sources=(subtitle_stamp, media_stamp),
+            sentence_audio_original=(original_text, occurrence.source_spans),
         )
         return replace(
             candidate,
@@ -188,3 +189,38 @@ def apply_candidate_sentence_audio(
         )
 
     return [prepare(candidate) for candidate in candidates]
+
+
+def candidate_with_current_audio(
+    candidate: LearningCandidate,
+    current_stamp: Callable[[Path], AudioSourceStamp | None],
+    *,
+    allow_precise: bool,
+) -> LearningCandidate:
+    """Keep the original cue and text if the verified sentence window is stale."""
+    occurrence = representative_occurrence(candidate)
+    if occurrence is None or occurrence.sentence_audio_window is None:
+        return candidate
+    if (
+        allow_precise
+        and len(occurrence.sentence_audio_sources) == 2
+        and occurrence.video_file == occurrence.sentence_audio_sources[1][0]
+        and all(current_stamp(stamp[0]) == stamp for stamp in occurrence.sentence_audio_sources)
+    ):
+        return candidate
+
+    text, spans = occurrence.sentence_audio_original or (occurrence.source_sentence, occurrence.source_spans)
+    restored = replace(
+        occurrence,
+        source_sentence=text,
+        source_spans=spans,
+        sentence_audio_window=None,
+        sentence_audio_sources=(),
+        sentence_audio_original=None,
+    )
+    return replace(
+        candidate,
+        source_sentence=text,
+        source_spans=spans,
+        occurrences=[restored if item is occurrence else item for item in candidate.occurrences],
+    )

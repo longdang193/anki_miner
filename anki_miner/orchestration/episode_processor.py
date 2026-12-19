@@ -3059,6 +3059,9 @@ class EpisodeProcessor:
         optional extraction for candidates that Anki already has; Anki repeats
         its guarded duplicate check immediately before storage and note writes.
         """
+        from functools import lru_cache
+
+        from anki_miner.services.sentence_audio import audio_source_stamp, candidate_with_current_audio
 
         def cancellation_requested() -> bool:
             return self.cancelled or (cancelled_check is not None and cancelled_check())
@@ -3067,9 +3070,7 @@ class EpisodeProcessor:
             return None
         include_screenshot = bool(self.config.anki_fields.get("picture")) and not audio_only
         include_audio = bool(self.config.anki_fields.get("audio"))
-        if not include_screenshot and not include_audio:
-            return None
-
+        current_stamp = lru_cache(maxsize=256)(audio_source_stamp)
         expected_media = tuple(
             kind for kind, mapped in (("picture", include_screenshot), ("audio", include_audio)) if mapped
         )
@@ -3083,6 +3084,17 @@ class EpisodeProcessor:
                 or not isinstance(candidate, LearningCandidate)
                 or candidate.extraction_method not in {"ai", "both"}
             ):
+                continue
+            checked = candidate_with_current_audio(
+                candidate,
+                current_stamp,
+                allow_precise=audio_track_override is None and "ai_generated_example" not in candidate.review_flags,
+            )
+            if checked is not candidate:
+                candidate = checked
+                payload = replace(payload, word=candidate)
+                card_data[index] = payload
+            if not expected_media:
                 continue
             occurrence = representative_occurrence(candidate)
             has_video_ref = bool(ctx.video_file_str or candidate.video_file or (occurrence and occurrence.video_file))
@@ -3159,12 +3171,7 @@ class EpisodeProcessor:
                     end_time=end,
                     duration=end - start,
                     video_file=video,
-                    sentence_audio_window=(
-                        occurrence.sentence_audio_window
-                        if occurrence is not None and audio_track_override is None
-                        and "ai_generated_example" not in candidate.review_flags
-                        else None
-                    ),
+                    sentence_audio_window=occurrence.sentence_audio_window if occurrence is not None else None,
                 )
             )
             extraction_payloads.append(payload)
