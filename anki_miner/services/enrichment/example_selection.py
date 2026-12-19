@@ -5,15 +5,14 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from heapq import nsmallest
 from typing import Any
 
-from anki_miner.languages.registry import get_profile
 from anki_miner.models.word import TokenizedWord
 from anki_miner.services.ai.client import AIClient, AIError, CancelledError, ConnectionData
-from anki_miner.services.reading.sentence_splitter import split_sentences
+from anki_miner.services.reading.example_sentence import is_usable_single_sentence, usable_source_sentence_span
 
 _MAX_OCCURRENCES = 8
 _MAX_CANDIDATES_SCANNED = 128
@@ -57,11 +56,11 @@ def _normalized(text: str) -> str:
 
 
 def _quoted_occurrences(
-    word: TokenizedWord, current_surface: str | None, *, japanese: bool
+    word: TokenizedWord, language: str, *, max_chars: int
 ) -> tuple[list[tuple[TokenizedWord, str]], bool]:
-    original = word.sentence.strip()
-    chosen = [(word, current_surface)] if current_surface is not None and len(original) <= _MAX_SOURCE_CHARS else []
-    seen = {_normalized(original)} if chosen else set()
+    original = _clean_original(word, language, max_chars=max_chars)
+    chosen = [original] if original is not None else []
+    seen = {_normalized(original[0].sentence)} if original is not None else set()
     target = _normalized(word.mined_form)
     shortlist: list[tuple[TokenizedWord, str]] = []
     candidates = word.sentence_candidates
@@ -75,23 +74,22 @@ def _quoted_occurrences(
     )
     for position in positions:
         candidate = candidates[position]
-        sentence = candidate.sentence.strip()
-        if not sentence or len(sentence) > _MAX_SOURCE_CHARS or _normalized(candidate.mined_form) != target:
+        if _normalized(candidate.mined_form) != target:
             continue
-        key = _normalized(sentence)
+        original = _clean_original(candidate, language, max_chars=max_chars)
+        if original is None:
+            continue
+        key = _normalized(original[0].sentence)
         if key in seen:
             continue
-        surface = _source_surface(candidate, key, japanese=japanese)
-        if surface is None:
-            continue
         seen.add(key)
-        shortlist.append((candidate, surface))
+        shortlist.append(original)
 
     # Keep a grounded current occurrence at index 0 when available. Rank the
     # rest by structural cues only; the provider still decides sense and quality.
-    def rank(candidate: tuple[TokenizedWord, str]) -> tuple[bool, bool, int]:
+    def rank(candidate: tuple[TokenizedWord, str]) -> tuple[bool, int]:
         text = candidate[0].sentence.strip()
-        return (_SENTENCE_END.search(text) is None, len(text) < 15, len(text))
+        return (len(text) < 15, len(text))
 
     remaining = _MAX_OCCURRENCES - len(chosen)
     sampled = sampled or len(shortlist) > remaining
@@ -173,6 +171,67 @@ def _source_surface(word: TokenizedWord, normalized: str, *, japanese: bool) -> 
     return None
 
 
+def _source_target_spans(word: TokenizedWord, *, japanese: bool) -> Iterator[tuple[int, int]]:
+    if _anchored_surface(word):
+        # An exact parser span anchors this occurrence, not a homographic word
+        # outside it elsewhere in the source block.
+        yield word.surface_start, word.surface_end
+        return
+    for form in dict.fromkeys((word.surface, word.mined_form)):
+        if not form or len(form) > _MAX_TARGET_CHARS:
+            continue
+        for match in re.finditer(re.escape(form), word.sentence):
+            if _edge_is_clear(word.sentence, match.start() - 1, -1, form[0], japanese=japanese) and _edge_is_clear(
+                word.sentence, match.end(), 1, form[-1], japanese=japanese
+            ):
+                yield match.start(), match.end()
+
+
+def _clean_original(word: TokenizedWord, language: str, *, max_chars: int) -> tuple[TokenizedWord, str] | None:
+    if not word.sentence or len(word.sentence) > _MAX_SOURCE_CHARS:
+        return None
+    for start, end in _source_target_spans(word, japanese=language == "ja"):
+        clean = usable_source_sentence_span(word.sentence, start, end, language, max_chars=max_chars)
+        if clean is None:
+            continue
+        left, right = clean
+        surface = word.sentence[start:end]
+        if len(surface) > _MAX_TARGET_CHARS:
+            continue
+        sentence = word.sentence[left:right]
+        if sentence == word.sentence.strip():
+            return word, _normalized(surface)
+        if (
+            surface != word.surface
+            or word.video_file is not None
+            or word.sentence_audio_window is not None
+            or word.clip_override is not None
+            or word.screenshot_override is not None
+            or word.sentence_edit is not None
+            or word.line_expansion != (0, 0)
+        ):
+            # This selector cannot retime media or reinterpret an explicit edit.
+            # Do not present an exact text excerpt as a timed transcript.
+            continue
+        return replace(
+            word,
+            sentence=sentence,
+            surface_start=start - left,
+            surface_end=end - left,
+            highlight_end=word.highlight_end - left
+            if _anchored_surface(word) and end <= word.highlight_end <= right
+            else -1,
+            sentence_furigana="",
+            sentence_reading="",
+            sentence_bolded="",
+            sentence_furigana_bolded="",
+            sentence_translation="",
+            sentence_translation_source=None,
+            sentence_candidates=[],
+        ), _normalized(surface)
+    return None
+
+
 def _one_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     value = dict(pairs)
     if len(value) != len(pairs):
@@ -190,6 +249,7 @@ def _parse_recommendation(
     allow_generation: bool,
     verify_target: Callable[[str], bool] | None = None,
     max_generated_chars: int = _MAX_GENERATED_CHARS,
+    current_context: str = "",
 ) -> ExampleRecommendation:
     if len(response) > _MAX_RESPONSE_CHARS:
         raise InvalidExampleRecommendation(_INVALID_RESPONSE)
@@ -213,14 +273,11 @@ def _parse_recommendation(
                 and not any(marker in generated for marker in ("<", ">", "`", "**", "__", "[", "]"))
                 and _SENTENCE_END.search(generated)
             ):
-                try:
-                    rules = get_profile(language).sentence_rules
-                except ValueError:
-                    rules = None
                 normalized = _normalized(generated)
                 if (
-                    all(normalized != _normalized(occurrence.sentence) for occurrence, _ in occurrences)
-                    and len(split_sentences(generated, rules=rules)) == 1
+                    normalized != _normalized(current_context)
+                    and all(normalized != _normalized(occurrence.sentence) for occurrence, _ in occurrences)
+                    and is_usable_single_sentence(generated, language, max_chars=max_generated_chars)
                     and (
                         verify_target(generated)
                         if verify_target is not None
@@ -258,7 +315,7 @@ def suggest_example(
     japanese = source_language == "ja"
     anchor = _anchor_excerpt(word)
     current_surface = _source_surface(word, _normalized(anchor), japanese=japanese)
-    occurrences, sampled = _quoted_occurrences(word, current_surface, japanese=japanese)
+    occurrences, sampled = _quoted_occurrences(word, source_language, max_chars=max_sentence_chars or _MAX_SOURCE_CHARS)
     allow_generation = current_surface is not None
     if not (allow_generation or occurrences):
         return ExampleRecommendation()
@@ -296,5 +353,6 @@ def suggest_example(
         allow_generation=allow_generation,
         verify_target=verify_target,
         max_generated_chars=min(max_sentence_chars or _MAX_GENERATED_CHARS, _MAX_GENERATED_CHARS),
+        current_context=anchor,
     )
     return replace(result, originals_sampled=sampled) if sampled else result
