@@ -12,10 +12,12 @@ from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
-from anki_miner.models.word import SentenceEdit, TokenizedWord
+from anki_miner.models.word import LineLemmas, SentenceEdit, TokenizedWord
 
 _KEY_VERSION = 1
 _FILE_CHUNK = 1024 * 1024
+_WORD_FIELDS = tuple(field.name for field in fields(TokenizedWord) if field.name != "sentence_candidates")
+_LINE_FIELDS = tuple(field.name for field in fields(LineLemmas))
 
 
 class MiningSessionError(RuntimeError):
@@ -82,38 +84,62 @@ def native_curation_stage(words: list[Any], source: str) -> str | None:
     return "curation-" + session_key("native-review", {"source": source, "rows": rows}, {"draft": 1})
 
 
-def encode_draft_word(word: TokenizedWord) -> dict[str, Any]:
-    """Serialize a picked/edited token, not its redundant tree of alternatives."""
-    raw = {field.name: getattr(word, field.name) for field in fields(TokenizedWord)}
-    raw.pop("sentence_candidates")
+def encode_session_word(word: TokenizedWord, *, include_examples: bool = True) -> dict[str, Any]:
+    """Serialize a token to JSON primitives, with optional alternate occurrences."""
+    raw = {name: getattr(word, name) for name in _WORD_FIELDS}
+    if include_examples:
+        raw["sentence_candidates"] = [encode_session_word(example) for example in word.sentence_candidates]
     raw["video_file"] = str(word.video_file) if word.video_file is not None else None
     if edit := word.sentence_edit:
         raw["sentence_edit"] = {"text": edit.text, "target_start": edit.target_start, "target_end": edit.target_end}
     return raw
 
 
-def decode_draft_word(payload: object) -> TokenizedWord | None:
+def decode_session_word(payload: object) -> TokenizedWord:
+    """Rebuild a typed token or reject a malformed checkpoint."""
     if not isinstance(payload, dict):
-        return None
+        raise ValueError("Invalid mining-session word")
     raw = dict(payload)
+    if not all(isinstance(raw.get(key), str) for key in ("surface", "lemma", "reading", "sentence")):
+        raise ValueError("Invalid mining-session word text")
+    if not all(type(raw.get(key)) in (int, float) for key in ("start_time", "end_time", "duration")):
+        raise ValueError("Invalid mining-session word timing")
+    raw["video_file"] = Path(raw["video_file"]) if raw.get("video_file") is not None else None
+    for key in ("clip_override", "sentence_audio_window", "line_expansion", "line_skip"):
+        if raw.get(key) is not None:
+            raw[key] = tuple(raw[key])
+    if "frequency_sources" in raw:
+        raw["frequency_sources"] = [tuple(item) for item in raw["frequency_sources"]]
+    if raw.get("sentence_edit") is not None:
+        raw["sentence_edit"] = SentenceEdit(**raw["sentence_edit"])
+    raw["sentence_candidates"] = [decode_session_word(example) for example in raw.get("sentence_candidates", [])]
+    return TokenizedWord(**raw)
+
+
+def encode_session_line(line: LineLemmas) -> dict[str, Any]:
+    raw = {name: getattr(line, name) for name in _LINE_FIELDS}
+    raw["lemmas"] = sorted(line.lemmas)
+    raw["fronts"] = sorted(line.fronts)
+    return raw
+
+
+def decode_session_line(payload: dict[str, Any]) -> LineLemmas:
+    raw = dict(payload)
+    for name in ("lemmas", "fronts"):
+        raw[name] = frozenset(raw[name])
+    for name in ("lemma_spans", "front_spans"):
+        raw[name] = tuple(map(tuple, raw[name]))
+    return LineLemmas(**raw)
+
+
+def encode_draft_word(word: TokenizedWord) -> dict[str, Any]:
+    return encode_session_word(word, include_examples=False)
+
+
+def decode_draft_word(payload: object) -> TokenizedWord | None:
     try:
-        # The store only reads locally captured data. Check the structurally
-        # important fields so a malformed row is skipped, never misapplied.
-        if not all(isinstance(raw.get(key), str) for key in ("surface", "lemma", "reading", "sentence")):
-            return None
-        if not all(type(raw.get(key)) in (int, float) for key in ("start_time", "end_time", "duration")):
-            return None
-        raw["video_file"] = Path(raw["video_file"]) if raw.get("video_file") is not None else None
-        for key in ("clip_override", "sentence_audio_window", "line_expansion", "line_skip"):
-            if raw.get(key) is not None:
-                raw[key] = tuple(raw[key])
-        if "frequency_sources" in raw:
-            raw["frequency_sources"] = [tuple(item) for item in raw["frequency_sources"]]
-        if raw.get("sentence_edit") is not None:
-            raw["sentence_edit"] = SentenceEdit(**raw["sentence_edit"])
-        raw.pop("sentence_candidates", None)
-        return TokenizedWord(**raw)
-    except (TypeError, ValueError):
+        return decode_session_word(payload)
+    except (TypeError, ValueError, RecursionError):
         return None
 
 
