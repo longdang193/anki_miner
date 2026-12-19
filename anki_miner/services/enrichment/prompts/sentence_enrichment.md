@@ -21,7 +21,7 @@ When a sentence record has `request_sentence_translation: true`, also return one
 
 Token indices refer to positions in the supplied ordered `tokens` array. Each token carries its exact source `text` and zero-based inclusive character bounds into the sentence's exact `text`. Select evidence from those tokens; do not retokenize or rewrite the source text.
 
-Give every chosen item a concise `meaning` in the explanation language, grounded in this line. If you cannot explain the use, omit the item. `grammar_pattern`, `example_sentence`, `cefr`, and `learning_reason` are optional. Omit optional details when uncertain; do not invent evidence. CEFR is an estimate. Do not return timestamps, media data, cue metadata, or any source metadata.
+Give every chosen item a concise `meaning` in the explanation language, grounded in this line. If you cannot explain the use, omit the item. `grammar_pattern`, `example_sentence`, `cefr`, and `learning_reason` are optional. If the source unit is a heading, list, merged lines, or otherwise not a suitable complete example for an item, and its meaning is clear, supply one close complete example in `example_sentence`. Prefer an intact authentic clause or sentence from the quoted unit; otherwise make only the necessary spelling, punctuation, or grammatical edits. Keep the expression and meaning, do not add facts, and do not rewrite a good original. Omit optional details when uncertain; do not invent evidence. CEFR is an estimate. Do not return timestamps, media data, cue metadata, or any source metadata.
 
 Return JSON only, in this shape:
 

@@ -148,6 +148,10 @@ class EnrichmentCache:
                         translation_key TEXT PRIMARY KEY,
                         translation TEXT NOT NULL
                     );
+                    CREATE TABLE IF NOT EXISTS ai_study_sentences (
+                        study_key TEXT PRIMARY KEY,
+                        study_sentence TEXT NOT NULL
+                    );
                     CREATE TABLE IF NOT EXISTS correction_budgets (
                         cache_key TEXT NOT NULL,
                         sentence_id TEXT NOT NULL,
@@ -474,6 +478,37 @@ class EnrichmentCache:
             db.execute(
                 "INSERT OR IGNORE INTO ai_translations (translation_key, translation) VALUES (?, ?)",
                 (translation_key, translation.strip()),
+            )
+
+
+    def get_study_sentences(self, study_keys: Sequence[str]) -> dict[str, str]:
+        if not study_keys:
+            return {}
+        found: dict[str, str] = {}
+        try:
+            # One connection per run, bounded IN clauses for older SQLite.
+            with closing(sqlite3.connect(self.path, timeout=5)) as db:
+                for start in range(0, len(study_keys), 500):
+                    chunk = study_keys[start : start + 500]
+                    placeholders = ",".join("?" for _ in chunk)
+                    found.update(db.execute(
+                        f"SELECT study_key, study_sentence FROM ai_study_sentences WHERE study_key IN ({placeholders})",
+                        chunk,
+                    ))
+            return found
+        except (OSError, sqlite3.Error) as exc:
+            raise EnrichmentCacheError("could not read study sentence cache") from exc
+
+    def put_study_sentences(self, study_sentences: Mapping[str, str]) -> None:
+        """Store validated values independently of native extraction items."""
+        if any(not value.strip() for value in study_sentences.values()):
+            raise ValueError("study sentences must be non-empty")
+        if not study_sentences:
+            return
+        with self._write() as db:
+            db.executemany(
+                "INSERT OR IGNORE INTO ai_study_sentences (study_key, study_sentence) VALUES (?, ?)",
+                ((key, value.strip()) for key, value in study_sentences.items()),
             )
 
 

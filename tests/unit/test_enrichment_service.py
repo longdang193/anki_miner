@@ -1547,3 +1547,120 @@ def test_grounding_correction_clears_only_the_same_expression_and_category(fake_
     assert result.cache_state == "partial"
     assert [flag.item_index for flag in result.diagnostics if flag.code == "ungrounded_expression"] == [2]
     assert [item.expression for item in result.result.items] == ["Entscheidung treffen", "Fehler vermeiden", "Kunden beraten"]
+
+def test_bulk_study_sentence_uses_same_batch_and_separate_versioned_cache(fake_client, cache):
+    from anki_miner.services.enrichment import service
+
+    original = "Sonderangebote. Wir liefern neue Gerate zu gunstigen Preisen."
+    eligible = replace(make_sentence("eligible", original), study_sentence_forms=("Preisen",))
+    ordinary = make_sentence("ordinary", "Wir liefern gute Ware.")
+    suggestion = "Wir liefern neue Gerate zu gunstigen Preisen."
+    run_options = options(source_language="de", batch_size=2)
+    calls = []
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        assert [row["sentence_id"] for row in payload["sentences"]] == ["eligible", "ordinary"]
+        assert payload["sentences"][0]["study_sentence_forms"] == ["Preisen"]
+        assert "study_sentence_forms" not in payload["sentences"][1]
+        assert "do not add facts" in messages[0]["content"].lower()
+        assert "Only when a target record includes study_sentence_forms" in messages[0]["content"]
+        return json.dumps({"sentences": [
+            {"sentence_id": "eligible", "items": [], "study_sentence": suggestion},
+            {"sentence_id": "ordinary", "items": [], "study_sentence": "Wir liefern Ware."},
+        ]})
+
+    fake_client.handler = handler
+    before = (eligible, ordinary)
+    result = enrich_sentences(before, run_options, cache)
+    assert len(calls) == 1
+    assert [entry.result.study_sentence for entry in result.sentences] == [suggestion, None]
+    assert eligible.text == original
+    key = service._study_sentence_cache_key(eligible, run_options, "https://example.test/v1")
+    assert cache.get_study_sentences([key]) == {key: suggestion}
+    assert key != service._study_sentence_cache_key(
+        replace(eligible, study_sentence_forms=("Gerate",)), run_options, "https://example.test/v1",
+    )
+
+    fake_client.handler = lambda *_: pytest.fail("A valid bulk result must be reused")
+    reused = enrich_sentences(before, run_options, EnrichmentCache(cache.path))
+    assert [entry.result.study_sentence for entry in reused.sentences] == [suggestion, None]
+
+
+@pytest.mark.parametrize("reply_study", [
+    "Wir liefern neue Gerate zu gunstigen Preisen. Noch heute.",
+    "Wir liefern neue Gerate zu gunstigen Preisen fur 3 Euro.",
+    "Wir liefern neue Gerate zu gunstigen Preisen und Reifen zu Preisen.\\n",
+    "Wir liefern neue Gerate zu Werkpreisen.",
+    {"text": "Wir liefern neue Gerate zu gunstigen Preisen."},
+    None,
+])
+def test_bad_optional_study_sentence_does_not_invalidate_good_extraction(fake_client, cache, reply_study):
+    original = "Wir liefern neue Gerate zu gunstigen Preisen."
+    source = replace(make_sentence("optional", original), study_sentence_forms=("Gerate", "Preisen"))
+    calls = []
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        record = valid_record(payload["sentences"][0], "zu gunstigen Preisen")
+        record["items"][0]["evidence_ranges"] = [{"start": 4, "end": 6}]
+        record["study_sentence"] = reply_study
+        return json.dumps({"sentences": [record]})
+
+    fake_client.handler = handler
+    run_options = options(source_language="de")
+    result = enrich_sentences([source], run_options, cache).sentences[0]
+    assert len(calls) == 1
+    assert result.cache_state == "succeeded"
+    assert len(result.result.items) == 1
+    assert result.result.study_sentence is None
+    fake_client.handler = lambda *_: pytest.fail("An optional omission must not trigger a retry")
+    reused = enrich_sentences([source], run_options, cache).sentences[0]
+    assert reused.result.study_sentence is None
+
+
+def test_study_only_request_does_not_require_extraction_categories(fake_client, cache):
+    source = replace(
+        make_sentence("only-study", "Hinweis. Wir liefern neue Gerate zu gunstigen Preisen."),
+        study_sentence_forms=("Preisen",),
+    )
+    calls = []
+
+    def handler(_connection, messages, _cancelled):
+        calls.append(json.loads(messages[1]["content"]))
+        return json.dumps({"sentences": [{
+            "sentence_id": source.sentence_id,
+            "items": [],
+            "study_sentence": "Wir liefern neue Gerate zu gunstigen Preisen.",
+        }]})
+
+    fake_client.handler = handler
+    result = enrich_sentences([source], options(source_language="de", categories=()), cache).sentences[0]
+    assert len(calls) == 1
+    assert result.cache_state == "succeeded"
+    assert result.result.study_sentence == "Wir liefern neue Gerate zu gunstigen Preisen."
+
+
+def test_study_unicode_anchors_and_numeric_guards():
+    from anki_miner.services.enrichment.study_sentence import validated_study_sentence
+
+    target = ("Preisen",)
+    original = "Kategorie 9: Die Firma bietet 30 Geräte zu günstigen Preisen an. Nur auf Bestellung."
+    assert validated_study_sentence(
+        "Die Firma bietet 30 Geräte zu günstigen Preisen an.", "de", target, source_text=original,
+    )
+    assert validated_study_sentence(
+        "Die Firma bietet Geräte zu günstigen Preisen an.", "de", target, source_text=original,
+    ) is None
+    assert validated_study_sentence(
+        "Die Firma bietet 40 Geräte zu günstigen Preisen an.", "de", target, source_text=original,
+    ) is None
+    assert validated_study_sentence(
+        "Die Firma bietet 30 Geräte zu Sonderpreisen an.", "de", target, source_text=original,
+    ) is None
+    assert validated_study_sentence(
+        "Die Firma bietet Geräte zu günstigen Preisen an.", "de", target,
+        source_text="Die Firma bietet keine Geräte zu günstigen Preisen an.",
+    ) is None
