@@ -100,6 +100,7 @@ from anki_miner.gui.widgets.video_tab import VideoTab
 from anki_miner.gui.widgets.youtube_tab import YouTubeTab
 from anki_miner.languages import AVAILABLE_LANGUAGES
 from anki_miner.languages.registry import config_language, get_profile
+from anki_miner.preview import PREVIEW_COMMIT
 from anki_miner.services.asr.asr_pack_installer import asr_pack_root, ensure_asr_pack_on_syspath
 from anki_miner.services.db_backup import (
     PENDING_RESTORE_NAME,
@@ -2782,8 +2783,8 @@ def main():
 
     # Create application
     app = QApplication(sys.argv)
-    app.setApplicationName("Anki Miner")
-    app.setOrganizationName("AnkiMiner")
+    app.setApplicationName("Anki Miner Preview" if PREVIEW_COMMIT else "Anki Miner")
+    app.setOrganizationName("AnkiMinerPreview" if PREVIEW_COMMIT else "AnkiMiner")
 
     # Install the crash net before any widget is built so exceptions escaping a
     # slot during tab construction are caught too (a bad path in a startup slot

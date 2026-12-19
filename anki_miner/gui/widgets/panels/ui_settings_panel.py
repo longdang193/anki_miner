@@ -42,6 +42,7 @@ from anki_miner.gui.utils.config_manager import GUIConfigManager
 from anki_miner.gui.widgets.base import FormPanel, ScreenIssue, ScreenIssueHost
 from anki_miner.gui.widgets.enhanced import ModernButton, ThemeGalleryWidget
 from anki_miner.gui.widgets.enhanced.theme_preview import clear_thumbnail_cache
+from anki_miner.preview import PREVIEW_COMMIT
 from anki_miner.services.db_backup import backups_root, list_backups, schedule_restore
 from anki_miner.utils.i18n import tr_format
 
@@ -194,10 +195,16 @@ class UISettingsPanel(ScreenIssueHost, FormPanel):
 
         self.add_section(self.tr("App"))
         self.check_for_updates_checkbox = QCheckBox(self.tr("Check for updates on startup"))
+        if PREVIEW_COMMIT:
+            self.check_for_updates_checkbox.setEnabled(False)
         self.add_field(
             "",
             self.check_for_updates_checkbox,
-            helper=self.tr("When enabled, Anki Miner queries GitHub for new releases on launch."),
+            helper=(
+                self.tr("Portable previews do not install stable updates.")
+                if PREVIEW_COMMIT
+                else self.tr("When enabled, Anki Miner queries GitHub for new releases on launch.")
+            ),
             anchor="check_for_updates",
         )
         # WP-13: backups are automatic (once a day at startup, 7 kept); only
@@ -671,6 +678,6 @@ class UISettingsPanel(ScreenIssueHost, FormPanel):
         # blocked so this method never emits.
         self.check_for_updates_checkbox.blockSignals(True)
         try:
-            self.check_for_updates_checkbox.setChecked(config.check_for_updates)
+            self.check_for_updates_checkbox.setChecked(config.check_for_updates and not PREVIEW_COMMIT)
         finally:
             self.check_for_updates_checkbox.blockSignals(False)

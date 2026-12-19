@@ -14,6 +14,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QCoreApplication
 
+from anki_miner.preview import PREVIEW_COMMIT
 from anki_miner.utils.logging_ext import suppressed
 from anki_miner.utils.subprocess_log import log_command
 from anki_miner.utils.subprocess_utils import no_window_kwargs
@@ -143,6 +144,9 @@ class ShortcutService:
     ) -> ShortcutResult:
         """Create a desktop shortcut on the current platform."""
         result = ShortcutResult()
+        if PREVIEW_COMMIT:
+            result.error = "Portable previews do not create installed shortcuts. Use the launcher in the preview folder."
+            return result
 
         exe_path = cls.resolve_executable()
         if exe_path is None:
