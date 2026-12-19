@@ -120,6 +120,20 @@ def test_unavailable_family_data_keeps_normal_review(qtbot, tmp_path, index_cont
     assert len(dialog.get_selected_words()) == 1
 
 
+def test_curator_explains_hidden_verified_step_without_adding_word(qtbot):
+    dialog = WordCurationDialog(
+        [_word("Lesbarkeit"), _word("Buch"), _word("lesen", "VERB")],
+        word_family_index_path=word_family_resource.bundled_german_word_family_index_path,
+    )
+    qtbot.addWidget(dialog)
+    selected = dialog.get_selected_words()
+    dialog.word_family_toggle.click()
+    qtbot.waitUntil(lambda: dialog._word_family_column is not None)
+    assert _row_indices(dialog) == [2, 0, 1]
+    assert "via lesbar" in dialog.table.item(1, dialog._word_family_column).toolTip()
+    assert dialog.get_selected_words() == selected
+
+
 def test_family_order_follows_latest_table_sort_including_while_loading(qtbot, tmp_path, monkeypatch):
     words = [
         _word("tragen", "VERB"),
