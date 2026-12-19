@@ -322,6 +322,8 @@ def _smoke_env(tmp_path: Path, record: Path, **extra: str) -> dict[str, str]:
     env.pop("BUNDLE_SMOKE_GGML_MODEL", None)
     env.pop("BUNDLE_SMOKE_PACK_SEEDS", None)
     env.pop("BUNDLE_SMOKE_LANGS", None)
+    env.pop("BUNDLE_SMOKE_REQUIRE_LANGS", None)
+    env.pop("BUNDLE_SMOKE_PREVIEW", None)
     env.update(extra)
     return env
 
@@ -350,6 +352,65 @@ def test_bundle_smoke_seeds_the_managed_ytdlp_before_the_youtube_leg(tmp_path: P
     assert result.returncode == 0, result.stdout + result.stderr
     assert "PASS youtube" in result.stdout
     assert "PASS cli" in result.stdout
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is unavailable")
+@pytest.mark.parametrize("language_result", ["missing_seed", "wrong_language", "real_german_marker"])
+def test_required_language_smoke_fails_closed(tmp_path: Path, language_result: str) -> None:
+    dist = _write_smoke_dist(tmp_path)
+    for executable in ("AnkiMiner", "ffmpeg", "ffprobe"):
+        path = dist / executable
+        path.write_text(path.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    seeds = tmp_path / "seeds"
+    if language_result != "missing_seed":
+        (seeds / "de").mkdir(parents=True)
+        (seeds / "de" / "model-marker").touch()
+        (seeds / "_spacy").mkdir()
+        (seeds / "_spacy" / "engine-marker").touch()
+    app = dist / "AnkiMiner"
+    reported = "de" if language_result == "real_german_marker" else "en"
+    app.write_text(
+        app.read_text(encoding="utf-8").replace(
+            "    youtube)\n",
+            "    de)\n"
+            '      test "$HF_HUB_OFFLINE" = 1 && test "$TRANSFORMERS_OFFLINE" = 1\n'
+            '      if [ "$BUNDLE_SMOKE_PREVIEW" = 1 ]; then\n'
+            '        test "$(cygpath -aw "$ANKI_MINER_HOME")" = "$LOCALAPPDATA\\Anki Miner Preview\\profile"\n'
+            '      fi\n'
+            '      test -f "$ANKI_MINER_HOME/language_packs/de/model-marker"\n'
+            '      test -f "$ANKI_MINER_HOME/language_packs/_spacy/engine-marker"\n'
+            f"      echo 'BUNDLED_SMOKE_PASS: language {reported} tokenized 2 words' ;;\n"
+            "    youtube)\n",
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    bash = shutil.which("bash")
+    assert bash is not None
+    result = subprocess.run(
+        [bash, (PROJECT_ROOT / "scripts" / "bundle_smoke.sh").as_posix(), dist.as_posix()],
+        cwd=tmp_path,
+        env=_smoke_env(
+            tmp_path,
+            tmp_path / "probe-homes.txt",
+            BUNDLE_SMOKE_LANGS="de",
+            BUNDLE_SMOKE_PREVIEW="1" if sys.platform == "win32" else "0",
+            BUNDLE_SMOKE_REQUIRE_LANGS="1",
+            BUNDLE_SMOKE_PACK_SEEDS=str(seeds),
+        ),
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert (result.returncode == 0) is (language_result == "real_german_marker"), result.stdout + result.stderr
+    assert ("PASS language-de" in result.stdout) is (language_result == "real_german_marker")
+    assert "SKIP language-de" not in result.stdout
+    if language_result == "missing_seed":
+        assert "the required de smoke could not run" in result.stdout
+    elif language_result == "wrong_language":
+        assert "language en tokenized 2 words" in result.stdout
+        assert "FAIL language-de" in result.stdout
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash is unavailable")
