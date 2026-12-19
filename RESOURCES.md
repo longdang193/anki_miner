@@ -127,7 +127,11 @@ reason to move a word. These are word-formation links, not judgments about
 meaning in the current sentence. No model or automatic word generation is used.
 An advanced user may replace the version-1 JSON by placing `de-v1.json` in
 `word_families/` under the Anki Miner data directory (normally `~/.anki_miner`).
-Remove a replacement to restore the bundled data.
+If the replacement is unreadable, **Use bundled index** explicitly opens the
+shipped pack for that view without changing the replacement. A valid replacement
+with no matches remains in effect; it is not silently replaced. Re-enable the
+view after editing the file to check the updated data, or remove the replacement
+to restore the bundled pack by default.
 
 ## Greek
 
