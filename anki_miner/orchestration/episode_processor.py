@@ -6464,16 +6464,18 @@ class EpisodeProcessor:
                 for candidate in enrichment.candidates:
                     for occurrence in candidate.occurrences:
                         start, end = occurrence.cue_start, occurrence.cue_end
-                        text, sentence_id = occurrence.source_sentence, occurrence.sentence_id
+                        occurrence_text, sentence_id = occurrence.source_sentence, occurrence.sentence_id
                         if (
                             start is not None
                             and end is not None
-                            and text is not None
+                            and occurrence_text is not None
                             and sentence_id is not None
                             and start == end
-                            and (start, end, text) in eligible
+                            and (start, end, occurrence_text) in eligible
                         ):
-                            ctx.reading_units_by_occurrence.setdefault((sentence_id, text), set()).add(int(start))
+                            ctx.reading_units_by_occurrence.setdefault((sentence_id, occurrence_text), set()).add(
+                                int(start)
+                            )
             for candidate in enrichment.candidates:
                 candidate.source = reading_source(candidate.cue_start)
                 candidate.cue_start = candidate.cue_end = None
