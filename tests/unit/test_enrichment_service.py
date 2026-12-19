@@ -1267,3 +1267,34 @@ def test_correction_checks_exact_limit_after_removing_the_last_detail(fake_clien
     assert not skipped.correction_attempted
     assert "correction_payload_too_large" in skipped.warning_codes
     assert len(skipped.result.items) == 1
+
+
+@pytest.mark.parametrize("record_count", [1, 2])
+@pytest.mark.parametrize("spare", [-1, 0, 1, 2])
+def test_batch_size_limit_matches_the_actual_json_envelope(fake_client, monkeypatch, record_count, spare):
+    from anki_miner.services.enrichment import service
+
+    sentences = [make_sentence(str(i), 'Er sagt: "Gr\u00fc\u00df dich!"') for i in range(record_count)]
+    records = [service._provider_sentence_payload(sentence, request_translation=False) for sentence in sentences]
+    combined = service._encode_payload({"sentences": records})
+    limit = len(combined) + spare
+    monkeypatch.setattr(service, "_MAX_BATCH_CHARS", limit)
+    requests = []
+
+    def handler(_connection, messages, _cancel):
+        content = messages[1]["content"]
+        requests.append(content)
+        return reply(messages, lambda batch: [{"sentence_id": row["sentence_id"], "items": []} for row in batch])
+
+    fake_client.handler = handler
+    result = enrich_sentences(sentences, options(batch_size=2, cache_enabled=False), None)
+    if spare >= 0:
+        assert requests == [combined]
+        assert result.state == "completed"
+    elif record_count == 1:
+        assert requests == []
+        assert result.sentences[0].error_code == "sentence_payload_too_large"
+    else:
+        assert requests == [service._encode_payload({"sentences": [record]}) for record in records]
+        assert result.state == "completed"
+    assert all(len(request) <= limit for request in requests)

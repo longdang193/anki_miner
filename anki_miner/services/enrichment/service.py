@@ -1194,6 +1194,8 @@ def _batches(
     batches: list[tuple[SentenceInput, ...]] = []
     oversized: list[SentenceInput] = []
     current: list[SentenceInput] = []
+    # Records fill the existing array; the brackets remain in the sent JSON.
+    # Only commas between records add to this envelope plus the record lengths.
     envelope = len(_encode_payload({"sentences": []}))
     size = envelope
     for sentence in sentences:
