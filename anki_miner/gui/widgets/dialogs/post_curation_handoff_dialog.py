@@ -8,12 +8,15 @@ from PyQt6.QtCore import QEvent, QSize, Qt
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QRadioButton,
     QScrollArea,
     QSizePolicy,
@@ -34,6 +37,8 @@ from anki_miner.models.curation import (
     PostCurationHandoffContext,
     PostCurationHandoffDecision,
 )
+from anki_miner.models.export import RichExportPolicy
+from anki_miner.services.rich_export import DEFAULT_FIELDS, SUPPORTED_FIELDS, export_field_label
 from anki_miner.utils.i18n import tr_format
 
 _FORMAT_EXTENSIONS: dict[str, str] = {
@@ -278,6 +283,37 @@ class PostCurationHandoffDialog(EnhancedDialog):
         self.rich_export_format_combo.addItem(self.tr("JSON (.json)"), "json")
         self.rich_export_format_combo.currentIndexChanged.connect(self._on_format_changed)
         export_form.addRow(self.tr("Export Format:"), self.rich_export_format_combo)
+        self.json_scope_combo = QComboBox()
+        self.json_scope_combo.addItem(self.tr("Full provenance (includes alternate occurrences)"), "full_provenance")
+        self.json_scope_combo.addItem(self.tr("Selected fields only"), "selected_fields")
+        self.json_scope_combo.currentIndexChanged.connect(self._on_output_mode_changed)
+        export_form.addRow(self.tr("JSON contents:"), self.json_scope_combo)
+        self.export_field_list = QListWidget()
+        self.export_field_list.setAccessibleName(self.tr("Selected JSON fields"))
+        self.export_field_list.setMaximumHeight(120)
+        for field in SUPPORTED_FIELDS:
+            if field in {"audio", "screenshot", "audio_clip_start", "audio_clip_end"}:
+                continue
+            item = QListWidgetItem(self.tr(export_field_label(field)), self.export_field_list)
+            item.setData(Qt.ItemDataRole.UserRole, field)
+            item.setCheckState(Qt.CheckState.Checked if field in DEFAULT_FIELDS else Qt.CheckState.Unchecked)
+        export_form.addRow(self.tr("Fields:"), self.export_field_list)
+
+        self.export_media_widget = QWidget()
+        media_layout = QHBoxLayout(self.export_media_widget)
+        media_layout.setContentsMargins(0, 0, 0, 0)
+        self.export_audio_checkbox = QCheckBox(self.tr("Audio"))
+        self.export_screenshot_checkbox = QCheckBox(self.tr("Screenshot"))
+        for checkbox in (self.export_audio_checkbox, self.export_screenshot_checkbox):
+            media_layout.addWidget(checkbox)
+            checkbox.toggled.connect(self._on_output_mode_changed)
+        export_form.addRow(self.tr("Source media:"), self.export_media_widget)
+
+        self.media_policy_combo = QComboBox()
+        self.media_policy_combo.addItem(self.tr("Require all requested media (default)"), "require_all")
+        self.media_policy_combo.addItem(self.tr("Export available media; mark missing"), "available")
+        export_form.addRow(self.tr("If media is missing:"), self.media_policy_combo)
+        self._export_form = export_form
 
         dest_row_widget = QWidget()
         configure_expanding_container(dest_row_widget)
@@ -601,6 +637,18 @@ class PostCurationHandoffDialog(EnhancedDialog):
         mode = self.selected_output_mode()
         needs_export = show_output_card and mode in ("export_only", "anki_and_export")
         self.export_options_widget.setVisible(needs_export)
+        json_selected = self.selected_rich_export_format() == "json"
+        self._export_form.setRowVisible(self.json_scope_combo, json_selected)
+        self._export_form.setRowVisible(
+            self.export_field_list, json_selected and self.json_scope_combo.currentData() == "selected_fields",
+        )
+        has_source_media = self._context.subtitle_file is not None
+        self._export_form.setRowVisible(self.export_media_widget, has_source_media)
+        self._export_form.setRowVisible(
+            self.media_policy_combo, has_source_media and (
+                self.export_audio_checkbox.isChecked() or self.export_screenshot_checkbox.isChecked()
+            ),
+        )
 
         export_error = self._validate_export_destination() if show_output_card else ""
         if needs_export and export_error:
@@ -800,6 +848,24 @@ class PostCurationHandoffDialog(EnhancedDialog):
 
     def _build_decision(self, *, output_selected: bool = True) -> PostCurationHandoffDecision:
         mode = self.selected_output_mode()
+        json_selected = self.selected_rich_export_format() == "json" and self.json_scope_combo.currentData() == "selected_fields"
+        fields = (
+            [
+                item.data(Qt.ItemDataRole.UserRole)
+                for index in range(self.export_field_list.count())
+                if (item := self.export_field_list.item(index)) is not None
+                and item.checkState() == Qt.CheckState.Checked
+            ]
+            if json_selected else list(DEFAULT_FIELDS)
+        )
+        media_requested = False
+        if self._context.subtitle_file is not None:
+            if self.export_audio_checkbox.isChecked():
+                fields.extend(("audio", "audio_clip_start", "audio_clip_end"))
+                media_requested = True
+            if self.export_screenshot_checkbox.isChecked():
+                fields.append("screenshot")
+                media_requested = True
         return PostCurationHandoffDecision(
             output_mode=mode,
             rich_export_format=self.selected_rich_export_format(),
@@ -807,6 +873,12 @@ class PostCurationHandoffDialog(EnhancedDialog):
             run_ai_enrichment=self._run_ai_enrichment,
             ai_sentence_scope=self.selected_ai_sentence_scope(),
             output_selected=output_selected,
+            rich_export_fields=tuple(fields) if mode != "anki_only" and (json_selected or media_requested) else None,
+            rich_export_policy=RichExportPolicy(
+                json_scope="selected_fields" if json_selected else "full_provenance",
+                media_policy="available" if media_requested and self.media_policy_combo.currentData() == "available"
+                else "require_all",
+            ),
         )
 
     def decision(self) -> PostCurationHandoffDecision | None:

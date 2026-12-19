@@ -435,8 +435,9 @@ def test_cli_discover_reports_reconciled_export_counts_when_export_fails_and_ank
     assert not export_file.exists()
 
 
+@pytest.mark.parametrize("available", [False, True])
 def test_retry_discovery_media_retains_source_fields_and_acceptance_metadata(
-    processor, mock_services, tmp_path, qtbot, monkeypatch
+    processor, mock_services, tmp_path, qtbot, monkeypatch, available,
 ):
     sub = tmp_path / "ep01.srt"
     video = tmp_path / "ep01.mp4"
@@ -479,7 +480,8 @@ def test_retry_discovery_media_retains_source_fields_and_acceptance_metadata(
         audio = temp_folder / "clip.mp3"
         picture = temp_folder / "frame.png"
         audio.write_bytes(b"synthetic audio")
-        picture.write_bytes(b"synthetic image")
+        if not available:
+            picture.write_bytes(b"synthetic image")
         return [(word, MediaData(audio_path=audio, screenshot_path=picture)) for word in words]
 
     extractor.extract_media_batch.side_effect = extract
@@ -491,13 +493,21 @@ def test_retry_discovery_media_retains_source_fields_and_acceptance_metadata(
     qtbot.addWidget(tab)
     try:
         tab._record_receipt_result(result)
-        tab.log_widget.export_retry_button.click()
+        if available:
+            assert not tab.log_widget.export_retry_available_button.isHidden()
+            tab.log_widget.export_retry_available_button.click()
+        else:
+            tab.log_widget.export_retry_button.click()
         qtbot.waitUntil(lambda: tab.log_widget.export_activity_state() == "succeeded", timeout=3000)
         data = json.loads(target.read_text())
         record = data["records"][0]
         assert data["discovery_id"] == discovery.discovery_id
         assert (target.parent / record["audio"]).is_file()
-        assert (target.parent / record["screenshot"]).is_file()
+        if available:
+            assert record["screenshot"] is None
+            assert record["audio_status"] == "available" and record["screenshot_status"] == "missing"
+        else:
+            assert (target.parent / record["screenshot"]).is_file()
         assert ai_calls == 1
         mock_services["anki_service"].create_cards_batch.assert_not_called()
     finally:

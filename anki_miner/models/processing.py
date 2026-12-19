@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Literal
 
+from anki_miner.models.export import RichExportPolicy
 from anki_miner.models.learning_candidate import LearningCandidate
 
 ExportTerminalStatus = Literal["succeeded", "failed", "cancelled"]
@@ -25,6 +26,7 @@ class RichExportAttemptResult:
     error_message: str = ""
     attempt: int = 1
     is_retry: bool = False
+    missing_media_count: int = 0
 
 #: Exact ``errors`` entry a cancelled run carries (see
 #: ``EpisodeProcessor._make_cancelled_result``). The queue-result classifier
@@ -313,6 +315,7 @@ class ProcessingResult:
     prepared_export_path: str = ""
     prepared_export_title: str = ""
     prepared_export_fields: tuple[str, ...] | None = None
+    prepared_export_policy: RichExportPolicy = RichExportPolicy()
     prepared_export_metadata: dict[str, str] | None = None
 
     @property

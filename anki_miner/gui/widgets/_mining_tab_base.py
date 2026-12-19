@@ -78,6 +78,7 @@ from anki_miner.models.curation import (
     PostCurationHandoffContext,
     PostCurationHandoffDecision,
 )
+from anki_miner.models.export import RichExportPolicy
 from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.processing import NOT_MINED_FAILURES
 from anki_miner.services.enrichment.pipeline import EpisodeEnrichment, enrich_subtitle_entries
@@ -181,6 +182,7 @@ class RetainedExportAttempt:
     attempt: int = 1
     fields: tuple[str, ...] = DEFAULT_FIELDS
     metadata: dict[str, str] | None = None
+    policy: RichExportPolicy = RichExportPolicy()
 
 logger = logging.getLogger(__name__)
 
@@ -1227,12 +1229,15 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         resume_sig = getattr(log_widget, "ai_resume_requested", None)
         cancel_sig = getattr(log_widget, "ai_cancel_requested", None)
         export_retry_sig = getattr(log_widget, "export_retry_requested", None)
+        export_retry_available_sig = getattr(log_widget, "export_retry_available_requested", None)
         if resume_sig is not None:
             resume_sig.connect(self._on_resume_ai_clicked)
         if cancel_sig is not None:
             cancel_sig.connect(self._on_cancel_ai_clicked)
         if export_retry_sig is not None:
             export_retry_sig.connect(self._on_retry_export_clicked)
+        if export_retry_available_sig is not None:
+            export_retry_available_sig.connect(self._on_retry_export_available_clicked)
         self._ai_console_wired = True
 
     def retained_ai_run_for_subtitle(self, subtitle_file: Path) -> RetainedAIEnrichmentRun | None:
@@ -1867,6 +1872,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         prepared_format = str(getattr(result, "prepared_export_format", "") or outcome.format)
         prepared_fields = getattr(result, "prepared_export_fields", None)
         prepared_metadata = getattr(result, "prepared_export_metadata", None)
+        prepared_policy = getattr(result, "prepared_export_policy", RichExportPolicy())
         can_retry = (
             outcome.status in {"failed", "cancelled"}
             and bool(prepared_candidates)
@@ -1882,6 +1888,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 attempt=outcome.attempt,
                 fields=DEFAULT_FIELDS if prepared_fields is None else tuple(prepared_fields),
                 metadata=dict(prepared_metadata) if prepared_metadata is not None else None,
+                policy=prepared_policy if isinstance(prepared_policy, RichExportPolicy) else RichExportPolicy(),
             )
         elif outcome.status == "succeeded":
             self._retained_export_attempt = None
@@ -1903,6 +1910,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 attempt=outcome.attempt,
                 is_retry=outcome.is_retry,
                 can_retry=can_retry,
+                can_retry_available=can_retry and outcome.error_code == "export_required_media_missing",
             )
 
         fmt_label = export_format_label(outcome.format)
@@ -1911,6 +1919,13 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             log_widget.append_success(
                 f"[Export] {fmt_label}{retry_tag} succeeded: {outcome.published_count} record(s) written to {outcome.path}."
             )
+            if outcome.missing_media_count:
+                log_widget.append_warning(
+                    tr_format(
+                        QCoreApplication.translate("MiningTabBase", "[Export] %1 record(s) lack requested media."),
+                        outcome.missing_media_count,
+                    )
+                )
         elif outcome.status == "cancelled":
             log_widget.append_warning(
                 f"[Export] {fmt_label}{retry_tag} cancelled before publication (0/{outcome.expected_count} published)."
@@ -1925,12 +1940,20 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
 
     def _on_retry_export_clicked(self) -> None:
         """Retry a retained failed/cancelled rich export without rerunning AI enrichment."""
+        self._start_export_retry()
+
+    def _on_retry_export_available_clicked(self) -> None:
+        self._start_export_retry(available_media=True)
+
+    def _start_export_retry(self, *, available_media: bool = False) -> None:
         retained = getattr(self, "_retained_export_attempt", None)
         if not isinstance(retained, RetainedExportAttempt):
             return
         worker = getattr(self, "_export_retry_worker", None)
         if worker is not None and still_running(worker):
             return
+        if available_media:
+            retained = replace(retained, policy=replace(retained.policy, media_policy="available"))
 
         from anki_miner.gui.utils.service_factory import create_episode_processor
         from anki_miner.presenters import NullPresenter
@@ -1959,6 +1982,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     attempt=next_attempt,
                     fields=retained.fields,
                     metadata=retained.metadata,
+                    policy=retained.policy,
                 )
             finally:
                 with contextlib.suppress(Exception):
@@ -1979,6 +2003,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     "prepared_export_title": retained.title,
                     "prepared_export_fields": retained.fields,
                     "prepared_export_metadata": retained.metadata,
+                    "prepared_export_policy": retained.policy,
                 },
             )()
             self._report_export_outcome(dummy_result, outcome_override=outcome, config_override=retained.config)

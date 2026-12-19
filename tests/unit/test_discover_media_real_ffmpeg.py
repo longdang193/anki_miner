@@ -55,6 +55,7 @@ def test_discover_real_video_audio_and_images_for_native_and_ai(booted, monkeypa
     real_extractor = MediaExtractorService(replace(ai_profile, media_temp_folder=tmp_path / "codec-temp"))
     env.extractor.extract_media_batch.side_effect = real_extractor.extract_media_batch
     env.extractor.resolve_animated_format.side_effect = real_extractor.resolve_animated_format
+    env.extractor.probe_exported_audio_duration.side_effect = real_extractor.probe_exported_audio_duration
     env.parser.parse_raw_entries.return_value = [(1.0, 2.0, sentence)]
     env.parser.parse_raw_entries_with_source.return_value = [(1.0, 2.0, sentence, sentence)]
 
@@ -116,6 +117,9 @@ def test_discover_real_video_audio_and_images_for_native_and_ai(booted, monkeypa
     records = json.loads(report.read_text())["records"]
     assert {row["extraction_method"] for row in records} == {"native", "ai"}
     for row in records:
+        assert row["cue_start"] == 1.0 and row["cue_end"] == 2.0
+        assert row["audio_clip_start"] == pytest.approx(max(0.0, 1.0 - ai_profile.audio_padding))
+        assert row["audio_clip_start"] < row["audio_clip_end"] <= 2.0 + ai_profile.audio_padding
         for field, stream in (("audio", "audio"), ("screenshot", "video")):
             value = row.get(field) or row.get(f"{field}_ref")
             assert isinstance(value, str) and value, (row["extraction_method"], field)

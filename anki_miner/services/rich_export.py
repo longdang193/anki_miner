@@ -7,9 +7,11 @@ import io
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from anki_miner.models.export import DEFAULT_EXPORT_POLICY, RichExportPolicy
 from anki_miner.models.learning_candidate import (
     LearningCandidate,
     TranslationSource,
@@ -62,7 +64,10 @@ SUPPORTED_FIELDS = (
     "screenshot",
     "source_spans",
     "extraction_method",
+    "audio_clip_start",
+    "audio_clip_end",
 )
+_MEDIA_STATUS_FIELDS = ("audio_status", "screenshot_status")
 _FIELD_LABELS = {
     "expression": "Expression",
     "definition": "Definition",
@@ -83,6 +88,10 @@ _FIELD_LABELS = {
     "screenshot": "Screenshot",
     "source_spans": "Source token spans",
     "extraction_method": "Extraction method",
+    "audio_clip_start": "Exported audio start time",
+    "audio_clip_end": "Exported audio end time",
+    "audio_status": "Audio status",
+    "screenshot_status": "Screenshot status",
 }
 _JSON_METADATA_FIELDS = (
     "candidate_id",
@@ -104,18 +113,35 @@ _JSON_METADATA_FIELDS = (
     "occurrences",
     "spans",
     "cue_timing",
+    "audio_clip_start",
+    "audio_clip_end",
 )
+
+
+def export_field_label(field: str) -> str:
+    return _FIELD_LABELS.get(field, field)
 _MARKDOWN_SPECIAL = str.maketrans({char: f"\\{char}" for char in r"\`*_{}[]<>()#+-.!|"})
 _EXPORT_MEDIA_LINK = re.compile(r"anki-media-[a-z0-9_]+/[0-9]+\.[a-z0-9]+")
 
 
+@dataclass(frozen=True)
+class ExportMediaCandidate:
+    candidate: LearningCandidate
+    fields: Mapping[str, Any]
+
+
+ExportRecord = Mapping[str, Any] | LearningCandidate | ExportMediaCandidate
+
+
 def write_rich_export(
     path: Path,
-    candidates: Sequence[Mapping[str, Any] | LearningCandidate],
+    candidates: Sequence[ExportRecord],
     format: str,  # noqa: A002 - the public contract names this argument `format`.
     fields: Sequence[str] = DEFAULT_FIELDS,
     title: str | None = None,
     metadata: Mapping[str, Any] | None = None,
+    *,
+    policy: RichExportPolicy = DEFAULT_EXPORT_POLICY,
 ) -> int:
     """Atomically serialize candidates and return the number of records written.
 
@@ -124,7 +150,7 @@ def write_rich_export(
     apostrophe; JSON values remain unchanged.
     """
     data, expected_count, _serialized_count, failed_count = _serialize_rich_export(
-        candidates, format=format, fields=fields, title=title, metadata=metadata
+        candidates, format=format, fields=fields, title=title, metadata=metadata, policy=policy,
     )
     if failed_count > 0:
         label = export_format_label(format)
@@ -154,7 +180,7 @@ def _publish_without_overwrite(path: Path, data: bytes, cancelled: Callable[[], 
 
 def export_rich_candidates(
     path: Path | None,
-    candidates: Sequence[Mapping[str, Any] | LearningCandidate],
+    candidates: Sequence[ExportRecord],
     format: str,  # noqa: A002 - matches write_rich_export contract.
     fields: Sequence[str] = DEFAULT_FIELDS,
     title: str | None = None,
@@ -163,6 +189,7 @@ def export_rich_candidates(
     cancelled: Callable[[], bool] = lambda: False,
     attempt: int = 1,
     is_retry: bool = False,
+    policy: RichExportPolicy = DEFAULT_EXPORT_POLICY,
 ) -> RichExportAttemptResult:
     """Serialize and atomically publish candidates, returning a reconciled terminal outcome.
 
@@ -203,7 +230,7 @@ def export_rich_candidates(
 
     try:
         data, expected_count, serialized_count, failed_count = _serialize_rich_export(
-            candidates, format=format, fields=fields, title=title, metadata=metadata
+            candidates, format=format, fields=fields, title=title, metadata=metadata, policy=policy,
         )
     except ValueError:
         return RichExportAttemptResult(
@@ -311,12 +338,13 @@ def export_rich_candidates(
 
 
 def _serialize_rich_export(
-    candidates: Sequence[Mapping[str, Any] | LearningCandidate],
+    candidates: Sequence[ExportRecord],
     *,
     format: str,  # noqa: A002 - matches public contract
     fields: Sequence[str],
     title: str | None,
     metadata: Mapping[str, Any] | None,
+    policy: RichExportPolicy,
 ) -> tuple[bytes, int, int, int]:
     columns = tuple(field for field in SUPPORTED_FIELDS if field in fields)
     unknown = set(fields).difference(SUPPORTED_FIELDS)
@@ -324,6 +352,12 @@ def _serialize_rich_export(
         raise ValueError(f"Unsupported rich export fields: {', '.join(sorted(unknown))}")
     if format not in ("markdown", "csv", "json"):
         raise ValueError(f"Unsupported rich export format: {format}")
+    if policy.json_scope not in {"selected_fields", "full_provenance"} or policy.media_policy not in {
+        "require_all", "available",
+    }:
+        raise ValueError("Unsupported rich export policy")
+    if policy.media_policy == "available":
+        columns += tuple(field for field in _MEDIA_STATUS_FIELDS if field.removesuffix("_status") in fields)
 
     expected_count = len(candidates)
     serialized_count = 0
@@ -353,10 +387,9 @@ def _serialize_rich_export(
         for candidate in candidates:
             try:
                 record = _record(candidate)
-                json_record = {
-                    **{field: record.get(field) for field in columns},
-                    **{field: record[field] for field in _JSON_METADATA_FIELDS if field in record},
-                }
+                json_record = {field: record.get(field) for field in columns}
+                if policy.json_scope == "full_provenance":
+                    json_record.update({field: record[field] for field in _JSON_METADATA_FIELDS if field in record})
                 json.dumps(json_record, ensure_ascii=False, allow_nan=False)
                 json_records.append(json_record)
                 serialized_count += 1
@@ -365,7 +398,11 @@ def _serialize_rich_export(
         if failed_count > 0:
             return b"", expected_count, serialized_count, failed_count
         document: dict[str, Any] = {"schema_version": 2}
-        if metadata:
+        if metadata and policy.json_scope == "selected_fields":
+            discovery_id = metadata.get("discovery_id")
+            if isinstance(discovery_id, str):
+                document["discovery_id"] = discovery_id
+        elif metadata:
             for key, value in metadata.items():
                 if key not in {"schema_version", "records"}:
                     document[key] = value
@@ -396,7 +433,9 @@ def _csv_value(value: Any) -> str:
     return text
 
 
-def _record(candidate: Mapping[str, Any] | LearningCandidate) -> Mapping[str, Any]:
+def _record(candidate: ExportRecord) -> Mapping[str, Any]:
+    if isinstance(candidate, ExportMediaCandidate):
+        return {**_record(candidate.candidate), **candidate.fields}
     if isinstance(candidate, LearningCandidate):
         rep_occ = representative_occurrence(candidate)
         rep_source_sentence = (

@@ -16,6 +16,9 @@ class MediaData:
     # distinct from audio_*, which is the sentence clip cut from the video.
     expression_audio_path: Path | None = None
     expression_audio_filename: str | None = None
+    # Source bounds supplied to the successful sentence-audio encode. This is
+    # not proof that the output reached the requested end (e.g. at EOF).
+    audio_source_range: tuple[float, float] | None = None
 
     @property
     def has_screenshot(self) -> bool:

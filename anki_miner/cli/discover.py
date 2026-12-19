@@ -31,6 +31,7 @@ from anki_miner.gui.utils.service_factory import (
 from anki_miner.languages import AVAILABLE_LANGUAGES
 from anki_miner.languages.switching import switch_language
 from anki_miner.models import CANCELLED_ERROR
+from anki_miner.models.export import RichExportPolicy
 from anki_miner.orchestration.episode_processor import (
     DiscoveryAcceptanceError,
     DiscoveryOutcome,
@@ -178,6 +179,7 @@ class DiscoverSpec:
     export_format: str | None
     export_fields: tuple[str, ...]
     acceptance: AcceptanceDecision
+    export_policy: RichExportPolicy = RichExportPolicy()
 
 
 def _is_credential_name(name: str) -> bool:
@@ -527,6 +529,10 @@ def validate_discover_inputs(args: argparse.Namespace) -> dict[str, Any]:
         "export_path": export_path,
         "export_format": export_format,
         "export_fields": export_fields,
+        "export_policy": RichExportPolicy(
+            json_scope=getattr(args, "json_scope", "full_provenance"),
+            media_policy=getattr(args, "media_policy", "require_all"),
+        ),
         "acceptance": acceptance,
         "overrides": overrides,
     }
@@ -545,11 +551,14 @@ def build_discover_spec(
     export_path: Path | None = validated["export_path"]
     export_format: str | None = validated["export_format"]
     export_fields: tuple[str, ...] = validated["export_fields"]
+    export_policy: RichExportPolicy = validated.get("export_policy", RichExportPolicy())
 
     if output_mode in {"export_only", "anki_and_export"}:
         assert export_path is not None
         if export_format is None:
             export_format = _FORMAT_BY_SUFFIX.get(export_path.suffix.lower(), config.rich_export_format)
+        if export_policy.json_scope == "selected_fields" and export_format != "json":
+            raise DiscoverUsageError("--json-scope selected_fields requires JSON output.")
         config = replace(
             config,
             output_mode=output_mode,
@@ -565,8 +574,10 @@ def build_discover_spec(
             **validated["overrides"],
         )
 
-    needs_video_export = output_mode in {"export_only", "anki_and_export"} and any(
-        field in {"audio", "screenshot"} for field in export_fields
+    needs_video_export = (
+        export_policy.media_policy == "require_all"
+        and output_mode in {"export_only", "anki_and_export"}
+        and any(field in {"audio", "screenshot"} for field in export_fields)
     )
     needs_video_anki = output_mode in {"anki_only", "anki_and_export"} and (
         bool(config.anki_fields.get("audio", "").strip()) or bool(config.anki_fields.get("picture", "").strip())
@@ -588,6 +599,7 @@ def build_discover_spec(
         export_format=export_format,
         export_fields=export_fields,
         acceptance=validated["acceptance"],
+        export_policy=export_policy,
     )
 
 
@@ -730,6 +742,11 @@ def _destinations_payload(spec: DiscoverSpec, outcome: DiscoveryOutcome, *, canc
             "exported_count": 0,
             "error": "Candidate export did not complete.",
         }
+    if export_requested:
+        export_dest["json_scope"] = spec.export_policy.json_scope if spec.export_format == "json" else None
+        export_dest["media_policy"] = spec.export_policy.media_policy
+        if isinstance(export_outcome, RichExportAttemptResult):
+            export_dest["missing_media_count"] = export_outcome.missing_media_count
 
     if not anki_requested:
         anki_dest: dict[str, object] = {
@@ -839,6 +856,7 @@ class DiscoverRun:
                     secondary_subtitle_file=self._spec.secondary_subtitle,
                     secondary_subtitle_offset=self._spec.secondary_subtitle_offset,
                     export_fields=self._spec.export_fields or DEFAULT_FIELDS,
+                    export_policy=self._spec.export_policy,
                     accept_all=self._spec.acceptance.accept_all,
                     accept_ids=self._spec.acceptance.accepted_ids,
                     expected_discovery_id=self._spec.acceptance.expected_discovery_id,
