@@ -8,15 +8,17 @@ import tempfile
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from anki_miner.interfaces import ProgressCallback
-from anki_miner.models.learning_candidate import LearningCandidate, representative_occurrence
+from anki_miner.models.learning_candidate import AudioSourceStamp, LearningCandidate, representative_occurrence
 from anki_miner.models.media import MediaData
 from anki_miner.models.processing import RichExportAttemptResult
 from anki_miner.models.word import TokenizedWord
 from anki_miner.services.rich_export import export_format_label, export_rich_candidates
+from anki_miner.services.sentence_audio import audio_source_stamp
 
 if TYPE_CHECKING:
     from anki_miner.services.media_extractor import MediaExtractorService
@@ -46,6 +48,7 @@ def _candidate_window(
     fallback_video: Path | None,
     *,
     include_audio: bool,
+    current_stamp: Callable[[Path], AudioSourceStamp | None] = audio_source_stamp,
 ) -> _MediaWindow | None:
     occurrence = representative_occurrence(candidate)
     candidate_video = candidate.video_file or fallback_video
@@ -55,6 +58,10 @@ def _candidate_window(
         return None
     audio = None
     if occurrence is not None:
+        if any(current_stamp(stamp[0]) != stamp for stamp in occurrence.sentence_audio_sources):
+            # The prepared text may have been projected onto a shorter sentence.
+            # Replaying its old cue against changed source files is not safe.
+            return None
         if include_audio and occurrence.sentence_audio_window is not None:
             audio = _valid_window(*occurrence.sentence_audio_window)
         timing = _valid_window(occurrence.cue_start, occurrence.cue_end)
@@ -112,8 +119,10 @@ def _extract_sidecar(
     cancelled: Callable[[], bool],
     progress: ProgressCallback | None,
 ) -> tuple[list[LearningCandidate], int]:
+    current_stamp = lru_cache(maxsize=256)(audio_source_stamp)
     windows = [
-        _candidate_window(candidate, fallback_video, include_audio="audio" in fields) for candidate in candidates
+        _candidate_window(candidate, fallback_video, include_audio="audio" in fields, current_stamp=current_stamp)
+        for candidate in candidates
     ]
     by_video: dict[Path, dict[_MediaWindow, TokenizedWord]] = defaultdict(dict)
     for window in dict.fromkeys(windows):

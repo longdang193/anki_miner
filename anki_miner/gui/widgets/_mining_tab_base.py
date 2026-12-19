@@ -1800,6 +1800,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     source_label=retained.source_label,
                     decisions=decisions,
                     audio_track_override=retained.audio_track_override,
+                    subtitle_offset=retained.subtitle_offset,
                     audio_only=retained.audio_only,
                     cancelled_check=lambda: cancel_check() or self.is_ai_enrichment_cancelled(),
                 )

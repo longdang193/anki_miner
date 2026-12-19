@@ -14,6 +14,7 @@ CandidateKind = Literal["word", "phrase", "grammar"]
 ExtractionMethod = Literal["native", "ai", "both"]
 CurationStatus = Literal["pending", "accepted", "rejected"]
 TranslationSource = Literal["subtitle", "ai"]
+AudioSourceStamp = tuple[Path, int, int, int]
 
 
 def normalize_expression(expression: str) -> str:
@@ -119,6 +120,7 @@ class CandidateOccurrence:
     sentence_translation_source: TranslationSource | None = None
     video_file: Path | None = field(default=None, repr=False, compare=False)
     sentence_audio_window: tuple[float, float] | None = None
+    sentence_audio_sources: tuple[AudioSourceStamp, ...] = field(default=(), repr=False, compare=False)
 
 
 @dataclass
