@@ -122,13 +122,14 @@ def token(text, start=0.0, end=4.0):
     )
 
 
-def test_episode_mining_discovers_neighbor_and_cuts_second_sentence(tmp_path):
+@pytest.mark.parametrize("speech", [_WORDS, _WORDS[1:]], ids=["whole-batch", "partial"])
+def test_episode_mining_discovers_neighbor_and_cuts_second_sentence(tmp_path, speech):
     media = tmp_path / "lesson.wav"
     media.write_bytes(b"synthetic audio")
     srt = tmp_path / "lesson.srt"
     srt.write_text(f"1\n00:00:00,000 --> 00:00:04,000\n{_TEXT}\n", encoding="utf-8")
     initial = srt.read_bytes()
-    write_word_timings(srt, media, _WORDS, track_language="de")
+    write_word_timings(srt, media, speech, track_language="de")
 
     processor = SimpleNamespace(
         config=SimpleNamespace(subtitle_offset=0.0, mining_language="de", language="de"),
@@ -223,9 +224,83 @@ def test_uppercase_cue_boundaries_require_german_continuation_evidence(language,
         assert matches[cues[1]][0].sentence_offset == len(left) + 1
 
 
+def _unit_word_timings(text):
+    return [(word, float(i), float(i) + 0.8) for i, word in enumerate(text.split())]
+
+
+@pytest.mark.parametrize(
+    ("spoken", "expected"),
+    [
+        ("Falscher Anfang. Sauberer Mittelteil. Genaues Ende.", ["Sauberer Mittelteil.", "Genaues Ende."]),
+        ("Richtiger Anfang. Falsche Mitte. Genaues Ende.", ["Richtiger Anfang.", "Genaues Ende."]),
+        ("Richtiger Anfang. Sauberer Mittelteil. Falsches Ende.", ["Richtiger Anfang.", "Sauberer Mittelteil."]),
+        ("Sauberer Mittelteil. Richtiger Anfang. Genaues Ende.", ["Genaues Ende."]),
+        (
+            "Richtiger Anfang. Sauberer Mittelteil. Sauberer Mittelteil. Genaues Ende.",
+            ["Richtiger Anfang.", "Genaues Ende."],
+        ),
+    ],
+)
+def test_mismatched_batch_recovers_only_unique_exact_sentences_in_order(spoken, expected):
+    cue = (0.0, 10.0, "Richtiger Anfang. Sauberer Mittelteil. Genaues Ende.")
+    timings = build_sentence_timings([cue], _unit_word_timings(spoken), _RULES)
+    assert [timing.text for timing in timings[cue]] == expected
+    for timing in timings[cue]:
+        assert timing.text == cue[2][timing.cue_offset : timing.cue_offset + timing.length]
+
+
+def test_repeated_subtitle_sentences_are_not_assigned_one_ambiguous_audio_span():
+    cue = (0.0, 10.0, "Alles klar. Alles klar. Dritter Satz.")
+    timings = build_sentence_timings([cue], _unit_word_timings("Alles klar. Dritter Satz."), _RULES)
+    assert [timing.text for timing in timings[cue]] == ["Dritter Satz."]
+
+
+def test_partial_recovery_requires_word_boundaries_and_disjoint_audio():
+    cue = (0.0, 10.0, "Falscher Satz. Hallo Welt. Dritter Satz.")
+    words = _unit_word_timings("Anders. Vorhallo Welt. Dritter Satz.")
+    timing = build_sentence_timings([cue], words, _RULES)
+    assert [part.text for part in timing[cue]] == ["Dritter Satz."]
+    overlap_word = ("Anders.", 0.0, 1.1)
+    words = [overlap_word, *_unit_word_timings("Anders. Hallo Welt. Dritter Satz.")[1:]]
+    timing = build_sentence_timings([cue], words, _RULES)
+    assert [part.text for part in timing[cue]] == ["Dritter Satz."]
+
+
+def test_partial_recovery_keeps_cue_offsets_for_a_split_sentence():
+    cues = [(0.0, 2.0, "Falscher Satz. Heute lesen"), (2.05, 4.0, "wir ein Buch.")]
+    words = [
+        ("Anders", 0.1, 0.6),
+        ("Heute", 0.7, 1.25),
+        ("lesen", 1.3, 1.8),
+        ("wir", 2.1, 2.3),
+        ("ein", 2.4, 2.6),
+        ("Buch", 2.7, 3.2),
+    ]
+    timings = build_sentence_timings(cues, words, _RULES)
+    (first,) = timings[cues[0]]
+    (second,) = timings[cues[1]]
+    assert first.text == second.text == "Heute lesen wir ein Buch."
+    assert first.audio_window == second.audio_window
+    assert (first.cue_offset, first.sentence_offset, first.length) == (15, 0, 11)
+    assert (second.cue_offset, second.sentence_offset, second.length) == (0, 12, 13)
+
+
+def test_partial_recovery_limits_and_reports_mismatch_without_logging_speech(monkeypatch, caplog):
+    from anki_miner.services import word_timing
+
+    cue = (0.0, 10.0, "Vertraulicher Satz. Dritter Satz.")
+    words = _unit_word_timings("Anders. Dritter Satz.")
+    monkeypatch.setattr(word_timing, "_MAX_PARTIAL_SPOKEN_CHARS", 8)
+    with caplog.at_level("INFO", logger=word_timing.__name__):
+        assert not build_sentence_timings([cue], words, _RULES)
+    assert "1 cue batches had mismatched speech" in caplog.text
+    assert "verified 0 individual sentences" in caplog.text
+    assert "Vertraulicher" not in caplog.text and "Dritter" not in caplog.text
+
+
 def test_unmatched_speech_and_unanchored_selection_do_not_change_cards(tmp_path):
     cues = [(0.0, 4.0, _TEXT)]
-    assert not build_sentence_timings(cues, _WORDS[1:], _RULES)
+    assert not build_sentence_timings(cues, _WORDS[1:-1], _RULES)
     matches = build_sentence_timings(cues, _WORDS, _RULES)
     original = token(_TEXT)
     words = [
