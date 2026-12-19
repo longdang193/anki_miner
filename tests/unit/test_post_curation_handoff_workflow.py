@@ -141,6 +141,36 @@ class TestPostCurationHandoffDialog:
         assert not output.anki_and_export_radio.isEnabled()
         assert output.selected_output_mode() == "export_only"
 
+    @pytest.mark.parametrize("native_total", [0, 4])
+    def test_export_only_guard_can_finish_without_ai_or_output(self, qtbot, native_total) -> None:
+        context = PostCurationHandoffContext(
+            native_selected_count=0,
+            native_total_count=native_total,
+            episode_name="Episode",
+            subtitle_file=None,
+            anki_available=False,
+            export_only_required=True,
+        )
+        config = AnkiMinerConfig(
+            ai_enabled=True,
+            ai_default_model="test-model",
+            ai_provider="openai",
+            ai_provider_base_urls={"openai": "https://api.openai.com/v1"},
+        )
+        dialog = PostCurationHandoffDialog(context, config)
+        qtbot.addWidget(dialog)
+        dialog.show()
+        assert dialog.continue_without_ai_button.text() == "Finish (no output)"
+
+        dialog.continue_without_ai_button.click()
+
+        assert dialog.result() == QDialog.DialogCode.Accepted
+        decision = dialog.decision()
+        assert decision is not None
+        assert decision.output_mode == "export_only"
+        assert not decision.run_ai_enrichment
+        assert decision.rich_export_path is None
+
     def test_reading_scope_limit_can_switch_back_to_selected_words(self, qtbot) -> None:
         context = PostCurationHandoffContext(
             subtitle_file=None,
@@ -501,10 +531,10 @@ class TestHandoffOrchestrationWorkflow:
         mock_services["anki_service"].check_card_exists.assert_not_called()
         mock_services["anki_service"].create_cards_batch.assert_not_called()
 
-    @pytest.mark.parametrize("confirm_file_export", [False, True])
+    @pytest.mark.parametrize("action", ["cancel", "finish", "enrich"])
     @pytest.mark.parametrize("target_error", [SetupError, AnkiConnectionError])
     def test_paid_enrichment_requires_export_only_confirmation_if_anki_check_fails(
-        self, processor, mock_services, tmp_path, monkeypatch, confirm_file_export, target_error,
+        self, processor, mock_services, tmp_path, monkeypatch, qtbot, action, target_error,
     ):
         sub = tmp_path / "episode.srt"
         vid = tmp_path / "episode.mkv"
@@ -538,16 +568,31 @@ class TestHandoffOrchestrationWorkflow:
                 return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
             events.append("warn")
             assert context.anki_available is False
-            if confirm_file_export:
+            if action == "enrich":
                 return PostCurationHandoffDecision("export_only", run_ai_enrichment=True, output_selected=False)
+            if action == "finish":
+                dialog = PostCurationHandoffDialog(
+                    context,
+                    replace(
+                        processor.config,
+                        ai_default_model="test-model",
+                        ai_provider="openai",
+                        ai_provider_base_urls={"openai": "https://api.openai.com/v1"},
+                    ),
+                )
+                qtbot.addWidget(dialog)
+                dialog.show()
+                dialog.continue_without_ai_button.click()
+                return dialog.decision()
             return None
 
         anki.verify_card_target.side_effect = check_target
         monkeypatch.setattr(ep_mod, "enrich_subtitle_entries", fake_enrich)
         result = processor.process_episode(vid, sub, handoff_callback=handoff)
-        assert events == ["start", "check", "warn"] + (["provider", "output"] if confirm_file_export else [])
-        assert result.exported_count == int(confirm_file_export)
-        assert output.exists() == confirm_file_export
+        assert events == ["start", "check", "warn"] + (["provider", "output"] if action == "enrich" else [])
+        assert result.success == (action != "cancel")
+        assert result.exported_count == int(action == "enrich")
+        assert output.exists() == (action == "enrich")
         anki.create_cards_batch.assert_not_called()
 
     def test_verify_card_target_setup_error_skipped_until_anki_destination_selected(

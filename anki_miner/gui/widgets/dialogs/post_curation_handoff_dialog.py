@@ -751,7 +751,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
                 return
             self._run_ai_enrichment = False
             self._decision = PostCurationHandoffDecision(
-                output_mode="anki_only",
+                output_mode=self.selected_output_mode(),
                 rich_export_format=self.selected_rich_export_format(),
                 rich_export_path=None,
                 run_ai_enrichment=False,
