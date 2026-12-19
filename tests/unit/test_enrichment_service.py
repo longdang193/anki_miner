@@ -1298,3 +1298,75 @@ def test_batch_size_limit_matches_the_actual_json_envelope(fake_client, monkeypa
         assert requests == [service._encode_payload({"sentences": [record]}) for record in records]
         assert result.state == "completed"
     assert all(len(request) <= limit for request in requests)
+
+
+def test_german_dialogue_context_changes_meaning_and_translation_cache_identity(fake_client, cache):
+    target = make_sentence("target", "Das bricht ihm das Genick.")
+    figurative = replace(
+        target, dialogue_context=("Der Skandal kommt morgen raus.", "Dann verliert er seinen Job."),
+        translation_requested=True,
+    )
+    literal = replace(
+        figurative, dialogue_context=("Er ist von der Leiter gefallen.", "Ruf schnell den Notarzt!"),
+    )
+    calls = []
+
+    def handler(_connection, messages, _cancel):
+        prompt = messages[0]["content"]
+        assert "figurative from literal" in prompt
+        assert "Only the target text and its tokens are evidence." in prompt
+        assert "refusing, repairing or teasing" in prompt
+        assert "valency frame" in prompt
+        [record] = json.loads(messages[1]["content"])["sentences"]
+        assert record["text"] == target.text
+        assert [token["text"] for token in record["tokens"]] == [t.text for t in target.tokens]
+        calls.append(record["dialogue_context"])
+        result = {"sentence_id": "target", "items": [], "sentence_translation": "It will break his neck."}
+        if "Skandal" in record["dialogue_context"]["before"]:
+            result["items"] = [{
+                "expression": "jemandem das Genick brechen", "category": "idiom",
+                "evidence_ranges": [{"start": 1, "end": 4}], "meaning": "To ruin someone's prospects.",
+            }]
+            result["sentence_translation"] = "That will ruin him."
+        return json.dumps({"sentences": [result]})
+
+    fake_client.handler = handler
+    params = options(source_language="de")
+    first = enrich_sentences([figurative], params, cache).sentences[0]
+    assert first.result.items[0].category == "idiom"
+    assert first.result.items[0].evidence[0].surface_text == "bricht ihm das Genick."
+    assert first.result.sentence_translation == "That will ruin him."
+    second = enrich_sentences([literal], params, cache, prior_results={"target": first}).sentences[0]
+    assert not second.result.items
+    assert second.result.sentence_translation == "It will break his neck."
+    assert first.source_fingerprint == second.source_fingerprint
+    assert first.request_fingerprint != second.request_fingerprint
+    assert len(calls) == 2  # one request per uncached interpretation, no extra pass
+    fake_client.handler = lambda *_: pytest.fail("matching context must reuse cache")
+    again = enrich_sentences([figurative], params, cache).sentences[0]
+    assert again.result.sentence_translation == first.result.sentence_translation
+    assert again.result.items == first.result.items
+
+
+def test_optional_dialogue_context_drops_before_budget_and_cache_identity(fake_client, monkeypatch):
+    from anki_miner.services.enrichment import service
+
+    sentence = make_sentence("target", "Das war nicht so gemeint.")
+    encoded = service._encode_payload({
+        "sentences": [service._provider_sentence_payload(sentence, request_translation=False)],
+    })
+    monkeypatch.setattr(service, "_MAX_BATCH_CHARS", len(encoded))
+    requests = []
+
+    def handler(_connection, messages, _cancel):
+        requests.append(messages[1]["content"])
+        return json.dumps({"sentences": [{"sentence_id": "target", "items": []}]})
+
+    fake_client.handler = handler
+    params = options(source_language="de", cache_enabled=False)
+    first = enrich_sentences([sentence], params, None).sentences[0]
+    changed = replace(sentence, dialogue_context=("Ich bin beleidigt.", "Tut mir leid!"))
+    second = enrich_sentences([changed], params, None, prior_results={"target": first}).sentences[0]
+    assert requests == [encoded]
+    assert first.request_fingerprint == second.request_fingerprint
+    assert second.result.state == "success"

@@ -46,6 +46,26 @@ SourceSubtitleEntry = tuple[float, float, str, str]
 _CueCharRange = tuple[int, int, int]  # (cue_index, char_start, char_end_exclusive)
 _CueEvidenceSpan = tuple[int, int, int]  # (cue_index, cue_char_start, cue_char_end_inclusive)
 _UNRESTRICTED_CEFR_TARGET = "any level"
+_DIALOGUE_CONTEXT_MAX_GAP_SECONDS = 5.0
+_DIALOGUE_CONTEXT_MAX_CHARS = 240
+
+
+def _adjacent_dialogue_context(
+    units: Sequence[tuple[SubtitleEntry | SourceSubtitleEntry, tuple[_CueCharRange, ...] | None]],
+    index: int,
+) -> tuple[str, str]:
+    """Take up to one turn on each side from already selected, cleaned units."""
+    start, end = units[index][0][:2]
+    previous = following = ""
+    if index > 0:
+        _, previous_end, text = units[index - 1][0][:3]
+        if 0 <= start - previous_end <= _DIALOGUE_CONTEXT_MAX_GAP_SECONDS:
+            previous = " ".join(text.split())[-_DIALOGUE_CONTEXT_MAX_CHARS:]
+    if index + 1 < len(units):
+        next_start, _, text = units[index + 1][0][:3]
+        if 0 <= next_start - end <= _DIALOGUE_CONTEXT_MAX_GAP_SECONDS:
+            following = " ".join(text.split())[:_DIALOGUE_CONTEXT_MAX_CHARS]
+    return previous, following
 
 
 def _resolve_target_cefr(configured_target: str | None) -> str:
@@ -299,6 +319,9 @@ def enrich_subtitle_entries(
             source_language=source_language,
             audio_padding=config.audio_padding,
         )
+        # Document offsets are not timestamps; only the selected subtitle units
+        # may supply neighboring German dialogue (never reread the source).
+        use_dialogue_context = subtitle_file is not None and source_language == "de"
         source_hash = hashlib.sha256(source_key.encode("utf-8")).hexdigest()[:16]
         sentences = []
         timings: dict[str, tuple[float | None, float | None]] = {}
@@ -338,6 +361,7 @@ def enrich_subtitle_entries(
                     bool(getattr(config, "ai_sentence_translation_enabled", False)) and not subtitle_translation
                 ),
                 translation_context="",
+                dialogue_context=_adjacent_dialogue_context(units, index) if use_dialogue_context else ("", ""),
             )
             sentences.append(sentence)
             timings[sentence_id] = (start, end)

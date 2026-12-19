@@ -680,3 +680,41 @@ def test_multi_occurrence_candidate_preserves_per_occurrence_translation_and_pro
         ("Das auf der Hand liegt!", "That is obvious too.", "ai"),
         ("Noch auf der Hand.", None, None),
     ]
+
+
+@pytest.mark.parametrize("language, kind", [("de", "subtitle"), ("en", "subtitle"), ("de", "reading")])
+def test_german_context_uses_only_selected_nearby_cleaned_subtitle_turns(tmp_path, monkeypatch, language, kind):
+    source = tmp_path / "episode.srt"
+    source.write_text("unselected private text", encoding="utf-8")
+    inputs = []
+
+    def enrich(sentences, *_args, **_kwargs):
+        inputs.extend(sentences)
+        return SimpleNamespace(sentences=[], warning_codes=[])
+
+    monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
+    pipeline.enrich_subtitle_entries(
+        configured(tmp_path),
+        **({"subtitle_file": source} if kind == "subtitle" else {"source_key": "reading:test"}),
+        episode="S01E01", source_language=language, merge_cues=False,
+        entries=[
+            (0., 1., "Remote scene.", "raw text"),
+            (30., 31., "X" * 250 + " Das war knapp!", "raw text"),
+            (32., 33., "Das bricht ihm das Genick.", "raw text"),
+            (34., 35., "Ruf schnell Hilfe! " + "Y" * 250, "raw text"),
+            (34.5, 35., "Overlapping subtitle.", "raw text"),
+        ],
+        credential_backend=CredentialBackend(),
+    )
+
+    assert inputs[2].text == "Das bricht ihm das Genick."
+    if (language, kind) == ("de", "subtitle"):
+        before, after = inputs[2].dialogue_context
+        assert before.endswith(" Das war knapp!") and len(before) == 240
+        assert after.startswith("Ruf schnell Hilfe! ") and len(after) == 240
+        assert inputs[1].dialogue_context[0] == ""  # distant scene
+        assert inputs[3].dialogue_context[1] == ""  # overlapping cue
+        assert "unselected private text" not in repr(inputs)
+        assert "raw text" not in repr(inputs)
+    else:
+        assert all(not any(sentence.dialogue_context) for sentence in inputs)

@@ -39,6 +39,7 @@ class SentenceInput:
     tokens: tuple[Token, ...]
     translation_requested: bool = False
     translation_context: str = ""
+    dialogue_context: tuple[str, str] = ("", "")  # Previous and next turns, never evidence.
 
 
 @dataclass(frozen=True)
