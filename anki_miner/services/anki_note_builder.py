@@ -482,11 +482,25 @@ def build_note(
         expression_furigana = ""
         expression_reading = ""
         card_expression = candidate.canonical_expression
-        definition_field = "<br>".join(
+        supplemental_example = candidate.example if candidate.example != candidate.study_sentence else None
+        definition_parts = [
             html.escape(value)
-            for value in (candidate.definition, candidate.grammar_pattern, candidate.example)
+            for value in (candidate.definition, candidate.grammar_pattern, supplemental_example)
             if value
-        )
+        ]
+        if candidate.study_sentence:
+            if not config.anki_fields.get("sentence"):
+                # Legacy/custom note types without a Sentence mapping can still carry the example.
+                definition_parts.append(f"<b>Study sentence:</b> {html.escape(candidate.study_sentence)}")
+            if sentence:
+                definition_parts.append(f"<b>Source sentence:</b> {html.escape(sentence)}")
+            if sentence_translation:
+                definition_parts.append(f"<b>Source translation:</b> {html.escape(sentence_translation)}")
+            if sentence != candidate.study_sentence:
+                # The clip/scene belongs to the source, not a synthetic or manually entered sentence.
+                audio_ref = picture_html = sentence_translation = ""
+            sentence = candidate.study_sentence
+        definition_field = "<br>".join(definition_parts)
     else:
         assert isinstance(word, TokenizedWord)
         sentence = word.sentence

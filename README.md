@@ -172,6 +172,13 @@ mine a shorter excerpt. The chosen text is sent to the configured provider only
 after **Start AI Enrichment**. AI candidates retain their source location without
 invented media timestamps. Existing native-card media handling is unchanged.
 
+For an AI-mined phrase, **Choose or enter study example** opens the saved
+suggestion (if any) or lets you enter one locally. Check **Use this example in
+the card's Sentence field** to use it for study. This keeps the original as source
+evidence. If the study sentence differs, Anki does not play or show the original
+sentence's audio, image, or translation as if they belonged to the new text.
+Rich exports can include **Study sentence** separately from source text and media.
+
 **Optional cloud transcription:** In **Settings → Transcription & Alignment**, choose
 **Deepgram (cloud)** as the **Generate Subtitles provider**, then select Nova-3
 or Nova-2. Save an API key in **Transcription & Alignment** to use the operating

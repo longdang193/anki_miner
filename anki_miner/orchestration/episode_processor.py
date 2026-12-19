@@ -3101,6 +3101,15 @@ class EpisodeProcessor:
             if not expected_media:
                 continue
             occurrence = representative_occurrence(candidate)
+            source_sentence = (
+                occurrence.source_sentence
+                if occurrence is not None and occurrence.source_sentence is not None
+                else candidate.source_sentence
+            )
+            if candidate.study_sentence and candidate.study_sentence != source_sentence:
+                # The separate rich-export route may still publish the original
+                # media. It does not belong to this Anki study sentence.
+                continue
             has_video_ref = bool(ctx.video_file_str or candidate.video_file or (occurrence and occurrence.video_file))
             if not (ctx.video_source_expected or has_video_ref):
                 continue

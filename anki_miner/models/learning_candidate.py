@@ -178,6 +178,8 @@ class LearningCandidate:
     occurrences: list[CandidateOccurrence] = field(default_factory=list)
     candidate_id: str = ""
     video_file: Path | None = field(default=None, repr=False, compare=False)
+    # Explicit curator choice, never inferred from an optional provider example.
+    study_sentence: str | None = None
 
     def __post_init__(self) -> None:
         if not self.candidate_id:

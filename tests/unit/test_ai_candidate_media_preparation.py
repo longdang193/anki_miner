@@ -173,6 +173,21 @@ def test_duplicate_candidates_and_missing_timing_do_not_trigger_extraction(test_
     assert [payload.word.canonical_expression for payload in payloads] == ["already there", "no timing"]
 
 
+def test_different_study_sentence_skips_anki_source_media_preparation(test_config, mock_services, tmp_path):
+    video = tmp_path / "episode.mkv"
+    video.touch()
+    processor = build_processor(config=test_config, **mock_services, presenter=NullPresenter())
+    candidate = replace(_candidate("one phrase", video, 10.0, 12.0), study_sentence="Use one phrase every day.")
+    payloads = [CardPayload(candidate, MediaData(), "")]
+
+    assert processor._prepare_ai_candidate_media(_context(video), payloads, None) is None
+    mock_services["anki_service"].match_existing_candidates.assert_not_called()
+    mock_services["media_extractor"].extract_media_batch.assert_not_called()
+    assert payloads[0].expected_source_media == ()
+    assert payloads[0].word is candidate
+    assert payloads[0].word.source_sentence == "Selected line"
+
+
 def test_missing_source_video_keeps_text_candidate_without_extraction(test_config, mock_services, tmp_path):
     video = tmp_path / "not-downloaded.mkv"
     processor = build_processor(config=test_config, **mock_services, presenter=NullPresenter())
