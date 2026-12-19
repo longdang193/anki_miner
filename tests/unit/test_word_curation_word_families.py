@@ -8,6 +8,7 @@ from PyQt6.QtCore import Qt
 from anki_miner.gui.widgets.dialogs import word_curation_dialog
 from anki_miner.gui.widgets.dialogs.word_curation_dialog import WordCurationDialog
 from anki_miner.models import TokenizedWord
+from anki_miner.services.reading import word_family_resource
 
 
 def _word(lemma: str, pos: str = "NOUN", *, sentence: str = "") -> TokenizedWord:
@@ -25,6 +26,13 @@ def _word(lemma: str, pos: str = "NOUN", *, sentence: str = "") -> TokenizedWord
 
 def _row_indices(dialog: WordCurationDialog) -> list[int | None]:
     return [dialog._index_for_row(row) for row in range(dialog.table.rowCount())]
+
+
+def _write_index(path, relative, base):
+    path.write_text(json.dumps({"version": 1, "entries": [
+        {"lemma": relative, "pos": "NOUN", "base": base, "base_pos": "VERB",
+         "kind": "relative", "sources": ["german_dictionary"]},
+    ]}), encoding="utf-8")
 
 
 def test_families_are_opt_in_and_keep_focus_picks_checks_and_export_order(qtbot, tmp_path):
@@ -172,3 +180,57 @@ def test_family_order_follows_latest_table_sort_including_while_loading(qtbot, t
     assert _row_indices(dialog) == [0, 1, 2, 3, 4, 5]
     assert dialog.get_selected_words() == [words[i] for i in desc]
     assert not pending
+
+
+def test_invalid_override_only_uses_bundle_after_click_and_retries_override(qtbot, tmp_path, monkeypatch):
+    bundle = tmp_path / "bundled.json"
+    _write_index(bundle, "Arbeiter", "arbeiten")
+    monkeypatch.setattr(word_family_resource, "bundled_german_word_family_index_path", lambda: bundle)
+    override = tmp_path / "override.json"
+    override.write_text("invalid", encoding="utf-8")
+    dialog = WordCurationDialog([_word("Arbeiter"), _word("arbeiten", "VERB")], word_family_index_path=lambda: override)
+    qtbot.addWidget(dialog)
+    dialog.word_family_toggle.click()
+    qtbot.waitUntil(lambda: dialog.word_family_toggle.isEnabled() and not dialog.word_family_toggle.isChecked())
+    assert not dialog.word_family_bundled_button.isHidden()
+    assert dialog._word_family_column is None
+
+    dialog.word_family_bundled_button.click()
+    qtbot.waitUntil(lambda: dialog._word_family_column is not None)
+    assert "Using the bundled index" in dialog.word_family_status.text()
+    assert dialog.word_family_toggle.isChecked()
+    dialog.word_family_toggle.click()
+
+    _write_index(override, "Haustierhalter", "halten")
+    dialog.word_family_toggle.click()
+    qtbot.waitUntil(lambda: dialog.word_family_toggle.isEnabled() and not dialog.word_family_toggle.isChecked())
+    assert "No supported word families" in dialog.word_family_status.text()
+    assert dialog.word_family_bundled_button.isHidden()
+    assert dialog._word_family_column is None
+
+
+def test_valid_nonmatching_pack_is_cached_and_a_replaced_pack_is_reloaded(qtbot, tmp_path, monkeypatch):
+    override = tmp_path / "override.json"
+    _write_index(override, "Haustierhalter", "halten")
+    loads = []
+    real_loader = word_family_resource.load_word_family_index
+
+    def track_load(path):
+        loads.append(path)
+        return real_loader(path)
+
+    monkeypatch.setattr(word_family_resource, "load_word_family_index", track_load)
+    dialog = WordCurationDialog([_word("Arbeiter"), _word("arbeiten", "VERB")], word_family_index_path=lambda: override)
+    qtbot.addWidget(dialog)
+    for _ in range(2):
+        dialog.word_family_toggle.click()
+        qtbot.waitUntil(lambda: dialog.word_family_toggle.isEnabled() and not dialog.word_family_toggle.isChecked())
+        assert "No supported word families" in dialog.word_family_status.text()
+    assert loads == [override]
+
+    replacement = tmp_path / "replacement.json"
+    _write_index(replacement, "Arbeiter", "arbeiten")
+    replacement.replace(override)
+    dialog.word_family_toggle.click()
+    qtbot.waitUntil(lambda: dialog._word_family_column is not None)
+    assert loads == [override, override]

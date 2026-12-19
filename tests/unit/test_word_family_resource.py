@@ -22,6 +22,29 @@ def test_bundled_word_family_path_and_override(monkeypatch, tmp_path):
     assert word_family_resource.german_word_family_index_path() == override
 
 
+def test_index_retries_if_file_is_replaced_during_validation(monkeypatch, tmp_path):
+    path = tmp_path / "de-v1.json"
+    replacement = tmp_path / "replacement.json"
+    path.write_text('{"version":1,"entries":[]}', encoding="utf-8")
+    replacement.write_text('{"version":1,"entries":[]}', encoding="utf-8")
+    real_loader = word_family_resource.load_word_family_index
+    reads = []
+
+    def load_with_change(file):
+        index = real_loader(file)
+        if not reads:
+            replacement.replace(path)
+        reads.append(index)
+        return index
+
+    monkeypatch.setattr(word_family_resource, "load_word_family_index", load_with_change)
+    cached = word_family_resource.load_local_word_family_index(path)
+    assert len(reads) == 2
+    assert cached.index is reads[1]
+    assert word_family_resource.load_local_word_family_index(path, cached) is cached
+    assert len(reads) == 2
+
+
 def test_builder_uses_direct_corroborated_links_and_flags_particle_senses(tmp_path):
     base = tmp_path / "DErivBase-v2.0.zip"
     with ZipFile(base, "w") as archive:
