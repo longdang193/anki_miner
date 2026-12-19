@@ -536,8 +536,8 @@ def _record(candidate: ExportRecord) -> Mapping[str, Any]:
             record["timing_scope"] = "subtitle_cue"
         if candidate.study_sentence:
             record["study_sentence"] = candidate.study_sentence
-            if candidate.study_sentence_source:
-                record["study_sentence_source"] = candidate.study_sentence_source
+        if candidate.study_sentence_source:
+            record["study_sentence_source"] = candidate.study_sentence_source
         return record
     if "occurrences" in candidate and isinstance(candidate["occurrences"], list):
         normalized = dict(candidate)
