@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
     from anki_miner.gui.widgets.subtitle_player_widget import SubtitlePlayerWidget
     from anki_miner.models.reading import ImageRef, ReadingUnit
-    from anki_miner.services.reading.word_families import WordFamilyRow
+    from anki_miner.services.reading.word_families import WordFamilyIndex, WordFamilyRow
 
 from PyQt6.QtCore import QByteArray, QItemSelectionModel, QModelIndex, QPoint, QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import (
@@ -525,6 +525,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._word_family_column: int | None = None
         self._word_family_sort: tuple[int, Qt.SortOrder] | None = None
         self._word_family_export_order: dict[int, int] = {}
+        self._word_family_input_order: tuple[int, ...] = ()
+        self._word_family_index: WordFamilyIndex | None = None
         self._word_family_rows: tuple[WordFamilyRow, ...] | None = None
         # Expressions, readings and sentences are mined content: face and
         # soft-wrap both come from the mining language's profile. None keeps
@@ -3276,7 +3278,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._leave_word_family_view()
             self.word_family_status.hide()
             return
-        if self._word_family_rows is not None:
+        rows = self._word_family_input_rows()
+        order = tuple(index for index, _ in rows)
+        if self._word_family_rows is not None and order == self._word_family_input_order:
             self._apply_word_family_view(self._word_family_rows)
             return
         index_path = self._word_family_index_path
@@ -3284,16 +3288,16 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return
         self.word_family_toggle.setEnabled(False)
         self._show_word_family_status(self.tr("Loading local German word families…"))
-        rows = tuple((index, word) for index, word in enumerate(self._words) if isinstance(word, TokenizedWord))
+        loaded_index = self._word_family_index
 
-        def load_and_group() -> tuple[WordFamilyRow, ...] | None:
+        def load_and_group() -> tuple[WordFamilyIndex, tuple[WordFamilyRow, ...]] | None:
             from anki_miner.services.reading.word_families import group_word_families, load_word_family_index
 
             try:
-                index = load_word_family_index(index_path())
+                index = loaded_index if loaded_index is not None else load_word_family_index(index_path())
             except FileNotFoundError:
                 return None
-            return group_word_families(rows, index)
+            return index, group_word_families(rows, index)
 
         def on_done(result: object) -> None:
             if self._closing:
@@ -3304,7 +3308,20 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                     self.tr("No local German word-family index found. See the Wortfamilien setup guide.")
                 )
                 return
-            self._apply_word_family_view(cast("tuple[WordFamilyRow, ...]", result))
+            index, ordered = cast("tuple[WordFamilyIndex, tuple[WordFamilyRow, ...]]", result)
+            # The normal header can still be sorted while the worker runs.
+            # Use that final order for both families and unanchored rows.
+            if order != tuple(idx for idx, _ in self._word_family_input_rows()):
+                self._word_family_index = index
+                self._toggle_word_families(True)
+                return
+            if any(row.kind != "ungrouped" for row in ordered):
+                self._word_family_index = index
+                self._word_family_input_order = order
+                self._word_family_rows = ordered
+            else:
+                self._word_family_index = None
+            self._apply_word_family_view(ordered)
 
         def on_error(message: str) -> None:
             if self._closing:
@@ -3316,6 +3333,15 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             )
 
         run_off_thread(self, load_and_group, on_done, on_error)
+
+    def _word_family_input_rows(self) -> tuple[tuple[int, TokenizedWord], ...]:
+        # Iterate all table rows, not just the rows visible under Search.
+        rows: list[tuple[int, TokenizedWord]] = []
+        for row in range(self.table.rowCount()):
+            index = self._index_for_row(row)
+            if index is not None and isinstance(word := self._words[index], TokenizedWord):
+                rows.append((index, word))
+        return tuple(rows)
 
     def _show_word_family_status(self, message: str) -> None:
         self.word_family_status.setText(message)
@@ -3329,7 +3355,6 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if not any(result.kind != "ungrouped" for result in ordered):
             self._word_families_unavailable(self.tr("No supported word families in this review."))
             return
-        self._word_family_rows = ordered
         header = self.table.horizontalHeader()
         assert header is not None
         self._word_family_sort = (header.sortIndicatorSection(), header.sortIndicatorOrder())

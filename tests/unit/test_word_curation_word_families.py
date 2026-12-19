@@ -5,6 +5,7 @@ import json
 import pytest
 from PyQt6.QtCore import Qt
 
+from anki_miner.gui.widgets.dialogs import word_curation_dialog
 from anki_miner.gui.widgets.dialogs.word_curation_dialog import WordCurationDialog
 from anki_miner.models import TokenizedWord
 
@@ -89,3 +90,45 @@ def test_unavailable_family_data_keeps_normal_review(qtbot, tmp_path, index_cont
     assert notice in dialog.word_family_status.text()
     assert dialog.table.columnCount() == before
     assert len(dialog.get_selected_words()) == 1
+
+
+def test_family_order_follows_latest_table_sort_including_while_loading(qtbot, tmp_path, monkeypatch):
+    words = [_word("tragen", "VERB"), _word("Träger"), _word("arbeiten", "VERB"),
+             _word("Arbeiter"), _word("Makrele"), _word("Hafen")]
+    path = tmp_path / "de-v1.json"
+    path.write_text(json.dumps({"version": 1, "entries": [
+        {"lemma": relative, "pos": "NOUN", "base": base, "base_pos": "VERB",
+         "kind": "relative", "sources": ["german_dictionary"]}
+        for relative, base in (("Träger", "tragen"), ("Arbeiter", "arbeiten"))
+    ]}), encoding="utf-8")
+    pending = []
+
+    def fake_off_thread(_parent, work, on_done, _on_error):
+        pending.append((work, on_done))
+
+    monkeypatch.setattr(word_curation_dialog, "run_off_thread", fake_off_thread)
+
+    def complete_group_request():
+        work, done = pending.pop(0)
+        done(work())
+
+    dialog = WordCurationDialog(words, word_family_index_path=lambda: path)
+    qtbot.addWidget(dialog)
+    dialog.table.sortItems(1, Qt.SortOrder.DescendingOrder)
+    dialog.word_family_toggle.click()
+    dialog.table.sortItems(1, Qt.SortOrder.AscendingOrder)
+    asc = _row_indices(dialog)
+    complete_group_request()
+    assert dialog._word_family_column is None  # The unseen old sort must not flash on screen.
+    complete_group_request()
+    assert _row_indices(dialog) == [2, 3, 0, 1, 5, 4]
+    dialog.word_family_toggle.click()
+    assert _row_indices(dialog) == asc
+
+    dialog.table.sortItems(1, Qt.SortOrder.DescendingOrder)
+    desc = _row_indices(dialog)
+    dialog.word_family_toggle.click()
+    complete_group_request()
+    assert _row_indices(dialog) == [0, 1, 2, 3, 4, 5]
+    assert dialog.get_selected_words() == [words[i] for i in desc]
+    assert not pending
