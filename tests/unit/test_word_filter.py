@@ -1910,6 +1910,35 @@ class TestAttachLineUnknownCounts:
         assert [c.line_unknown_count for c in word.sentence_candidates] == [2, 1]
 
 
+    def test_counts_each_referenced_text_once_even_at_zero(self, test_config):
+        service = WordFilterService(test_config)
+        counts = []
+        class CountingFronts(frozenset):
+            def __and__(self, other):
+                counts.append(self)
+                return super().__and__(other)
+
+        lines = [
+            LineLemmas(
+                line_text=text,
+                lemmas=frozenset({"fish"}),
+                start_time=0.0,
+                end_time=2.0,
+                duration=2.0,
+                front_spans=(("fish", "fish", 0, 4, 4),),
+                fronts=CountingFronts({text}),
+            )
+            for text in ("fish here", "fish elsewhere")
+        ]
+        words = [create_word("fish", sentence="fish here") for _ in range(2)]
+        words[0].sentence_candidates = [create_word("fish", sentence="fish here") for _ in range(3)]
+
+        service.attach_line_unknown_counts(words, lines, {"fish"}, unknown_fronts=set())
+
+        assert all(word.line_unknown_count == 0 for word in [*words, *words[0].sentence_candidates])
+        assert counts == [{"fish here"}]
+
+
 class TestCompoundInteractions:
     """Compound-matched words (dictionary-attested merges) through the filters.
 

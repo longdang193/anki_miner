@@ -7,7 +7,7 @@ import dataclasses
 import html
 import logging
 from collections import OrderedDict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -124,6 +124,7 @@ logger = logging.getLogger(__name__)
 # bounds the cache at ~90 MB worst case — a deliberate memory/simplicity
 # tradeoff (vs. downscale-on-load + box rescale); consecutive words usually
 # share a page, so 4 pages of backtrack covers real navigation.
+_SENTENCE_PAGE_SIZE = 50
 _PAGE_CACHE_CAP = 4
 _PAGE_CACHE_MAX_BYTES = 64 * 1024 * 1024
 
@@ -674,7 +675,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # word's index + its candidate variants. Guards programmatic
         # repopulation from being mistaken for a user pick.
         self._candidate_list_index: int | None = None
-        self._candidate_list_words: list[TokenizedWord | CandidateOccurrence] = []
+        self._candidate_list_words: Sequence[TokenizedWord | CandidateOccurrence] = ()
+        self._candidate_page_start = 0
+        self._candidate_selected_index = 0
+        self._candidate_multi_episode = False
         self._populating_candidates = False
 
         # Lookup result cache keyed by (term, scope_lemma, pos) (empty results are
@@ -2284,9 +2288,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         for a word that has two or more; selecting one rewrites which
         sentence/scene gets mined.
 
-        The title carries the option count because the list is unbounded and
-        scrolls: without it, a word offering 30 lines looks like it offers the
-        five that happen to fit the pane.
+        The title counts every available example. Large sets are paged so
+        focusing on a frequent word need not lay out every sentence at once.
         """
         # Named because the player keys hang off THIS container: one
         # install covers the list, and the pane exists whenever the side
@@ -2347,6 +2350,21 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         vbox.addWidget(self.sentence_list, 1)
         # Until a focused word offers a choice (_populate_candidate_list).
         self.sentence_list.hide()
+        self.sentence_pager = QWidget()
+        pager_layout = QHBoxLayout(self.sentence_pager)
+        pager_layout.setContentsMargins(0, 0, 0, 0)
+        self.sentence_previous_page = ModernButton(self.tr("Previous"), variant="secondary")
+        self.sentence_previous_page.setAccessibleName(self.tr("Previous page of sentences"))
+        self.sentence_previous_page.clicked.connect(lambda: self._navigate_sentence_page(-1))
+        self.sentence_next_page = ModernButton(self.tr("Next"), variant="secondary")
+        self.sentence_next_page.setAccessibleName(self.tr("Next page of sentences"))
+        self.sentence_next_page.clicked.connect(lambda: self._navigate_sentence_page(1))
+        self.sentence_page_range = QLabel()
+        pager_layout.addWidget(self.sentence_previous_page)
+        pager_layout.addWidget(self.sentence_page_range, 1)
+        pager_layout.addWidget(self.sentence_next_page)
+        vbox.addWidget(self.sentence_pager)
+        self.sentence_pager.hide()
         # Takes the height the hidden list leaves, which the two labels above
         # would otherwise share out and drift apart in; a shown list's stretch
         # outranks it.
@@ -2750,10 +2768,20 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         """
         if not hasattr(self, "sentence_list") or self._candidate_list_index != self._pending_index:
             return
-        count = self.sentence_list.count()
-        row = self.sentence_list.currentRow() + step
-        if count > 1 and 0 <= row < count:
+        if len(self._candidate_list_words) <= 1:
+            return
+        row = self.sentence_list.currentRow()
+        if row < 0:
+            # Browsing to another page does not itself pick a new sentence.
+            row = 0 if step > 0 else self.sentence_list.count() - 1
             self.sentence_list.setCurrentRow(row)
+            return
+        target = self._candidate_page_start + row + step
+        if 0 <= target < len(self._candidate_list_words):
+            page_start = target // _SENTENCE_PAGE_SIZE * _SENTENCE_PAGE_SIZE
+            if page_start != self._candidate_page_start:
+                self._paint_candidate_page(page_start)
+            self.sentence_list.setCurrentRow(target - page_start)
 
     # ------------------------------------------------------------------
     # Table helpers
@@ -3984,13 +4012,14 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         shown = self._shown_word(idx)
         return result if shown is anchor or shown is result.generated else None
 
-    def _refresh_example_context(self, idx: int) -> None:
+    def _refresh_example_context(self, idx: int, *, repaint: bool = False) -> None:
         if self._example_suggestion_fn is None:
             return
-        if self._example_result(idx) is None:
-            self._example_results.pop(idx, None)
+        stale = idx in self._example_results and self._example_result(idx) is None
+        if stale:
+            self._example_results.pop(idx)
         word, focused_index = self._focused_word()
-        if focused_index == idx and self._pending_index == idx and word is not None:
+        if (repaint or stale) and focused_index == idx and self._pending_index == idx and word is not None:
             self._populate_candidate_list(word, idx)
         self._refresh_example_control()
 
@@ -4081,7 +4110,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._example_results[idx] = (
                 word, dataclasses.replace(value, recommended=recommended, generated=generated)
             )
-            self._refresh_example_context(idx)
+            self._refresh_example_context(idx, repaint=True)
 
         def failed(_message: str) -> None:
             apply(ExamplePickerResult(issue="provider"))
@@ -4098,117 +4127,136 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         )
 
     def _populate_candidate_list(self, word: CurationItem, idx: int) -> None:
-        """Fill the sentence picker for the focused item and select its current pick.
-
-        Repopulation is programmatic, so signals are blocked to avoid the
-        ``currentRowChanged`` handler treating it as a user pick. Items with no
-        alternatives clear and hide the list: the pane's top already shows
-        their one sentence, and an empty box above it would read as a fault.
-        """
+        """Resolve the whole candidate order without constructing every list item."""
         if not hasattr(self, "sentence_list"):
             return
-        self._populating_candidates = True
-        self.sentence_list.blockSignals(True)
-        self.sentence_list.clear()
         self._candidate_list_index = idx
-
+        selected = 0
         if isinstance(word, LearningCandidate):
-            occurrences = list(word.occurrences)
-            self._candidate_list_words = list(occurrences)
-            if len(occurrences) > 1:
-                selected_row = self._chosen_occurrences.get(idx, 0)
-                if not (0 <= selected_row < len(occurrences)):
-                    selected_row = 0
-                sources = {
-                    occ.episode or (Path(occ.source).stem if occ.source else "")
-                    for occ in occurrences
-                    if occ.episode or occ.source
-                }
-                multi_episode = len(sources) > 1
-                for occ in occurrences:
-                    sentence = occ.source_sentence or ""
-                    label = occ.episode or (Path(occ.source).stem if occ.source else "")
-                    text = f"[{label}] {sentence}" if multi_episode and label else sentence
+            occurrences = word.occurrences
+            selected = self._chosen_occurrences.get(idx, 0)
+            if not (0 <= selected < len(occurrences)):
+                selected = 0
+            self._candidate_list_words = occurrences
+            self._candidate_multi_episode = self._has_multiple_sources(
+                self._occurrence_source(occ) for occ in occurrences
+            )
+        else:
+            candidates = word.sentence_candidates
+            chosen = self._chosen.get(idx, word)
+            if self._example_suggestion_fn is not None:
+                # A recommendation reorders the list, not the selection.
+                candidates = [
+                    candidate
+                    for candidate in candidates
+                    if candidate.mined_form == word.mined_form and not self._same_pick(candidate, word)
+                ]
+                candidates.insert(0, word)
+                recommendation = self._example_result(idx) or ExamplePickerResult()
+                recommended = recommendation.recommended
+                if recommended is not None and idx not in self._sentence_edits:
+                    candidates = [candidate for candidate in candidates if not self._same_pick(candidate, recommended)]
+                    candidates.insert(0, recommended)
+                if recommendation.generated is not None:
+                    candidates.append(recommendation.generated)
+            self._candidate_list_words = candidates
+            self._candidate_multi_episode = self._has_multiple_sources(c.video_file for c in candidates)
+            for i, candidate in enumerate(candidates):
+                if self._same_pick(candidate, chosen):
+                    selected = i
+
+        self._candidate_selected_index = selected
+        self._set_sentence_pane_count(len(self._candidate_list_words))
+        self._paint_candidate_page(selected // _SENTENCE_PAGE_SIZE * _SENTENCE_PAGE_SIZE)
+
+    @staticmethod
+    def _occurrence_source(occurrence: CandidateOccurrence) -> str:
+        return occurrence.episode or (Path(occurrence.source).stem if occurrence.source else "")
+
+    @staticmethod
+    def _has_multiple_sources(sources: Iterable[Path | str | None]) -> bool:
+        first = None
+        for source in sources:
+            if source:
+                if first is not None and first != source:
+                    return True
+                first = source
+        return False
+
+    def _candidate_item_text(
+        self, candidate: TokenizedWord | CandidateOccurrence, word: CurationItem, recommendation: ExamplePickerResult
+    ) -> tuple[str, str]:
+        """Display and copy strings for a single option."""
+        if isinstance(candidate, CandidateOccurrence):
+            sentence = candidate.source_sentence or ""
+            label = self._occurrence_source(candidate)
+            text = f"[{label}] {sentence}" if self._candidate_multi_episode and label else sentence
+            return text, text
+
+        text = candidate.sentence
+        if self._candidate_multi_episode and candidate.video_file is not None:
+            text = f"[{candidate.video_file.stem}] {text}"
+        copy_text = text
+        if self._is_generated_example(candidate):
+            text = tr_format(self.tr("AI-generated: %1"), text)
+        elif self._example_suggestion_fn is not None and isinstance(word, TokenizedWord):
+            if candidate.position_label and not self._candidate_multi_episode:
+                text = f"[{candidate.position_label}] {text}"
+            is_original = self._same_pick(candidate, word)
+            is_recommended = recommendation.recommended is not None and self._same_pick(
+                candidate, recommendation.recommended
+            )
+            if is_original and is_recommended:
+                text = tr_format(self.tr("Recommended original: %1"), text)
+            elif is_recommended:
+                text = tr_format(self.tr("Recommended: %1"), text)
+            elif is_original:
+                text = tr_format(self.tr("Original: %1"), text)
+        return text, copy_text
+
+    def _navigate_sentence_page(self, step: int) -> None:
+        if self._candidate_list_index != self._pending_index:
+            return
+        start = self._candidate_page_start + step * _SENTENCE_PAGE_SIZE
+        if 0 <= start < len(self._candidate_list_words):
+            self._paint_candidate_page(start)
+
+    def _paint_candidate_page(self, start: int) -> None:
+        """Build one page; browsing must not trigger the selection/preview path."""
+        candidates = self._candidate_list_words
+        count = len(candidates)
+        end = min(start + _SENTENCE_PAGE_SIZE, count)
+        self._candidate_page_start = start
+        previous_block = self.sentence_list.blockSignals(True)
+        self._populating_candidates = True
+        try:
+            self.sentence_list.clear()
+            idx = self._candidate_list_index
+            if count > 1 and idx is not None:
+                word = self._words[idx]
+                recommendation = self._example_result(idx) or ExamplePickerResult()
+                font = content_cell_font(self._content_style)
+                for candidate in candidates[start:end]:
+                    text, copy_text = self._candidate_item_text(candidate, word, recommendation)
                     list_item = QListWidgetItem(content_phrase_wrap(text, self._content_style))
                     list_item.setToolTip(text)
-                    list_item.setData(COPY_ROLE, text)
-                    list_item.setFont(content_cell_font(self._content_style))
+                    # COPY_ROLE excludes the decoration and phrase wrap marks.
+                    list_item.setData(COPY_ROLE, copy_text)
+                    list_item.setFont(font)
                     self.sentence_list.addItem(list_item)
-                self.sentence_list.setCurrentRow(selected_row)
-                self.sentence_list.show()
-                self._set_sentence_pane_count(len(occurrences))
-            else:
-                self.sentence_list.hide()
-                self._set_sentence_pane_count(0)
-            self.sentence_list.blockSignals(False)
+                if start <= self._candidate_selected_index < end:
+                    self.sentence_list.setCurrentRow(self._candidate_selected_index - start)
+                else:
+                    self.sentence_list.scrollToTop()
+            self.sentence_list.setVisible(count > 1)
+            self.sentence_pager.setVisible(count > _SENTENCE_PAGE_SIZE)
+            if count > _SENTENCE_PAGE_SIZE:
+                self.sentence_page_range.setText(tr_format(self.tr("%1–%2 of %3"), start + 1, end, count))
+                self.sentence_previous_page.setEnabled(start > 0)
+                self.sentence_next_page.setEnabled(end < count)
+        finally:
             self._populating_candidates = False
-            return
-
-        candidates = list(word.sentence_candidates)
-        chosen = self._chosen.get(idx, word)
-        recommendation = self._example_result(idx) or ExamplePickerResult()
-        if self._example_suggestion_fn is not None:
-            # Keep the original and same-headword occurrences when the feature
-            # is enabled. A recommendation reorders the list, not the selection.
-            candidates = [
-                candidate for candidate in candidates
-                if candidate.mined_form == word.mined_form and not self._same_pick(candidate, word)
-            ]
-            candidates.insert(0, word)
-            recommended = recommendation.recommended
-            if recommended is not None and idx not in self._sentence_edits:
-                candidates = [candidate for candidate in candidates if not self._same_pick(candidate, recommended)]
-                candidates.insert(0, recommended)
-            if recommendation.generated is not None:
-                candidates.append(recommendation.generated)
-        self._candidate_list_words = candidates
-
-        if len(candidates) > 1:
-            # Season curation: when candidates span several episodes, prefix
-            # each row with its episode's filename stem so the user can tell
-            # which episode a line (and its scene) comes from.
-            multi_episode = len({c.video_file for c in candidates if c.video_file is not None}) > 1
-            selected_row = 0
-            for i, cand in enumerate(candidates):
-                text = cand.sentence
-                if multi_episode and cand.video_file is not None:
-                    text = f"[{cand.video_file.stem}] {cand.sentence}"
-                copy_text = text
-                if self._is_generated_example(cand):
-                    text = tr_format(self.tr("AI-generated: %1"), text)
-                elif self._example_suggestion_fn is not None:
-                    if cand.position_label and not multi_episode:
-                        text = f"[{cand.position_label}] {text}"
-                    is_original = self._same_pick(cand, word)
-                    is_recommended = (
-                        recommendation.recommended is not None and self._same_pick(cand, recommendation.recommended)
-                    )
-                    if is_original and is_recommended:
-                        text = tr_format(self.tr("Recommended original: %1"), text)
-                    elif is_recommended:
-                        text = tr_format(self.tr("Recommended: %1"), text)
-                    elif is_original:
-                        text = tr_format(self.tr("Original: %1"), text)
-                # Display text carries the language's soft-wrap marks (ja: BudouX
-                # word joiners) so the row wraps at phrase boundaries; COPY_ROLE
-                # and the tooltip keep the pristine string so Ctrl+C never lifts
-                # an invisible character.
-                list_item = QListWidgetItem(content_phrase_wrap(text, self._content_style))
-                list_item.setToolTip(text)
-                list_item.setData(COPY_ROLE, copy_text)
-                list_item.setFont(content_cell_font(self._content_style))
-                self.sentence_list.addItem(list_item)
-                if self._same_pick(cand, chosen):
-                    selected_row = i
-            self.sentence_list.setCurrentRow(selected_row)
-            self.sentence_list.show()
-            self._set_sentence_pane_count(len(candidates))
-        else:
-            self.sentence_list.hide()
-            self._set_sentence_pane_count(0)
-
-        self.sentence_list.blockSignals(False)
-        self._populating_candidates = False
+            self.sentence_list.blockSignals(previous_block)
 
     def _set_sentence_pane_count(self, count: int) -> None:
         """Title the picker with how many lines it is offering (blank when off)."""
@@ -4239,14 +4287,16 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if self._populating_candidates or list_row < 0:
             return
         idx = self._candidate_list_index
-        if idx is None or not (0 <= list_row < len(self._candidate_list_words)):
+        if idx is None or idx != self._pending_index or not (0 <= list_row < self.sentence_list.count()):
             return
-        chosen = self._candidate_list_words[list_row]
+        selected_index = self._candidate_page_start + list_row
+        chosen = self._candidate_list_words[selected_index]
+        self._candidate_selected_index = selected_index
         if isinstance(chosen, CandidateOccurrence):
             item = self._words[idx]
             if not isinstance(item, LearningCandidate):
                 return
-            self._chosen_occurrences[idx] = list_row
+            self._chosen_occurrences[idx] = selected_index
             self._repaint_candidate_row(idx)
             effective = self._effective_candidate(idx)
             self._definition_index = idx
