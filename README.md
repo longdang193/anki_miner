@@ -155,6 +155,19 @@ For full development setup, see [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Utilities** - generate subtitles (local Whisper by default, optionally Deepgram), retime subtitles (ffsubsync/alass), condense media to dialogue-only audio, download video/audio/subtitles from any site yt-dlp supports, copy the worth-learning part of a premade deck into a new one, backfill fields on existing cards, OCR manga page images into .mokuro files (mokuro), and time an audiobook to its book's text (Audiobook Sync).
 - **Settings** - everything configurable.
 
+**Interactive mining:** Mine the source, optionally run AI sentence enrichment,
+then choose **Anki only**, **Export only** (Markdown, CSV, or JSON), or
+**Anki + Export**. AI enrichment uses the provider configured in **Settings → AI**,
+and can find expressions even when there are no new native words. **Recommend
+example** in Novels is separate: it helps choose an example for an existing word.
+
+In Reading, enrichment defaults to text units containing the selected native words
+when there are any. The broader option covers the current reading item. Each pass
+is limited to 300 text units; for longer sources, narrow the word selection or
+mine a shorter excerpt. The chosen text is sent to the configured provider only
+after **Start AI Enrichment**. AI candidates retain their source location without
+invented media timestamps. Existing native-card media handling is unchanged.
+
 **Optional cloud transcription:** In **Settings → Transcription & Alignment**, choose
 **Deepgram (cloud)** as the **Generate Subtitles provider**, then select Nova-3
 or Nova-2. Save an API key in **Transcription & Alignment** to use the operating

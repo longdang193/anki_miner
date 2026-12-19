@@ -722,6 +722,21 @@ def test_none_curation_callback_passed_through(make_worker, mock_processor, fake
     assert kwargs["curation_callback"] is None
 
 
+def test_reading_worker_offers_handoff_even_with_native_review_off(qapp, mock_processor, test_config, fake_load):
+    handoff = MagicMock()
+    ai_review = MagicMock()
+    worker = ReadingQueueWorker(
+        mock_processor, test_config, [_make_item()], None,
+        handoff_callback=handoff, ai_review_callback=ai_review,
+    )
+    worker.run()
+
+    kwargs = mock_processor.process_reading.call_args.kwargs
+    assert kwargs["curation_callback"] is None
+    assert kwargs["handoff_callback"] is handoff
+    assert kwargs["ai_review_callback"] is ai_review
+
+
 # ---------------------------------------------------------------------------
 # Progress adapter wiring
 # ---------------------------------------------------------------------------

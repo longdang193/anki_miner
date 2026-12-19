@@ -159,6 +159,8 @@ class _ReadingMiningTabBase(_QueueMiningTabBase):
             items=items,
             curation_callback=curation_callback,
             processor_factory=processor_factory,
+            handoff_callback=self.post_curation_handoff_callback,
+            ai_review_callback=self._curation_bridge,
         )
 
     def _create_processor(self, presenter: PresenterProtocol) -> EpisodeProcessor:

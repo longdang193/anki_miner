@@ -1265,7 +1265,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             return
         self._bind_ai_console_signals()
         retained_summary = ""
-        if context.stage == "post_native":
+        if context.stage == "post_native" and context.subtitle_file is not None:
             retained = self.retained_ai_run_for_subtitle(context.subtitle_file)
             if retained is not None:
                 retained_summary = tr_format(
@@ -1364,7 +1364,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
     def is_ai_enrichment_cancelled(self) -> bool:
         return bool(getattr(self, "_ai_cancel_requested", False))
 
-    def on_ai_enrichment_started(self, subtitle_file: Path, episode_name: str) -> None:
+    def on_ai_enrichment_started(self, subtitle_file: Path | None, episode_name: str) -> None:
         """Called on worker thread when AI enrichment starts."""
         self._ai_cancel_requested = False
         self._ai_started_signal.emit(subtitle_file, episode_name)
@@ -1468,9 +1468,14 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         if self._ai_cancel_requested and state not in ("completed",):
             state = "cancelled"
 
-        can_resume = pending_or_retryable > 0 and state in {"partial", "failed", "cancelled"}
         subtitle_file = payload.get("subtitle_file")
         handoff_decision = payload.get("handoff_decision")
+        can_resume = (
+            pending_or_retryable > 0
+            and state in {"partial", "failed", "cancelled"}
+            and isinstance(subtitle_file, Path)
+            and isinstance(handoff_decision, PostCurationHandoffDecision)
+        )
         if can_resume and isinstance(subtitle_file, Path) and isinstance(handoff_decision, PostCurationHandoffDecision):
             raw_sub_offset = payload.get("subtitle_offset")
             sub_offset = float(raw_sub_offset) if isinstance(raw_sub_offset, int | float) else None

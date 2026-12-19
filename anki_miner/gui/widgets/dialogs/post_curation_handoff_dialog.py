@@ -112,7 +112,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
         self._fit_dialog_to_content()
 
     def _apply_header_for_step(self) -> None:
-        ep_label = self._context.episode_name or self._context.subtitle_file.name
+        path = self._context.subtitle_file
+        ep_label = self._context.episode_name or (path.name if path else self.tr("Reading"))
         native_count = self._context.native_selected_count
         ai_count = self._context.ai_selected_count
         if self._step == "output":
@@ -175,12 +176,12 @@ class PostCurationHandoffDialog(EnhancedDialog):
             if self._context.native_total_count > 0:
                 subtitle = self.tr(
                     "All native word candidates were excluded. You can still run AI enrichment "
-                    "on the subtitle dialogue or finish without creating cards."
+                    "on the source text or finish without creating cards."
                 )
             else:
                 subtitle = self.tr(
                     "No unknown native words were found. You can still run AI enrichment "
-                    "on the subtitle dialogue or finish without creating cards."
+                    "on the source text or finish without creating cards."
                 )
             self.set_header("info", self.tr("No Native Words Selected"), subtitle)
 
@@ -326,11 +327,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
             if has_native_selected
             else self.tr("Sentences with selected native words (none selected)")
         )
-        self.all_sentences_scope_radio = QRadioButton(
-            self.tr("All eligible subtitle dialogue (broad pass)")
-            if has_native_selected
-            else self.tr("All eligible subtitle dialogue (broad AI-only pass)")
-        )
+        self.all_sentences_scope_radio = QRadioButton(self.tr("All eligible source text (broad pass)"))
         for radio, scope in (
             (self.selected_words_scope_radio, "with_unknown"),
             (self.all_sentences_scope_radio, "all"),
@@ -446,6 +443,12 @@ class PostCurationHandoffDialog(EnhancedDialog):
                 return
 
     def _ai_description_text(self, scope: HandoffAISentenceScope) -> str:
+        if self._context.ai_unit_limit is not None:
+            return (
+                self.tr("Send only text units containing confirmed words to your AI provider.")
+                if scope == "with_unknown"
+                else self.tr("Send all eligible text units in this reading item to your AI provider.")
+            )
         if scope == "with_unknown":
             return self.tr(
                 "Analyze full subtitle sentences overlapping your confirmed selected native word occurrences "
@@ -483,6 +486,21 @@ class PostCurationHandoffDialog(EnhancedDialog):
             return False, summary
         parts = [summary]
         scope = self.selected_ai_sentence_scope()
+        limit = self._context.ai_unit_limit
+        if limit is not None:
+            count = (
+                (self._context.ai_selected_word_sentences or 0)
+                if scope == "with_unknown"
+                else self._context.ai_eligible_sentences
+            )
+            if count == 0:
+                return False, self.tr("There is no eligible text in this scope.")
+            if count > limit:
+                return False, tr_format(
+                    self.tr("This scope has %1 text units (limit: %2). Select fewer words or mine a shorter excerpt."),
+                    count,
+                    limit,
+                )
         if scope == "with_unknown":
             selected_count = self._context.ai_selected_word_sentences
             if selected_count is not None and (selected_count > 0 or self._context.ai_eligible_sentences > 0):
@@ -500,7 +518,12 @@ class PostCurationHandoffDialog(EnhancedDialog):
                     )
         elif self._context.ai_eligible_sentences > 0:
             parts.append(
-                tr_format(self.tr("%1 eligible unit(s) (all dialogue)"), self._context.ai_eligible_sentences)
+                tr_format(
+                    self.tr("%1 eligible unit(s) (all source text)")
+                    if limit is not None
+                    else self.tr("%1 eligible unit(s) (all dialogue)"),
+                    self._context.ai_eligible_sentences,
+                )
             )
         if self._retained_ai_summary:
             parts.append(self._retained_ai_summary)
@@ -569,8 +592,9 @@ class PostCurationHandoffDialog(EnhancedDialog):
 
         ai_ok, ai_msg = self._ai_ready_reason()
         scope = self.selected_ai_sentence_scope()
-        self.selected_words_scope_radio.setEnabled(ai_ok and self._context.native_selected_count > 0)
-        self.all_sentences_scope_radio.setEnabled(ai_ok)
+        settings_ok, _ = self._is_ai_ready()
+        self.selected_words_scope_radio.setEnabled(settings_ok and self._context.native_selected_count > 0)
+        self.all_sentences_scope_radio.setEnabled(settings_ok)
         self.ai_description_label.setText(self._ai_description_text(scope))
         self.ai_status_label.setText(ai_msg)
         ai_status = "success" if ai_ok else "info"
@@ -662,7 +686,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
             return
         fmt = self.selected_rich_export_format()
         ext = _FORMAT_EXTENSIONS.get(fmt, ".md")
-        stem = self._context.episode_name or self._context.subtitle_file.stem or "candidates"
+        path = self._context.subtitle_file
+        stem = self._context.episode_name or (path.stem if path else "") or "candidates"
         current = self.selected_rich_export_path()
         if current is not None:
             start_path = str(current)

@@ -38,8 +38,6 @@ from anki_miner.services.ai.client import ConnectionData, Provider
 from anki_miner.services.enrichment import service as enrich_svc
 from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
 from anki_miner.services.enrichment.schemas import (
-    EnrichmentItem,
-    EvidenceRange,
     SentenceResult,
     make_sentence,
 )
@@ -113,6 +111,37 @@ def _sample_candidate(expression: str = "Wie bitte") -> LearningCandidate:
 
 
 class TestPostCurationHandoffDialog:
+    def test_reading_scope_limit_can_switch_back_to_selected_words(self, qtbot) -> None:
+        context = PostCurationHandoffContext(
+            subtitle_file=None,
+            episode_name="Ch. 1",
+            native_selected_count=1,
+            native_total_count=3,
+            ai_selected_word_sentences=1,
+            ai_eligible_sentences=301,
+            ai_unit_limit=300,
+        )
+        config = AnkiMinerConfig(
+            ai_enabled=True,
+            ai_default_model="test-model",
+            ai_provider="openai",
+            ai_provider_base_urls={"openai": "https://api.openai.com/v1"},
+        )
+        dialog = PostCurationHandoffDialog(context, config)
+        qtbot.addWidget(dialog)
+        dialog.show()
+
+        assert dialog.start_ai_button.isEnabled()
+        assert "your AI provider" in dialog.ai_description_label.text()
+        dialog.all_sentences_scope_radio.click()
+        assert not dialog.start_ai_button.isEnabled()
+        assert "limit: 300" in dialog.ai_status_label.text()
+        dialog.selected_words_scope_radio.click()
+        assert dialog.start_ai_button.isEnabled()
+        dialog.continue_without_ai_button.click()
+        assert dialog.output_card.isVisible()
+        assert dialog.export_only_radio.isVisible()
+
     def test_defaults_validation_and_zero_native_state(self, tmp_path: Path, qtbot) -> None:
         sub = tmp_path / "ep01.srt"
         sub.write_text("", encoding="utf-8")
@@ -981,10 +1010,10 @@ class TestActivityResumeAndPartialRecovery:
                                 "sentence_id": sid,
                                 "items": [
                                     {
-                                        "expression": "Wie geht es dir?",
-                                        "category": "conversational_chunk",
-                                        "evidence_ranges": [{"start": 0, "end": 3}],
-                                        "meaning": "How are you?",
+                                        "expression": "Hallo Welt" if sid == "s1" else "Wie geht es dir?",
+                                        "category": "collocation" if sid == "s1" else "conversational_chunk",
+                                        "evidence_ranges": [{"start": 0, "end": 1 if sid == "s1" else 3}],
+                                        "meaning": "Hello world" if sid == "s1" else "How are you?",
                                     }
                                 ],
                             }
@@ -1005,28 +1034,15 @@ class TestActivityResumeAndPartialRecovery:
             source_language="de",
             target_cefr="B1",
             explanation_language="en",
-            categories=("conversational_chunk",),
+            categories=("collocation", "conversational_chunk"),
             cache_enabled=False,
             batch_size=4,
         )
-        prior_item = EnrichmentItem(
-            expression="Hallo Welt",
-            category="collocation",
-            evidence=(EvidenceRange(0, 1, 0, 9, "Hallo Welt"),),
-            meaning="Hello world",
-            grammar_pattern=None,
-            example_sentence=None,
-            cefr=None,
-            learning_reason=None,
-            flags=(),
-        )
+        first = enrich_sentences([s1], opts, cache=None)
+        assert first.sentences[0].result.state == "success"
+        requests_seen.clear()
         prior = {
-            "s1": SentenceEnrichment(
-                "s1",
-                SentenceResult("s1", "success", (prior_item,), ()),
-                "succeeded",
-                source_fingerprint=enrich_svc._source_fingerprint(s1),
-            ),
+            "s1": first.sentences[0],
             "s2": SentenceEnrichment(
                 "s2",
                 SentenceResult("s2", "missing", (), ()),

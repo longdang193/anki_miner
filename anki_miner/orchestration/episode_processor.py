@@ -2879,7 +2879,8 @@ class EpisodeProcessor:
             rep_occ = representative_occurrence(candidate)
             rep_cue_start = rep_occ.cue_start if rep_occ is not None else candidate.cue_start
             position = f" @ {_position_label(rep_cue_start, ctx.unit_labels)}" if rep_cue_start is not None else ""
-            candidate_fields = {"source": f"{ctx.source_label}{position}"}
+            reading_source = (rep_occ.source if rep_occ else candidate.source) if ctx.kind == "reading" else None
+            candidate_fields = {"source": reading_source or f"{ctx.source_label}{position}"}
             if card_tags is not None:
                 candidate_fields[CARD_TAGS_KEY] = card_tags
             card_data.append(
@@ -5982,12 +5983,156 @@ class EpisodeProcessor:
         )
         return media_results
 
+    _READING_AI_UNIT_LIMIT = 300
+
+    def _reading_handoff(
+        self,
+        ctx: _EpisodeContext,
+        document: ReadingDocument,
+        words: Sequence[TokenizedWord],
+        native_total: int,
+        line_index: list[LineLemmas] | None,
+        counts: Mapping[str, int],
+        handoff: Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None],
+        review: Callable[[list], list | None] | None,
+        progress_callback: ProgressCallback | None,
+    ) -> PostCurationHandoffDecision | ProcessingResult:
+        entries: list[tuple[float, float, str]] = []
+        selected_entries: list[tuple[float, float, str]] = []
+        if self.config.ai_enabled:
+            entries = [
+                entry
+                for entry in self.subtitle_parser.reading_entries(
+                    document.units, subtitle_cleanup=reading_cleanup(document)
+                )
+                if any(char.isalnum() for char in entry[2])
+            ]
+            selected_positions = {word.start_time for word in words if not word.example_is_generated}
+            selected_entries = [entry for entry in entries if entry[0] in selected_positions]
+
+        context = PostCurationHandoffContext(
+            native_selected_count=len(words),
+            native_total_count=native_total,
+            episode_name=ctx.episode_name,
+            subtitle_file=None,
+            anki_available=False if ctx.anki_destination_error is not None else None,
+            ai_eligible_sentences=len(entries),
+            ai_selected_word_sentences=len(selected_entries),
+            ai_unit_limit=self._READING_AI_UNIT_LIMIT,
+        )
+        decision = handoff(context)
+        if decision is None or self.cancelled:
+            return self._cancelled_result_from_ctx(ctx)
+
+        if decision.run_ai_enrichment and self.config.ai_enabled:
+            scope = resolve_handoff_ai_sentence_scope(decision.ai_sentence_scope, has_selected_native_words=bool(words))
+            chosen = selected_entries if scope == "with_unknown" else entries
+            if 0 < len(chosen) <= self._READING_AI_UNIT_LIMIT:
+                self._enrich_reading_entries(ctx, document, words, chosen, getattr(handoff, "__self__", None))
+                if self.cancelled:
+                    return self._cancelled_result_from_ctx(ctx)
+                if ctx.learning_candidates:
+                    if review is None:
+                        ctx.learning_candidates = self._accept_pending_candidates(ctx.learning_candidates)
+                    else:
+                        outcome = self._run_curation(
+                            ctx, [], line_index, counts, review,
+                            candidates=ctx.learning_candidates, allow_empty_selection=True,
+                        )
+                        if isinstance(outcome, ProcessingResult):
+                            return outcome
+            else:
+                ctx.ai_warning_codes.append("reading_ai_scope_unavailable")
+                self.presenter.show_warning(QCoreApplication.translate(
+                    "EpisodeProcessor", "No text was sent to AI: select a nonempty, shorter reading excerpt."
+                ))
+
+        if not words and not ctx.learning_candidates:
+            return ctx.build_result(new_words_found=0, cards_created=0)
+        if decision.run_ai_enrichment or not decision.output_selected:
+            self._announce_operation(
+                progress_callback, QCoreApplication.translate("EpisodeProcessor", "Choosing output options")
+            )
+            decision = handoff(replace(
+                context, stage="output", ai_selected_count=len(ctx.learning_candidates),
+            ))
+            if decision is None or self.cancelled:
+                return self._cancelled_result_from_ctx(ctx)
+        return decision
+
+    def _enrich_reading_entries(
+        self,
+        ctx: _EpisodeContext,
+        document: ReadingDocument,
+        words: Sequence[TokenizedWord],
+        entries: list[tuple[float, float, str]],
+        owner: Any,
+    ) -> None:
+        # Keep document positions inside the enrichment adapter; they are not audio timestamps.
+        begin = getattr(owner, "on_ai_enrichment_started", None)
+        progress = getattr(owner, "on_ai_enrichment_progress", None)
+        cancelled = getattr(owner, "is_ai_enrichment_cancelled", None)
+        done = getattr(owner, "on_ai_enrichment_finished", None)
+        if callable(begin):
+            begin(None, ctx.episode_name)
+        digest = hashlib.sha256()
+        for index, _, text in entries:
+            digest.update(f"{index}:{len(text)}:".encode("ascii"))
+            digest.update(text.encode("utf-8"))
+        unit_translations = {float(unit.index): unit.translation for unit in document.units if unit.translation}
+        enrichment = enrich_subtitle_entries(
+            self.config,
+            source_key=f"reading:{document.kind}:{digest.hexdigest()}",
+            episode=ctx.episode_name,
+            source_language=config_language(self.config),
+            entries=entries,
+            merge_cues=False,
+            cancelled=lambda: self.cancelled or (callable(cancelled) and cancelled()),
+            progress_callback=progress if callable(progress) else None,
+            unit_translations=unit_translations or None,
+        )
+        ctx.ai_warning_codes.extend(enrichment.warning_codes)
+        ctx.ai_sentence_counts = enrichment.sentence_counts
+        source_texts = {start: text for start, _, text in entries}
+        translations = {
+            start: (text, source)
+            for start, end, text, source in enrichment.sentence_translations.values()
+            if start is not None and start == end and text
+        }
+        for word in words:
+            if word.sentence_translation or word.example_is_generated or word.start_time != word.end_time:
+                continue
+            if word.start_time not in translations or source_texts.get(word.start_time) != word.sentence:
+                continue
+            text, translation_source = translations[word.start_time]
+            word.sentence_translation = text
+            if translation_source in ("subtitle", "ai"):
+                word.sentence_translation_source = cast(TranslationSource, translation_source)
+
+        def reading_source(position: float | None) -> str:
+            page = (ctx.unit_labels or {}).get(int(position)) if position is not None else None
+            return f"{ctx.source_label} @ {page}" if page else ctx.source_label
+
+        for candidate in enrichment.candidates:
+            candidate.source = reading_source(candidate.cue_start)
+            candidate.cue_start = candidate.cue_end = None
+            candidate.occurrences = [
+                replace(occ, source=reading_source(occ.cue_start), cue_start=None, cue_end=None)
+                for occ in candidate.occurrences
+            ]
+        ctx.learning_candidates = enrichment.candidates
+        if callable(done):
+            # Do not route Reading failures into the subtitle-only resume worker.
+            done(enrichment=enrichment)
+
     def process_reading(
         self,
         document: ReadingDocument,
         *,
         progress_callback: ProgressCallback | None = None,
         curation_callback: Callable[[list], list | None] | None = None,
+        handoff_callback: Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None] | None = None,
+        ai_review_callback: Callable[[list], list | None] | None = None,
         cancel_event: threading.Event | None = None,
         source_label_override: str | None = None,
         series_name_override: str | None = None,
@@ -6011,6 +6156,8 @@ class EpisodeProcessor:
                 semantics as :meth:`process_episode`, ``makes_words`` included.
                 A curated ``line_expansion`` merges the neighbouring units
                 (:meth:`_materialize_reading_expansions`).
+            handoff_callback: Optional interactive AI and output selector.
+            ai_review_callback: Candidate review, independent of native-word review.
             cancel_event: Optional worker cancel event, bridged into this run's
                 checkpoints for its duration only (see __init__).
             source_label_override: The card Source's text before ``@ <location>``
@@ -6053,6 +6200,7 @@ class EpisodeProcessor:
             source_label=source_label,
             unit_labels={unit.index: unit.location_label for unit in document.units},
             kind="reading",
+            defer_destination_preflight=handoff_callback is not None,
             tag_values=_document_tag_values(document),
             receipt={
                 # A reading run has neither file, so both slots render "-"; the
@@ -6096,7 +6244,9 @@ class EpisodeProcessor:
             # Mine run whose phase 2 reads the index (i+1, one card per
             # sentence, best sentence) must set want_line_index itself —
             # otherwise i+1 gets an empty index and silently drops every word.
-            want_line_index = self._wants_line_index() or curation_callback is not None
+            want_line_index = self._wants_line_index() or any(
+                callback is not None for callback in (curation_callback, ai_review_callback)
+            )
             self._announce_stage(
                 progress_callback,
                 1,
@@ -6138,7 +6288,7 @@ class EpisodeProcessor:
                 self.presenter.show_warning(
                     self._no_words_message((unit.text for unit in document.units), reading=True)
                 )
-                if not makes_words and self.config.output_mode == "anki_only":
+                if not makes_words and handoff_callback is None and self.config.output_mode == "anki_only":
                     return ctx.build_result()
                 unknown_words: list[TokenizedWord] = []
             else:
@@ -6157,61 +6307,95 @@ class EpisodeProcessor:
                     return self._cancelled_result_from_ctx(ctx)
                 if not unknown_words:
                     self._report_no_mineable_words(ctx)
-                    if not makes_words and self.config.output_mode == "anki_only":
+                    if not makes_words and handoff_callback is None and self.config.output_mode == "anki_only":
                         return ctx.build_result(new_words_found=0)
 
-            if curation_callback is not None:
-                outcome = self._run_curation(ctx, unknown_words, line_index, counts, curation_callback)
+            native_total = len(unknown_words)
+            if curation_callback is not None and (unknown_words or makes_words or handoff_callback is None):
+                outcome = self._run_curation(
+                    ctx, unknown_words, line_index, counts, curation_callback,
+                    allow_empty_selection=handoff_callback is not None,
+                )
                 if isinstance(outcome, ProcessingResult):
                     return outcome
                 unknown_words = self._materialize_reading_expansions(outcome, document)
                 unknown_words = self._materialize_sentence_edits(unknown_words)
 
-            unknown_words = self._apply_strict_card_order(unknown_words, all_words)
+            if handoff_callback is not None:
+                decision = self._reading_handoff(
+                    ctx, document, unknown_words, native_total, line_index, counts,
+                    handoff_callback, ai_review_callback or curation_callback, progress_callback,
+                )
+                if isinstance(decision, ProcessingResult):
+                    return decision
+                ctx.effective_output_mode = decision.output_mode
+                ctx.effective_rich_export_format = decision.rich_export_format
+                ctx.effective_rich_export_path = decision.rich_export_path
 
-            if self.config.output_mode in {"export_only", "anki_and_export"}:
+            unknown_words = self._apply_strict_card_order(unknown_words, all_words)
+            effective_mode = self._effective_output_mode(ctx, self.config)
+            if effective_mode in {"export_only", "anki_and_export"}:
                 try:
-                    definitions = self._lookup_export_definitions(unknown_words, progress_callback)
+                    export_definitions = self._lookup_export_definitions(unknown_words, progress_callback)
                 except Exception as exc:
                     logger.warning("Reading rich export definition lookup failed: error_type=%s", type(exc).__name__)
-                    definitions = [None] * len(unknown_words)
+                    export_definitions = [None] * len(unknown_words)
                 self._write_learning_export(
-                    ctx, unknown_words, definitions, progress_callback=progress_callback
+                    ctx, unknown_words, export_definitions, progress_callback=progress_callback
                 )
 
-            if self.config.output_mode == "anki_and_export" and ctx.anki_destination_error is not None:
+            if self.cancelled:
+                return self._cancelled_result_from_ctx(ctx)
+            if (
+                ctx.defer_destination_preflight
+                and effective_mode in {"anki_only", "anki_and_export"}
+                and ctx.anki_destination_error is None
+            ):
+                try:
+                    self._preflight_card_target()
+                except (AnkiConnectionError, SetupError) as exc:
+                    ctx.anki_destination_error = str(exc)
+                    self._mark_anki_check_incomplete(ctx)
+            if effective_mode in {"anki_only", "anki_and_export"} and ctx.anki_destination_error is not None:
                 ctx.errors.append(ctx.anki_destination_error)
                 self.presenter.show_error(
                     tr_format(QCoreApplication.translate("EpisodeProcessor", "%1"), ctx.anki_destination_error)
                 )
                 return ctx.build_result(new_words_found=len(unknown_words), cards_created=0, card_ids=[])
 
-            if self.config.output_mode == "export_only":
-                if self.cancelled:
-                    return self._cancelled_result_from_ctx(ctx)
+            if effective_mode == "export_only":
                 result = ctx.build_result(new_words_found=len(unknown_words), cards_created=0)
                 self._record_session(ctx, result)
                 return result
-            if not unknown_words and self.config.output_mode == "anki_and_export":
+            anki_candidates = [
+                candidate for candidate in ctx.learning_candidates if candidate.curation_state == "accepted"
+            ]
+            if not unknown_words and not anki_candidates and effective_mode == "anki_and_export":
                 result = ctx.build_result(new_words_found=0, cards_created=0)
                 self._record_session(ctx, result)
                 return result
 
-            with timed_phase("reading-media", logger):
-                media_results = self._phase3_reading_media(
-                    ctx, document, unknown_words, progress_callback, run_temp_folder
-                )
+            media_results = []
+            if unknown_words:
+                with timed_phase("reading-media", logger):
+                    media_results = self._phase3_reading_media(
+                        ctx, document, unknown_words, progress_callback, run_temp_folder
+                    )
             if self.cancelled:
                 return self._cancelled_result_from_ctx(ctx)
 
-            with timed_phase("lookup", logger):
-                definitions, glossaries, pitch_data = self._phase4_lookup(ctx, media_results, progress_callback)
+            definitions: list[str | None] = []
+            glossaries: list[str | None] = []
+            pitch_data: list[tuple[str | None, str | None]] = []
+            if media_results:
+                with timed_phase("lookup", logger):
+                    definitions, glossaries, pitch_data = self._phase4_lookup(ctx, media_results, progress_callback)
             if self.cancelled:
                 return self._cancelled_result_from_ctx(ctx)
 
             with timed_phase("cards", logger):
                 cards_created, created_note_ids, mined_forms = self._phase5_create(
-                    ctx, media_results, definitions, glossaries, pitch_data, progress_callback
+                    ctx, media_results, definitions, glossaries, pitch_data, progress_callback, candidates=anki_candidates
                 )
             result = ctx.build_result(
                 cards_created=cards_created,

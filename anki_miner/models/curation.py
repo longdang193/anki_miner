@@ -104,13 +104,14 @@ class PostCurationHandoffContext:
     native_selected_count: int
     native_total_count: int
     episode_name: str
-    subtitle_file: Path
+    subtitle_file: Path | None
     video_file: Path | None = None
     anki_available: bool | None = None
     ai_eligible_sentences: int = 0
     ai_selected_word_sentences: int | None = None
     stage: HandoffStage = "post_native"
     ai_selected_count: int = 0
+    ai_unit_limit: int | None = None
 
 
 @dataclass(frozen=True)
