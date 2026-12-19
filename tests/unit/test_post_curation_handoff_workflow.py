@@ -2221,7 +2221,7 @@ def test_output_study_rows_default_to_study_and_allow_individual_original_overri
     assert dialog.native_study_list.isHidden()
     compare = dialog.findChild(QCheckBox, "native-study-compare")
     assert compare is not None
-    qtbot.mouseClick(compare, Qt.MouseButton.LeftButton)
+    compare.click()
     assert dialog.native_study_list.isVisible()
     first = dialog.native_study_list.item(0)
     second = dialog.native_study_list.item(1)
