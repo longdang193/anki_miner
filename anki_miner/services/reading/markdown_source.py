@@ -47,6 +47,44 @@ _HTML_HIDDEN_STYLE = re.compile(
 )
 
 
+# CommonMark already isolates real list items. These patterns recognize only
+# visible record lines and copied bullet glyphs left in prose-shaped blocks.
+_FIELD_LABEL = r"[^\W\d_]+(?:[ /-][^\W\d_]+){0,3}"
+_FIELD_LINE = re.compile(rf"^(?P<label>{_FIELD_LABEL})\s*:\s+(?P<value>\S.*)$")
+_FORMATTED_FIELD = re.compile(
+    rf"(?:^|<br\s*/?>)[ \t]*(?P<marker>\*\*|__)(?P<label>{_FIELD_LABEL})"
+    r"(?::(?P=marker)|(?P=marker):)[ \t]+\S",
+    re.MULTILINE,
+)
+_KNOWN_FIELDS = frozenset({
+    "address", "contact", "cost", "date", "email", "e-mail", "fee", "location",
+    "meeting", "phone", "price", "registration", "time", "venue",
+    "adresse", "anmeldung", "datum", "eintritt", "kontakt", "kosten", "ort", "preis",
+    "telefon", "termin", "treffpunkt", "uhrzeit", "veranstaltungsort", "zeit",
+})
+_LITERAL_BULLET = re.compile(r"^[\u2022\u2023\u25aa\u25ab\u25cf\u25e6]\s*\S")
+_CONTACT_LINE = re.compile(
+    r"(?:[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+|(?:https?://|www\.)\S+)", re.IGNORECASE,
+)
+_PHONE_LINE = re.compile(r"\+?[\d ().-]+")
+_ELLIPSIS_END = re.compile(r"(?:\.{3}|\u2026)[\u2019\u201d\u00bb\u203a\x22')\]]*$")
+_ELLIPSIS_STRONG_END = re.compile(r"\.{4,}[\u2019\u201d\u00bb\u203a\x22')\]]*$")
+_SENTENCE_RESTART = re.compile(
+    r"^(?:I|He|She|It|We|They|You|The|This|That|Then|But|Now|However|"
+    r"Ich|Du|Er|Sie|Es|Wir|Ihr|Der|Die|Das|Dieser|Diese|Dieses|"
+    r"Dann|Danach|Doch|Aber|Jetzt|Deshalb|Anschlie\u00dfend)\b"
+)
+
+# A finite verb in second position is additional evidence of a separate
+# clause after an ellipsis (e.g. German temporal adverb + verb + subject).
+# A capitalized noun alone is not: it can be a wrapped object.
+_VERB_SECOND_RESTART = re.compile(
+    r"^[^\W\d_]+[ \t]+(?:begann|beginnt|blieb|bleibt|endete|endet|fuhr|f\u00e4hrt|"
+    r"gab|gibt|ging|geht|ist|kam|kommt|las|liest|lief|l\u00e4uft|machte|macht|"
+    r"sagte|sagt|sind|stand|steht|traf|trifft|war|waren|wird|wurde)[ \t]+\S"
+)
+
+
 class _VisibleHtml(HTMLParser):
     """Extract visible HTML blocks. Tags and embedded resources remain inert."""
 
@@ -127,12 +165,59 @@ def _inline_markup(children: list, cancel_check: Callable[[], bool] | None) -> s
     return "".join(parts)
 
 
-def _text_blocks(markup: str, rules: SentenceRules | None, parser: _VisibleHtml) -> Iterator[str]:
+def _is_contact_line(line: str) -> bool:
+    return bool(_CONTACT_LINE.fullmatch(line)) or (
+        bool(_PHONE_LINE.fullmatch(line)) and sum(char.isdecimal() for char in line) >= 7
+    )
+
+
+def _prose_runs(
+    visible: str, rules: SentenceRules | None, explicit_fields: frozenset[str],
+) -> Iterator[str]:
+    """Keep structural line boundaries without turning ordinary wraps into cards."""
+    lines = visible.splitlines()
+    field_labels = _KNOWN_FIELDS | explicit_fields
+    run: list[str] = []
+    previous = ""
+    previous_field = False
+    previous_contact = False
+    for raw in lines:
+        line = raw.strip()
+        label = _FIELD_LINE.match(line)
+        field = bool(label and label["label"].casefold() in field_labels)
+        contact = _is_contact_line(label["value"] if label else line)
+        opening = line.lstrip("\u201c\u2018\u00ab\u2039\x22'(")
+        if run and (
+            field
+            or (previous_field and opening[:1].isupper() and line.endswith((".", "!", "?")))
+            or contact
+            or previous_contact
+            or _LITERAL_BULLET.match(line)
+            or (
+                opening and opening[0].isupper() and _ELLIPSIS_END.search(previous)
+                and (
+                    _SENTENCE_RESTART.match(opening)
+                    or _VERB_SECOND_RESTART.match(opening)
+                    or _ELLIPSIS_STRONG_END.search(previous)
+                )
+            )
+        ):
+            yield "\n".join(join_hard_wraps(run, rules)).strip()
+            run = []
+        run.append(raw)
+        previous, previous_field, previous_contact = line, field, contact
+    if run:
+        yield "\n".join(join_hard_wraps(run, rules)).strip()
+
+
+def _text_blocks(
+    markup: str, rules: SentenceRules | None, parser: _VisibleHtml, explicit_fields: frozenset[str],
+) -> Iterator[tuple[str, ...]]:
     parser.feed(markup)
     for visible in parser.take_blocks():
-        content = "\n".join(join_hard_wraps(visible.splitlines() or [visible], rules)).strip()
-        if content:
-            yield content
+        runs = tuple(run for run in _prose_runs(visible, rules, explicit_fields) if run)
+        if runs:
+            yield runs
 
 
 def _frontmatter(text: str, fallback_title: str) -> tuple[str, str]:
@@ -182,7 +267,7 @@ def _parse_blocks(
     *,
     rules: SentenceRules | None,
     cancel_check: Callable[[], bool] | None,
-) -> Iterator[tuple[str, str]]:
+) -> Iterator[tuple[tuple[str, ...], str]]:
     try:
         parser = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
         # Parse the document as a whole, then release tokens during conversion
@@ -206,16 +291,18 @@ def _parse_blocks(
             continue
         if token.type == "inline":
             markup = _inline_markup(token.children or [], cancel_check)
+            explicit_fields = frozenset(match["label"].casefold() for match in _FORMATTED_FIELD.finditer(token.content))
         elif token.type == "html_block":
             markup = token.content
+            explicit_fields = frozenset()
         else:
             # Fenced and indented code tokens intentionally do not become prose.
             continue
 
-        content_blocks = _text_blocks(markup, rules, visible_html)
+        content_blocks = _text_blocks(markup, rules, visible_html, explicit_fields)
         if heading_level is not None:
             content = " ".join(
-                line.strip() for block in content_blocks for line in block.splitlines() if line.strip()
+                line.strip() for runs in content_blocks for run in runs for line in run.splitlines() if line.strip()
             )
             if content:
                 while len(headings) < heading_level:
@@ -272,12 +359,13 @@ def load(
     raise_if_cancelled(cancel_check, READING_CANCELLED)
     units: list[ReadingUnit] = []
     paragraph_count = 0
-    for block, location in _parse_blocks(text, rules=rules, cancel_check=cancel_check):
+    for runs, location in _parse_blocks(text, rules=rules, cancel_check=cancel_check):
         paragraph_count += 1
         raise_if_cancelled(cancel_check, READING_CANCELLED)
-        for sentence in split_sentences(block, rules=rules):
-            raise_if_cancelled(cancel_check, READING_CANCELLED)
-            units.append(ReadingUnit(text=sentence, index=len(units), location_label=location))
+        for run in runs:
+            for sentence in split_sentences(run, rules=rules):
+                raise_if_cancelled(cancel_check, READING_CANCELLED)
+                units.append(ReadingUnit(text=sentence, index=len(units), location_label=location))
 
     raise_if_cancelled(cancel_check, READING_CANCELLED)
     document = ReadingDocument(title=title, kind="book", series="Books", episode=title, units=units)

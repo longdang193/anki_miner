@@ -320,3 +320,93 @@ def test_cli_reading_entry_opens_relative_markdown_path(tmp_path, monkeypatch):
 def test_thematic_breaks_do_not_remove_a_markdown_heading(tmp_path):
     document = _load(tmp_path, "---\n# First chapter\n---\n\nOpening prose.")
     assert document.units[0].location_label == "First chapter · ¶1"
+
+
+@pytest.mark.parametrize("separator", ["  \n", "\\\n", "<br>"])
+def test_structured_markdown_fields_keep_separate_units_in_one_paragraph(tmp_path, separator):
+    lines = ["**Date:** Saturday", "**Price:** 99 euros", "**Meeting:** City Hall"]
+    document = _load(tmp_path, "# Event\n\n" + separator.join(lines), rules=get_profile("en").sentence_rules)
+    assert [unit.text for unit in document.units] == [
+        "Date: Saturday", "Price: 99 euros", "Meeting: City Hall",
+    ]
+    assert len({unit.location_label for unit in document.units}) == 1
+
+
+@pytest.mark.parametrize("ellipsis", ["...", "\u2026"])
+def test_markdown_uses_line_ending_ellipsis_only_before_a_clear_restart(tmp_path, ellipsis):
+    document = _load(
+        tmp_path, f"Perhaps the fox will{ellipsis}\nThen a bird sang.\n\nShe paused{ellipsis}\nand waited.",
+        rules=get_profile("en").sentence_rules,
+    )
+    assert [unit.text for unit in document.units] == [
+        f"Perhaps the fox will{ellipsis}", "Then a bird sang.", f"She paused{ellipsis} and waited.",
+    ]
+    assert document.units[0].location_label == document.units[1].location_label
+    assert document.units[2].location_label != document.units[1].location_label
+
+
+def test_standalone_contact_and_literal_bullet_lines_dont_join_adjacent_prose(tmp_path):
+    document = _load(
+        tmp_path,
+        "Contact the organizers\nhelp@example.org\n+49 123 456 789\n"
+        "https://example.org\n\u2022Bring water\ncontinued on a wrapped line\n\u25cf Pack a coat",
+        rules=get_profile("en").sentence_rules,
+    )
+    assert [unit.text for unit in document.units] == [
+        "Contact the organizers", "help@example.org", "+49 123 456 789", "https://example.org",
+        "\u2022Bring water continued on a wrapped line", "\u25cf Pack a coat",
+    ]
+    assert len({unit.location_label for unit in document.units}) == 1
+
+
+
+def test_german_markdown_ellipsis_distinguishes_noun_wrap_from_sentence_restart(tmp_path):
+    document = _load(
+        tmp_path,
+        "Ich suche noch ...\nB\u00fccher und Stifte.\n\n"
+        "Ich suchte weiter ...  \nDieses Mal fand ich etwas.\n\n"
+        "Wir warteten ....\nAlex kam zu sp\u00e4t.",
+        rules=get_profile("de").sentence_rules,
+    )
+    assert [unit.text for unit in document.units] == [
+        "Ich suche noch ... B\u00fccher und Stifte.",
+        "Ich suchte weiter ...", "Dieses Mal fand ich etwas.",
+        "Wir warteten ....", "Alex kam zu sp\u00e4t.",
+    ]
+    assert document.units[1].location_label == document.units[2].location_label
+    assert document.units[3].location_label == document.units[4].location_label
+
+
+@pytest.mark.parametrize("separator", ["\n", "  \n", "<br>"])
+@pytest.mark.parametrize("ellipsis", ["...", "\u2026"])
+def test_german_markdown_ellipsis_restarts_with_an_inverted_clause(tmp_path, separator, ellipsis):
+    document = _load(
+        tmp_path, f"Wir warteten {ellipsis}{separator}Morgen kam Alex.",
+        rules=get_profile("de").sentence_rules,
+    )
+    assert [unit.text for unit in document.units] == [f"Wir warteten {ellipsis}", "Morgen kam Alex."]
+    assert len({unit.location_label for unit in document.units}) == 1
+
+
+@pytest.mark.parametrize("separator", ["\n", "  \n"])
+@pytest.mark.parametrize("field", ["Date: Saturday", "**Doors open:** Saturday", "__Doors open__: Saturday"])
+@pytest.mark.parametrize("lead", ["Join us at the venue.", "Join us at the venue"])
+def test_markdown_isolates_first_and_last_field_from_neighboring_prose(tmp_path, separator, field, lead):
+    document = _load(
+        tmp_path, separator.join((lead, field, "We meet at ten.")),
+        rules=get_profile("en").sentence_rules,
+    )
+    assert [unit.text for unit in document.units] == [
+        lead, field.replace("**", "").replace("__", ""), "We meet at ten.",
+    ]
+    assert len({unit.location_label for unit in document.units}) == 1
+
+
+def test_markdown_does_not_treat_an_ordinary_colon_wrap_as_a_field(tmp_path):
+    document = _load(
+        tmp_path, "Look at this:\nSnow: it covered the road.\n\nMeeting: City Hall,\nnear the bus stop.",
+        rules=get_profile("en").sentence_rules,
+    )
+    assert [unit.text for unit in document.units] == [
+        "Look at this: Snow: it covered the road.", "Meeting: City Hall, near the bus stop.",
+    ]
