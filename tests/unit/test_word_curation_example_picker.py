@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from threading import Event, get_ident
 from unittest.mock import Mock
 
+import pytest
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QWidget
 
@@ -107,7 +108,10 @@ def test_generated_is_explicit_and_never_uses_source_preview_or_overrides(qtbot,
     assert dialog.get_selected_words() == [original]
 
 
-def test_generated_pick_hides_paused_video_and_invalidates_queued_preview(qtbot, monkeypatch, tmp_path):
+@pytest.mark.parametrize("restore_before_tick", [False, True])
+def test_generated_pick_hides_paused_video_and_invalidates_queued_preview(
+    qtbot, monkeypatch, tmp_path, restore_before_tick
+):
     source = tmp_path / "source.mkv"
     source.touch()
     player = QWidget()
@@ -146,11 +150,12 @@ def test_generated_pick_hides_paused_video_and_invalidates_queued_preview(qtbot,
     dialog.sentence_list.setCurrentRow(2)
     assert not player.isVisible()
     player.pause.assert_called_once()
-    queued_tick = Event()
-    QTimer.singleShot(0, queued_tick.set)
-    qtbot.waitUntil(queued_tick.is_set)
-    assert not player.isVisible()
-    player.seek_seconds.assert_not_called()
+    if not restore_before_tick:
+        queued_tick = Event()
+        QTimer.singleShot(0, queued_tick.set)
+        qtbot.waitUntil(queued_tick.is_set)
+        assert not player.isVisible()
+        player.seek_seconds.assert_not_called()
 
     dialog.sentence_list.setCurrentRow(0)
     qtbot.waitUntil(player.isVisible)

@@ -700,6 +700,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._focus_timer.timeout.connect(self._on_focus_timer_fired)
         self._pending_word: CurationItem | None = None
         self._pending_index: int | None = None
+        self._preview_request_gen = 0
 
         # Debounce search keystrokes so a fast typist doesn't run setRowHidden
         # N times for N characters typed.  150 ms keeps typing latency invisible.
@@ -2113,7 +2114,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             video = chosen.video_file
             frame = self._screenshot_instant(chosen, idx, window)
             # Defer: clicked handlers run mid-event — see _on_candidate_chosen.
-            QTimer.singleShot(0, lambda: self._preview_scene(start, video, frame_time=frame))
+            self._defer_scene_preview(start, video, frame_time=frame)
 
     def _refresh_expansion_buttons(self) -> None:
         """Recompute the three expansion buttons' enabled states.
@@ -2194,7 +2195,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         start = chosen.start_time if window is None else window.start
         video = chosen.video_file
         frame = self._screenshot_instant(chosen, idx, window)
-        QTimer.singleShot(0, lambda: self._preview_scene(start, video, frame_time=frame))
+        self._defer_scene_preview(start, video, frame_time=frame)
 
     def _refresh_frame_buttons(self) -> None:
         """Recompute the frame buttons' enabled states and the reset tooltip.
@@ -3315,6 +3316,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
         self._pending_word = word
         self._pending_index = original_index
+        self._preview_request_gen += 1
         # (Re)start the debounce timer — rapid arrow-key scrolling only fires once.
         self._focus_timer.start()
 
@@ -3987,7 +3989,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if chosen.cue_start is not None:
                 start_time = chosen.cue_start
                 chosen_video = self._candidate_video_file(effective)
-                QTimer.singleShot(0, lambda: self._preview_scene(start_time, chosen_video))
+                self._defer_scene_preview(start_time, chosen_video)
             return
 
         self._chosen[idx] = chosen
@@ -4030,7 +4032,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         start_time = chosen.start_time if window is None else window.start
         chosen_video = chosen.video_file
         frame_time = self._screenshot_instant(chosen, idx, window)
-        QTimer.singleShot(0, lambda: self._preview_scene(start_time, chosen_video, frame_time=frame_time))
+        self._defer_scene_preview(start_time, chosen_video, frame_time=frame_time)
 
     def set_expression_audio_state(self, index: int, found: bool) -> None:
         """Repaint one row's Audio cell from the background prefetch (GUI thread).
@@ -4153,6 +4155,19 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # The pane's full sentence is the one display the cells above cut short.
         self._refresh_chosen_sentence()
 
+    def _defer_scene_preview(
+        self, start_time: float, video_file: Path | None, *, frame_time: float | None = None
+    ) -> None:
+        """Seek after the UI event, but only if this request is still current."""
+        self._preview_request_gen += 1
+        generation = self._preview_request_gen
+
+        def preview_if_current() -> None:
+            if generation == self._preview_request_gen:
+                self._preview_scene(start_time, video_file, frame_time=frame_time)
+
+        QTimer.singleShot(0, preview_if_current)
+
     def _preview_scene(
         self, start_time: float, video_file: Path | None = None, *, frame_time: float | None = None
     ) -> None:
@@ -4202,6 +4217,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
     def _clear_generated_example_preview(self) -> None:
         """A fabricated sentence has no reading-unit audio or video scene."""
+        self._preview_request_gen += 1
         if self._show_player and hasattr(self, "player_widget"):
             self.player_widget.pause()
             self.player_widget.hide()
