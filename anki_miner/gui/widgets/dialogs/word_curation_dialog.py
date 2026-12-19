@@ -3767,7 +3767,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             elif result.recommended is not None or result.generated is not None:
                 message = self.tr("Choose an example from the list to use it.")
             else:
-                message = self.tr("No suitable example found. The original is unchanged.")
+                message = self.tr("No example recommended. The original is unchanged.")
         elif idx is not None and idx in self._example_failed:
             message = self.tr("Could not recommend an example. Try again.")
         self.recommend_example_button.setEnabled(
@@ -3903,8 +3903,19 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 copy_text = text
                 if self._is_generated_example(cand):
                     text = tr_format(self.tr("AI-generated: %1"), text)
-                elif recommendation.recommended is not None and self._same_pick(cand, recommendation.recommended):
-                    text = tr_format(self.tr("Recommended: %1"), text)
+                elif self._example_suggestion_fn is not None:
+                    if cand.position_label and not multi_episode:
+                        text = f"[{cand.position_label}] {text}"
+                    is_original = self._same_pick(cand, word)
+                    is_recommended = (
+                        recommendation.recommended is not None and self._same_pick(cand, recommendation.recommended)
+                    )
+                    if is_original and is_recommended:
+                        text = tr_format(self.tr("Recommended original: %1"), text)
+                    elif is_recommended:
+                        text = tr_format(self.tr("Recommended: %1"), text)
+                    elif is_original:
+                        text = tr_format(self.tr("Original: %1"), text)
                 # Display text carries the language's soft-wrap marks (ja: BudouX
                 # word joiners) so the row wraps at phrase boundaries; COPY_ROLE
                 # and the tooltip keep the pristine string so Ctrl+C never lifts

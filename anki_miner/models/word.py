@@ -230,6 +230,9 @@ class TokenizedWord:
     # the curator shows no sentence picker. Each entry is a leaf: its own
     # sentence_candidates stays empty (no recursion).
     sentence_candidates: list["TokenizedWord"] = field(default_factory=list)
+    # A user-approved AI example, not a quotation from the occurrence at start_time.
+    # The occurrence still identifies where the expression was mined.
+    example_is_generated: bool = False
     # User-edited audio clip window: absolute (in, out) seconds on the source
     # video's own timeline, set in the word curator's audio clip strip. None
     # (the default, and every non-interactive path) means the padded default

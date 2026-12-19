@@ -127,3 +127,14 @@ def test_no_provider_request_when_original_context_is_unavailable(monkeypatch):
     observed = _provider(monkeypatch, '{"original_index":0}')
     assert example_selection.suggest_example(_word(""), _CONNECTION, "en") == example_selection.ExampleRecommendation()
     assert not observed
+
+
+def test_does_not_generate_when_the_originals_could_not_all_be_evaluated(monkeypatch):
+    word = _word()
+    word.sentence_candidates.extend(_word(f"We ran in stadium number {i}.") for i in range(20))
+    observed = _provider(monkeypatch, '{"original_index":null}')
+    assert example_selection.suggest_example(word, _CONNECTION, "en") == example_selection.ExampleRecommendation()
+    assert json.loads(observed[0][1]["content"])["generation_allowed"] is False
+    _provider(monkeypatch, '{"generated":"She ran home from school."}')
+    with pytest.raises(AIError):
+        example_selection.suggest_example(word, _CONNECTION, "en")

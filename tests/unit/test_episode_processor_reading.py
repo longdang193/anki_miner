@@ -2093,3 +2093,56 @@ def test_item_without_known_filter_does_not_drag_comprehension(test_config, stop
     aggregate = receipt.finish(monotonic_now=time.monotonic(), wall_now=time.time()).aggregate_result()
     assert aggregate is not None
     assert aggregate.comprehension_percentage == pytest.approx(80.0)
+
+
+def test_generated_reading_example_is_exported_without_original_sentence_media(test_config, tmp_path):
+    from anki_miner.services.sentence_edit import generated_example_word
+
+    original = replace(
+        _word("Design", 0),
+        sentence="Design in a noisy block.",
+        frequency_rank=102,
+        sentence_translation="Unrelated to the generated line",
+        sentence_translation_source="subtitle",
+    )
+    unit = replace(
+        _unit(0, label="Chapter 2", image_ref=ImageRef(Path("/cover.png"))),
+        audio_ref=tmp_path / "source-audio.mp3",
+        translation="Unrelated source translation",
+    )
+    text = "Das Design ist schlicht."
+    token = replace(_word("Design", 0), sentence=text, surface_start=4, surface_end=10)
+    parser = MagicMock()
+    parser.parse_text_units.side_effect = _parse_returning([original], None, collections.Counter({"Design": 1}))
+    anki = _make_anki_service()
+    config = replace(
+        test_config,
+        output_mode="anki_and_export",
+        rich_export_format="json",
+        rich_export_path=tmp_path / "example.json",
+    )
+    proc = _make_processor(config, subtitle_parser=parser, anki_service=anki)
+
+    def choose(words):
+        candidate = generated_example_word(words[0], [token])
+        assert candidate is not None
+        assert candidate.mined_form == "Design" and candidate.frequency_rank == 102
+        return [candidate]
+
+    with patch(_IMG) as original_picture:
+        result = proc.process_reading(
+            _document([unit], kind="book", episode="Novel", title="Novel"),
+            curation_callback=choose,
+        )
+    assert result.success
+    original_picture.assert_not_called()
+    card = anki.last_card_data[0]
+    assert card.word.mined_form == "Design"
+    assert card.word.sentence == text
+    assert card.word.sentence_translation == ""
+    assert card.media.audio_path is None
+    data = json.loads(config.rich_export_path.read_text(encoding="utf-8"))
+    item = data["records"][0]
+    assert item["source_sentence"] == text
+    assert "Chapter 2 (AI-generated example)" in item["source"]
+    assert item["sentence_translation"] is None

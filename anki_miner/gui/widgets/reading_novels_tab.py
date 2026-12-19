@@ -60,9 +60,13 @@ from anki_miner.services.reading import aozora_source, detector
 from anki_miner.utils.i18n import tr_format
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from anki_miner.config import AnkiMinerConfig
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import ExamplePickerResult
     from anki_miner.interfaces.presenter import PresenterProtocol
     from anki_miner.models.reading import ReadingSourceRef
+    from anki_miner.models.word import TokenizedWord
     from anki_miner.orchestration import EpisodeProcessor
 
 # Novel extensions, file-selector glob, and help/refusal text all derive from the
@@ -107,6 +111,44 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
     TASK_OWNER = CapabilityTarget("reading", "novels")
     #: Name this run carries away from this screen.
     TASK_TITLE = QT_TRANSLATE_NOOP("ReadingTab", "Novel mining")
+
+    def _curation_example_suggestion_fn(
+        self,
+    ) -> Callable[[TokenizedWord, Callable[[], bool] | None], ExamplePickerResult] | None:
+        worker = getattr(self, "worker_thread", None)
+        processor = None if worker is None else worker.curation_processor
+        if processor is None or not processor.config.ai_enabled:
+            return None
+
+        def suggest(word: TokenizedWord, cancelled: Callable[[], bool] | None) -> ExamplePickerResult:
+            # The dialog dispatches this off the GUI thread only on request.
+            # Do not resolve credentials or contact a provider on dialog open.
+            from anki_miner.gui.widgets.dialogs.word_curation_dialog import ExamplePickerResult
+            from anki_miner.languages.registry import config_language
+            from anki_miner.services.ai.client import CancelledError
+            from anki_miner.services.enrichment.example_selection import suggest_example
+            from anki_miner.services.enrichment.pipeline import example_enrichment_connection
+            from anki_miner.services.sentence_edit import generated_example_word
+
+            if cancelled is not None and cancelled():
+                raise CancelledError("Example suggestion cancelled.")
+            config = processor.config
+            result = suggest_example(
+                word,
+                example_enrichment_connection(config),
+                config_language(config),
+                cancel_check=cancelled,
+            )
+            if cancelled is not None and cancelled():
+                raise CancelledError("Example suggestion cancelled.")
+            generated = (
+                generated_example_word(word, processor.parse_sentence_fn(result.generated))
+                if result.generated
+                else None
+            )
+            return ExamplePickerResult(recommended=result.recommended, generated=generated)
+
+        return suggest
 
     def __init__(
         self,

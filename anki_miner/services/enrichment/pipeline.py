@@ -20,7 +20,7 @@ from anki_miner.models.learning_candidate import (
     LearningCandidate,
     TranslationSource,
 )
-from anki_miner.services.ai.client import ConnectionData, Provider
+from anki_miner.services.ai.client import AIError, ConnectionData, Provider
 from anki_miner.services.ai.integration import OSKeyringCredentialBackend
 from anki_miner.services.candidate_matching import merge_occurrences
 from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seconds
@@ -235,6 +235,22 @@ def _occurrences_overlap_same_evidence(
             for cue2, s2, e2 in incoming_cue_evidence
         )
     return _token_overlap_matches(existing_occ, incoming_occ)
+
+
+def example_enrichment_connection(config: AnkiMinerConfig) -> ConnectionData:
+    """Resolve the same provider settings and keyring as subtitle enrichment."""
+    if not config.ai_enabled:
+        raise AIError("Enable AI enrichment in Settings before requesting an example.")
+    provider_name = config.ai_provider
+    model = config.ai_batch_model or config.ai_default_model or config.ai_provider_models.get(provider_name, "")
+    base_url = config.ai_provider_base_urls.get(provider_name, "").strip()
+    if not model.strip() or not base_url:
+        raise AIError("Select an AI enrichment provider, URL, and model in Settings.")
+    provider = Provider(provider_name)
+    credential = OSKeyringCredentialBackend().get_api_key(provider_name) or ""
+    if not credential and (provider is not Provider.CUSTOM or not _is_local_gateway(base_url)):
+        raise AIError("Save the AI enrichment provider key in Settings.")
+    return ConnectionData(provider, base_url, model, credential)
 
 
 def enrich_subtitle_entries(

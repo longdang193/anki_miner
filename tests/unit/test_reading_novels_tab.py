@@ -861,3 +861,36 @@ def test_inaccessible_markdown_selection_reports_without_starting_worker(tab, tm
     assert issue is not None
     assert "could not be accessed" in issue.summary
     tab._queue_worker_cls.assert_not_called()
+
+
+def test_novel_recommendation_is_opt_in_and_only_resolves_provider_on_request(monkeypatch, test_config):
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from anki_miner.models.word import TokenizedWord
+    from anki_miner.services.enrichment import example_selection, pipeline
+
+    word = TokenizedWord("Design", "Design", "", "Zu viel Design im Absatz", 2, 2, 0)
+    generated = "Das Design ist schlicht."
+    token = replace(word, sentence=generated, surface_start=4, surface_end=10)
+    parser = MagicMock(return_value=[token])
+    processor = SimpleNamespace(config=replace(test_config, ai_enabled=False), parse_sentence_fn=parser)
+    tab = SimpleNamespace(worker_thread=SimpleNamespace(curation_processor=processor))
+    connection = MagicMock(name="enrichment connection")
+    suggest = MagicMock(return_value=example_selection.ExampleRecommendation(generated=generated))
+    monkeypatch.setattr(pipeline, "example_enrichment_connection", connection)
+    monkeypatch.setattr(example_selection, "suggest_example", suggest)
+
+    assert ReadingNovelsTab._curation_example_suggestion_fn(tab) is None
+    processor.config = replace(test_config, language="de", ai_enabled=True)
+    callback = ReadingNovelsTab._curation_example_suggestion_fn(tab)
+    assert callback is not None
+    connection.assert_not_called()
+    suggest.assert_not_called()
+    result = callback(word, None)
+    connection.assert_called_once_with(processor.config)
+    suggest.assert_called_once_with(word, connection.return_value, "de", cancel_check=None)
+    parser.assert_called_once_with(generated)
+    assert result.recommended is None and result.generated is not None
+    assert result.generated.mined_form == word.mined_form
+    assert result.generated.example_is_generated
