@@ -200,6 +200,9 @@ class SentenceRules:
     #: Under ``split_on_whitespace``, a whitespace run with one of these characters on
     #: either side is not a boundary (th: ``เด็ก ๆ``, ``อายุ 12 ปี``, a Latin word).
     whitespace_joiners: frozenset[str] = frozenset()
+    #: High-confidence capitalized sentence starters for optional recovery in
+    #: noisy prose. An empty set keeps the existing behavior for other profiles.
+    sentence_restart_words: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

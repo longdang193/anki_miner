@@ -139,3 +139,29 @@ def test_no_symmetric_ascii_quote_is_both_opener_and_closer():
     for code in ("he", "ar", "fa", "th"):
         rules = get_profile(code).sentence_rules
         assert not (rules.openers & rules.closers & {"'", '"'}), code
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Er sagte: „Los!“ Dann ging er.", ["Er sagte: „Los!“", "Dann ging er."]),
+        ("„Kommst du?“ Niemand antwortete.", ["„Kommst du?“", "Niemand antwortete."]),
+        ("„Kommst du?“, fragte er.", ["„Kommst du?“, fragte er."]),
+        ("„Kommst du?“ fragte er.", ["„Kommst du?“ fragte er."]),
+        ('Er sagte: "Das reicht." Dann ging er.', ['Er sagte: "Das reicht."', "Dann ging er."]),
+        ('"Kommst du?" fragte er.', ['"Kommst du?" fragte er.']),
+        ("Man braucht Papier usw. Danach räumen wir auf.", ["Man braucht Papier usw.", "Danach räumen wir auf."]),
+        ("Man braucht Papier usw. für den Kurs.", ["Man braucht Papier usw. für den Kurs."]),
+        ("Ich komme am 3. Danach bin ich frei.", ["Ich komme am 3.", "Danach bin ich frei."]),
+        ("Der Kurs beginnt am 3. Mai.", ["Der Kurs beginnt am 3. Mai."]),
+        ("Er bestand sein Examen.Sie gratulierte ihm.", ["Er bestand sein Examen.", "Sie gratulierte ihm."]),
+        ("Halt!Niemand bewegte sich.", ["Halt!", "Niemand bewegte sich."]),
+        ("Besuchen Sie https://beispiel.de/?Quelle=Test.", ["Besuchen Sie https://beispiel.de/?Quelle=Test."]),
+        ("Der Wert ist 3.14. Danach gilt Beispiel.de.", ["Der Wert ist 3.14.", "Danach gilt Beispiel.de."]),
+        ("Er las Dr. Meyer vor. Dann ging er.", ["Er las Dr. Meyer vor.", "Dann ging er."]),
+        ("Er blieb (warum auch immer?) und wartete.", ["Er blieb (warum auch immer?) und wartete."]),
+        ("Er zögerte ... und ging.", ["Er zögerte ... und ging."]),
+    ],
+)
+def test_german_recovers_clear_sentence_boundaries(text, expected):
+    assert split_sentences(text, rules=get_profile("de").sentence_rules) == expected

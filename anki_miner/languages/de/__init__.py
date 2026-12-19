@@ -85,7 +85,11 @@ def build_profile() -> LanguageProfile:
         ),
         # German closes a quote with “, which the shared Latin set opens with.
         sentence_rules=dataclasses.replace(
-            sentence_rules(DE_ABBREVIATIONS), openers=DE_OPENERS, closers=DE_CLOSERS, ordinal_leads=DE_ORDINAL_LEADS
+            sentence_rules(DE_ABBREVIATIONS),
+            openers=DE_OPENERS,
+            closers=DE_CLOSERS,
+            ordinal_leads=DE_ORDINAL_LEADS,
+            sentence_restart_words=frozenset({"Danach", "Dann", "Daraufhin", "Deshalb", "Er", "Ich", "Sie", "Wir"}),
         ),
         normalize=nfc_normalize,
         dict_keys=DE_KEYS,

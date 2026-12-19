@@ -47,6 +47,30 @@ _WHITESPACE_RE = re.compile(r"\s")
 _NEXT_WORD_RE = re.compile(r"\s+(?:(?:--?|[–—])\s*)?(\S)")
 # The number of an ordinal (``am 3. Oktober``) that SentenceRules.ordinal_leads gates.
 _ORDINAL_RE = re.compile(r"[0-9]{1,3}")
+_RESTART_WORD_RE = re.compile(r"\s*([^\W\d_]+)(?=\s|$)")
+_QUOTE_CLOSERS = frozenset("”“’‘«‹»›")
+_TAIL_ABBREVIATIONS = frozenset({"usw", "usf", "etc"})
+
+
+def _looks_like_restart(text: str, offset: int, words: frozenset[str]) -> bool:
+    match = _RESTART_WORD_RE.match(text, offset)
+    return match is not None and match[1] in words
+
+
+def _after_quote(text: str, offset: int, openers: frozenset[str]) -> bool:
+    # Preserve speech tags (lowercase, comma, or a dialogue dash), and never
+    # consume the following opening quote or sentence as part of this one.
+    if offset == len(text):
+        return True
+    if not text[offset].isspace():
+        return False
+    while offset < len(text) and text[offset].isspace():
+        offset += 1
+    if offset == len(text):
+        return True
+    next_char = text[offset]
+    return next_char.isupper() or next_char in openers or next_char == '"'
+
 
 # Bracket/quote pairs; depth rises on an opener, falls on a matching closer.
 _OPENERS = frozenset("「｢『（〔［｛〈《【([{｟〝")
@@ -72,6 +96,8 @@ def _period_continues(
     abbreviations: frozenset[str],
     openers: frozenset[str],
     ordinal_leads: frozenset[str],
+    *,
+    likely_restart: bool = False,
 ) -> bool:
     """Whether a terminating ASCII-dot run is an abbreviation dot, an ordinal dot or an ellipsis.
 
@@ -92,11 +118,11 @@ def _period_continues(
     if not word:
         return False
     if word.casefold() in abbreviations:
-        return True
+        return not (likely_restart and word.casefold() in _TAIL_ABBREVIATIONS)
     if not (ordinal_leads and _ORDINAL_RE.fullmatch(word)):
         return False
     words = before.split()
-    return len(words) >= 2 and words[-2].lstrip(strip).casefold() in ordinal_leads
+    return not likely_restart and len(words) >= 2 and words[-2].lstrip(strip).casefold() in ordinal_leads
 
 
 def _lowercase_follows(text: str, j: int) -> bool:
@@ -173,23 +199,37 @@ def split_sentences(
     ordinal_leads = rules.ordinal_leads if rules is not None else frozenset()
     joiners = rules.whitespace_joiners if rules is not None else frozenset()
     matched_openers = _matched_openers(text, openers, closers)
+    restart_words = rules.sentence_restart_words if rules is not None else frozenset()
     segments: list[str] = []
     buf: list[str] = []
     depth = 0
+    token_start = 0
     i = 0
     n = len(text)
     while i < n:
         c = text[i]
+        if i and text[i - 1].isspace():
+            token_start = i
         if c in openers:
             if i in matched_openers:  # unmatched openers stay depth-neutral
                 depth += 1
             buf.append(c)
             i += 1
         elif c in closers:
+            quote_end = False
+            if restart_words and depth == 1 and c in _QUOTE_CLOSERS and _after_quote(text, i + 1, openers):
+                mark = text[i - 1]
+                if mark == _ASCII_DOT and (i < 2 or text[i - 2] != _ASCII_DOT):
+                    quote_end = not _period_continues(mark, buf, abbreviations, openers, ordinal_leads)
+                elif mark != _DOT:
+                    quote_end = mark in terminators and mark != _ASCII_DOT
             if depth > 0:  # unmatched closer: never goes negative
                 depth -= 1
             buf.append(c)
             i += 1
+            if quote_end:
+                segments.append("".join(buf))
+                buf = []
             if split_adjacent_quotes and c == "」" and depth == 0 and i < n and text[i] == "「":
                 segments.append("".join(buf))
                 buf = []
@@ -201,6 +241,20 @@ def split_sentences(
             buf.append(run)
             # A lone ． between digits (３．５) is a decimal point, not a full stop.
             decimal = run == _DOT and i > 0 and text[i - 1].isdigit() and j < n and text[j].isdigit()
+            likely_restart = bool(restart_words) and run == _ASCII_DOT and _looks_like_restart(text, j, restart_words)
+            # Do not recover inside a URL, initialism, decimal, or an arbitrary
+            # dotted word. A glued full stop needs a strong next word.
+            has_unspaced_boundary = (
+                bool(restart_words)
+                and j < n
+                and text[j].isupper()
+                and not text[token_start : token_start + 8].lower().startswith(("http://", "https://", "www."))
+                and (
+                    ("!" in run or "?" in run)
+                    or (run == _ASCII_DOT and likely_restart and i - token_start >= 4 and text[token_start:i].isalpha())
+                )
+            )
+            straight_quote_end = bool(restart_words) and j < n and text[j] == '"' and _after_quote(text, j + 1, openers)
             i = j
             # space_aware: a terminator set containing "." only splits when the
             # run is followed by whitespace or end-of-text, so "3.14" survives,
@@ -209,11 +263,28 @@ def split_sentences(
             terminates = (
                 not decimal
                 and _run_is_terminating(run, terminators)
-                and (not space_aware or j >= n or (text[j].isspace() and not _lowercase_follows(text, j)))
+                and (
+                    not space_aware
+                    or j >= n
+                    or (text[j].isspace() and not _lowercase_follows(text, j))
+                    or straight_quote_end
+                    or has_unspaced_boundary
+                )
             )
             if terminates and not (
-                abbreviations and _period_continues(run, buf, abbreviations, openers, ordinal_leads)
+                abbreviations
+                and _period_continues(
+                    run,
+                    buf,
+                    abbreviations,
+                    openers,
+                    ordinal_leads,
+                    likely_restart=likely_restart,
+                )
             ):
+                if straight_quote_end:
+                    buf.append(text[j])
+                    i += 1
                 segments.append("".join(buf))
                 buf = []
         elif split_on_whitespace and depth == 0 and c.isspace():
