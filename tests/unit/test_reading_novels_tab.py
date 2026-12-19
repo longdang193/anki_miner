@@ -905,3 +905,17 @@ def test_novel_recommendation_is_opt_in_and_only_resolves_provider_on_request(mo
     with pytest.raises(AIError, match="disabled in Settings"):
         callback(word, None)
     connection.assert_called_once()
+
+
+def test_word_family_index_is_offered_only_for_active_german_novel_run(test_config):
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    german = replace(test_config, language="de")
+    japanese = replace(test_config, language="ja")
+    processor = SimpleNamespace(config=japanese)
+    tab = SimpleNamespace(config=german, worker_thread=SimpleNamespace(curation_processor=processor))
+    assert ReadingNovelsTab._curation_word_family_index_path(tab) is None
+    tab.config = japanese
+    processor.config = german
+    assert callable(ReadingNovelsTab._curation_word_family_index_path(tab))

@@ -2136,6 +2136,10 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         """Opt-in hook for reading experiences with example suggestions."""
         return None
 
+    def _curation_word_family_index_path(self) -> Callable[[], Path] | None:
+        """Optional local lexicon for presentation-only German word families."""
+        return None
+
     def _curation_audio_fetch_fn(
         self,
     ) -> Callable[[TokenizedWord, Callable[[], bool] | None], bool] | None:
@@ -2349,6 +2353,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 parse_sentence_fn=self._curation_parse_fn(),
                 expression_audio_fetch_fn=audio_fetch_fn,
                 example_suggestion_fn=example_suggestion_fn,
+                word_family_index_path=self._curation_word_family_index_path(),
                 key_bindings=self.config.key_bindings,
             )
             self._curation_dialog_seq += 1
