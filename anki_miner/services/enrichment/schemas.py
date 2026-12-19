@@ -6,7 +6,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 ALLOWED_CATEGORIES = (
@@ -119,6 +119,11 @@ class SentenceResult:
     flags: tuple[ValidationFlag, ...]
     sentence_translation: str | None = None
     translation_warning: str | None = None
+    # In-memory correlation for a same-run repair only. Never copy rejected
+    # provider fields to diagnostics, cache payloads, or UI state.
+    grounding_rejections: tuple[tuple[ValidationFlag, tuple[str, str]], ...] = field(
+        default=(), compare=False, repr=False,
+    )
 
 
 @dataclass(frozen=True)
@@ -135,6 +140,12 @@ def tokenize_whitespace(text: str) -> tuple[Token, ...]:
 def make_sentence(sentence_id: str, text: str) -> SentenceInput:
     """Build the deterministic input record from a stable id and exact source text."""
     return SentenceInput(sentence_id, text, tokenize_whitespace(text))
+
+
+def grounding_repair_identity(item: EnrichmentItem) -> tuple[str, str]:
+    """The same canonical expression and category, independent of its citation."""
+    expression = " ".join(unicodedata.normalize("NFC", item.expression).casefold().split())
+    return expression, item.category
 
 
 def validate_enrichment_response(
@@ -202,6 +213,7 @@ def validate_enrichment_response(
             continue
 
         valid: list[EnrichmentItem] = []
+        grounding_rejections: list[tuple[ValidationFlag, tuple[str, str]]] = []
         for item_index, raw_item in enumerate(raw_items):
             item = _parse_item(raw_item, sentence, item_index)
             if isinstance(item, ValidationFlag):
@@ -213,9 +225,12 @@ def validate_enrichment_response(
             elif not _is_low_value_standalone_item(item, sentence, source_language=source_language):
                 if german and item.category in _GERMAN_LEXICAL_CATEGORIES:
                     if not _has_german_lexical_anchor(item):
-                        flags.append(ValidationFlag(
+                        flag = ValidationFlag(
                             "ungrounded_expression", "Cited German words do not support this expression", item_index
-                        ))
+                        )
+                        if len(flags) < MAX_DIAGNOSTICS_PER_SENTENCE and len(item.expression) <= MAX_DIAGNOSTIC_MESSAGE_LENGTH:
+                            grounding_rejections.append((flag, grounding_repair_identity(item)))
+                        flags.append(flag)
                         continue
                     if not item.meaning:
                         flags.append(ValidationFlag(
@@ -236,6 +251,7 @@ def validate_enrichment_response(
                 bound_validation_flags(flags),
                 translation,
                 translation_warning,
+                tuple(grounding_rejections),
             )
         )
     return EnrichmentResult(tuple(output), bound_validation_flags(global_flags))

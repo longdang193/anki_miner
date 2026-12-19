@@ -1370,3 +1370,180 @@ def test_optional_dialogue_context_drops_before_budget_and_cache_identity(fake_c
     assert requests == [encoded]
     assert first.request_fingerprint == second.request_fingerprint
     assert second.result.state == "success"
+
+def test_grounding_only_failure_gets_one_cited_correction_and_reuses_result(fake_client, cache):
+    sentence = make_sentence("grounding-repair", "Entscheidung treffen Fehler vermeiden")
+    run_options = options(source_language="de")
+    calls = []
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        record = valid_record(payload["sentences"][0], "Entscheidung treffen")
+        item = {
+            **record["items"][0],
+            "expression": "Fehler vermeiden",
+            "evidence_ranges": (
+                [{"start": 2, "end": 3}] if "correction_request" in payload else [{"start": 0, "end": 1}]
+            ),
+        }
+        record["items"].append(item)
+        return json.dumps({"sentences": [record]})
+
+    fake_client.handler = handler
+    result = enrich_sentences([sentence], run_options, cache).sentences[0]
+    assert len(calls) == 2
+    correction = calls[1]["correction_request"]
+    assert [flag["code"] for flag in correction["validation_errors"]] == ["ungrounded_expression"]
+    assert correction["validation_errors"][0]["item_index"] == 1
+    assert "exact words in the supplied tokens" in correction["instruction"]
+    assert "Do not cite neighboring context" in correction["instruction"]
+    assert result.correction_attempted
+    assert result.cache_state == "succeeded"
+    assert result.warning_codes == ()
+    assert [item.expression for item in result.result.items] == ["Entscheidung treffen", "Fehler vermeiden"]
+
+    fake_client.handler = lambda *_: pytest.fail("A repaired sentence must use its validated cache")
+    reused = enrich_sentences([sentence], run_options, cache).sentences[0]
+    assert reused.cache_state == "succeeded"
+    assert {item.expression for item in reused.result.items} == {"Entscheidung treffen", "Fehler vermeiden"}
+
+
+@pytest.mark.parametrize("repair", ["still_ungrounded", "empty", "echo", "capped", "unrelated"])
+def test_unrepaired_grounding_stays_partial_and_preserves_valid_items(fake_client, cache, repair):
+    sentence = make_sentence("grounding-partial", "Entscheidung treffen Fehler vermeiden")
+    run_options = options(source_language="de", max_items=1 if repair == "capped" else 3)
+    calls = []
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        record = valid_record(payload["sentences"][0], "Entscheidung treffen")
+        if "correction_request" in payload and repair in {"empty", "echo"}:
+            if repair == "empty":
+                record["items"].clear()
+        else:
+            record["items"].append({
+                **record["items"][0],
+                "expression": (
+                    "Fehler vermeiden" if repair == "capped" or (
+                        repair == "unrelated" and "correction_request" in payload
+                    ) else "Rechnung bezahlen"
+                ),
+                "evidence_ranges": (
+                    [{"start": 0, "end": 1}] if repair == "capped" and "correction_request" not in payload
+                    else [{"start": 2, "end": 3}]
+                ),
+            })
+        return json.dumps({"sentences": [record]})
+
+    fake_client.handler = handler
+    result = enrich_sentences([sentence], run_options, cache).sentences[0]
+    assert len(calls) == 2
+    assert result.correction_attempted
+    assert result.cache_state == "partial"
+    assert "ungrounded_expression" in result.warning_codes
+    expected = ["Entscheidung treffen", "Fehler vermeiden"] if repair == "unrelated" else ["Entscheidung treffen"]
+    assert [item.expression for item in result.result.items] == expected
+
+    # A resumed run can retry the regular extraction, but cannot spend a
+    # second repair for the same sentence in this logical run.
+    calls.clear()
+    resumed = enrich_sentences([sentence], run_options, cache).sentences[0]
+    assert len(calls) == 1
+    assert "correction_request" not in calls[0]
+    assert resumed.cache_state == "partial"
+    assert resumed.correction_attempted
+    assert [item.expression for item in resumed.result.items] == expected
+
+@pytest.mark.parametrize("batch_retry", ["echo", "missing", "malformed"])
+def test_resume_preserves_cached_grounding_diagnostics_without_rejected_identity(
+    fake_client, cache, batch_retry,
+):
+    sentence = make_sentence("cached-grounding", "Entscheidung treffen Fehler vermeiden")
+    options_before = options(source_language="de", run_id="before-repair")
+    stopped = threading.Event()
+
+    def legacy_partial(_connection, messages, _cancelled):
+        payload = json.loads(messages[1]["content"])
+        assert "correction_request" not in payload
+        record = valid_record(payload["sentences"][0], "Entscheidung treffen")
+        record["items"].append({
+            **record["items"][0],
+            "expression": "Rechnung bezahlen",
+            "evidence_ranges": [{"start": 2, "end": 3}],
+        })
+        stopped.set()  # Persist a partial cache with no correction budget used.
+        return json.dumps({"sentences": [record]})
+
+    fake_client.handler = legacy_partial
+    previous = enrich_sentences([sentence], options_before, cache, cancelled=stopped.is_set).sentences[0]
+    assert previous.cache_state == "partial"
+    assert not previous.correction_attempted
+    assert "ungrounded_expression" in previous.warning_codes
+
+    calls = []
+
+    def resumed_provider(_connection, messages, _cancelled):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        record = valid_record(payload["sentences"][0], "Entscheidung treffen")
+        if "correction_request" not in payload:
+            if batch_retry == "missing":
+                return json.dumps({"sentences": []})
+            if batch_retry == "malformed":
+                return "{"
+        else:
+            assert "exact words in the supplied tokens" in payload["correction_request"]["instruction"]
+            assert "ungrounded_expression" in {
+                flag["code"] for flag in payload["correction_request"]["validation_errors"]
+            }
+            record["items"].append({
+                **record["items"][0],
+                "expression": "Fehler vermeiden",
+                "evidence_ranges": [{"start": 2, "end": 3}],
+            })
+        return json.dumps({"sentences": [record]})
+
+    fake_client.handler = resumed_provider
+    resumed = enrich_sentences(
+        [sentence], replace(options_before, run_id="resume-repair"), cache,
+        prior_results={sentence.sentence_id: previous},
+    ).sentences[0]
+    assert [("correction_request" in payload) for payload in calls] == [False, True]
+    assert resumed.logical_run_id == options_before.run_id
+    assert resumed.cache_state == "partial"
+    assert resumed.correction_attempted
+    assert "ungrounded_expression" in resumed.warning_codes
+    assert [item.expression for item in resumed.result.items] == ["Entscheidung treffen", "Fehler vermeiden"]
+
+def test_grounding_correction_clears_only_the_same_expression_and_category(fake_client, cache):
+    sentence = make_sentence(
+        "grounding-mixed", "Entscheidung treffen Fehler vermeiden Termine planen Kunden beraten"
+    )
+    calls = []
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        record = valid_record(payload["sentences"][0], "Entscheidung treffen")
+        template = record["items"][0]
+        if "correction_request" in payload:
+            record["items"] = [
+                {**template, "expression": "Fehler vermeiden", "evidence_ranges": [{"start": 2, "end": 3}]},
+                {**template, "expression": "Kunden beraten", "evidence_ranges": [{"start": 6, "end": 7}]},
+            ]
+        else:
+            record["items"].extend([
+                {**template, "expression": "Fehler vermeiden"},
+                {**template, "expression": "Termine planen", "evidence_ranges": [{"start": 6, "end": 7}]},
+            ])
+        return json.dumps({"sentences": [record]})
+
+    fake_client.handler = handler
+    result = enrich_sentences([sentence], options(source_language="de"), cache).sentences[0]
+    assert len(calls) == 2
+    assert result.correction_attempted
+    assert result.cache_state == "partial"
+    assert [flag.item_index for flag in result.diagnostics if flag.code == "ungrounded_expression"] == [2]
+    assert [item.expression for item in result.result.items] == ["Entscheidung treffen", "Fehler vermeiden", "Kunden beraten"]
