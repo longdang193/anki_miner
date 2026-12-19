@@ -407,33 +407,35 @@ def resolve_candidate(
     )
     video_file = occ.video_file if occ is not None and occ.video_file is not None else candidate.video_file
 
+    learning = occ.learning if occ is not None and occ.learning is not None else candidate
     canonical_expression = (
         _clean_required_text(edit.canonical_expression, candidate.canonical_expression)
         if edit is not None and edit.canonical_expression is not None
         else candidate.canonical_expression
     )
     category = (
-        _clean_required_text(edit.category, candidate.category)
+        _clean_required_text(edit.category, learning.category)
         if edit is not None and edit.category is not None
-        else candidate.category
+        else learning.category
     )
     definition = (
         _clean_optional_text(edit.definition)
         if edit is not None and edit.definition is not None
-        else candidate.definition
+        else learning.definition
     )
     grammar_pattern = (
         _clean_optional_text(edit.grammar_pattern)
         if edit is not None and edit.grammar_pattern is not None
-        else candidate.grammar_pattern
+        else learning.grammar_pattern
     )
-    example = _clean_optional_text(edit.example) if edit is not None and edit.example is not None else candidate.example
-    cefr = _clean_optional_text(edit.cefr) if edit is not None and edit.cefr is not None else candidate.cefr
-    reason = _clean_optional_text(edit.reason) if edit is not None and edit.reason is not None else candidate.reason
+    example = _clean_optional_text(edit.example) if edit is not None and edit.example is not None else learning.example
+    cefr = _clean_optional_text(edit.cefr) if edit is not None and edit.cefr is not None else learning.cefr
+    reason = _clean_optional_text(edit.reason) if edit is not None and edit.reason is not None else learning.reason
 
     return replace(
         candidate,
         canonical_expression=canonical_expression,
+        surface=learning.surface,
         category=category,
         definition=definition,
         grammar_pattern=grammar_pattern,

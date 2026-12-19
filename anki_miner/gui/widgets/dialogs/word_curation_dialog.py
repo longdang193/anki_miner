@@ -2460,7 +2460,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         item = self._words[idx]
         if not isinstance(item, LearningCandidate):
             return
-        if edit.is_empty_for(item):
+        baseline = resolve_candidate(item, occurrence_index=self._chosen_occurrences.get(idx))
+        if edit.is_empty_for(baseline):
             self._candidate_edits.pop(idx, None)
         else:
             self._candidate_edits[idx] = edit

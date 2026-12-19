@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Iterable
+from typing import Iterable, Sequence
 
 from anki_miner.models.learning_candidate import (
     CandidateOccurrence,
@@ -75,6 +75,7 @@ def _merge_occurrence_pair(
 
     return replace(
         existing,
+        learning=existing.learning or incoming.learning,
         audio_ref=existing.audio_ref or incoming.audio_ref,
         screenshot_ref=existing.screenshot_ref or incoming.screenshot_ref,
         sentence_translation=translation,
@@ -98,18 +99,29 @@ def merge_occurrences(
     incoming: LearningCandidate,
 ) -> LearningCandidate:
     """Merge evidence idempotently for the same kind-scoped expression."""
-    if existing.kind != incoming.kind or normalize_expression(existing.canonical_expression) != normalize_expression(
-        incoming.canonical_expression
-    ):
+    return merge_occurrence_group((existing, incoming))
+
+
+def merge_occurrence_group(
+    candidates: Sequence[LearningCandidate],
+    *,
+    occurrences: Iterable[CandidateOccurrence] | None = None,
+) -> LearningCandidate:
+    """Merge a nonempty kind-scoped group once, preserving its first card's order and defaults."""
+    first = candidates[0]
+    expression = normalize_expression(first.canonical_expression)
+    if any(item.kind != first.kind or normalize_expression(item.canonical_expression) != expression
+           for item in candidates[1:]):
         raise ValueError("candidates must have the same kind and normalized expression")
-    methods = {existing.extraction_method, incoming.extraction_method}
-    method: ExtractionMethod = "both" if len(methods) > 1 else existing.extraction_method
-    occurrences = deduplicate_occurrences((*existing.occurrences, *incoming.occurrences))
+    methods = {item.extraction_method for item in candidates}
+    method: ExtractionMethod = "both" if len(methods) > 1 else first.extraction_method
+    if occurrences is None:
+        occurrences = (occ for item in candidates for occ in item.occurrences)
     merged = replace(
-        existing,
+        first,
         extraction_method=method,
-        occurrences=occurrences,
-        review_flags=existing.review_flags | incoming.review_flags,
+        occurrences=deduplicate_occurrences(occurrences),
+        review_flags={flag for item in candidates for flag in item.review_flags},
     )
     rep_occ = representative_occurrence(merged)
     if rep_occ is not None:
