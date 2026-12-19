@@ -198,3 +198,29 @@ def test_german_tail_abbreviation_before_a_closing_quote(opener, closer):
 )
 def test_german_ascii_ellipsis_requires_a_restart_cue(text, expected):
     assert split_sentences(text, rules=get_profile("de").sentence_rules) == expected
+
+
+@pytest.mark.parametrize(("opener", "closer"), [("„", "“"), ('"', '"')])
+def test_german_und_zwar_continues_after_a_quoted_question(opener, closer):
+    rules = get_profile("de").sentence_rules
+    quote = f"{opener}Was?!{closer}"
+    continuation = f"{quote} Und zwar genau das."
+    assert split_sentences(continuation, rules=rules) == [continuation]
+    assert split_sentences(f"{quote} Danach ging er.", rules=rules) == [quote, "Danach ging er."]
+    assert split_sentences(f"{quote} Und dann ging er.", rules=rules) == [quote, "Und dann ging er."]
+
+
+@pytest.mark.parametrize("opener", ["(", "[", '("', "„"])
+@pytest.mark.parametrize("path", ["...Danach", "?Danach"])
+def test_german_does_not_split_inside_a_wrapped_url(opener, path):
+    rules = get_profile("de").sentence_rules
+    text = f"Der Link ist {opener}https://example.com/path{path} weiter."
+    assert split_sentences(text, rules=rules) == [text]
+
+
+def test_german_can_split_after_a_wrapped_url_and_whitespace():
+    rules = get_profile("de").sentence_rules
+    assert split_sentences("Der Link ist (https://example.com/path... Danach ging er.", rules=rules) == [
+        "Der Link ist (https://example.com/path...",
+        "Danach ging er.",
+    ]

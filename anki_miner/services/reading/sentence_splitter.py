@@ -51,11 +51,20 @@ _ORDINAL_RE = re.compile(r"[0-9]{1,3}")
 _RESTART_WORD_RE = re.compile(r"\s*([^\W\d_]+)(?=\s|$)")
 _QUOTE_CLOSERS = frozenset("”“’‘«‹»›")
 _TAIL_ABBREVIATIONS = frozenset({"usw", "usf", "etc"})
+_GERMAN_QUOTE_CONTINUATION_RE = re.compile(r"und\s+zwar\b", re.IGNORECASE)
 
 
 def _looks_like_restart(text: str, offset: int, words: frozenset[str]) -> bool:
     match = _RESTART_WORD_RE.match(text, offset)
     return match is not None and match[1] in words
+
+
+def _starts_url(text: str, start: int, stop: int, openers: frozenset[str]) -> bool:
+    # Wrapping punctuation can be unmatched in copied text. Skip it before
+    # looking for a URL scheme so it cannot hide a glued URL from the guard.
+    while start < stop and (text[start] in openers or text[start] in _QUOTE_CLOSERS or text[start] == '"'):
+        start += 1
+    return text[start : min(stop, start + 8)].lower().startswith(("http://", "https://", "www."))
 
 
 def _after_quote(text: str, offset: int, openers: frozenset[str]) -> bool:
@@ -69,6 +78,10 @@ def _after_quote(text: str, offset: int, openers: frozenset[str]) -> bool:
         offset += 1
     if offset == len(text):
         return True
+    # "Und zwar" elaborates the quoted text; do not treat its capital U
+    # as a new sentence. Other uppercase starts still use the usual rule.
+    if _GERMAN_QUOTE_CONTINUATION_RE.match(text, offset):
+        return False
     next_char = text[offset]
     return next_char.isupper() or next_char in openers or next_char == '"'
 
@@ -258,28 +271,19 @@ def split_sentences(
                 and (run == _ASCII_DOT or ascii_ellipsis)
                 and _looks_like_restart(text, j + int(straight_quote_end), restart_words)
             )
+            glued_uppercase = (
+                bool(restart_words) and j < n and text[j].isupper() and not _starts_url(text, token_start, i, openers)
+            )
             # A configured restart can end an ASCII ellipsis, even without
             # whitespace. Do not recover glued boundaries inside URLs.
             ellipsis_restart = (
-                ascii_ellipsis
-                and likely_restart
-                and (
-                    straight_quote_end
-                    or text[j].isspace()
-                    or not text[token_start : token_start + 8].lower().startswith(("http://", "https://", "www."))
-                )
+                ascii_ellipsis and likely_restart and (straight_quote_end or text[j].isspace() or glued_uppercase)
             )
             # Do not recover inside a URL, initialism, decimal, or an arbitrary
             # dotted word. A glued full stop needs a strong next word.
-            has_unspaced_boundary = (
-                bool(restart_words)
-                and j < n
-                and text[j].isupper()
-                and not text[token_start : token_start + 8].lower().startswith(("http://", "https://", "www."))
-                and (
-                    ("!" in run or "?" in run)
-                    or (run == _ASCII_DOT and likely_restart and i - token_start >= 4 and text[token_start:i].isalpha())
-                )
+            has_unspaced_boundary = glued_uppercase and (
+                ("!" in run or "?" in run)
+                or (run == _ASCII_DOT and likely_restart and i - token_start >= 4 and text[token_start:i].isalpha())
             )
             i = j
             # space_aware: a terminator set containing "." only splits when the
