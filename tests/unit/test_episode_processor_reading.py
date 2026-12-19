@@ -2658,3 +2658,142 @@ def test_novel_missing_study_retry_is_explicit_study_only_and_waits_for_output(
     assert records["Design"].get("study_sentence") in (None, "")
     assert records["Hilfe"].get("study_sentence") == (study2 if explicit_retry else None)
     anki.create_cards_batch.assert_not_called()
+
+
+def test_reading_unit_original_overrides_only_automatic_study_at_selected_occurrence(
+    test_config,
+    tmp_path,
+    monkeypatch,
+):
+    from anki_miner.models.curation import CandidateEdit, resolve_candidate
+    from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate, OccurrenceLearning
+    from anki_miner.orchestration import episode_processor as processor_module
+    from anki_miner.services.anki_note_builder import build_note
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+    original = "Elegantes Design und intuitive Bedienung"
+    auto_study = "Es bietet elegantes Design und intuitive Bedienung."
+    manual_study = "Eine manuell verfasste Studie zum Design."
+    source_translation = "Elegant design and intuitive operation"
+    entries = [(3.0, 3.0, original), (7.0, 7.0, original)]
+    # Identical content and page labels but two distinct attested occurrences.
+    document = _document(
+        [ReadingUnit(original, 3, "p.1"), ReadingUnit(original, 7, "p.1")],
+        kind="book",
+    )
+    native = replace(_word("Design", 3), sentence=original)
+    export = tmp_path / "reading-original.json"
+    config = replace(
+        test_config,
+        ai_enabled=True,
+        language="de",
+        anki_fields={**test_config.anki_fields, "sentence_translation": "Translation"},
+    )
+    parser = MagicMock()
+    parser.reading_entries.return_value = entries
+    parser.parse_text_units.return_value = ([native], [], collections.Counter(Design=1))
+    anki = _make_anki_service()
+    processor = _make_processor(config, subtitle_parser=parser, anki_service=anki)
+
+    def occurrence(unit, *, origin="ai"):
+        return CandidateOccurrence(
+            source_sentence=original,
+            sentence_id=f"unit-{unit}",
+            episode="vol01",
+            cue_start=float(unit),
+            cue_end=float(unit),
+            source_spans=((3, 5),),
+            sentence_translation=source_translation,
+            sentence_translation_source="ai",
+            learning=OccurrenceLearning(
+                surface="intuitive Bedienung",
+                category="collocation",
+                study_example=auto_study,
+                study_example_source=origin,
+            ),
+        )
+
+    def phrase(expression, occurrences):
+        occ = occurrences[0]
+        return LearningCandidate(
+            kind="phrase",
+            canonical_expression=expression,
+            surface="intuitive Bedienung",
+            category="collocation",
+            source_sentence=original,
+            sentence_id=occ.sentence_id,
+            source_spans=occ.source_spans,
+            episode=occ.episode,
+            cue_start=occ.cue_start,
+            cue_end=occ.cue_end,
+            extraction_method="ai",
+            occurrences=list(occurrences),
+        )
+
+    candidates = [
+        phrase("same occurrence", [occurrence(3)]),
+        phrase("other occurrence", [occurrence(3), occurrence(7)]),
+        phrase("manual choice", [occurrence(3)]),
+        phrase("source excerpt choice", [occurrence(3, origin="source_excerpt")]),
+        phrase("unknown occurrence", [occurrence(9)]),
+    ]
+    reviewed = {}
+
+    def enrich(_config, **kwargs):
+        assert kwargs["entries"] == entries
+        return EpisodeEnrichment(candidates=candidates, study_sentences={entries[0]: auto_study})
+
+    def review(words, *, candidates):
+        for candidate in candidates:
+            expression = candidate.canonical_expression
+            edit = CandidateEdit(study_sentence=manual_study) if expression == "manual choice" else None
+            reviewed[expression] = resolve_candidate(
+                candidate,
+                occurrence_index=1 if expression == "other occurrence" else 0,
+                edit=edit,
+                curation_state="accepted",
+            )
+        return list(reviewed.values())
+
+    review.curates_learning_candidates = True
+
+    def handoff(context):
+        if context.stage == "post_native":
+            return PostCurationHandoffDecision(run_ai_enrichment=True, ai_sentence_scope="all", output_selected=False)
+        assert [row.unit for row in context.native_study_examples] == [3]
+        return PostCurationHandoffDecision(
+            "anki_and_export",
+            "json",
+            export,
+            native_use_original_units=(3,),
+        )
+
+    monkeypatch.setattr(processor_module, "enrich_subtitle_entries", enrich)
+    result = processor.process_reading(document, handoff_callback=handoff, ai_review_callback=review)
+    assert result.success, result.errors
+    by_front = {
+        (
+            payload.word.canonical_expression
+            if isinstance(payload.word, LearningCandidate)
+            else payload.word.mined_form
+        ): payload
+        for payload in anki.last_card_data
+    }
+    exported = {item["expression"]: item for item in json.loads(export.read_text(encoding="utf-8"))["records"]}
+    assert by_front["Design"].word.study_sentence is None
+    for expression in ("same occurrence", "source excerpt choice"):
+        payload = by_front[expression]
+        assert payload.word.study_sentence is None and payload.word.study_sentence_source == "original"
+        assert payload.word.occurrences == reviewed[expression].occurrences
+        assert payload.word.source_spans == ((3, 5),)
+        assert payload.word.sentence_id == "unit-3"
+        assert reviewed[expression].study_sentence == auto_study
+        fields = build_note(payload, config, set()).note["fields"]
+        assert fields["sentence"] == original and fields["Translation"] == source_translation
+        item = exported[expression]
+        assert item["source_sentence"] == original and item.get("study_sentence") is None
+        assert item["sentence_translation"] == source_translation and item["cue_start"] is None
+    assert exported["other occurrence"]["study_sentence"] == auto_study
+    assert exported["other occurrence"]["sentence_id"] == "unit-7"
+    assert exported["manual choice"]["study_sentence"] == manual_study
+    assert exported["unknown occurrence"]["study_sentence"] == auto_study

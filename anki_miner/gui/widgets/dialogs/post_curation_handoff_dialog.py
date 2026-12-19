@@ -473,7 +473,12 @@ class PostCurationHandoffDialog(EnhancedDialog):
 
         toggle = QCheckBox(self.tr("Compare study and original sentences"))
         toggle.setObjectName("native-study-compare")
-        toggle.setToolTip(self.tr("Validated study sentences are used unless you choose the originals."))
+        toggle.setToolTip(
+            self.tr(
+                "Uncheck a unit to keep the original for its native words and automatic AI suggestions "
+                "from that same occurrence. Manually entered study sentences stay unchanged."
+            )
+        )
         layout.addWidget(toggle)
         review = QListWidget()
         review.setWordWrap(True)

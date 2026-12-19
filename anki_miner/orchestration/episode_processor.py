@@ -572,6 +572,9 @@ class _EpisodeContext:
     #: reason wins); phases 3-5 are read at the run's exit by _stamp_not_mined.
     not_mined: dict[str, NotMinedReason] = field(default_factory=dict)
     learning_candidates: list[LearningCandidate] = field(default_factory=list)
+    # Reading units have document positions, not media time. Keep their exact
+    # association with AI occurrence evidence before clearing the cue fields.
+    reading_units_by_occurrence: dict[tuple[str, str], set[int]] = field(default_factory=dict)
     ai_warning_codes: list[str] = field(default_factory=list)
     ai_sentence_counts: dict[str, int] = field(default_factory=dict)
     anki_check_incomplete: bool = False
@@ -6308,11 +6311,41 @@ class EpisodeProcessor:
                 )
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
-            use_original = set(decision.native_use_original_units)
-            for index, word in enumerate(words):
-                if word.study_sentence and int(word.start_time) in use_original:
-                    words[index] = replace(word, study_sentence=None)
+            self._apply_reading_original_choices(ctx, words, decision.native_use_original_units)
         return decision
+
+    @staticmethod
+    def _apply_reading_original_choices(
+        ctx: _EpisodeContext,
+        words: list[TokenizedWord],
+        unit_choices: tuple[int, ...],
+    ) -> None:
+        if not unit_choices:
+            return
+
+        requested = set(unit_choices)
+        switched: set[tuple[int, str]] = set()
+        for index, word in enumerate(words):
+            if word.study_sentence and int(word.start_time) in requested:
+                switched.add((int(word.start_time), word.sentence))
+                words[index] = replace(word, study_sentence=None)
+        if not switched:
+            return
+
+        for index, candidate in enumerate(ctx.learning_candidates):
+            if candidate.study_sentence_source not in {"ai", "source_excerpt"} or not candidate.study_sentence:
+                continue  # Preserve manual text and explicit original choices.
+            chosen = representative_occurrence(candidate)
+            if chosen is None or chosen.sentence_id is None or chosen.source_sentence is None:
+                continue
+            units = ctx.reading_units_by_occurrence.get((chosen.sentence_id, chosen.source_sentence))
+            if units and len(units) == 1 and (next(iter(units)), chosen.source_sentence) in switched:
+                ctx.learning_candidates[index] = replace(
+                    candidate,
+                    study_sentence=None,
+                    study_sentence_source="original",
+                    occurrences=list(candidate.occurrences),
+                )
 
     def _enrich_reading_entries(
         self,
@@ -6415,6 +6448,23 @@ class EpisodeProcessor:
             return f"{ctx.source_label} @ {page}" if page else ctx.source_label
 
         if retry_of is None:
+            if document.kind == "book":
+                # Bind only verified entries. Identical quotes (or the same
+                # page label) on other occurrences must not borrow this choice.
+                eligible = set(entries)
+                for candidate in enrichment.candidates:
+                    for occurrence in candidate.occurrences:
+                        start, end = occurrence.cue_start, occurrence.cue_end
+                        text, sentence_id = occurrence.source_sentence, occurrence.sentence_id
+                        if (
+                            start is not None
+                            and end is not None
+                            and text is not None
+                            and sentence_id is not None
+                            and start == end
+                            and (start, end, text) in eligible
+                        ):
+                            ctx.reading_units_by_occurrence.setdefault((sentence_id, text), set()).add(int(start))
             for candidate in enrichment.candidates:
                 candidate.source = reading_source(candidate.cue_start)
                 candidate.cue_start = candidate.cue_end = None
