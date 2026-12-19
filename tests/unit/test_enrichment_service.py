@@ -1664,3 +1664,169 @@ def test_study_unicode_anchors_and_numeric_guards():
         "Die Firma bietet Geräte zu günstigen Preisen an.", "de", target,
         source_text="Die Firma bietet keine Geräte zu günstigen Preisen an.",
     ) is None
+
+
+def test_study_retry_is_explicit_and_never_replaces_extraction(fake_client, cache):
+    source = replace(make_sentence("retry", "Heading: We sell used laptops at low prices."), study_sentence_forms=("laptops",))
+    generated = "We sell used laptops at low prices."
+    calls = []
+
+    def extraction_reply(_connection, messages, _cancel):
+        calls.append("extraction")
+        record = valid_record(json.loads(messages[1]["content"])["sentences"][0])
+        return json.dumps({"sentences": [record]})
+
+    fake_client.handler = extraction_reply
+    first = enrich_sentences([source], options(), cache).sentences[0]
+    assert first.study_retry_available
+    assert not first.study_retry_attempted
+    assert first.result.state == "success"
+    assert first.result.items
+    default_reopen = enrich_sentences([source], options(run_id="reopen"), cache).sentences[0]
+    assert default_reopen.result.items == first.result.items
+    assert default_reopen.study_retry_available
+    assert calls == ["extraction"]
+
+    def study_reply(_connection, messages, _cancel):
+        calls.append("study")
+        records = json.loads(messages[1]["content"])["sentences"]
+        assert [record["sentence_id"] for record in records] == ["retry"]
+        assert records[0]["study_sentence_forms"] == ["laptops"]
+        assert "tokens" not in records[0]
+        assert records[0].get("request_sentence_translation") is not True
+        assert "study sentence only" in messages[0]["content"]
+        # The provider must not be able to replace any original extraction.
+        bad_record = valid_record(records[0], expression="different response")
+        bad_record["study_sentence"] = generated
+        return json.dumps({"sentences": [bad_record]})
+
+    fake_client.handler = study_reply
+    retried = enrich_sentences([source], options(run_id="retry"), cache, retry_study_sentences=True).sentences[0]
+    assert retried.study_retry_attempted
+    assert not retried.study_retry_available
+    assert retried.cache_state == "succeeded"
+    assert retried.result.study_sentence == generated
+    assert retried.result.items == first.result.items
+    assert FakeClient.instances[-1].transport_options[1] == 0
+    replayed = enrich_sentences([source], options(run_id="replay"), cache, retry_study_sentences=True).sentences[0]
+    assert replayed.result == retried.result
+    assert calls == ["extraction", "study"]
+
+
+@pytest.mark.parametrize("cached", [True, False])
+def test_bad_explicit_study_response_consumes_one_budget_but_keeps_success(fake_client, cache, cached):
+    source = replace(make_sentence("failed-study", "Heading: We sell used laptops at low prices."),
+                     study_sentence_forms=("laptops",))
+    run_options = options(cache_enabled=cached)
+    stored = cache if cached else None
+    fake_client.handler = lambda _c, m, _cancel: reply(m, lambda rows: [valid_record(rows[0])])
+    first = enrich_sentences([source], run_options, stored).sentences[0]
+    assert first.study_retry_available
+
+    calls = []
+
+    def invalid_study(_connection, messages, _cancel):
+        calls.append("study")
+        return reply(messages, lambda rows: [
+            {"sentence_id": rows[0]["sentence_id"], "items": [], "study_sentence": "The supermarket is closed."}
+        ])
+
+    fake_client.handler = invalid_study
+    prior = {first.sentence_id: first}
+    automatic = enrich_sentences([source], run_options, stored, prior_results=prior).sentences[0]
+    assert calls == []
+    assert automatic.study_retry_available
+
+    retry_run = enrich_sentences(
+        [source], replace(run_options, run_id="retry"), stored,
+        prior_results=prior, retry_study_sentences=True,
+    )
+    retried = retry_run.sentences[0]
+    assert retried.result == first.result
+    assert retried.error_code is None
+    assert retried.study_retry_attempted
+    assert not retried.study_retry_available
+    assert "study_sentence_retry_unavailable" in retry_run.warning_codes
+
+    # Cache mode survives a full restart; no-cache mode is bounded by the
+    # retained immutable result passed back by the explicit button.
+    retry_prior = {retried.sentence_id: retried} if not cached else None
+    replayed = enrich_sentences(
+        [source], replace(run_options, run_id="retry-again"), stored,
+        prior_results=retry_prior, retry_study_sentences=True,
+    ).sentences[0]
+    assert replayed.result == first.result
+    assert not replayed.study_retry_available
+    assert calls == ["study"]
+
+
+def test_study_only_retry_does_not_start_new_extraction(fake_client, cache):
+    source = replace(make_sentence("new", "We sell used laptops."), study_sentence_forms=("laptops",))
+    fake_client.handler = lambda *_: pytest.fail("study-only retry must not start new extraction")
+    retried = enrich_sentences([source], options(), cache, retry_study_sentences=True).sentences[0]
+    assert retried.error_code == "study_retry_requires_successful_extraction"
+    assert not retried.study_retry_attempted
+
+
+def test_unknown_negation_guard_rejects_french_rewrite_but_accepts_verbatim_source_excerpt():
+    from anki_miner.services.enrichment.study_sentence import validated_study_sentence
+
+    source = "Elle ne peut pas vendre son ordinateur. Il est trop ancien."
+    assert validated_study_sentence(
+        "Elle peut vendre son ordinateur.", "fr", ("ordinateur",), source_text=source,
+    ) is None
+    assert validated_study_sentence(
+        "Elle ne peut pas vendre son ordinateur.", "fr", ("ordinateur",), source_text=source,
+    ) == "Elle ne peut pas vendre son ordinateur."
+    assert validated_study_sentence(
+        "Elle ne peut pas vendre son ordinateur?", "fr", ("ordinateur",), source_text=source,
+    ) is None
+
+
+def test_study_retry_cache_assigns_one_batch_claim_and_preserves_valid_values(fake_client, cache, monkeypatch):
+    first = replace(make_sentence("a", "Ad: We sell used laptops."), study_sentence_forms=("laptops",))
+    second = replace(make_sentence("b", "Notice: We offer free pickup."), study_sentence_forms=("pickup",))
+    fake_client.handler = lambda _c, m, _cancel: reply(m, lambda rows: [valid_record(row) for row in rows])
+    run_options = options(batch_size=2)
+    enrich_sentences([first, second], run_options, cache)
+    calls = []
+    reserve = cache.try_consume_study_retries
+
+    def track_reservation(keys):
+        calls.append(tuple(keys))
+        return reserve(keys)
+
+    monkeypatch.setattr(cache, "try_consume_study_retries", track_reservation)
+    fake_client.handler = lambda _c, m, _cancel: reply(m, lambda rows: [
+        {"sentence_id": row["sentence_id"], "items": [],
+         "study_sentence": "We sell used laptops." if row["sentence_id"] == "a" else "We offer free pickup."}
+        for row in rows
+    ])
+    retry = enrich_sentences([first, second], run_options, cache, retry_study_sentences=True)
+    assert [len(keys) for keys in calls] == [2]
+    assert all(item.result.study_sentence for item in retry.sentences)
+
+    def unavailable(_keys):
+        raise EnrichmentCacheError("budget unavailable")
+
+    monkeypatch.setattr(cache, "get_study_retry_attempts", unavailable)
+    fake_client.handler = lambda *_: pytest.fail("valid values must remain reusable if the retry budget is unreadable")
+    replay = enrich_sentences([first, second], options(batch_size=2, run_id="replay"), cache)
+    assert [item.result for item in retry.sentences] == [item.result for item in replay.sentences]
+    assert not any(item.study_retry_available for item in replay.sentences)
+
+
+def test_failed_study_claim_does_not_dispatch_or_invalidate_extraction(fake_client, cache, monkeypatch):
+    source = replace(make_sentence("line", "Ad: We sell used laptops."), study_sentence_forms=("laptops",))
+    fake_client.handler = lambda _c, m, _cancel: reply(m, lambda rows: [valid_record(rows[0])])
+    first = enrich_sentences([source], options(), cache).sentences[0]
+
+    def unavailable(_keys):
+        raise EnrichmentCacheError("budget unavailable")
+
+    monkeypatch.setattr(cache, "try_consume_study_retries", unavailable)
+    fake_client.handler = lambda *_: pytest.fail("do not dispatch an unreserved retry")
+    retried = enrich_sentences([source], options(), cache, retry_study_sentences=True).sentences[0]
+    assert retried.result == first.result
+    assert not retried.study_retry_available
+    assert not retried.study_retry_attempted
