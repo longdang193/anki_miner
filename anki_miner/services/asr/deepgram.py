@@ -50,8 +50,10 @@ def _timed_text(record: object, key: str) -> tuple[float, float, str] | None:
         return None
     start, end, text = record.get("start"), record.get("end"), record.get(key)
     if (
-        type(start) not in (int, float)
-        or type(end) not in (int, float)
+        not isinstance(start, (int, float))
+        or not isinstance(end, (int, float))
+        or isinstance(start, bool)
+        or isinstance(end, bool)
         or not 0 <= start < end <= 1_000_000
         or not isinstance(text, str)
         or not text.strip()
@@ -84,6 +86,8 @@ def _fallback_segments(raw_words: list, language: str) -> list[tuple[float, floa
 
 
 def _read_result(payload: object, language: str) -> LongAudioResult:
+    if not isinstance(payload, dict):
+        raise DeepgramError("Deepgram returned an invalid transcription response.")
     try:
         results = payload["results"]
         alternative = results["channels"][0]["alternatives"][0]
