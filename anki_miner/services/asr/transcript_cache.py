@@ -74,7 +74,11 @@ def load_transcript(key: str) -> list[Segment] | None:
 
 
 def load_transcript_with_words(key: str) -> tuple[list[Segment], tuple[WordTiming, ...]] | None:
-    """Legacy cache entries remain usable; missing/invalid word timings are optional."""
+    """Load a word-aware record, including an explicit empty result.
+
+    Legacy and malformed timing payloads are misses here, but can still be
+    reused by callers of :func:`load_transcript` that only want cue timings.
+    """
     return _load_transcript(key, include_words=True)
 
 
@@ -99,24 +103,26 @@ def _load_transcript(key: str, *, include_words: bool) -> tuple[list[Segment], t
         ):
             return None
         segments.append((float(item[0]), float(item[1]), item[2]))
-    with contextlib.suppress(OSError):
-        os.utime(path)  # a hit is recent use: prune keeps it longer
     words: list[WordTiming] = []
-    raw_words = payload.get("words")
-    if include_words and isinstance(raw_words, list):
+    if include_words:
+        raw_words = payload.get("words")
+        if not isinstance(raw_words, list):
+            return None
         for row in raw_words:
             timing = as_word_timing(row)
             if timing is None:
-                return segments, ()
+                return None
             words.append(timing)
+    with contextlib.suppress(OSError):
+        os.utime(path)  # a hit is recent use: prune keeps it longer
     return segments, tuple(words)
 
 
-def store_transcript(key: str, segments: list[Segment], *, words: tuple[WordTiming, ...] = ()) -> None:
-    """Save ``segments`` under ``key`` atomically. A failure is logged, never raised."""
+def store_transcript(key: str, segments: list[Segment], *, words: tuple[WordTiming, ...] | None = None) -> None:
+    """Save atomically. None means word timing was not collected; () means attempted but unavailable."""
     root = cache_root()
     payload = {"format": CACHE_FORMAT, "segments": [[s, e, t] for s, e, t in segments]}
-    if words:
+    if words is not None:
         payload["words"] = words
     try:
         root.mkdir(parents=True, exist_ok=True)

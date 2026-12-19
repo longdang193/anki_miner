@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from anki_miner.interfaces import ProgressCallback
-from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate, representative_occurrence
+from anki_miner.models.learning_candidate import LearningCandidate, representative_occurrence
 from anki_miner.models.media import MediaData
 from anki_miner.models.processing import RichExportAttemptResult
 from anki_miner.models.word import TokenizedWord
@@ -35,8 +35,7 @@ def usable_media_file(path: Path | None) -> bool:
         return False
 
 
-def _valid_timing(cue: CandidateOccurrence | LearningCandidate) -> tuple[float, float] | None:
-    start, end = cue.cue_start, cue.cue_end
+def _valid_window(start: float | None, end: float | None) -> tuple[float, float] | None:
     if start is None or end is None or not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start:
         return None
     return (start, end)
@@ -54,10 +53,12 @@ def _candidate_window(
     video = occurrence_video or candidate_video
     if video is None or not video.is_file():
         return None
+    audio = None
     if occurrence is not None:
-        timing = _valid_timing(occurrence)
+        if include_audio and occurrence.sentence_audio_window is not None:
+            audio = _valid_window(*occurrence.sentence_audio_window)
+        timing = _valid_window(occurrence.cue_start, occurrence.cue_end)
         if timing is not None:
-            audio = occurrence.sentence_audio_window if include_audio else None
             return (video.resolve(), *timing, audio)
         # Untimed legacy occurrences can use the candidate-level cue only
         # when explicit provenance does not identify a different video/cue.
@@ -77,8 +78,8 @@ def _candidate_window(
             )
         ):
             return None
-    candidate_timing = _valid_timing(candidate)
-    return (video.resolve(), *candidate_timing, None) if candidate_timing is not None else None
+    candidate_timing = _valid_window(candidate.cue_start, candidate.cue_end)
+    return (video.resolve(), *candidate_timing, audio) if candidate_timing is not None else None
 
 
 def _with_media_refs(candidate: LearningCandidate, refs: Mapping[str, str], window: _MediaWindow) -> LearningCandidate:

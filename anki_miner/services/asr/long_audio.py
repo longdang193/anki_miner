@@ -131,6 +131,8 @@ def transcribe_media(
     model and language is returned without extracting or transcribing
     (``on_cache_hit`` fires, then ``progress_cb(1.0)``), and a fresh non-empty
     transcript is saved (F-12, :mod:`~anki_miner.services.asr.transcript_cache`).
+    With ``collect_words``, a legacy entry that never attempted word timing is
+    refreshed once. Engines without word timing then reuse their empty result.
     """
     language = model_manager.decode_language(config.asr_model, language)
 
@@ -284,8 +286,5 @@ def transcribe_media(
         segments=len(segments),
     )
     if key is not None and segments:
-        if collected:
-            transcript_cache.store_transcript(key, segments, words=tuple(collected))
-        else:
-            transcript_cache.store_transcript(key, segments)
+        transcript_cache.store_transcript(key, segments, words=tuple(collected) if collect_words else None)
     return LongAudioResult(LongAudioStatus.OK, segments, tuple(collected))

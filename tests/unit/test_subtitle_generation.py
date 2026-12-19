@@ -395,3 +395,35 @@ def test_word_timing_sidecar_survives_whisper_cache_reuse(tmp_path, monkeypatch)
         assert result.status is SubtitleGenStatus.SUCCESS
         assert read_word_timings(path, video, track_language="ja") == (("Guten", 0.1, 0.4), ("Morgen", 0.4, 0.9))
     assert calls == [True]
+
+
+@pytest.mark.parametrize("engine_has_word_times", [True, False])
+def test_generate_refreshes_legacy_cache_once(tmp_path, monkeypatch, cache_dir, engine_has_word_times):
+    from anki_miner.services.asr import transcriber, transcript_cache
+    from anki_miner.services.word_timing import read_word_timings
+
+    _patch_pipeline(monkeypatch)
+    cfg = _make_config(tmp_path)
+    video = tmp_path / "legacy.wav"
+    video.write_bytes(b"fixture")
+    key = transcript_cache.cache_key(video, model=cfg.asr_model, language="ja")
+    assert key is not None
+    transcript_cache.store_transcript(key, [(0.0, 1.0, "Previous transcript.")])
+    assert transcript_cache.load_transcript(key) == [(0.0, 1.0, "Previous transcript.")]
+
+    calls = []
+
+    def transcribe(_samples, *, on_word, **_kwargs):
+        calls.append(True)
+        if engine_has_word_times:
+            on_word(("Guten", 0.1, 0.4))
+            on_word(("Morgen", 0.4, 0.9))
+        return [(0.0, 1.0, "Guten Morgen.")]
+
+    monkeypatch.setattr(transcriber, "transcribe", transcribe)
+    for name in ("first.srt", "second.srt"):
+        srt = tmp_path / name
+        assert generate_subtitle_one(cfg, _FakeExtractor(), video, srt).status is SubtitleGenStatus.SUCCESS
+        words = read_word_timings(srt, video, track_language="ja")
+        assert words == ((("Guten", 0.1, 0.4), ("Morgen", 0.4, 0.9)) if engine_has_word_times else ())
+    assert calls == [True]
