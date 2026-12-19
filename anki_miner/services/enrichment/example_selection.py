@@ -187,6 +187,22 @@ def _source_target_spans(word: TokenizedWord, *, japanese: bool) -> Iterator[tup
                 yield match.start(), match.end()
 
 
+def timed_source_preview(word: TokenizedWord, language: str) -> str | None:
+    """Return exact learning text from the same cue without replacing its transcript or clip.
+
+    This is presentation only. When the parser did not anchor the target,
+    require a unique match instead of guessing which repetition it selected.
+    """
+    if not word.sentence or len(word.sentence) > _MAX_SOURCE_CHARS or word.example_is_generated:
+        return None
+    spans = _source_target_spans(word, japanese=language == "ja")
+    target = next(spans, None)
+    if target is None or next(spans, None) is not None:
+        return None
+    clean = usable_source_sentence_span(word.sentence, *target, language)
+    return None if clean is None else word.sentence[clean[0] : clean[1]]
+
+
 def _clean_original(word: TokenizedWord, language: str, *, max_chars: int) -> tuple[TokenizedWord, str] | None:
     if not word.sentence or len(word.sentence) > _MAX_SOURCE_CHARS:
         return None

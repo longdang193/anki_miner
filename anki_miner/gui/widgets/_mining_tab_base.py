@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from time import monotonic, time
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from PyQt6.QtCore import QCoreApplication, pyqtSignal
 from PyQt6.QtGui import QDragMoveEvent
@@ -191,6 +191,10 @@ class RetainedExportAttempt:
 
 logger = logging.getLogger(__name__)
 
+
+class _TimedSourceOptions(TypedDict, total=False):
+    timed_source_language: str
+
 # Bounded join for a lingering worker before a rerun. A stuck worker must not
 # freeze the GUI forever, so the join is capped; on timeout we deliberately
 # leak the old run's handles rather than close them under a live thread (see
@@ -239,6 +243,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
     """
 
     curates_learning_candidates = True
+    TIMED_SOURCE_PREVIEW = False
 
     # Worker→GUI curation bridge (shared by SingleEpisodeTab, BatchProcessingTab,
     # and YouTubeTab).
@@ -2398,6 +2403,11 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             # Reopening local review must never start a network audio fetch.
             audio_fetch_fn = None if resuming else self._curation_audio_fetch_fn()
             example_suggestion_fn = self._curation_example_suggestion_fn()
+            timed_source_options: _TimedSourceOptions = {}
+            if self.TIMED_SOURCE_PREVIEW and not any(isinstance(word, LearningCandidate) for word in words):
+                processor = getattr(worker, "curation_processor", None)
+                active_config = getattr(processor, "config", self.config)
+                timed_source_options["timed_source_language"] = config_language(active_config)
             dialog = WordCurationDialog(
                 words,
                 self,
@@ -2410,6 +2420,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 example_suggestion_fn=example_suggestion_fn,
                 word_family_index_path=self._curation_word_family_index_path(),
                 key_bindings=self.config.key_bindings,
+                **timed_source_options,
             )
             if stage is not None and isinstance(store, MiningSessionStore) and isinstance(key, str):
                 if resuming:

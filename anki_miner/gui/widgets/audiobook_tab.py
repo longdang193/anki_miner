@@ -121,6 +121,7 @@ class AudiobookTab(_ListQueueMiningTabBase):
     _status_error = ReadyItemStatus.ERROR
 
     TASK_ID = "queue.audiobook"
+    TIMED_SOURCE_PREVIEW = True
     TASK_OWNER = CapabilityTarget("audiobook")
 
     #: Stable filename for this queue's recovery snapshot (D16-C).

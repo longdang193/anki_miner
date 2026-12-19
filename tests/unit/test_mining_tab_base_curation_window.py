@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import contextlib
 import threading
+from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
@@ -29,6 +31,10 @@ from PyQt6.QtWidgets import QApplication, QDialog
 
 from anki_miner.config import create_default_config
 from anki_miner.gui.widgets._mining_tab_base import MiningTabBase
+from anki_miner.gui.widgets.audiobook_tab import AudiobookTab
+from anki_miner.gui.widgets.batch_processing_tab import BatchProcessingTab
+from anki_miner.gui.widgets.single_episode_tab import SingleEpisodeTab
+from anki_miner.gui.widgets.youtube_tab import YouTubeTab
 from tests.unit._curation_harness import CurationWorker, drain_until, settle_into_gate
 
 MODULE = "anki_miner.gui.widgets._mining_tab_base"
@@ -125,6 +131,29 @@ def tab(qapp, qtbot):
 # ---------------------------------------------------------------------------
 # Presentation: a non-modal window, not a nested modal loop
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("tab_type", "uses_timed_preview"),
+    [(SingleEpisodeTab, True), (YouTubeTab, True), (AudiobookTab, True), (BatchProcessingTab, False)],
+)
+def test_only_interactive_media_callers_pass_the_frozen_run_language_to_native_review(
+    tab, tab_type, uses_timed_preview,
+):
+    tab.TIMED_SOURCE_PREVIEW = tab_type.TIMED_SOURCE_PREVIEW
+    tab.config = replace(tab.config, language="en")
+    tab.worker_thread = SimpleNamespace(
+        cancel=Mock(),
+        curation_processor=SimpleNamespace(
+            config=replace(tab.config, language="de"), expression_audio_curation_fn=None, curation_parse_fn=None,
+        ),
+    )
+    with patch.object(tab, "_curation_parse_fn", return_value=None):
+        dialog = _show(tab)
+    if uses_timed_preview:
+        assert dialog.kwargs["timed_source_language"] == "de"
+    else:
+        assert "timed_source_language" not in dialog.kwargs
 
 
 def test_curator_is_shown_not_exec(tab):

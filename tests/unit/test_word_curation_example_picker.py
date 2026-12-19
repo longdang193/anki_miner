@@ -36,6 +36,55 @@ def _focus(dialog: WordCurationDialog, index: int = 0) -> int:
     return row
 
 
+def test_timed_preview_shows_exact_cue_excerpt_without_replacing_clip_or_source(qtbot):
+    text = "Engagement f\u00fcr Jugendliche Wie soll es nach dem Schulabschluss weitergehen?"
+    question = "Wie soll es nach dem Schulabschluss weitergehen?"
+    source = _word(text, expression="Schulabschluss", start=4.5)
+    source.surface_start = text.index(source.surface)
+    source.surface_end = source.surface_start + len(source.surface)
+    source.sentence_audio_window = (4.6, 5.2)
+    dialog = WordCurationDialog([source], timed_source_language="de")
+    qtbot.addWidget(dialog)
+
+    row = _focus(dialog)
+
+    assert question in dialog.chosen_sentence_label.text()
+    assert "Engagement" not in dialog.table.item(row, 4).text()
+    assert text in dialog.timed_source_context_label.text()
+    selected, = dialog.get_selected_words()
+    assert selected is source
+    assert (selected.start_time, selected.end_time, selected.sentence_audio_window) == (4.5, 5.5, (4.6, 5.2))
+    assert not hasattr(dialog, "recommend_example_button")
+
+
+def test_timed_fragment_remains_source_only_and_a_clean_other_cue_requires_manual_pick(qtbot):
+    source = _word("preiswerte Kleinwagen, praktische Kombis", expression="Kleinwagen", start=2)
+    alternative = _word("Ein Kleinwagen passt hier hinein.", expression="Kleinwagen", start=11)
+    source.sentence_candidates = [source, alternative]
+    request_ai = Mock(side_effect=AssertionError("Before enrichment must not call AI"))
+    dialog = WordCurationDialog([source], timed_source_language="de", example_suggestion_fn=request_ai)
+    qtbot.addWidget(dialog)
+
+    row = _focus(dialog)
+
+    assert dialog.table.item(row, 4).text() == "No complete example yet"
+    assert "No complete example yet" in dialog.chosen_sentence_label.text()
+    assert source.sentence in dialog.timed_source_context_label.text()
+    assert dialog.table.item(row, 0).checkState() == Qt.CheckState.Checked
+    assert dialog.get_selected_words() == [source]
+    assert dialog.sentence_list.item(0).text().startswith("Source context only:")
+    dialog.sentence_list.setCurrentRow(1)
+    assert dialog.get_selected_words() == [alternative]
+    assert dialog.get_selected_words()[0].start_time == 11
+    reopened = WordCurationDialog([source], timed_source_language="de", example_suggestion_fn=request_ai)
+    qtbot.addWidget(reopened)
+    reopened.restore_native_session_draft(dialog.native_session_draft())
+    _focus(reopened)
+    assert reopened.get_selected_words()[0].sentence == alternative.sentence
+    assert reopened.get_selected_words()[0].start_time == 11
+    request_ai.assert_not_called()
+
+
 def test_recommendation_ranks_authentic_occurrence_without_changing_pick(qtbot):
     original = _word("The original example.")
     alternative = _word("This is a clearer example.", start=5.0)
