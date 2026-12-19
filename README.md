@@ -157,8 +157,11 @@ For full development setup, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **Optional cloud transcription:** In **Settings → Transcription & Alignment**, choose
 **Deepgram (cloud)** as the **Generate Subtitles provider**, then select Nova-3
-or Nova-2. Set `DEEPGRAM_API_KEY` in the environment that launches Anki Miner.
-The key is never saved in app settings. Starting **Generate Subtitles** uploads
+or Nova-2. Save an API key in **Transcription & Alignment** to use the operating
+system credential store, or set `DEEPGRAM_API_KEY` in the environment that launches
+Anki Miner. The saved key takes precedence. Clearing it leaves the environment
+fallback in effect, if set. The key is never written to app settings or exports.
+Starting **Generate Subtitles** uploads
 the selected audio track to Deepgram and may incur charges. The request opts
 out of Deepgram's model-improvement program. Smart Format and Utterances are
 on by default, using Deepgram's 0.8-second utterance split. Cancel closes the

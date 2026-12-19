@@ -11,8 +11,15 @@ import pytest
 
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.gui.workers.subtitle_gen_worker import SubtitleGenWorker
-from anki_miner.services.asr import deepgram, long_audio
+from anki_miner.services.asr import deepgram, deepgram_credentials, long_audio
 from anki_miner.services.asr.subtitle_generation import SubtitleGenStatus, generate_subtitle_one
+
+
+@pytest.fixture(autouse=True)
+def _no_real_credential_store(monkeypatch):
+    backend = Mock()
+    backend.get_api_key.return_value = None
+    monkeypatch.setattr(deepgram_credentials, "OSKeyringCredentialBackend", lambda: backend)
 
 
 class _Extractor:
