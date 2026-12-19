@@ -145,10 +145,11 @@ def resolve_audio_window(word: TokenizedWord, padding: float) -> tuple[float, fl
     Args:
         word: The word being extracted.
         padding: ``config.audio_padding`` — seconds added either side of the
-            subtitle window when the word carries no override.
+            subtitle window when neither manual nor verified sentence timing is available.
     """
-    if word.clip_override is not None:
-        start, end = word.clip_override
+    window = word.clip_override or word.sentence_audio_window
+    if window is not None:
+        start, end = window
         start = max(0.0, start)
         return start, max(end - start, MIN_CLIP_SECONDS)
     padded_start = word.start_time - padding
@@ -169,7 +170,7 @@ def _media_window_key(word: TokenizedWord) -> tuple[float, float, tuple[float, f
     other words. A new field that changes a command must join the key, or two
     words would share a clip that should differ.
     """
-    return (word.start_time, word.duration, word.clip_override, word.screenshot_override)
+    return (word.start_time, word.duration, word.clip_override or word.sentence_audio_window, word.screenshot_override)
 
 
 def _media_stem(word: TokenizedWord, seq: int) -> str:

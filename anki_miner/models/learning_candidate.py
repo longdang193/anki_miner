@@ -118,6 +118,7 @@ class CandidateOccurrence:
     sentence_translation: str | None = None
     sentence_translation_source: TranslationSource | None = None
     video_file: Path | None = field(default=None, repr=False, compare=False)
+    sentence_audio_window: tuple[float, float] | None = None
 
 
 @dataclass
@@ -191,6 +192,7 @@ def from_tokenized_word(word: TokenizedWord) -> LearningCandidate:
         source_sentence=word.sentence,
         cue_start=word.start_time,
         cue_end=word.end_time,
+        sentence_audio_window=None if word.example_is_generated else word.sentence_audio_window,
         sentence_translation=translation,
         sentence_translation_source=translation_source,
     )

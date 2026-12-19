@@ -116,7 +116,8 @@ def attach_translations(
     subtitle track has no matching cue for its window.
     """
     for word in words:
-        matched = match_secondary_line(entries, word.start_time, word.end_time, offset=offset)
+        start, end = word.sentence_audio_window or (word.start_time, word.end_time)
+        matched = match_secondary_line(entries, start, end, offset=offset)
         if matched:
             word.sentence_translation = matched
             word.sentence_translation_source = "subtitle"

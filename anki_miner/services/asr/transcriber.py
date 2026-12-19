@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from anki_miner.services.asr import _engine, ggml_model_installer, onnx_pack_installer, resegment
+from anki_miner.services.word_timing import WordTiming, as_word_timing
 from anki_miner.utils.logging_ext import log_summary
 from anki_miner.utils.timing import timed_phase
 
@@ -656,6 +657,7 @@ def transcribe(
     language: str = "ja",
     sentence_rules: SentenceRules | None = None,
     detail: DecodeDetail | None = None,
+    on_word: Callable[[WordTiming], None] | None = None,
 ) -> list[tuple[float, float, str]]:
     """Transcribe *audio* using the specified faster-whisper model.
 
@@ -691,6 +693,7 @@ def transcribe(
         detail: Given, the engine that finished fills it with every segment
             it emitted, the speech mask and Whisper's own language detection
             (one extra encoder pass); see :class:`DecodeDetail`.
+        on_word: Receives valid word timings from kept faster-whisper segments, when available.
 
     Returns:
         A list of ``(start_s, end_s, text)`` tuples in chronological order.
@@ -735,6 +738,7 @@ def transcribe(
                 language=language,
                 sentence_rules=sentence_rules,
                 detail=detail,
+                on_word=on_word,
             )
         else:
             # CT2 only understands cpu/cuda/auto; a 'vulkan' request that did not
@@ -762,6 +766,7 @@ def transcribe(
                     language=language,
                     sentence_rules=sentence_rules,
                     detail=detail,
+                    on_word=on_word,
                     # Only 'auto' reconsiders: it committed to CT2 on CUDA-device
                     # PRESENCE alone, before knowing CUDA can initialise (another
                     # app may own the VRAM; cuDNN may be absent). Explicit
@@ -792,6 +797,7 @@ def transcribe(
                         language=language,
                         sentence_rules=sentence_rules,
                         detail=detail,
+                        on_word=on_word,
                     )
                 else:
                     logger.warning("ASR: CUDA unusable (%s) and no whisper.cpp route; using CPU.", exc)
@@ -809,6 +815,7 @@ def transcribe(
                         language=language,
                         sentence_rules=sentence_rules,
                         detail=detail,
+                        on_word=on_word,
                     )
 
     log_summary(
@@ -884,6 +891,7 @@ def _transcribe_cpp(
     language: str = "ja",
     sentence_rules: SentenceRules | None = None,
     detail: DecodeDetail | None = None,
+    on_word: Callable[[WordTiming], None] | None = None,
 ) -> list[tuple[float, float, str]]:
     """Transcribe via the whisper.cpp (pywhispercpp) engine, with a CT2 CPU fallback.
 
@@ -987,6 +995,7 @@ def _transcribe_cpp(
             language=language,
             sentence_rules=sentence_rules,
             detail=detail,
+            on_word=on_word,
         )
 
 
@@ -1006,6 +1015,7 @@ def _transcribe_ct2(
     language: str = "ja",
     sentence_rules: SentenceRules | None = None,
     detail: DecodeDetail | None = None,
+    on_word: Callable[[WordTiming], None] | None = None,
 ) -> list[tuple[float, float, str]]:
     """The faster-whisper (ctranslate2) transcription path — unchanged behaviour.
 
@@ -1151,9 +1161,13 @@ def _transcribe_ct2(
             break
         kept = not _is_nonspeech_ct2_segment(seg, speech)
         if kept:
-            results.extend(
-                resegment.split_segment(seg.start, seg.end, seg.text, getattr(seg, "words", None), sentence_rules)
-            )
+            words = getattr(seg, "words", None)
+            results.extend(resegment.split_segment(seg.start, seg.end, seg.text, words, sentence_rules))
+            if on_word is not None:
+                for word in words or ():
+                    timing = as_word_timing((word.word, word.start, word.end))
+                    if timing is not None:
+                        on_word(timing)
         rows.append(
             DecodedSegment(
                 seg.start,

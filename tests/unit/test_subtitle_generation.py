@@ -368,3 +368,29 @@ def test_audiobook_sync_reuses_the_transcript_generate_saved(tmp_path, monkeypat
     assert calls == ["transcribe"]  # not transcribed again
     assert extractor.calls == []  # not even extracted
     assert reused == ["hit"]
+
+def test_word_timing_sidecar_survives_whisper_cache_reuse(tmp_path, monkeypatch):
+    from anki_miner.services.asr import transcriber, transcript_cache
+    from anki_miner.services.word_timing import read_word_timings
+
+    _patch_pipeline(monkeypatch)
+    monkeypatch.setattr(transcript_cache, "cache_root", lambda: tmp_path / "cache")
+    calls = []
+
+    def transcribe(_samples, *, on_word, **_kwargs):
+        calls.append(True)
+        on_word(("Guten", 0.1, 0.4))
+        on_word(("Morgen", 0.4, 0.9))
+        return [(0.0, 1.0, "Guten Morgen.")]
+
+    monkeypatch.setattr(transcriber, "transcribe", transcribe)
+    video = tmp_path / "episode.wav"
+    video.write_bytes(b"fixture")
+    out = tmp_path / "episode.srt"
+    again = tmp_path / "again.srt"
+    cfg = _make_config(tmp_path)
+    for path in (out, again):
+        result = generate_subtitle_one(cfg, _FakeExtractor(), video, path)
+        assert result.status is SubtitleGenStatus.SUCCESS
+        assert read_word_timings(path, video) == (("Guten", 0.1, 0.4), ("Morgen", 0.4, 0.9))
+    assert calls == [True]

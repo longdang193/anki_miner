@@ -1,0 +1,212 @@
+"""Optional word timings for card audio; the SRT remains the source of text."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import math
+import unicodedata
+from bisect import bisect_left
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from anki_miner.languages.profile import SentenceRules
+from anki_miner.services.reading.sentence_splitter import split_sentences
+from anki_miner.utils.atomic_io import atomic_write_path
+
+WordTiming = tuple[str, float, float]
+Cue = tuple[float, float, str]
+logger = logging.getLogger(__name__)
+_MAX_SIDECAR_BYTES = 64 * 1024**2
+_SAMPLE = 128 * 1024
+_MAX_PADDING = 0.08
+
+
+def word_timing_path(subtitle: Path) -> Path:
+    return subtitle.with_suffix(".words.json")
+
+
+def _signature(subtitle: Path, media: Path) -> dict[str, str | int]:
+    with subtitle.open("rb") as source:
+        subtitle_hash = hashlib.file_digest(source, "sha256").hexdigest()
+    # Read bounded samples instead of hashing gigabytes for every mining run.
+    # Moving the media and subtitle together doesn't invalidate the sidecar.
+    size = media.stat().st_size
+    with media.open("rb") as source:
+        digest = hashlib.sha256()
+        for position in sorted({0, max(0, (size - _SAMPLE) // 2), max(0, size - _SAMPLE)}):
+            source.seek(position)
+            digest.update(source.read(_SAMPLE))
+    return {"subtitle_sha256": subtitle_hash, "media_size": size, "media_sample_sha256": digest.hexdigest()}
+
+
+def as_word_timing(row: object) -> WordTiming | None:
+    if not isinstance(row, (tuple, list)) or len(row) != 3:
+        return None
+    text, start, end = row
+    if not isinstance(text, str) or not text.strip():
+        return None
+    if type(start) not in (int, float) or type(end) not in (int, float):
+        return None
+    try:
+        if math.isfinite(start) and math.isfinite(end) and 0 <= start < end:
+            return text, float(start), float(end)
+    except OverflowError:
+        pass
+    return None
+
+
+def write_word_timings(subtitle: Path, media: Path, words: Iterable[WordTiming]) -> None:
+    """Save timing data atomically, after the corresponding SRT is written."""
+    ordered = sorted((word for row in words if (word := as_word_timing(row))), key=lambda word: (word[1], word[2]))
+    if not ordered:
+        return
+    try:
+        payload = {"version": 1, "source": _signature(subtitle, media), "words": ordered}
+        with atomic_write_path(word_timing_path(subtitle)) as staging:
+            staging.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    except OSError:
+        logger.warning("Subtitle saved, but optional word timings could not be saved", exc_info=True)
+
+
+def read_word_timings(subtitle: Path, media: Path) -> tuple[WordTiming, ...]:
+    """Fail closed on stale, unrelated, oversized or malformed timing data."""
+    if subtitle.suffix.lower() != ".srt":
+        return ()
+    try:
+        path = word_timing_path(subtitle)
+        if path.stat().st_size > _MAX_SIDECAR_BYTES:
+            return ()
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            not isinstance(data, dict)
+            or type(data.get("version")) is not int
+            or data["version"] != 1
+            or not isinstance(data.get("words"), list)
+            or data["source"] != _signature(subtitle, media)
+        ):
+            return ()
+        words: list[WordTiming] = []
+        last_start = -1.0
+        for row in data["words"]:
+            word = as_word_timing(row)
+            if word is None or word[1] < last_start:
+                return ()
+            words.append(word)
+            last_start = word[1]
+        return tuple(words)
+    except (OSError, ValueError, KeyError, RecursionError):
+        return ()
+
+
+def _spoken(text: str) -> str:
+    """Allow differences in punctuation/spacing/case but not spoken letters or digits."""
+    return "".join(char for char in unicodedata.normalize("NFC", text).lower() if char.isalnum())
+
+
+def _joins(previous: Cue, following: Cue) -> bool:
+    # Only join a strong continuation. Capitalized starts, speaker markers,
+    # pauses, and cue overlaps intentionally keep fallback behavior.
+    return (
+        0 <= following[0] - previous[1] <= 0.6
+        and previous[2][-1:] not in '.?!。！？…:;”’»"'
+        and following[2][:1].islower()
+    )
+
+
+@dataclass(frozen=True)
+class SentenceTiming:
+    text: str
+    audio_window: tuple[float, float]
+    # Offsets in the original cue and in the full sentence.
+    cue_offset: int
+    sentence_offset: int
+    length: int
+
+    def covers(self, start: int, end: int) -> bool:
+        return self.cue_offset <= start < end <= self.cue_offset + self.length
+
+
+def build_sentence_timings(
+    cues: Sequence[Cue],
+    words: Sequence[WordTiming],
+    rules: SentenceRules,
+) -> dict[Cue, tuple[SentenceTiming, ...]]:
+    """Map original cue spans to verified whole-sentence windows."""
+    if not cues or not words:
+        return {}
+    # Midpoint ties are retained and checked against neighboring speech per
+    # sentence. Positions are sorted even if a provider overlaps word times.
+    ordered = sorted(words, key=lambda word: (word[1] + word[2]) / 2)
+    midpoints = [(start + end) / 2 for _, start, end in ordered]
+    result: dict[Cue, tuple[SentenceTiming, ...]] = {}
+    here = 0
+    while here < len(cues):
+        stop = here + 1
+        while stop < len(cues) and _joins(cues[stop - 1], cues[stop]):
+            stop += 1
+        batch = cues[here:stop]
+        here = stop
+        start, end = batch[0][0], batch[-1][1]
+        if end <= start or end - start > 30 or len(batch) > 8:
+            continue
+        first, after = bisect_left(midpoints, start), bisect_left(midpoints, end)
+        timed = [(key, ws, we) for text, ws, we in ordered[first:after] if (key := _spoken(text))]
+        batch_text = " ".join(cue[2] for cue in batch)
+        if not timed or _spoken(batch_text) != "".join(item[0] for item in timed):
+            continue
+        boundaries = {0: 0}
+        total = 0
+        for index, (key, _, _) in enumerate(timed, 1):
+            total += len(key)
+            boundaries[total] = index
+        mapped: list[tuple[int, int, str, tuple[float, float]]] = []
+        char_position = spoken_position = 0
+        for sentence in split_sentences(batch_text, rules=rules):
+            pos = batch_text.find(sentence, char_position)
+            if pos < 0:
+                break
+            sentence_end = pos + len(sentence)
+            char_position = sentence_end
+            first_word = boundaries.get(spoken_position)
+            spoken_position += len(_spoken(sentence))
+            last_word = boundaries.get(spoken_position)
+            if first_word is None or last_word is None or first_word >= last_word:
+                continue
+            left, right = timed[first_word][1], timed[last_word - 1][2]
+            before = timed[first_word - 1][2] if first_word else (ordered[first - 1][2] if first else 0.0)
+            following = (
+                timed[last_word][1]
+                if last_word < len(timed)
+                else (ordered[after][1] if after < len(ordered) else max(end, right))
+            )
+            if left < before or right > following or right <= left:
+                continue
+            window = (max(0.0, left - _MAX_PADDING, before), min(right + _MAX_PADDING, following))
+            mapped.append((pos, sentence_end, sentence, window))
+        cue_pos = mapped_pos = 0
+        for cue in batch:
+            cue_end = cue_pos + len(cue[2])
+            while mapped_pos < len(mapped) and mapped[mapped_pos][1] <= cue_pos:
+                mapped_pos += 1
+            parts: list[SentenceTiming] = []
+            for index in range(mapped_pos, len(mapped)):
+                pos, sentence_end, sentence, window = mapped[index]
+                if pos >= cue_end:
+                    break
+                intersection = max(cue_pos, pos)
+                parts.append(
+                    SentenceTiming(
+                        sentence,
+                        window,
+                        intersection - cue_pos,
+                        intersection - pos,
+                        min(cue_end, sentence_end) - intersection,
+                    )
+                )
+            if parts:
+                result[cue] = tuple(parts)
+            cue_pos = cue_end + 1
+    return result

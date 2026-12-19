@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 _MEDIA_FIELDS = ("audio", "screenshot")
 _AUDIO_EXTENSIONS = {".mp3", ".ogg", ".opus", ".wav", ".m4a", ".aac", ".flac"}
 _IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".avif"}
-_MediaWindow = tuple[Path, float, float]
+_MediaWindow = tuple[Path, float, float, tuple[float, float] | None]
 
 
 def usable_media_file(path: Path | None) -> bool:
@@ -42,7 +42,12 @@ def _valid_timing(cue: CandidateOccurrence | LearningCandidate) -> tuple[float, 
     return (start, end)
 
 
-def _candidate_window(candidate: LearningCandidate, fallback_video: Path | None) -> _MediaWindow | None:
+def _candidate_window(
+    candidate: LearningCandidate,
+    fallback_video: Path | None,
+    *,
+    include_audio: bool,
+) -> _MediaWindow | None:
     occurrence = representative_occurrence(candidate)
     candidate_video = candidate.video_file or fallback_video
     occurrence_video = occurrence.video_file if occurrence is not None else None
@@ -52,7 +57,8 @@ def _candidate_window(candidate: LearningCandidate, fallback_video: Path | None)
     if occurrence is not None:
         timing = _valid_timing(occurrence)
         if timing is not None:
-            return (video.resolve(), *timing)
+            audio = occurrence.sentence_audio_window if include_audio else None
+            return (video.resolve(), *timing, audio)
         # Untimed legacy occurrences can use the candidate-level cue only
         # when explicit provenance does not identify a different video/cue.
         if (
@@ -72,14 +78,14 @@ def _candidate_window(candidate: LearningCandidate, fallback_video: Path | None)
         ):
             return None
     candidate_timing = _valid_timing(candidate)
-    return (video.resolve(), *candidate_timing) if candidate_timing is not None else None
+    return (video.resolve(), *candidate_timing, None) if candidate_timing is not None else None
 
 
 def _with_media_refs(candidate: LearningCandidate, refs: Mapping[str, str], window: _MediaWindow) -> LearningCandidate:
     chosen = representative_occurrence(candidate)
     audio = refs.get("audio")
     image = refs.get("screenshot")
-    _video, start, end = window
+    _video, start, end, _audio = window
     return replace(
         candidate,
         audio_ref=audio,
@@ -105,12 +111,14 @@ def _extract_sidecar(
     cancelled: Callable[[], bool],
     progress: ProgressCallback | None,
 ) -> tuple[list[LearningCandidate], int]:
-    windows = [_candidate_window(candidate, fallback_video) for candidate in candidates]
+    windows = [
+        _candidate_window(candidate, fallback_video, include_audio="audio" in fields) for candidate in candidates
+    ]
     by_video: dict[Path, dict[_MediaWindow, TokenizedWord]] = defaultdict(dict)
     for window in dict.fromkeys(windows):
         if window is None:
             continue
-        video, start, end = window
+        video, start, end, audio = window
         by_video[video][window] = TokenizedWord(
             surface="clip",
             lemma="clip",
@@ -120,6 +128,7 @@ def _extract_sidecar(
             end_time=end,
             duration=end - start,
             video_file=video,
+            sentence_audio_window=audio,
         )
     refs_by_window: dict[_MediaWindow, dict[str, str]] = {}
     next_asset = 1

@@ -27,6 +27,7 @@ import re
 from pathlib import Path
 
 from anki_miner.config import paths
+from anki_miner.services.word_timing import WordTiming, as_word_timing
 from anki_miner.utils.atomic_io import atomic_write_path
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,16 @@ def cache_key(media_path: Path, *, model: str, language: str) -> str | None:
 
 def load_transcript(key: str) -> list[Segment] | None:
     """The stored segments for ``key``, or None on a miss (absent, unreadable, stale or malformed)."""
+    cached = _load_transcript(key, include_words=False)
+    return cached[0] if cached is not None else None
+
+
+def load_transcript_with_words(key: str) -> tuple[list[Segment], tuple[WordTiming, ...]] | None:
+    """Legacy cache entries remain usable; missing/invalid word timings are optional."""
+    return _load_transcript(key, include_words=True)
+
+
+def _load_transcript(key: str, *, include_words: bool) -> tuple[list[Segment], tuple[WordTiming, ...]] | None:
     path = cache_root() / f"{key}.json"
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -90,13 +101,23 @@ def load_transcript(key: str) -> list[Segment] | None:
         segments.append((float(item[0]), float(item[1]), item[2]))
     with contextlib.suppress(OSError):
         os.utime(path)  # a hit is recent use: prune keeps it longer
-    return segments
+    words: list[WordTiming] = []
+    raw_words = payload.get("words")
+    if include_words and isinstance(raw_words, list):
+        for row in raw_words:
+            timing = as_word_timing(row)
+            if timing is None:
+                return segments, ()
+            words.append(timing)
+    return segments, tuple(words)
 
 
-def store_transcript(key: str, segments: list[Segment]) -> None:
+def store_transcript(key: str, segments: list[Segment], *, words: tuple[WordTiming, ...] = ()) -> None:
     """Save ``segments`` under ``key`` atomically. A failure is logged, never raised."""
     root = cache_root()
     payload = {"format": CACHE_FORMAT, "segments": [[s, e, t] for s, e, t in segments]}
+    if words:
+        payload["words"] = words
     try:
         root.mkdir(parents=True, exist_ok=True)
         with atomic_write_path(root / f"{key}.json") as staged:

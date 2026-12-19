@@ -1,0 +1,135 @@
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from anki_miner.languages.registry import get_profile
+from anki_miner.models.learning_candidate import from_tokenized_word
+from anki_miner.models.word import TokenizedWord
+from anki_miner.orchestration.episode_processor import EpisodeProcessor
+from anki_miner.services.media_extractor import resolve_audio_window
+from anki_miner.services.rich_export_media import _candidate_window
+from anki_miner.services.sentence_audio import apply_sentence_audio
+from anki_miner.services.word_timing import (
+    build_sentence_timings,
+    read_word_timings,
+    word_timing_path,
+    write_word_timings,
+)
+
+_TEXT = "Guten Morgen. Heute lesen wir ein Buch."
+_WORDS = (
+    ("guten", 0.05, 0.56),
+    ("morgen", 0.56, 1.20),
+    ("heute", 1.84, 2.24),
+    ("lesen", 2.24, 2.64),
+    ("wir", 2.64, 2.8),
+    ("ein", 2.8, 3.04),
+    ("buch", 3.04, 3.36),
+)
+_RULES = get_profile("de").sentence_rules
+
+
+def token(text, start=0.0, end=4.0):
+    offset = text.index("lesen")
+    return TokenizedWord(
+        "lesen",
+        "lesen",
+        "",
+        text,
+        start,
+        end,
+        end - start,
+        surface_start=offset,
+        surface_end=offset + len("lesen"),
+    )
+
+
+def test_episode_mining_discovers_neighbor_and_cuts_second_sentence(tmp_path):
+    media = tmp_path / "lesson.wav"
+    media.write_bytes(b"synthetic audio")
+    srt = tmp_path / "lesson.srt"
+    srt.write_text(f"1\n00:00:00,000 --> 00:00:04,000\n{_TEXT}\n", encoding="utf-8")
+    initial = srt.read_bytes()
+    write_word_timings(srt, media, _WORDS)
+
+    processor = SimpleNamespace(
+        config=SimpleNamespace(subtitle_offset=0.0, mining_language="de", language="de"),
+        presenter=Mock(),
+        subtitle_parser=Mock(),
+        _parse_sentence=lambda text: [token(text)],
+    )
+    processor.subtitle_parser.parse_raw_entries.return_value = [(0.0, 4.0, _TEXT)]
+    prepare = EpisodeProcessor._sentence_audio_preparer(processor, srt, media, None)
+    original = token(_TEXT)
+    refined, manual = prepare([original, replace(original, clip_override=(0.5, 1.5))])
+    assert refined.sentence == "Heute lesen wir ein Buch."
+    assert refined.sentence[refined.surface_start : refined.surface_end] == "lesen"
+    assert (refined.start_time, refined.end_time) == (0.0, 4.0)
+    assert refined.sentence_audio_window == pytest.approx((1.76, 3.44))
+    assert resolve_audio_window(refined, 0.3) == pytest.approx((1.76, 1.68))
+    assert resolve_audio_window(manual, 0.3) == (0.5, 1.0)
+    assert manual.sentence == _TEXT
+    assert srt.read_bytes() == initial
+    assert original.sentence == _TEXT
+    prepare([original])
+    processor.subtitle_parser.parse_raw_entries.assert_called_once()
+    candidate = from_tokenized_word(refined)
+    assert _candidate_window(candidate, media, include_audio=True) == (
+        media.resolve(),
+        0.0,
+        4.0,
+        refined.sentence_audio_window,
+    )
+    assert _candidate_window(candidate, media, include_audio=False) == (media.resolve(), 0.0, 4.0, None)
+
+
+def test_timing_can_span_a_cue_boundary(tmp_path):
+    cues = [(1.8, 2.63, "Heute lesen"), (2.63, 3.65, "wir ein Buch.")]
+    matches = build_sentence_timings(cues, _WORDS[2:], _RULES)
+    (first,) = apply_sentence_audio(
+        [token("Heute lesen", 1.8, 2.63)],
+        matches,
+        media=tmp_path / "lesson.wav",
+        parse_sentence=lambda text: [token(text)],
+    )
+    assert first.sentence == "Heute lesen wir ein Buch."
+    assert first.sentence_audio_window == pytest.approx((1.76, 3.44))
+    assert matches[cues[0]][0].audio_window == matches[cues[1]][0].audio_window
+
+
+def test_unmatched_speech_and_unanchored_selection_do_not_change_cards(tmp_path):
+    cues = [(0.0, 4.0, _TEXT)]
+    assert not build_sentence_timings(cues, _WORDS[1:], _RULES)
+    matches = build_sentence_timings(cues, _WORDS, _RULES)
+    original = token(_TEXT)
+    words = [
+        replace(original, sentence_translation="A translation for both sentences"),
+        replace(original, example_is_generated=True),
+        replace(original, video_file=tmp_path / "other.wav"),
+        replace(original, surface_start=-1, surface_end=-1),
+    ]
+    assert (
+        apply_sentence_audio(
+            words, matches, media=tmp_path / "lesson.wav", parse_sentence=Mock(side_effect=AssertionError)
+        )
+        == words
+    )
+
+
+def test_sidecar_is_optional_and_bound_to_both_files(tmp_path):
+    media = tmp_path / "episode.mp4"
+    media.write_bytes(b"first")
+    srt = tmp_path / "episode.srt"
+    srt.write_bytes(b"subtitles")
+    assert not read_word_timings(srt, media)
+    write_word_timings(srt, media, _WORDS)
+    assert read_word_timings(srt, media) == _WORDS
+    media.write_bytes(b"wrong")
+    assert not read_word_timings(srt, media)
+    media.write_bytes(b"first")
+    srt.write_bytes(b"edited subtitles")
+    assert not read_word_timings(srt, media)
+    word_timing_path(srt).write_text("{invalid", encoding="utf-8")
+    assert not read_word_timings(srt, media)

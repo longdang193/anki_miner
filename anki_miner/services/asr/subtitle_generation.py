@@ -100,6 +100,7 @@ def generate_subtitle_one(
     # import path and let tests patch them at their canonical location.
     from anki_miner.languages.registry import config_language, get_profile
     from anki_miner.services.asr import long_audio, srt_writer
+    from anki_miner.services.word_timing import write_word_timings
 
     # --- Stages 1–3: extract → load → transcribe (windowed past 2 h) ---
     # MS-21: long segments are re-broken at the mining language's sentence
@@ -117,6 +118,7 @@ def generate_subtitle_one(
         language=language,
         sentence_rules=get_profile(config_language(config)).sentence_rules,
         use_cache=True,
+        collect_words=True,
     )
     if result.status is long_audio.LongAudioStatus.CANCELLED:
         return SubtitleGenResult(SubtitleGenStatus.CANCELLED)
@@ -133,4 +135,6 @@ def generate_subtitle_one(
     # --- Stage 4: write SRT ---
     out_srt.parent.mkdir(parents=True, exist_ok=True)
     srt_writer.segments_to_srt(result.segments, out_srt)
+    if result.words:
+        write_word_timings(out_srt, video_path, result.words)
     return SubtitleGenResult(SubtitleGenStatus.SUCCESS, out_srt=out_srt)
