@@ -19,6 +19,12 @@ if sys.version_info[:2] != (3, 12):
 block_cipher = None
 
 project_root = os.path.abspath(".")
+preview_build = os.environ.get("ANKI_MINER_PREVIEW_BUILD") == "1"
+if preview_build and (
+    platform.system() != "Windows"
+    or not os.path.isfile(os.path.join(project_root, "anki_miner", "_preview_build.py"))
+):
+    raise RuntimeError("A Windows preview build requires generated anki_miner/_preview_build.py metadata.")
 unidic_data = os.path.dirname(unidic_lite.__file__)
 # budoux opens its model data relative to its own __file__ (no
 # importlib.resources), so the ML model JSONs must land beside the module.
@@ -694,6 +700,9 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
     + hkcancor_license_datas
     + cc_cedict_canto_license_datas,
     hiddenimports=[
+        # Only the preview workflow writes this generated module. Release
+        # analysis must never infer preview status from the build environment.
+        *(["anki_miner._preview_build"] if preview_build else []),
         "unidic_lite",
         "fugashi",
         "PyQt6.sip",
@@ -793,6 +802,7 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
     hooksconfig={},
     runtime_hooks=[],
     excludes=[
+        *([] if preview_build else ["anki_miner._preview_build"]),
         # Dev/test dependencies
         "pytest",
         "black",

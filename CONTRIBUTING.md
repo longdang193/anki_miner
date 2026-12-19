@@ -49,6 +49,34 @@ External runtime dependencies:
 5. Add an entry under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 6. Open the PR against `main`. The PR template will populate automatically.
 
+## Windows preview builds
+
+Use a preview to test a specific commit without rebuilding Python or replacing
+your installed copy. You need PowerShell 7 and an authenticated GitHub CLI with
+permission to run Actions in the fork. The ref must be pushed and contain the
+preview workflow. From a checkout on the pushed branch:
+
+```powershell
+pwsh -File scripts/Get-AnkiMinerWindowsPreview.ps1 -Repository YOUR-NAME/anki_miner
+```
+
+Pass `-Ref <branch-or-tag> -Commit <full-sha>` to pin a different published ref.
+The command tracks the run returned by GitHub, checks its commit, and downloads
+only a successful Windows preview. It verifies the ZIP digest reported by
+GitHub and checks the extracted files without running the app. The download has
+a five-minute limit (separate from waiting for the build); the ZIP is limited to
+1 GiB compressed, 4 GiB extracted, 1 GiB per file, and 10,000 entries. Failed
+downloads do not leave partial ZIPs. If interrupted, use the `-RunId` and
+`-Commit` from its output to pick up the same run without starting another.
+GitHub Actions also lets you download the preview ZIP from that run.
+
+Open `Launch-AnkiMinerPreview.ps1` from the extracted bundle, or add `-Launch`
+to the command. The preview shows its commit in About and uses a separate local
+profile. That isolates Anki Miner settings and caches, not a running Anki
+collection. Use export-only or a separate Anki profile when testing writes.
+The preview does not install over stable or change its updater. The workflow requires a successful German tokenizer smoke before
+making the artifact available.
+
 ## Code style
 
 - **black** with 120-character line length.

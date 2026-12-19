@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Added
 
 - **AI enrichment can select a better study sentence by default.** Compare it with the original or switch back without losing source evidence. Example recommendations no longer accept whole headings or ad blocks as study sentences.
+- **Windows previews for a specific commit.** Download a checked portable build with its commit visible in About. It runs with separate app data and leaves the stable installation in place.
 
 ### Changed
 

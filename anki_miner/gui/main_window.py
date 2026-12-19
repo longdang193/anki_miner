@@ -81,6 +81,7 @@ from anki_miner.gui.widgets.mini_job_monitor import MiniJobMonitor
 from anki_miner.gui.widgets.status_bar_widget import StatusBarWidget
 from anki_miner.languages.registry import config_language, get_profile
 from anki_miner.models import ProcessingResult, ValidationResult
+from anki_miner.preview import PREVIEW_COMMIT
 from anki_miner.services import ShortcutResult, ShortcutService, ValidationService
 from anki_miner.services.anki_service import AnkiService
 from anki_miner.services.resource_catalog import ResourceSpec
@@ -342,7 +343,7 @@ class MainWindow(ScreenIssueHost, QMainWindow):
 
         self._validation_silent = True
         self._run_optional_boot_step("startup validation", self._run_validation)
-        if self.config.check_for_updates:
+        if self.config.check_for_updates and not PREVIEW_COMMIT:
             self._run_optional_boot_step("update check", self._check_for_updates)
         self._run_optional_boot_step("JMdict migration", self._maybe_migrate_jmdict)
         self._run_optional_boot_step("yt-dlp update", self._maybe_start_ytdlp_update)
@@ -393,7 +394,7 @@ class MainWindow(ScreenIssueHost, QMainWindow):
 
     def _setup_ui(self) -> None:
         """Set up the user interface."""
-        self.setWindowTitle("Anki Miner")
+        self.setWindowTitle(self.tr("Anki Miner Preview") if PREVIEW_COMMIT else "Anki Miner")
         self.setMinimumSize(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
         self.resize(WINDOW_DEFAULT_WIDTH, WINDOW_DEFAULT_HEIGHT)
         # Before anything is restored: the floor decides what a restore can
@@ -525,13 +526,12 @@ class MainWindow(ScreenIssueHost, QMainWindow):
 
         help_menu.addSeparator()
 
-        check_updates_action = help_menu.addAction(self.tr("Check for Updates"))
-        assert check_updates_action is not None
-        # Not _check_for_updates directly: QAction.triggered passes its own
-        # `checked` bool, which would land in the manual flag as False.
-        check_updates_action.triggered.connect(self._check_for_updates_manual)
-
-        help_menu.addSeparator()
+        if not PREVIEW_COMMIT:
+            check_updates_action = help_menu.addAction(self.tr("Check for Updates"))
+            assert check_updates_action is not None
+            # The manual handler reports outcomes; boot checks stay silent.
+            check_updates_action.triggered.connect(self._check_for_updates_manual)
+            help_menu.addSeparator()
 
         open_log_action = help_menu.addAction(self.tr("Open Log Folder"))
         assert open_log_action is not None
@@ -2914,7 +2914,8 @@ class MainWindow(ScreenIssueHost, QMainWindow):
 
     def _check_for_updates(self) -> None:
         """Check for application updates in background thread."""
-        self.background_tasks.check_for_updates()
+        if not PREVIEW_COMMIT:
+            self.background_tasks.check_for_updates()
 
     def _check_for_updates_manual(self) -> None:
         """Help-menu handler: the same check, but it reports what it found.

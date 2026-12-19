@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidg
 from anki_miner.gui.resources import get_resource_dir
 from anki_miner.gui.resources.styles import FONT_SIZES, SPACING
 from anki_miner.gui.widgets.base import EnhancedDialog
+from anki_miner.preview import PREVIEW_COMMIT
 from anki_miner.utils.i18n import tr_format
 
 GITHUB_URL = "https://github.com/0xzerolight/anki_miner"
@@ -82,6 +83,12 @@ class AboutDialog(EnhancedDialog):
 
         text_layout.addWidget(name)
         text_layout.addWidget(ver)
+        if PREVIEW_COMMIT:
+            preview = QLabel(tr_format(self.tr("Preview commit %1"), PREVIEW_COMMIT[:7]))
+            preview.setObjectName("caption")
+            preview.setToolTip(PREVIEW_COMMIT)
+            preview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            text_layout.addWidget(preview)
         layout.addWidget(text, 1)
 
         return row

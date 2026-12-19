@@ -5,9 +5,11 @@ from __future__ import annotations
 from contextlib import suppress
 from typing import Any, cast
 
+from anki_miner.preview import PREVIEW_COMMIT
+
 from .client import AIClient, ConnectionData, Provider
 
-_KEYRING_SERVICE = "Anki Miner AI"
+_KEYRING_SERVICE = "Anki Miner Preview AI" if PREVIEW_COMMIT else "Anki Miner AI"
 _OS_KEYRING_MODULES = (
     "keyring.backends.Windows",
     "keyring.backends.macOS",
