@@ -562,6 +562,7 @@ class BatchProcessingTab(FolderSeriesScreenBase):
                 items=items,
             )
             worker.saved_session = self.session_options.new_job(self.config)
+            worker.resume_curation_callback = self._curation_bridge
             self.worker_thread = worker
 
             worker.queue_started.connect(self._on_queue_started)

@@ -31,7 +31,7 @@ from anki_miner.models.processing import NotMinedReport, ProcessingResult, White
 from anki_miner.models.word import TokenizedWord
 from anki_miner.orchestration.episode_processor import EpisodeProcessor, require_usable_offline_provider
 from anki_miner.services.anki_service import AnkiService
-from anki_miner.services.media_mining_sessions import MediaMiningSession
+from anki_miner.services.media_mining_sessions import MediaMiningSession, saved_session_kwargs
 from anki_miner.services.resource_staleness import stale_resource_reimport_error
 from anki_miner.services.word_filter import best_sentence_key
 from anki_miner.services.word_pool import (
@@ -118,6 +118,7 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
         self._requested_items = items
         self.config = config
         self.saved_session: MediaMiningSession | None = None
+        self.resume_curation_callback: Callable[[list], list | None] | None = None
         self.presenter = presenter
         self.progress_callback = progress_callback
         self.stats_service = stats_service
@@ -308,9 +309,6 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
                 self.error.emit(str(e))
         return total_cards
 
-    def _saved_session_options(self) -> dict[str, MediaMiningSession]:
-        return {"saved_session": self.saved_session} if self.saved_session is not None else {}
-
     def _mine_pair(
         self,
         item: QueueItem,
@@ -348,7 +346,7 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
                 subtitle_offset=item.subtitle_offset,
                 secondary_subtitle_file=pair.secondary,
                 secondary_subtitle_offset=item.secondary_offset,
-                **self._saved_session_options(),
+                **saved_session_kwargs(self.saved_session),
             )
         except Exception as e:  # noqa: BLE001 — preflight (Issue #52) can raise
             # process_episode now runs the card-target preflight (Issue #52)
@@ -461,12 +459,20 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
                 self.item_pairs_progress.emit(item.id, pairs_done, len(pending_pairs))
                 interrupted = False
                 failed_pairs: list[tuple[str, str]] = []  # (video name, first error)
-                if self.curation_callback is not None:
+                resuming = self.saved_session is not None and self.saved_session.begin_series(
+                    item.video_folder, item.subtitle_folder, item.subtitle_offset,
+                    item.secondary_folder if self.config.secondary_subtitle_enabled else None, item.secondary_offset,
+                )
+                curator = self.curation_callback or (self.resume_curation_callback if resuming else None)
+                if resuming and curator is None:
+                    raise RuntimeError("Resuming a saved series requires a review before delivery.")
+                if curator is not None:
                     # Season mode: one curator for the whole item — pre-pass
                     # every pair, review once, then mine. Replaces the per-pair
                     # loop below; the terminal-status block after it is shared.
                     cards_for_item, failed_pairs, interrupted = self._process_item_pairs_season(
-                        item, episode_processor, pending_pairs, committed_pair_keys
+                        item, episode_processor, pending_pairs, committed_pair_keys,
+                        curator=curator, resuming=resuming,
                     )
                 else:
                     # Per-pair mode: _mine_pair owns the process_episode call, its
@@ -585,6 +591,9 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
         episode_processor: EpisodeProcessor,
         pending_pairs: list[tuple[FilePair, tuple[Path, Path]]],
         committed_pair_keys: set[tuple[Path, Path]],
+        *,
+        curator: Callable[[list], list | None],
+        resuming: bool,
     ) -> tuple[int, list[tuple[str, str]], bool]:
         """Season mode: one curator for the whole series item.
 
@@ -626,7 +635,8 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
                     subtitle_offset=item.subtitle_offset,
                     secondary_subtitle_file=pair.secondary,
                     secondary_subtitle_offset=item.secondary_offset,
-                    **self._saved_session_options(),
+                    allow_automatic_ai=not resuming,
+                    **saved_session_kwargs(self.saved_session),
                 )
             except Exception as e:  # noqa: BLE001 — preflight (Issue #52) can raise
                 logger.exception("BatchQueueWorker season pre-pass pair %s failed", pair.video.name)
@@ -696,8 +706,7 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
             for pair, _key in prepass_ok
         }
         try:
-            assert self.curation_callback is not None  # season mode precondition
-            selection = self.curation_callback(curator_pool)
+            selection = curator(curator_pool)
         finally:
             self._curation_media_map = None
         if selection is None or self.check_cancelled():

@@ -822,7 +822,6 @@ class YouTubeTab(YtdlpAvailabilityMixin, _ListQueueMiningTabBase):
     # ------------------------------------------------------------------
 
     def update_config(self, config: AnkiMinerConfig) -> None:
-        self.session_options.update_status(config)
         """Adopt a new frozen config: rebuild the fetcher, then run the base
         processor lazy-drop/dirty reconciliation.
 
@@ -835,6 +834,7 @@ class YouTubeTab(YtdlpAvailabilityMixin, _ListQueueMiningTabBase):
         self._fetcher = create_youtube_fetcher(config)
         self._add_flow.update_config(config, self._fetcher)
         super().update_config(config)
+        self.session_options.update_status(config)
         self._queue_ytdlp_probe()
         self._seed_caption_controls()
 

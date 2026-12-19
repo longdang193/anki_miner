@@ -89,7 +89,7 @@ from anki_miner.services.enrichment.service import EnrichmentProgress, SentenceE
 from anki_miner.services.frequency.multi_frequency_service import harmonic_rank, min_rank
 from anki_miner.services.frequency.render import render_frequency_html
 from anki_miner.services.known_word_db import collect_knowledge_forms, collect_known_forms
-from anki_miner.services.media_mining_sessions import MediaMiningSession, MediaParseCheckpoint
+from anki_miner.services.media_mining_sessions import MediaMiningSession, MediaParseCheckpoint, saved_session_kwargs
 from anki_miner.services.pitch_accent.render import (
     render_pitch_graph_field,
     render_pitch_text_field,
@@ -533,6 +533,7 @@ class _EpisodeContext:
     errors: list[str] = field(default_factory=list)
     total_words_found: int = 0
     saved_front_counts: Mapping[str, int] | None = None
+    reused_media_parse: bool = False
     new_words_found: int = 0
     # Words that survived the known-vocabulary filter (the "%n new word(s) to
     # mine" count), snapshotted before the optional filters shrink the set. Lets
@@ -1295,6 +1296,7 @@ class EpisodeProcessor:
                 ctx.not_mined.update(saved.rejects)
                 ctx.total_words_found = len(saved.words)
                 ctx.saved_front_counts = saved.front_counts
+                ctx.reused_media_parse = True
                 self.presenter.show_info(
                     QCoreApplication.translate("EpisodeProcessor", "Reused saved subtitle mining results")
                 )
@@ -4157,6 +4159,7 @@ class EpisodeProcessor:
         handoff_callback: Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None] | None = None,
         post_curation_callback: Callable[[list], list | None] | None = None,
         saved_session: MediaMiningSession | None = None,
+        allow_automatic_ai: bool = True,
     ) -> ProcessingResult:
         """Process a single episode and create Anki cards.
 
@@ -4283,7 +4286,9 @@ class EpisodeProcessor:
             # Interactive curation offers a per-word sentence picker, which needs
             # the line index (all lines each lemma appears on). Build it for that
             # path too — not just the i+1 filter.
-            want_line_index = curation_callback is not None
+            want_line_index = curation_callback is not None or (
+                saved_session is not None and post_curation_callback is not None
+            )
             with timed_phase("parse", logger):
                 all_words, line_index = self._phase1_parse(
                     ctx,
@@ -4334,7 +4339,7 @@ class EpisodeProcessor:
                     unknown_words = self._phase2_filter(ctx, all_words, line_index, progress_callback, collapse=False)
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
-            if self.config.ai_enabled and fixed_subset is None and active_handoff is None:
+            if self.config.ai_enabled and fixed_subset is None and active_handoff is None and allow_automatic_ai:
                 self._announce_operation(
                     progress_callback,
                     QCoreApplication.translate("EpisodeProcessor", "Running AI sentence enrichment"),
@@ -4428,7 +4433,11 @@ class EpisodeProcessor:
                 ctx.new_words_found = len(unknown_words)
 
             native_offered_count = len(unknown_words)
-            if curation_callback is not None and fixed_subset is None and (
+            # A matching saved episode should open the native review even if
+            # the optional review toggle is now off. The queue's post-curation
+            # callback supplies that same review and the explicit output gate.
+            native_review = curation_callback or (post_curation_callback if ctx.reused_media_parse else None)
+            if native_review is not None and fixed_subset is None and (
                 unknown_words or ctx.learning_candidates or makes_words
             ):
                 # count_fronts reuses the phase-1 parse cache, so no second MeCab pass.
@@ -4438,7 +4447,7 @@ class EpisodeProcessor:
                     line_index,
                     ctx.saved_front_counts if ctx.saved_front_counts is not None
                     else self.subtitle_parser.count_fronts(subtitle_file),
-                    curation_callback,
+                    native_review,
                     candidates=() if active_handoff is not None else ctx.learning_candidates,
                     allow_empty_selection=active_handoff is not None,
                 )
@@ -6949,7 +6958,7 @@ class EpisodeProcessor:
                 source_label_override=source_label,
                 cancel_event=cancel_event,
                 _outer_kind="youtube",
-                **({"saved_session": saved_session} if saved_session is not None else {}),
+                **saved_session_kwargs(saved_session),
             )
 
         log_summary(logger, "Pipeline start", **receipt)

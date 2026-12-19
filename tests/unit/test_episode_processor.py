@@ -5097,6 +5097,50 @@ class TestPerRunTempFolder:
         assert config.media_temp_folder in folder.parents
 
 
+def test_cached_audiobook_reopens_native_review_before_output(test_config, mock_services, tmp_path, monkeypatch):
+    from collections import Counter
+
+    from anki_miner.services.media_mining_sessions import MediaMiningSession, MediaParseCheckpoint
+
+    config = replace(test_config, ai_enabled=True, known_words_db_path=tmp_path / "known.sqlite3")
+    audio = tmp_path / "track.wav"
+    subtitle = tmp_path / "track.srt"
+    audio.write_bytes(b"synthetic audio")
+    subtitle.write_bytes(b"synthetic subtitle")
+    word = _make_word("cat")
+    session = MediaMiningSession(config)
+    key = session.parse_key(subtitle, offset=config.subtitle_offset, ranges=(), line_index=True)
+    assert key is not None
+    session.save_parse(key, MediaParseCheckpoint([word], [], Counter(cat=1), {}))
+    parser = mock_services["subtitle_parser"]
+    mock_services["word_filter"].filter_unknown.return_value = [word]
+    processor = build_processor(config=config, presenter=NullPresenter(), **mock_services)
+
+    class Review:
+        def __init__(self):
+            self.seen = []
+
+        def native(self, words):
+            self.seen.extend(words)
+            return None
+
+        def post_curation_handoff_callback(self, _context):
+            pytest.fail("A paused native review must not open delivery")
+
+    review = Review()
+    no_ai = MagicMock(side_effect=AssertionError("Resuming must not run AI"))
+    monkeypatch.setattr(processor, "_enrich_episode_sentences", no_ai)
+    result = processor.process_episode(
+        audio, subtitle, audio_only=True, saved_session=MediaMiningSession(config),
+        post_curation_callback=review.native,
+    )
+    assert review.seen
+    assert result.cards_created == 0
+    parser.parse_subtitle_file_with_index.assert_not_called()
+    mock_services["anki_service"].create_cards_batch.assert_not_called()
+    no_ai.assert_not_called()
+
+
 class TestProcessYoutubeUrl:
     """Tests for EpisodeProcessor.process_youtube_url."""
 

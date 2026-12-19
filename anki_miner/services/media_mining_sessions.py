@@ -10,7 +10,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, replace
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from anki_miner import __version__
 from anki_miner.models.processing import NotMinedReason
@@ -126,6 +126,14 @@ class MediaParseCheckpoint:
         )
 
 
+class SavedSessionKwargs(TypedDict, total=False):
+    saved_session: MediaMiningSession
+
+
+def saved_session_kwargs(session: MediaMiningSession | None) -> SavedSessionKwargs:
+    return {"saved_session": session} if session is not None else {}
+
+
 class MediaMiningSession:
     """One explicit media job launch; each track/episode has its own checkpoint."""
 
@@ -160,6 +168,39 @@ class MediaMiningSession:
         except (OSError, TypeError, ValueError, AttributeError):
             logger.debug("Media input could not be fingerprinted for a saved parse", exc_info=True)
             return None
+
+    def begin_series(
+        self,
+        video_folder: Path,
+        subtitle_folder: Path,
+        offset: float,
+        secondary_folder: Path | None,
+        secondary_offset: float,
+    ) -> bool:
+        """Record an explicitly launched series and report whether it is being reopened.
+
+        This marker never vouches for successful deliveries. When the source
+        folders match, reopening always requires review even if their content
+        changed; the individual parse/draft keys decide which data still fits.
+        """
+        try:
+            key = session_key(
+                "video-series-launch",
+                {
+                    "video": str(video_folder.resolve()),
+                    "subtitle": str(subtitle_folder.resolve()),
+                    "translation": str(secondary_folder.resolve()) if secondary_folder is not None else None,
+                },
+                {"language": self.config.language, "offset": offset, "translation_offset": secondary_offset},
+            )
+            reopened = not self.start_fresh and self.store.load(key, "launched") is not None
+            self.store.save(key, "launched", {"review_before_delivery": True})
+            return reopened
+        except (MiningSessionError, OSError, TypeError, ValueError):
+            # Session state is optional, but never proceed unattended when a
+            # requested resume could not prove whether this is a fresh series.
+            logger.warning("Could not check the saved series; requiring review", exc_info=True)
+            return not self.start_fresh
 
     def configure_curator(
         self,

@@ -1080,12 +1080,12 @@ class SingleEpisodeTab(MiningTabBase):
         self.secondary_offset_row.setVisible(enabled)
 
     def update_config(self, config: AnkiMinerConfig) -> None:
-        self.session_options.update_status(config)
         """Update configuration.
 
         Args:
             config: New configuration
         """
+        self.session_options.update_status(config)
         self._adopt_offset_config(config)
         self._apply_secondary_gate()
 
