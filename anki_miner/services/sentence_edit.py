@@ -77,6 +77,7 @@ def generated_example_word(word: TokenizedWord, tokens: Sequence[TokenizedWord])
             sentence_reading=token.sentence_reading,
             sentence_bolded=token.sentence_bolded,
             sentence_furigana_bolded=token.sentence_furigana_bolded,
+            line_unknown_count=0,
             sentence_translation="",
             sentence_translation_source=None,
             video_file=None,

@@ -129,12 +129,48 @@ def test_no_provider_request_when_original_context_is_unavailable(monkeypatch):
     assert not observed
 
 
-def test_does_not_generate_when_the_originals_could_not_all_be_evaluated(monkeypatch):
+def test_sampled_originals_do_not_block_a_reviewable_generated_fallback(monkeypatch):
     word = _word()
     word.sentence_candidates.extend(_word(f"We ran in stadium number {i}.") for i in range(20))
-    observed = _provider(monkeypatch, '{"original_index":null}')
-    assert example_selection.suggest_example(word, _CONNECTION, "en") == example_selection.ExampleRecommendation()
-    assert json.loads(observed[0][1]["content"])["generation_allowed"] is False
-    _provider(monkeypatch, '{"generated":"She ran home from school."}')
+    observed = _provider(monkeypatch, '{"generated":"She ran home from school."}')
+    result = example_selection.suggest_example(word, _CONNECTION, "en")
+    assert result.generated == "She ran home from school."
+    payload = json.loads(observed[0][1]["content"])
+    assert payload["originals_sampled"] and payload["generation_allowed"]
+
+
+def test_overlong_current_context_does_not_hide_best_original(monkeypatch):
+    original = _word("x" * 1400 + " ran " + "y" * 1400)
+    good = _word("They ran home together.")
+    original.sentence_candidates.extend([_word("ran — fragment " + str(i)) for i in range(200)] + [good])
+    observed = _provider(monkeypatch, '{"original_index":0}')
+    assert example_selection.suggest_example(original, _CONNECTION, "en").recommended is good
+    payload = json.loads(observed[0][1]["content"])
+    assert len(payload["current_context"]) <= 1000 and " ran " in payload["current_context"]
+    assert all(len(entry["sentence"]) <= 1000 for entry in payload["occurrences"])
+
+
+def test_empty_original_can_find_alternative_but_cannot_guess_sense(monkeypatch):
+    original = _word("")
+    good = _word("They ran home together.")
+    original.sentence_candidates.append(good)
+    observed = _provider(monkeypatch, '{"original_index":0}')
+    assert example_selection.suggest_example(original, _CONNECTION, "en").recommended is good
+    assert not json.loads(observed[0][1]["content"])["generation_allowed"]
+
+
+def test_tokenizer_is_authority_for_inflection_and_length_is_checked_first(monkeypatch):
+    generated = "She runs home from school."
+    calls = []
+    def verify(text):
+        calls.append(text)
+        return True
+
+    _provider(monkeypatch, json.dumps({"generated": generated}))
+    result = example_selection.suggest_example(_word(), _CONNECTION, "en", verify_target=verify)
+    assert result.generated == generated
     with pytest.raises(AIError):
-        example_selection.suggest_example(word, _CONNECTION, "en")
+        example_selection.suggest_example(
+            _word(), _CONNECTION, "en", verify_target=verify, max_sentence_chars=10,
+        )
+    assert calls == [generated]

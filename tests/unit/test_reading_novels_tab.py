@@ -877,7 +877,11 @@ def test_novel_recommendation_is_opt_in_and_only_resolves_provider_on_request(mo
     processor = SimpleNamespace(config=replace(test_config, ai_enabled=False), parse_sentence_fn=parser)
     tab = SimpleNamespace(config=processor.config, worker_thread=SimpleNamespace(curation_processor=processor))
     connection = MagicMock(name="enrichment connection")
-    suggest = MagicMock(return_value=example_selection.ExampleRecommendation(generated=generated))
+    def recommend(_word, _connection, _language, *, verify_target, **_kwargs):
+        assert verify_target(generated)
+        return example_selection.ExampleRecommendation(generated=generated)
+
+    suggest = MagicMock(side_effect=recommend)
     monkeypatch.setattr(pipeline, "example_enrichment_connection", connection)
     monkeypatch.setattr(example_selection, "suggest_example", suggest)
 
@@ -893,17 +897,15 @@ def test_novel_recommendation_is_opt_in_and_only_resolves_provider_on_request(mo
     suggest.assert_not_called()
     result = callback(word, None)
     connection.assert_called_once_with(processor.config)
-    suggest.assert_called_once_with(word, connection.return_value, "de", cancel_check=None)
+    assert suggest.call_args.args == (word, connection.return_value, "de")
+    assert suggest.call_args.kwargs["cancel_check"] is None
     parser.assert_called_once_with(generated)
     assert result.recommended is None and result.generated is not None
     assert result.generated.mined_form == word.mined_form
     assert result.generated.example_is_generated
 
-    from anki_miner.services.ai.client import AIError
-
     tab.config = replace(tab.config, ai_example_recommendation_enabled=False)
-    with pytest.raises(AIError, match="disabled in Settings"):
-        callback(word, None)
+    assert callback(word, None).issue == "disabled"
     connection.assert_called_once()
 
 

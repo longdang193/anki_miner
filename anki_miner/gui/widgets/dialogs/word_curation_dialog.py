@@ -478,6 +478,9 @@ class ExamplePickerResult:
 
     recommended: TokenizedWord | None = None
     generated: TokenizedWord | None = None
+    issue: str | None = None
+    originals_sampled: bool = False
+    generated_i_plus_one_unverified: bool = False
 
 
 class WordCurationDialog(ScreenIssueHost, QDialog):
@@ -614,9 +617,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # word index lives in self._chosen; get_selected_words falls back to the
         # original word when the user never picks an alternative.
         self._example_suggestion_fn = example_suggestion_fn
-        self._example_results: dict[int, ExamplePickerResult] = {}
+        self._example_results: dict[int, tuple[TokenizedWord, ExamplePickerResult]] = {}
         self._example_request_index: int | None = None
-        self._example_failed: set[int] = set()
+        self._example_worker: SingleCallWorker | None = None
+        self._example_cancelling = False
         self._has_candidates = example_suggestion_fn is not None or any(
             (isinstance(item, TokenizedWord) and len(item.sentence_candidates) > 1)
             or (isinstance(item, LearningCandidate) and len(item.occurrences) > 1)
@@ -2133,6 +2137,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # The shown text changes under a sentence edit; +line is disabled while
         # one exists (see _refresh_expansion_buttons), so this is the Reset path.
         self._sentence_edits.pop(idx, None)
+        self._refresh_example_context(idx)
         self._seed_clip_editor(chosen, idx)
         self._apply_pick_to_row(idx, self._shown_line(idx))
         self._refresh_expansion_buttons()
@@ -3658,6 +3663,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._refresh_expansion_buttons()
         orig = self._words[idx]
         assert isinstance(orig, TokenizedWord)
+        self._refresh_example_context(idx)
         logger.info("curator: sentence edit staged for word %d: %r -> %r", idx, orig.mined_form, token.mined_form)
 
     def _reset_sentence_edit(self, idx: int) -> None:
@@ -3669,6 +3675,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._apply_pick_to_row(idx, self._shown_line(idx))
         self._refresh_definition(self._chosen.get(idx, orig), idx)
         self._refresh_expansion_buttons()
+        self._refresh_example_context(idx)
 
     def _on_focus_timer_fired(self) -> None:
         """Debounced handler: refresh sentence picker, seek player, look up definition."""
@@ -3967,48 +3974,97 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         check = self.table.item(row, 0)
         if self.table.isRowHidden(row) or check is None or check.checkState() != Qt.CheckState.Checked:
             return None, None
-        return word, idx
+        return self._shown_word(idx), idx
+
+    def _example_result(self, idx: int) -> ExamplePickerResult | None:
+        stored = self._example_results.get(idx)
+        if stored is None:
+            return None
+        anchor, result = stored
+        shown = self._shown_word(idx)
+        return result if shown is anchor or shown is result.generated else None
+
+    def _refresh_example_context(self, idx: int) -> None:
+        if self._example_suggestion_fn is None:
+            return
+        if self._example_result(idx) is None:
+            self._example_results.pop(idx, None)
+        word, focused_index = self._focused_word()
+        if focused_index == idx and self._pending_index == idx and word is not None:
+            self._populate_candidate_list(word, idx)
+        self._refresh_example_control()
 
     def _refresh_example_control(self) -> None:
         if not hasattr(self, "recommend_example_button"):
             return
         word, idx = self._example_target()
-        result = self._example_results.get(idx) if idx is not None else None
+        result = self._example_result(idx) if idx is not None else None
+        busy = self._example_request_index is not None
         message = ""
-        if self._example_request_index is not None:
-            message = self.tr("Looking for an example…")
+        if busy:
+            message = self.tr("Cancelling recommendation…") if self._example_cancelling else self.tr(
+                "Looking for an example…"
+            )
         elif result is not None:
-            if word is not None and result.recommended is not None and self._same_pick(word, result.recommended):
-                message = self.tr("The original is the recommended example.")
+            if result.issue == "disabled":
+                message = self.tr("Enable AI enrichment and Recommend example in Settings.")
+            elif result.issue == "settings":
+                message = self.tr("Check the AI enrichment provider, URL, model, and saved key in Settings.")
+            elif result.issue == "provider":
+                message = self.tr("The AI provider could not complete the request. Check Settings or try again.")
+            elif result.issue == "invalid":
+                message = self.tr("The AI reply did not pass the example checks. Try again or choose an original.")
+            elif word is not None and result.recommended is not None and self._same_pick(word, result.recommended):
+                message = self.tr("The current example is recommended.")
             elif result.recommended is not None or result.generated is not None:
                 message = self.tr("Choose an example from the list to use it.")
+                if result.generated is not None and result.originals_sampled:
+                    message += " " + self.tr("The AI compared a sample of originals; you can still browse all of them.")
+                if result.generated_i_plus_one_unverified:
+                    message += " " + self.tr("The AI example was not checked against your known words (i+1).")
             else:
-                message = self.tr("No example recommended. The original is unchanged.")
-        elif idx is not None and idx in self._example_failed:
-            message = self.tr("Could not recommend an example. Try again.")
+                message = self.tr("No example recommended. Choose an original or try again.")
+        retryable = result is None or (result.recommended is None and result.generated is None)
+        self.recommend_example_button.setText(self.tr("Cancel recommendation") if busy else self.tr("Recommend example"))
         self.recommend_example_button.setEnabled(
-            word is not None and self._example_request_index is None and result is None
+            not self._example_cancelling if busy else word is not None and not self._is_generated_example(word) and retryable
         )
         self.example_status_label.setText(message)
         self.example_status_label.setVisible(bool(message))
 
     def _recommend_example(self) -> None:
+        if self._example_request_index is not None:
+            if self._example_worker is not None:
+                self._example_cancelling = True
+                self._example_worker.cancel()
+                self._refresh_example_control()
+            return
         word, idx = self._example_target()
         suggest = self._example_suggestion_fn
-        if suggest is None or word is None or idx is None or self._example_request_index is not None:
+        if suggest is None or word is None or idx is None or self._is_generated_example(word):
             return
-        if idx in self._example_results:
+        existing = self._example_result(idx)
+        if existing is not None and (existing.recommended is not None or existing.generated is not None):
             return
+        base = self._words[idx]
+        assert isinstance(base, TokenizedWord)
+        request_word = word
+        if word is not base:
+            source = self._chosen.get(idx, base)
+            request_word = dataclasses.replace(
+                word, sentence_candidates=base.sentence_candidates, position_label=source.position_label,
+                start_time=source.start_time, end_time=source.end_time, duration=source.duration,
+                video_file=source.video_file,
+            )
         self._example_request_index = idx
-        self._example_failed.discard(idx)
+        self._example_results.pop(idx, None)
         self._refresh_example_control()
 
         def apply(value: object) -> None:
-            if self._closing:
+            if self._closing or self._example_cancelling or self._shown_word(idx) is not word:
                 return
             if not isinstance(value, ExamplePickerResult):
-                self._example_failed.add(idx)
-                return
+                value = ExamplePickerResult(issue="invalid")
             recommended, generated = value.recommended, value.generated
             if recommended is not None and (
                 recommended.mined_form != word.mined_form or self._is_generated_example(recommended)
@@ -4022,22 +4078,23 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 or generated.sentence.strip() == word.sentence.strip()
             ):
                 generated = None
-            self._example_results[idx] = ExamplePickerResult(recommended, generated)
-            _, focused_index = self._focused_word()
-            if focused_index == idx and self._pending_index == idx:
-                self._populate_candidate_list(word, idx)
+            self._example_results[idx] = (
+                word, dataclasses.replace(value, recommended=recommended, generated=generated)
+            )
+            self._refresh_example_context(idx)
 
         def failed(_message: str) -> None:
-            if not self._closing:
-                self._example_failed.add(idx)
+            apply(ExamplePickerResult(issue="provider"))
 
         def finished() -> None:
             if not self._closing:
                 self._example_request_index = None
+                self._example_worker = None
+                self._example_cancelling = False
                 self._refresh_example_control()
 
-        run_off_thread(
-            self, partial(suggest, word), apply, failed, pass_cancel_check=True, on_finished=finished
+        self._example_worker = run_off_thread(
+            self, partial(suggest, request_word), apply, failed, pass_cancel_check=True, on_finished=finished
         )
 
     def _populate_candidate_list(self, word: CurationItem, idx: int) -> None:
@@ -4089,7 +4146,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
         candidates = list(word.sentence_candidates)
         chosen = self._chosen.get(idx, word)
-        recommendation = self._example_results.get(idx, ExamplePickerResult())
+        recommendation = self._example_result(idx) or ExamplePickerResult()
         if self._example_suggestion_fn is not None:
             # Keep the original and same-headword occurrences when the feature
             # is enabled. A recommendation reorders the list, not the selection.
@@ -4099,7 +4156,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             ]
             candidates.insert(0, word)
             recommended = recommendation.recommended
-            if recommended is not None:
+            if recommended is not None and idx not in self._sentence_edits:
                 candidates = [candidate for candidate in candidates if not self._same_pick(candidate, recommended)]
                 candidates.insert(0, recommended)
             if recommendation.generated is not None:
@@ -4215,6 +4272,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._screenshot_overrides.pop(idx, None)
         # And a sentence edit, written against the old line's text.
         self._sentence_edits.pop(idx, None)
+        self._refresh_example_context(idx)
         self._seed_clip_editor(chosen, idx)
 
         # Everything that describes the occurrence follows the pick, not just the

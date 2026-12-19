@@ -146,7 +146,7 @@ def test_generated_pick_hides_paused_video_and_invalidates_queued_preview(
 
     assert dialog.sentence_list.item(2).text().startswith("AI-generated:")
     # Queue an authentic preview, then switch to generated before it can run.
-    dialog.sentence_list.setCurrentRow(1)
+    dialog._defer_scene_preview(alternative.start_time, source)
     dialog.sentence_list.setCurrentRow(2)
     assert not player.isVisible()
     player.pause.assert_called_once()
@@ -182,3 +182,59 @@ def test_dialog_close_cancels_pending_recommendation(qtbot):
     dialog.reject()
     qtbot.waitUntil(cancelled.is_set)
     assert not dialog._example_results
+
+
+def test_changed_occurrence_invalidates_inflight_result_and_empty_can_retry(qtbot):
+    original = _word("Original use of the example.")
+    alternative = _word("Here example has another meaning.", start=5.0)
+    original.sentence_candidates = [original, alternative]
+    calls = []
+    started, release = Event(), Event()
+
+    def suggest(word, _check):
+        calls.append(word.sentence)
+        if len(calls) == 1:
+            started.set()
+            assert release.wait(5)
+            return ExamplePickerResult(recommended=original)
+        return ExamplePickerResult()
+
+    dialog = WordCurationDialog([original], example_suggestion_fn=suggest)
+    qtbot.addWidget(dialog)
+    _focus(dialog)
+    dialog.recommend_example_button.click()
+    qtbot.waitUntil(started.is_set)
+    dialog.sentence_list.setCurrentRow(1)
+    release.set()
+    qtbot.waitUntil(lambda: dialog._example_request_index is None)
+    assert dialog.get_selected_words() == [alternative]
+    assert not dialog._example_results
+    assert dialog.recommend_example_button.isEnabled()
+    dialog.recommend_example_button.click()
+    qtbot.waitUntil(lambda: dialog._example_request_index is None)
+    assert calls == [original.sentence, alternative.sentence]
+    assert dialog.recommend_example_button.isEnabled()
+
+
+def test_cancel_recommendation_ignores_result_and_allows_retry(qtbot):
+    original = _word("The original example.")
+    started, cancelled = Event(), Event()
+
+    def suggest(_word, check):
+        started.set()
+        while not check():
+            cancelled.wait(0.005)
+        cancelled.set()
+        return ExamplePickerResult(recommended=original)
+
+    dialog = WordCurationDialog([original], example_suggestion_fn=suggest)
+    qtbot.addWidget(dialog)
+    _focus(dialog)
+    dialog.recommend_example_button.click()
+    qtbot.waitUntil(started.is_set)
+    assert dialog.recommend_example_button.text() == "Cancel recommendation"
+    dialog.recommend_example_button.click()
+    qtbot.waitUntil(cancelled.is_set)
+    qtbot.waitUntil(lambda: dialog._example_request_index is None)
+    assert not dialog._example_results
+    assert dialog.recommend_example_button.isEnabled()
