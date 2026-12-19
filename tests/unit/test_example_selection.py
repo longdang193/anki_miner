@@ -208,6 +208,103 @@ def test_stale_current_text_cannot_be_recommended_or_anchor_generation(monkeypat
     assert [row["sentence"] for row in payload["occurrences"]] == [valid.sentence]
 
 
+def test_german_question_is_an_exact_original_excerpt_and_keeps_source_location(monkeypatch):
+    header = "Engagement f\u00fcr Jugendliche "
+    question = "Wie soll es nach dem Schulabschluss weitergehen?"
+    text = header + question
+    surface = "Schulabschluss"
+    word = replace(
+        _word(text, target=surface, surface=surface),
+        surface_start=text.index(surface),
+        surface_end=text.index(surface) + len(surface),
+        position_label="Absatz 12",
+        sentence_translation="A translation of the full block.",
+        sentence_translation_source="subtitle",
+    )
+    observed = _provider(monkeypatch, '{"original_index":0}')
+
+    result = example_selection.suggest_example(word, _CONNECTION, "de")
+
+    recommended = result.recommended
+    assert recommended is not None
+    assert recommended.sentence == question
+    assert recommended.position_label == word.position_label
+    assert recommended.sentence[recommended.surface_start : recommended.surface_end] == surface
+    assert recommended.sentence_translation == ""
+    assert recommended.start_time == word.start_time
+    assert not recommended.example_is_generated and result.generated is None
+    assert word.sentence == text
+    assert json.loads(observed[0][1]["content"])["occurrences"] == [
+        {"index": 0, "surface": surface, "sentence": question}
+    ]
+
+
+_CATALOG = (
+    "preiswerte Kleinwagen ger\u00e4umige Kleinbusse, praktische Kombis chice Cabrios "
+    "luxuri\u00f6se Oberklasse u.v.m. Buchen Sie noch heute Ihr Wunschauto ganz bequem online!"
+)
+
+
+def test_catalogue_fragment_is_only_context_for_one_generated_fallback(monkeypatch):
+    word = _word(_CATALOG, target="Kleinwagen", surface="Kleinwagen")
+    generated = "Ein Kleinwagen passt problemlos in diese kleine Garage."
+    observed = _provider(monkeypatch, json.dumps({"generated": generated}))
+
+    result = example_selection.suggest_example(word, _CONNECTION, "de")
+
+    assert result.generated == generated and result.recommended is None
+    payload = json.loads(observed[0][1]["content"])
+    assert payload["current_context"] == _CATALOG
+    assert payload["generation_allowed"] and payload["occurrences"] == []
+    assert len(observed) == 1
+    assert word.sentence == _CATALOG
+
+
+@pytest.mark.parametrize("response", [{"original_index": 0}, {"generated": _CATALOG}])
+def test_provider_cannot_recommend_or_repeat_the_whole_catalogue(monkeypatch, response):
+    _provider(monkeypatch, json.dumps(response))
+    word = _word(_CATALOG, target="Kleinwagen", surface="Kleinwagen")
+    with pytest.raises(AIError):
+        example_selection.suggest_example(word, _CONNECTION, "de")
+
+
+def test_catalogue_target_in_a_real_sentence_offers_only_that_sentence(monkeypatch):
+    word = _word(_CATALOG, target="Wunschauto", surface="Wunschauto")
+    _provider(monkeypatch, '{"original_index":0}')
+
+    result = example_selection.suggest_example(word, _CONNECTION, "de")
+
+    assert result.recommended is not None
+    assert result.recommended.sentence == "Buchen Sie noch heute Ihr Wunschauto ganz bequem online!"
+
+
+def test_repeated_target_in_later_clause_does_not_replace_the_anchored_heading_occurrence(monkeypatch):
+    text = "Jugendliche Wie sollen Jugendliche nach dem Schulabschluss weiterkommen?"
+    word = replace(_word(text, target="Jugendliche", surface="Jugendliche"), surface_start=0, surface_end=11)
+    observed = _provider(monkeypatch, '{"original_index":null}')
+
+    assert example_selection.suggest_example(word, _CONNECTION, "de").recommended is None
+    assert json.loads(observed[0][1]["content"])["occurrences"] == []
+
+
+def test_timed_block_is_not_relabelled_as_an_exact_clip_when_text_would_be_cropped(monkeypatch):
+    word = replace(_word("We were late. We ran to the station."), video_file=Path("episode.mp4"))
+    observed = _provider(monkeypatch, '{"original_index":null}')
+
+    assert example_selection.suggest_example(word, _CONNECTION, "en").recommended is None
+    assert json.loads(observed[0][1]["content"])["occurrences"] == []
+    assert word.sentence == "We were late. We ran to the station."
+
+
+def test_only_the_anchored_sentence_is_offered_out_of_multiple_sentences(monkeypatch):
+    word = _word("We took a break. We ran to the station. They waited for us.")
+    _provider(monkeypatch, '{"original_index":0}')
+    result = example_selection.suggest_example(word, _CONNECTION, "en")
+
+    assert result.recommended is not None
+    assert result.recommended.sentence == "We ran to the station."
+
+
 def test_parser_surface_span_grounds_an_authentic_example_without_spaces(monkeypatch):
     word = _word("\u4ed6\u770b\u4e66\u3002", target="\u770b", surface="\u770b")
     word = replace(word, surface_start=1, surface_end=2)
