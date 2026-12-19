@@ -160,6 +160,7 @@ then choose **Anki only**, **Export only** (Markdown, CSV, or JSON), or
 **Anki + Export**. AI enrichment uses the provider configured in **Settings → AI**,
 and can find expressions even when there are no new native words. **Recommend
 example** in Novels is separate: it helps choose an example for an existing word.
+Unattended Video Batch uses the AI and output defaults in Settings.
 
 In Reading, enrichment defaults to text units containing the selected native words
 when there are any. The broader option covers the current reading item. Each pass
