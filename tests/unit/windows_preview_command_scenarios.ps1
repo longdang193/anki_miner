@@ -35,11 +35,14 @@ $global:PreviewCommandFixture = @{
     previewTitle = $true
     scratch = $Root
     runStatus = 'completed'
-    pendingTitleOnce = $true
+    pendingTitleStatuses = [System.Collections.Generic.Queue[string]]::new()
     transferFails = $false
     archive = Join-Path $Root 'test-artifact.zip'
     digest = ''
 }
+
+$global:PreviewCommandFixture.pendingTitleStatuses.Enqueue('queued')
+$global:PreviewCommandFixture.pendingTitleStatuses.Enqueue('in_progress')
 
 $fixture = Join-Path $Root 'app'
 $null = New-Item -ItemType Directory -Path (Join-Path $fixture '_internal') -Force
@@ -102,10 +105,9 @@ function gh {
             'Regular dry-run'
         }
         $status = $global:PreviewCommandFixture.runStatus
-        if ($global:PreviewCommandFixture.pendingTitleOnce) {
-            $global:PreviewCommandFixture.pendingTitleOnce = $false
+        if ($global:PreviewCommandFixture.pendingTitleStatuses.Count -gt 0) {
             $title = 'Build Executables'
-            $status = 'queued'
+            $status = $global:PreviewCommandFixture.pendingTitleStatuses.Dequeue()
         }
         return @{
             id = 123
@@ -129,7 +131,8 @@ Assert-True ($global:PreviewCommandFixture.requested.inputs.preview -eq 'true') 
 Assert-True ($global:PreviewCommandFixture.requested.inputs.platforms -eq 'windows') 'Preview must be Windows only.'
 Assert-True ($global:PreviewCommandFixture.requested.inputs.preview_request_id -match '^[a-f0-9]{32}$') 'Missing unique run marker.'
 Assert-True ($global:PreviewCommandFixture.events[-1] -ceq 'download 456') 'Wrong run artifact downloaded.'
-Assert-True (@($global:PreviewCommandFixture.events | Where-Object { $_ -like '*actions/runs/123' }).Count -eq 2) 'Should wait for the same run to receive its custom title.'
+Assert-True (@($global:PreviewCommandFixture.events | Where-Object { $_ -like '*actions/runs/123' }).Count -eq 3) 'Should wait for the same queued or in-progress run to receive its custom title.'
+Assert-True (@($global:PreviewCommandFixture.events | Where-Object { $_ -like '*dispatches*' }).Count -eq 1) 'A delayed title must not cause another dispatch.'
 Assert-True (Test-Path -LiteralPath (Join-Path $normal 'AnkiMiner-Windows-preview-aa1234567890-123/Launch-AnkiMinerPreview.ps1')) 'Expected complete artifact.'
 
 $global:PreviewCommandFixture.events.Clear()
@@ -143,10 +146,11 @@ Assert-True ((Get-Content -LiteralPath $launchMarker) -eq $global:PreviewCommand
 
 $global:PreviewCommandFixture.events.Clear()
 $global:PreviewCommandFixture.fakeHead = 'f' * 40
+$global:PreviewCommandFixture.pendingTitleStatuses.Enqueue('in_progress')
 Expect-Failure {
     & $scriptUnderTest -Repository owner/anki_miner -RunId 123 -Commit $global:PreviewCommandFixture.commit -OutputDirectory $global:PreviewCommandFixture.scratch
 } 'different commit'
-Assert-True ($global:PreviewCommandFixture.events.Count -eq 1) 'A mismatched SHA must never be downloaded.'
+Assert-True ($global:PreviewCommandFixture.events.Count -eq 1) 'A SHA mismatch must stop before any title retry or download.'
 $global:PreviewCommandFixture.fakeHead = $global:PreviewCommandFixture.commit
 
 $global:PreviewCommandFixture.events.Clear()

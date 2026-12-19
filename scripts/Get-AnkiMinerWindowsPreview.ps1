@@ -139,9 +139,9 @@ while ($true) {
     }
     if ($run.display_title -notmatch '^Windows preview \[[a-zA-Z0-9_-]{0,64}\]$' -or
         ($requestId -and $run.display_title -cne "Windows preview [$requestId]")) {
-        # GitHub can expose the run before applying its custom run-name.
+        # GitHub can expose or start the run before applying its custom run-name.
         # Keep checking this same run briefly, never pick a different run.
-        if ($run.status -in @('queued', 'requested', 'waiting', 'pending') -and
+        if ($run.status -in @('queued', 'requested', 'waiting', 'pending', 'in_progress') -and
             [DateTime]::UtcNow -lt $registrationDeadline -and [DateTime]::UtcNow -lt $deadline) {
             Start-Sleep -Seconds 3
             continue
