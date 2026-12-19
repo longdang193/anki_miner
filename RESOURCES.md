@@ -108,6 +108,22 @@ FreeDict is a StarDict file, not a Yomitan zip. Export Resources does not carry 
 | Frequency | [OpenSubtitles 2018 frequency (German)](https://github.com/hermitdave/FrequencyWords) | [TXT](https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/de/de_50k.txt) | Frequency -> Add frequency source… | Yes |
 | Dictionary | [Wiktionary (German, monolingual)](https://github.com/yomidevs/wiktionary-to-yomitan) | [Yomitan zip](https://huggingface.co/datasets/daxida/wty-release/resolve/main/latest/dict/de/de/wty-de-de.zip) | Dictionaries -> Add dictionary… | No |
 
+### German word families in Reading → Novels
+
+In the German Novels Word Curator, turn on **Group by word family** to view the
+already mined words in families. The control starts off. It groups the entire
+curator list without reading the book again and does not change checked words,
+chosen examples, cards, or export order. Unmatched words retain their normal
+order. A missing or unreadable index leaves the usual sort available.
+
+The bundled [offline German index](anki_miner/resources/word_families/NOTICE.md)
+includes direct dictionary-backed and corroborated word-formation links. The
+**Form-related** and **Compound** labels describe structure, not the meaning
+of an occurrence. There is no model request or automatic word generation.
+An advanced user may replace the version-1 JSON by placing `de-v1.json` in
+`word_families/` under the Anki Miner data directory (normally `~/.anki_miner`).
+Remove a replacement to restore the bundled data.
+
 ## Greek
 
 | Type | Resource | Download | Add via | Setup Wizard |

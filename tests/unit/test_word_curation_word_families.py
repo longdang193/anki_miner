@@ -12,8 +12,14 @@ from anki_miner.models import TokenizedWord
 
 def _word(lemma: str, pos: str = "NOUN", *, sentence: str = "") -> TokenizedWord:
     return TokenizedWord(
-        surface=lemma, lemma=lemma, pos=pos, reading="", sentence=sentence or lemma,
-        start_time=0, end_time=1, duration=1,
+        surface=lemma,
+        lemma=lemma,
+        pos=pos,
+        reading="",
+        sentence=sentence or lemma,
+        start_time=0,
+        end_time=1,
+        duration=1,
     )
 
 
@@ -28,10 +34,24 @@ def test_families_are_opt_in_and_keep_focus_picks_checks_and_export_order(qtbot,
     alternative = _word("Arbeiter", sentence="Der Arbeiter arbeitet.")
     relative.sentence_candidates = [relative, alternative]
     path = tmp_path / "de-v1.json"
-    path.write_text(json.dumps({"version": 1, "entries": [
-        {"lemma": "Arbeiter", "pos": "NOUN", "base": "arbeiten", "base_pos": "VERB",
-         "kind": "relative", "sources": ["german_dictionary"]},
-    ]}), encoding="utf-8")
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "entries": [
+                    {
+                        "lemma": "Arbeiter",
+                        "pos": "NOUN",
+                        "base": "arbeiten",
+                        "base_pos": "VERB",
+                        "kind": "relative",
+                        "sources": ["german_dictionary"],
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     path_requests = []
 
     def index_path():
@@ -93,14 +113,34 @@ def test_unavailable_family_data_keeps_normal_review(qtbot, tmp_path, index_cont
 
 
 def test_family_order_follows_latest_table_sort_including_while_loading(qtbot, tmp_path, monkeypatch):
-    words = [_word("tragen", "VERB"), _word("Träger"), _word("arbeiten", "VERB"),
-             _word("Arbeiter"), _word("Makrele"), _word("Hafen")]
+    words = [
+        _word("tragen", "VERB"),
+        _word("Träger"),
+        _word("arbeiten", "VERB"),
+        _word("Arbeiter"),
+        _word("Makrele"),
+        _word("Hafen"),
+    ]
     path = tmp_path / "de-v1.json"
-    path.write_text(json.dumps({"version": 1, "entries": [
-        {"lemma": relative, "pos": "NOUN", "base": base, "base_pos": "VERB",
-         "kind": "relative", "sources": ["german_dictionary"]}
-        for relative, base in (("Träger", "tragen"), ("Arbeiter", "arbeiten"))
-    ]}), encoding="utf-8")
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "entries": [
+                    {
+                        "lemma": relative,
+                        "pos": "NOUN",
+                        "base": base,
+                        "base_pos": "VERB",
+                        "kind": "relative",
+                        "sources": ["german_dictionary"],
+                    }
+                    for relative, base in (("Träger", "tragen"), ("Arbeiter", "arbeiten"))
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     pending = []
 
     def fake_off_thread(_parent, work, on_done, _on_error):

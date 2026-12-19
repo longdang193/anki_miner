@@ -3387,7 +3387,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._apply_data_surface()
         self._apply_search()
         self._scroll_to_word_family_focus(focus_index)
-        self._show_word_family_status(self.tr("Based on originally mined words. Selection and card order are unchanged."))
+        self._show_word_family_status(
+            self.tr("Based on originally mined words. Selection and card order are unchanged.")
+        )
 
     def _word_family_cell(self, result: WordFamilyRow | None) -> tuple[str, str]:
         if result is None or result.kind == "ungrouped":
@@ -3429,9 +3431,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self.table.sortItems(*sort)
             header.setSectionsClickable(True)
             if from_family_column and focus_index is not None:
-                row = self._visual_row_for_index(focus_index)
-                if row is not None:
-                    self.table.setCurrentCell(row, 1, QItemSelectionModel.SelectionFlag.NoUpdate)
+                focus_row = self._visual_row_for_index(focus_index)
+                if focus_row is not None:
+                    self.table.setCurrentCell(focus_row, 1, QItemSelectionModel.SelectionFlag.NoUpdate)
         finally:
             self.table.setSortingEnabled(True)
             self.table.blockSignals(False)
