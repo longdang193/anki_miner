@@ -131,6 +131,16 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
 
         return index_path
 
+    def _curation_source_examples_fn(self) -> Callable[[TokenizedWord], tuple[TokenizedWord, ...] | None]:
+        """Offer grounded local examples before any optional AI call in Novels."""
+        from anki_miner.services.enrichment.example_selection import local_source_examples
+
+        worker = getattr(self, "worker_thread", None)
+        processor = getattr(worker, "curation_processor", None)
+        config = self.config if processor is None else processor.config
+        language = config_language(config)
+        return lambda word: local_source_examples(word, language, max_sentence_chars=config.max_sentence_chars)
+
     def _curation_example_suggestion_fn(
         self,
     ) -> Callable[[TokenizedWord, Callable[[], bool] | None], ExamplePickerResult] | None:

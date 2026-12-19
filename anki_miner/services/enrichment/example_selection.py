@@ -188,7 +188,7 @@ def _source_target_spans(word: TokenizedWord, *, japanese: bool) -> Iterator[tup
 
 
 def _clean_original(word: TokenizedWord, language: str, *, max_chars: int) -> tuple[TokenizedWord, str] | None:
-    if not word.sentence or len(word.sentence) > _MAX_SOURCE_CHARS:
+    if word.example_is_generated or not word.sentence or len(word.sentence) > _MAX_SOURCE_CHARS:
         return None
     for start, end in _source_target_spans(word, japanese=language == "ja"):
         clean = usable_source_sentence_span(word.sentence, start, end, language, max_chars=max_chars)
@@ -230,6 +230,25 @@ def _clean_original(word: TokenizedWord, language: str, *, max_chars: int) -> tu
             sentence_candidates=[],
         ), _normalized(surface)
     return None
+
+
+def local_source_examples(
+    word: TokenizedWord, language: str, *, max_sentence_chars: int = 0
+) -> tuple[TokenizedWord, ...] | None:
+    """Return exact original choices for a native word whose example needs help.
+
+    None means keep an acceptable (or manually edited) original as-is. The
+    empty tuple means the word remains selectable, but no scanned occurrence
+    supplies a complete example. No provider, dictionary or output side effects.
+    """
+    if word.example_is_generated or word.sentence_edit is not None:
+        return None
+    max_chars = max_sentence_chars or _MAX_SOURCE_CHARS
+    original = _clean_original(word, language, max_chars=max_chars)
+    if original is not None and original[0] is word:
+        return None
+    occurrences, _sampled = _quoted_occurrences(word, language, max_chars=max_chars)
+    return tuple(occurrence for occurrence, _surface in occurrences)
 
 
 def _one_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

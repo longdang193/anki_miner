@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from time import monotonic, time
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from PyQt6.QtCore import QCoreApplication, pyqtSignal
 from PyQt6.QtGui import QDragMoveEvent
@@ -73,6 +73,7 @@ from anki_miner.gui.workers.expression_audio_prefetch import (
     run_expression_audio_prefetch,
 )
 from anki_miner.languages.registry import audio_title_language, config_language, get_profile
+from anki_miner.models import TokenizedWord
 from anki_miner.models.curation import (
     CurationDecisions,
     PostCurationHandoffContext,
@@ -129,7 +130,7 @@ if TYPE_CHECKING:
     from anki_miner.config import AnkiMinerConfig
     from anki_miner.gui.controllers.task_registry import TaskHandle, TaskRegistry
     from anki_miner.gui.workers.base_worker import SingleCallWorker
-    from anki_miner.models import ProcessingResult, TokenizedWord
+    from anki_miner.models import ProcessingResult
     from anki_miner.models.processing import NotMinedReport, WhitelistCoverage
     from anki_miner.orchestration.episode_processor import EpisodeProcessor
 
@@ -190,6 +191,10 @@ class RetainedExportAttempt:
     policy: RichExportPolicy = RichExportPolicy()
 
 logger = logging.getLogger(__name__)
+
+
+class _SourceExampleOptions(TypedDict, total=False):
+    source_examples: Mapping[int, tuple[TokenizedWord, ...]]
 
 # Bounded join for a lingering worker before a rerun. A stuck worker must not
 # freeze the GUI forever, so the join is capped; on timeout we deliberately
@@ -2178,6 +2183,10 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         """Opt-in hook for reading experiences with example suggestions."""
         return None
 
+    def _curation_source_examples_fn(self) -> Callable[[TokenizedWord], tuple[TokenizedWord, ...] | None] | None:
+        """Optional source-only example preparation; default tabs are unchanged."""
+        return None
+
     def _curation_word_family_index_path(self) -> Callable[[], Path] | None:
         """Optional local lexicon for presentation-only German word families."""
         return None
@@ -2332,7 +2341,36 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             logger.warning("Failed to build curation context: %s; proceeding table-only", msg)
             self._show_curation_dialog(words, None, None, token)
 
-        run_off_thread(self, self._build_curation_context, _on_built, _on_build_error)
+        source_examples_fn = self._curation_source_examples_fn()
+        if source_examples_fn is None or any(isinstance(word, LearningCandidate) for word in words):
+            run_off_thread(self, self._build_curation_context, _on_built, _on_build_error)
+            return
+
+        def _build_with_source_examples() -> tuple[
+            CurationMediaContext | None,
+            Callable[[str], list[tuple[str, str]]] | None,
+            dict[int, tuple[TokenizedWord, ...]],
+        ]:
+            media_context, lookup_fn = self._build_curation_context()
+            choices: dict[int, tuple[TokenizedWord, ...]] = {}
+            for i, word in enumerate(words):
+                if self._curation_cancelled or self._curation_gate_poisoned or token != self._curation_live_token:
+                    break
+                if isinstance(word, TokenizedWord):
+                    examples = source_examples_fn(word)
+                    if examples is not None:
+                        choices[i] = examples
+            return media_context, lookup_fn, choices
+
+        def _on_built_with_source_examples(result: object) -> None:
+            media_context, lookup_fn, choices = cast(
+                "tuple[CurationMediaContext | None, Callable[[str], list[tuple[str, str]]] | None, "
+                "dict[int, tuple[TokenizedWord, ...]]]",
+                result,
+            )
+            self._show_curation_dialog(words, media_context, lookup_fn, token, source_examples=choices)
+
+        run_off_thread(self, _build_with_source_examples, _on_built_with_source_examples, _on_build_error)
 
     def _show_curation_dialog(
         self,
@@ -2340,6 +2378,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         media_context: CurationMediaContext | None,
         lookup_fn: Callable[[str], list[tuple[str, str]]] | None,
         token: int | None = None,
+        *,
+        source_examples: Mapping[int, tuple[TokenizedWord, ...]] | None = None,
     ) -> None:
         """GUI-thread: present the curator as a non-modal window (D33).
 
@@ -2396,6 +2436,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             # Reopening local review must never start a network audio fetch.
             audio_fetch_fn = None if resuming else self._curation_audio_fetch_fn()
             example_suggestion_fn = self._curation_example_suggestion_fn()
+            source_options: _SourceExampleOptions = {}
+            if source_examples is not None:
+                source_options["source_examples"] = source_examples
             dialog = WordCurationDialog(
                 words,
                 self,
@@ -2408,6 +2451,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 example_suggestion_fn=example_suggestion_fn,
                 word_family_index_path=self._curation_word_family_index_path(),
                 key_bindings=self.config.key_bindings,
+                **source_options,
             )
             if stage is not None and isinstance(store, MiningSessionStore) and isinstance(key, str):
                 if resuming:

@@ -14,6 +14,7 @@ from anki_miner.gui.widgets.dialogs.word_curation_dialog import (
     WordCurationDialog,
 )
 from anki_miner.models import TokenizedWord
+from anki_miner.services.enrichment.example_selection import local_source_examples
 
 
 def _word(sentence: str, *, expression: str = "example", start: float = 1.0) -> TokenizedWord:
@@ -34,6 +35,72 @@ def _focus(dialog: WordCurationDialog, index: int = 0) -> int:
     dialog.table.setCurrentCell(row, 1)
     dialog._on_focus_timer_fired()
     return row
+
+
+def test_novel_local_example_uses_complete_original_and_keeps_raw_context_without_ai(qtbot):
+    source = _word("preiswerte Kleinwagen, praktische Kombis", expression="Kleinwagen")
+    complete = _word("Kleinwagen passen auch in enge Parkl\u00fccken.", expression="Kleinwagen", start=4)
+    complete.position_label = "Absatz 7"
+    source.sentence_candidates = [source, complete]
+    options = local_source_examples(source, "de")
+    assert options == (complete,)
+    request_ai = Mock(side_effect=AssertionError("Before enrichment must not call AI"))
+    dialog = WordCurationDialog([source], source_examples={0: options}, example_suggestion_fn=request_ai)
+    qtbot.addWidget(dialog)
+
+    row = _focus(dialog)
+
+    assert "Kleinwagen passen" in dialog.table.item(row, 4).text()
+    assert dialog.source_context_label.text() == "Source context: " + source.sentence
+    assert dialog.get_selected_words() == [complete]
+    assert dialog.get_selected_words()[0].position_label == "Absatz 7"
+    assert source.sentence == "preiswerte Kleinwagen, praktische Kombis"
+    assert dialog.table.item(row, 0).checkState() == Qt.CheckState.Checked
+    assert dialog.sentence_list.item(dialog.sentence_list.count() - 1).text().startswith("Source context only:")
+    dialog.sentence_list.setCurrentRow(dialog.sentence_list.count() - 1)
+    assert dialog.get_selected_words() == [source]
+    assert "No complete example yet" in dialog.chosen_sentence_label.text()
+    dialog.sentence_list.setCurrentRow(0)
+    assert dialog.get_selected_words() == [complete]
+    request_ai.assert_not_called()
+
+
+def test_novel_fragment_remains_selectable_as_source_only_when_no_complete_example(qtbot):
+    source = _word("preiswerte Kleinwagen, praktische Kombis", expression="Kleinwagen")
+    options = local_source_examples(source, "de")
+    assert options == ()
+    request_ai = Mock(side_effect=AssertionError("Before enrichment must not call AI"))
+    dialog = WordCurationDialog([source], source_examples={0: options}, example_suggestion_fn=request_ai)
+    qtbot.addWidget(dialog)
+
+    row = _focus(dialog)
+
+    assert dialog.table.item(row, 4).text() == "No complete example yet"
+    assert "No complete example yet" in dialog.chosen_sentence_label.text()
+    assert dialog.source_context_label.text() == "Source context: " + source.sentence
+    dialog.table.item(row, 0).setCheckState(Qt.CheckState.Unchecked)
+    assert dialog.get_selected_words() == []
+    dialog.table.item(row, 0).setCheckState(Qt.CheckState.Checked)
+    assert dialog.get_selected_words() == [source]  # Explicitly skipping AI still keeps source evidence.
+    request_ai.assert_not_called()
+
+
+def test_novel_local_default_preserves_an_explicit_prior_pick_when_restoring(qtbot):
+    source = _word("preiswerte Kleinwagen, praktische Kombis", expression="Kleinwagen")
+    clean = _word("Ein Kleinwagen passt hier hinein.", expression="Kleinwagen", start=4)
+    manual = _word("Dieser Kleinwagen geh\u00f6rt meinem Bruder.", expression="Kleinwagen", start=9)
+    first = WordCurationDialog([source])
+    qtbot.addWidget(first)
+    first._chosen[0] = manual
+    draft = first.native_session_draft()
+    reopened = WordCurationDialog([source], source_examples={0: (clean,)})
+    qtbot.addWidget(reopened)
+    reopened.restore_native_session_draft(draft)
+
+    _focus(reopened)
+
+    assert reopened.get_selected_words()[0].sentence == manual.sentence
+    assert any("meinem Bruder" in reopened.sentence_list.item(i).text() for i in range(reopened.sentence_list.count()))
 
 
 def test_recommendation_ranks_authentic_occurrence_without_changing_pick(qtbot):

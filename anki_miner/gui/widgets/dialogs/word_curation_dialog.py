@@ -583,6 +583,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         key_bindings: Mapping[str, str] | None = None,
         example_suggestion_fn: Callable[[TokenizedWord, Callable[[], bool] | None], ExamplePickerResult] | None = None,
         word_family_index_path: Callable[[], Path] | None = None,
+        source_examples: Mapping[int, tuple[TokenizedWord, ...]] | None = None,
     ):
         super().__init__(parent)
         items: list[CurationItem] = list(words)
@@ -683,11 +684,15 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # word index lives in self._chosen; get_selected_words falls back to the
         # original word when the user never picks an alternative.
         self._example_suggestion_fn = example_suggestion_fn
+        # Optional Novels hook: only rows needing help are listed. Keep the
+        # mined source in _words and stage an unmodified source occurrence as
+        # the default when one is available, without changing row inclusion.
+        self._source_examples = dict(source_examples or {})
         self._example_results: dict[int, tuple[TokenizedWord, ExamplePickerResult]] = {}
         self._example_request_index: int | None = None
         self._example_worker: SingleCallWorker | None = None
         self._example_cancelling = False
-        self._has_candidates = example_suggestion_fn is not None or any(
+        self._has_candidates = example_suggestion_fn is not None or bool(self._source_examples) or any(
             (isinstance(item, TokenizedWord) and len(item.sentence_candidates) > 1)
             or (
                 isinstance(item, LearningCandidate)
@@ -695,7 +700,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             )
             for item in self._words
         )
-        self._chosen: dict[int, TokenizedWord] = {}
+        self._chosen: dict[int, TokenizedWord] = {
+            index: examples[0] for index, examples in self._source_examples.items() if examples
+        }
         self._chosen_occurrences: dict[int, OccurrenceChoice] = {}
         self._candidate_occurrence_choices: list[OccurrenceChoice] | None = None
         self._candidate_edits: dict[int, CandidateEdit] = {}
@@ -2432,6 +2439,13 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.chosen_sentence_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         apply_content_font(self.chosen_sentence_label, self._content_style, role=JAPANESE_BODY)
         vbox.addWidget(self.chosen_sentence_label)
+        if self._source_examples:
+            self.source_context_label = QLabel()
+            self.source_context_label.setTextFormat(Qt.TextFormat.PlainText)
+            self.source_context_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.source_context_label.setWordWrap(True)
+            self.source_context_label.hide()
+            vbox.addWidget(self.source_context_label)
 
         self.sentence_list = QListWidget()
         self.sentence_list.setWordWrap(True)
@@ -2485,6 +2499,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if not hasattr(self, "chosen_sentence_label"):
             return
         idx = self._pending_index
+        source_label = getattr(self, "source_context_label", None)
+        if source_label is not None:
+            source_label.hide()
         if idx is None or not (0 <= idx < len(self._words)):
             self.chosen_sentence_label.clear()
             return
@@ -2495,7 +2512,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         else:
             edit = self._sentence_edits.get(idx)
             shown = edit if edit is not None else self._shown_line(idx)
-            sentence = shown.sentence
+            sentence = self.tr("No complete example yet") if self._source_context_only(idx, shown) else shown.sentence
+            if source_label is not None and idx in self._source_examples:
+                source_label.setText(tr_format(self.tr("Source context: %1"), item.sentence))
+                source_label.show()
         self.chosen_sentence_label.setText(content_phrase_wrap(sentence, self._content_style))
 
     def _effective_candidate(self, idx: int) -> LearningCandidate:
@@ -3045,7 +3065,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
     def _populate_word_row(self, row: int, idx: int, word: TokenizedWord) -> None:
         """Populate one table row for a native ``TokenizedWord``."""
         shown = self._shown_line(idx)
-        for column, text, tooltip, copy_text in self._pick_cell_values(word, shown):
+        for column, text, tooltip, copy_text in self._pick_cell_values(
+            word, shown, source_only=self._source_context_only(idx, shown)
+        ):
             self.table.setItem(
                 row,
                 column,
@@ -3437,7 +3459,18 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         text = match_secondary_line(active.secondary_entries, start, end, offset=active.secondary_offset)
         return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)
 
-    def _pick_cell_values(self, word: TokenizedWord, chosen: TokenizedWord) -> tuple[tuple[int, str, str, str], ...]:
+    def _source_context_only(self, idx: int, chosen: TokenizedWord) -> bool:
+        item = self._words[idx]
+        return (
+            idx in self._source_examples
+            and idx not in self._sentence_edits
+            and isinstance(item, TokenizedWord)
+            and self._same_pick(item, chosen)
+        )
+
+    def _pick_cell_values(
+        self, word: TokenizedWord, chosen: TokenizedWord, *, source_only: bool = False
+    ) -> tuple[tuple[int, str, str, str], ...]:
         """``(column, text, tooltip, copy_text)`` for every cell the pick decides.
 
         The single source of the row's display formulas: :meth:`_populate_table`
@@ -3472,8 +3505,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             # A trailing "(N)" flags words with N alternative example sentences.
             (
                 4,
-                self._sentence_display(chosen.sentence, n_candidates),
-                self._sentence_tooltip(chosen.sentence, n_candidates),
+                self.tr("No complete example yet") if source_only else self._sentence_display(chosen.sentence, n_candidates),
+                tr_format(self.tr("Source context: %1"), chosen.sentence) if source_only
+                else self._sentence_tooltip(chosen.sentence, n_candidates),
                 chosen.sentence,
             ),
         )
@@ -4448,7 +4482,22 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return cached
 
         candidates = source
-        if self._example_suggestion_fn is not None:
+        local = self._source_examples.get(idx)
+        if local is not None:
+            candidates = list(local)
+            if recommended is not None and not any(self._same_pick(recommended, item) for item in candidates):
+                candidates.insert(0, recommended)
+            if generated is not None and not any(self._same_pick(generated, item) for item in candidates):
+                candidates.append(generated)
+            # Raw evidence is still selectable, but never presented as a
+            # complete example or preferred over a clean original.
+            if not any(self._same_pick(word, item) for item in candidates):
+                candidates.append(word)
+            # Keep an explicit prior pick (including restored review state)
+            # visible even when it is not one of today's local examples.
+            if not any(self._same_pick(chosen, item) for item in candidates):
+                candidates.insert(0, chosen)
+        elif self._example_suggestion_fn is not None:
             # A recommendation reorders the list, not the selection. Combine
             # original/recommendation exclusion in one pass over the source.
             front = word.mined_form
@@ -4505,7 +4554,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         return False
 
     def _candidate_item_text(
-        self, candidate: TokenizedWord | CandidateOccurrence, word: CurationItem, recommendation: ExamplePickerResult
+        self, candidate: TokenizedWord | CandidateOccurrence, word: CurationItem, recommendation: ExamplePickerResult,
+        *, source_only: bool = False,
     ) -> tuple[str, str]:
         """Display and copy strings for a single option."""
         if isinstance(candidate, CandidateOccurrence):
@@ -4524,7 +4574,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if self._candidate_multi_episode and candidate.video_file is not None:
             text = f"[{candidate.video_file.stem}] {text}"
         copy_text = text
-        if self._is_generated_example(candidate):
+        if source_only:
+            text = tr_format(self.tr("Source context only: %1"), text)
+        elif self._is_generated_example(candidate):
             text = tr_format(self.tr("AI-generated: %1"), text)
         elif self._example_suggestion_fn is not None and isinstance(word, TokenizedWord):
             if candidate.position_label and not self._candidate_multi_episode:
@@ -4564,7 +4616,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 recommendation = self._example_result(idx) or ExamplePickerResult()
                 font = content_cell_font(self._content_style)
                 for candidate in candidates[start:end]:
-                    text, copy_text = self._candidate_item_text(candidate, word, recommendation)
+                    source_only = isinstance(candidate, TokenizedWord) and self._source_context_only(idx, candidate)
+                    text, copy_text = self._candidate_item_text(
+                        candidate, word, recommendation, source_only=source_only
+                    )
                     list_item = QListWidgetItem(content_phrase_wrap(text, self._content_style))
                     list_item.setToolTip(text)
                     # COPY_ROLE excludes the decoration and phrase wrap marks.
@@ -4723,7 +4778,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         word = self._words[idx]
         if not isinstance(word, TokenizedWord):
             return
-        for column, text, tooltip, copy_text in self._pick_cell_values(word, chosen):
+        for column, text, tooltip, copy_text in self._pick_cell_values(
+            word, chosen, source_only=self._source_context_only(idx, chosen)
+        ):
             item = self.table.item(row, column)
             if item is not None:
                 update_table_item(item, text, tooltip=tooltip, copy_text=copy_text)

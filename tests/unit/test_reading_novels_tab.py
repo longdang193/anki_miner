@@ -911,6 +911,27 @@ def test_novel_recommendation_is_opt_in_and_only_resolves_provider_on_request(mo
     connection.assert_called_once()
 
 
+def test_novel_local_examples_use_active_run_language_even_with_ai_disabled(test_config, monkeypatch):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from anki_miner.models import TokenizedWord
+    from anki_miner.services.enrichment import example_selection
+
+    config = replace(test_config, language="de", ai_enabled=False)
+    processor = SimpleNamespace(config=config)
+    tab = SimpleNamespace(config=replace(config, language="en"), worker_thread=SimpleNamespace(curation_processor=processor))
+    no_ai = Mock(side_effect=AssertionError("Preparing source choices must not create an AI client"))
+    monkeypatch.setattr(example_selection, "AIClient", no_ai)
+    phrase = "Wie soll es nach dem Schulabschluss weitergehen?"
+    word = TokenizedWord("Schulabschluss", "Schulabschluss", "", "Beratung f\u00fcr Jugendliche " + phrase, 1, 1, 0)
+    options = ReadingNovelsTab._curation_source_examples_fn(tab)(word)
+
+    assert options and options[0].sentence == phrase
+    no_ai.assert_not_called()
+
+
 def test_word_family_index_is_offered_only_for_active_german_novel_run(test_config):
     from dataclasses import replace
     from types import SimpleNamespace
