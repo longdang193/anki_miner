@@ -68,6 +68,7 @@ SUPPORTED_FIELDS = (
     "audio_clip_start",
     "audio_clip_end",
     "study_sentence_source",
+    "audio_origin",
 )
 _MEDIA_STATUS_FIELDS = ("audio_status", "screenshot_status")
 _FIELD_LABELS = {
@@ -89,6 +90,7 @@ _FIELD_LABELS = {
     "start_time": "Subtitle cue start time",
     "end_time": "Subtitle cue end time",
     "audio": "Audio",
+    "audio_origin": "Audio origin",
     "screenshot": "Screenshot",
     "source_spans": "Source token spans",
     "extraction_method": "Extraction method",
@@ -123,6 +125,7 @@ _JSON_METADATA_FIELDS = (
     "cue_timing",
     "audio_clip_start",
     "audio_clip_end",
+    "audio_origin",
 )
 
 
@@ -573,12 +576,14 @@ def _markdown_record_lines(index: int, candidate: Mapping[str, Any], fields: Seq
     for field in fields:
         value = candidate.get(field)
         if value is not None:
+            label = _FIELD_LABELS[field]
+            if field == "audio" and candidate.get("audio_origin") == "source":
+                label = "Source audio"
             if field in {"audio", "screenshot"} and isinstance(value, str) and _EXPORT_MEDIA_LINK.fullmatch(value):
-                label = _FIELD_LABELS[field]
                 formatted = f"![{label}]({value})" if field == "screenshot" else f"[{label}]({value})"
             else:
                 formatted = _markdown_value(value)
-            lines.append(f"- **{_FIELD_LABELS[field]}:** {formatted}")
+            lines.append(f"- **{label}:** {formatted}")
     lines.append("")
     return lines
 
