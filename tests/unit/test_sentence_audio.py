@@ -99,6 +99,41 @@ def test_timing_can_span_a_cue_boundary(tmp_path):
     assert matches[cues[0]][0].audio_window == matches[cues[1]][0].audio_window
 
 
+@pytest.mark.parametrize(
+    ("language", "left", "right", "next_start", "joined"),
+    [
+        ("de", "Ich fahre nach", "Berlin.", 1.05, True),
+        ("de", "Das kenne ich aus", "Deutschland.", 1.0, True),
+        ("en", "Ich fahre nach", "Berlin.", 1.05, False),
+        ("de", "Ich fahre", "Berlin.", 1.05, False),
+        ("de", "Ich fahre nach.", "Berlin.", 1.05, False),
+        ("de", "Ich fahre nach", "Mara: Berlin.", 1.05, False),
+        ("de", "Ich fahre nach", "mara: Berlin.", 1.05, False),
+        ("de", "Ich fahre nach", "- Berlin.", 1.05, False),
+        ("de", "Ich fahre nach", "\u2014 Berlin.", 1.05, False),
+        ("de", "Ich fahre nach", "Danach sah ich Mareike.", 1.05, False),
+        ("de", "Ich fahre nach", "Berlin ist gut besucht.", 1.05, False),
+        ("de", "Ich fahre nach", "Mara kommt.", 1.05, False),
+        ("de", "Ich fahre nach", "Berlin.", 1.7, False),
+        ("de", "Ich fahre nach", "Berlin.", 0.9, False),
+    ],
+)
+def test_uppercase_cue_boundaries_require_german_continuation_evidence(language, left, right, next_start, joined):
+    cues = [(0.0, 1.0, left), (next_start, next_start + 1.0, right)]
+    words = []
+    for start, end, text in cues:
+        tokens = [token for token in text.split() if any(char.isalnum() for char in token)]
+        step = (end - start) / len(tokens)
+        words.extend((text, start + i * step + 0.05, start + (i + 1) * step - 0.05) for i, text in enumerate(tokens))
+    matches = build_sentence_timings(cues, words, get_profile(language).sentence_rules)
+    both = f"{left} {right}"
+    assert (any(timing.text == both for entries in matches.values() for timing in entries)) is joined
+    if joined:
+        assert matches[cues[0]][0].audio_window == matches[cues[1]][0].audio_window
+        assert matches[cues[0]][0].cue_offset == matches[cues[1]][0].cue_offset == 0
+        assert matches[cues[1]][0].sentence_offset == len(left) + 1
+
+
 def test_unmatched_speech_and_unanchored_selection_do_not_change_cards(tmp_path):
     cues = [(0.0, 4.0, _TEXT)]
     assert not build_sentence_timings(cues, _WORDS[1:], _RULES)

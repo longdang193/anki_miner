@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+from heapq import merge as merge_sorted
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -100,16 +101,47 @@ def _fallback_segments(timed: list[tuple[float, float, str]], language: str) -> 
     pending: list[str] = []
     cue_start = cue_end = 0.0
     for start, end, word in timed:
+        if pending and start - cue_end > 1:
+            cues.append((cue_start, cue_end, joiner.join(pending)))
+            pending.clear()
         if not pending:
-            cue_start = start
+            cue_start, cue_end = start, end
         pending.append(word)
-        cue_end = end
+        cue_end = max(cue_end, end)
         if end - cue_start >= 6 or len(pending) >= 18 or word.endswith((".", "!", "?", "。", "！", "？")):
             cues.append((cue_start, cue_end, joiner.join(pending)))
             pending.clear()
     if pending:
         cues.append((cue_start, cue_end, joiner.join(pending)))
     return cues
+
+
+def _recover_uncovered_speech(
+    utterances: list[tuple[float, float, str]], timed: list[tuple[float, float, str]], language: str
+) -> list[tuple[float, float, str]]:
+    """Preserve valid utterances; make fallback cues only from words outside them."""
+    if not utterances:
+        return _fallback_segments(timed, language)
+    recovered = []
+    pending = []
+    utterance_index = 0
+    for word in timed:
+        start, end, _ = word
+        before = utterance_index
+        while utterance_index < len(utterances) and utterances[utterance_index][1] <= start:
+            utterance_index += 1
+        overlaps = utterance_index < len(utterances) and utterances[utterance_index][0] < end
+        # A word that even partly overlaps an utterance may already be spoken
+        # there (including smart-format rewrites). Prefer not to duplicate it.
+        # Also flush across utterances that had no independently timed words.
+        if pending and (overlaps or utterance_index != before):
+            recovered.extend(_fallback_segments(pending, language))
+            pending.clear()
+        if not overlaps:
+            pending.append(word)
+    if pending:
+        recovered.extend(_fallback_segments(pending, language))
+    return list(merge_sorted(utterances, recovered))
 
 
 def _read_result(payload: object, language: str) -> LongAudioResult:
@@ -133,8 +165,8 @@ def _read_result(payload: object, language: str) -> LongAudioResult:
     timed.sort()
     segments = [item for utterance in raw_utterances if (item := _timed_text(utterance, "transcript")) is not None]
     segments.sort()
-    if (not segments or len(segments) != len(raw_utterances)) and text.strip():
-        segments = _fallback_segments(timed, language)
+    if timed:
+        segments = _recover_uncovered_speech(segments, timed, language)
     if text.strip() and not segments:
         raise DeepgramError("Deepgram returned text without usable subtitle timing.")
     words = tuple((word, start, end) for start, end, word in timed)

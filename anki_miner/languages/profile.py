@@ -203,6 +203,9 @@ class SentenceRules:
     #: High-confidence capitalized sentence starters for optional recovery in
     #: noisy prose. An empty set keeps the existing behavior for other profiles.
     sentence_restart_words: frozenset[str] = frozenset()
+    #: Cue-final prepositions that may introduce a capitalized continuation
+    #: in verified ASR timing (e.g. German 'nach' / 'Berlin'). Opt-in only.
+    capitalized_cue_continuation_after: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

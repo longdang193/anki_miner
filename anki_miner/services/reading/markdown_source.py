@@ -18,7 +18,7 @@ from markdown_it import MarkdownIt
 from anki_miner.exceptions import SetupError, raise_if_cancelled
 from anki_miner.models.reading import ReadingDocument, ReadingSourceRef, ReadingUnit
 from anki_miner.services.reading._util import READING_CANCELLED, _decode, join_hard_wraps
-from anki_miner.services.reading.sentence_splitter import split_sentences
+from anki_miner.services.reading.sentence_splitter import looks_like_german_clause_restart, split_sentences
 from anki_miner.utils.logging_ext import log_summary
 
 if TYPE_CHECKING:
@@ -75,14 +75,6 @@ _SENTENCE_RESTART = re.compile(
     r"Dann|Danach|Doch|Aber|Jetzt|Deshalb|Anschlie\u00dfend)\b"
 )
 
-# A finite verb in second position is additional evidence of a separate
-# clause after an ellipsis (e.g. German temporal adverb + verb + subject).
-# A capitalized noun alone is not: it can be a wrapped object.
-_VERB_SECOND_RESTART = re.compile(
-    r"^[^\W\d_]+[ \t]+(?:begann|beginnt|blieb|bleibt|endete|endet|fuhr|f\u00e4hrt|"
-    r"gab|gibt|ging|geht|ist|kam|kommt|las|liest|lief|l\u00e4uft|machte|macht|"
-    r"sagte|sagt|sind|stand|steht|traf|trifft|war|waren|wird|wurde)[ \t]+\S"
-)
 
 
 class _VisibleHtml(HTMLParser):
@@ -197,7 +189,7 @@ def _prose_runs(
                 opening and opening[0].isupper() and _ELLIPSIS_END.search(previous)
                 and (
                     _SENTENCE_RESTART.match(opening)
-                    or _VERB_SECOND_RESTART.match(opening)
+                    or looks_like_german_clause_restart(opening)
                     or _ELLIPSIS_STRONG_END.search(previous)
                 )
             )

@@ -53,6 +53,27 @@ _QUOTE_CLOSERS = frozenset("”“’‘«‹»›")
 _TAIL_ABBREVIATIONS = frozenset({"usw", "usf", "etc"})
 _GERMAN_QUOTE_CONTINUATION_RE = re.compile(r"und\s+zwar\b", re.IGNORECASE)
 
+# A finite verb in second position is additional evidence of a separate
+# clause after an ellipsis (e.g. German temporal adverb + verb + subject).
+# A capitalized noun alone is not: it can be a wrapped object.
+_VERB_SECOND_RESTART = re.compile(
+    r"^[^\W\d_]+[ \t]+(?:begann|beginnt|blieb|bleibt|endete|endet|fuhr|f\u00e4hrt|"
+    r"gab|gibt|ging|geht|ist|kam|kommt|las|liest|lief|l\u00e4uft|machte|macht|"
+    r"sagte|sagt|sind|stand|steht|traf|trifft|war|waren|wird|wurde)(?=[ \t]|[.!?]?$)"
+)
+
+_AFTER_SECOND_WORD = re.compile(r"[ \t]+\S")
+
+
+def looks_like_german_clause_restart(text: str, *, require_third_word: bool = True) -> bool:
+    """A conservative cue that the text opens with a German main clause."""
+    match = _VERB_SECOND_RESTART.match(text)
+    if match is None:
+        return False
+    # Keep Markdown's stricter check; timing also rejects short independent
+    # clauses like "Mara kommt." as continuations.
+    return not require_third_word or _AFTER_SECOND_WORD.match(text, match.end()) is not None
+
 
 def _looks_like_restart(text: str, offset: int, words: frozenset[str]) -> bool:
     match = _RESTART_WORD_RE.match(text, offset)

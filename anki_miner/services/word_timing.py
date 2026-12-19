@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import unicodedata
 from bisect import bisect_left
 from collections.abc import Iterable, Sequence
@@ -13,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from anki_miner.languages.profile import SentenceRules
-from anki_miner.services.reading.sentence_splitter import split_sentences
+from anki_miner.services.reading.sentence_splitter import looks_like_german_clause_restart, split_sentences
 from anki_miner.utils.atomic_io import atomic_write_path
 
 WordTiming = tuple[str, float, float]
@@ -22,6 +23,31 @@ logger = logging.getLogger(__name__)
 _MAX_SIDECAR_BYTES = 64 * 1024**2
 _SAMPLE = 128 * 1024
 _MAX_PADDING = 0.08
+
+_SPEAKER_LABEL = re.compile(r"^[^\W\d_][\w'-]{0,20}(?:[ \t]+[^\W\d_][\w'-]{0,20}){0,2}[:\uff1a]")
+_CAPITALIZED_NON_NOUNS = frozenset(
+    {
+        "Aber",
+        "Da",
+        "Das",
+        "Dem",
+        "Den",
+        "Denn",
+        "Der",
+        "Des",
+        "Die",
+        "Doch",
+        "Du",
+        "Euch",
+        "Es",
+        "Ihr",
+        "Man",
+        "Oder",
+        "Und",
+        "Uns",
+        "Wenn",
+    }
+)
 
 
 def word_timing_path(subtitle: Path) -> Path:
@@ -112,13 +138,33 @@ def _spoken(text: str) -> str:
     return "".join(char for char in unicodedata.normalize("NFC", text).lower() if char.isalnum())
 
 
-def _joins(previous: Cue, following: Cue) -> bool:
-    # Only join a strong continuation. Capitalized starts, speaker markers,
-    # pauses, and cue overlaps intentionally keep fallback behavior.
+def _joins(previous: Cue, following: Cue, rules: SentenceRules) -> bool:
+    """Allow only strong continuations across closely spaced, non-overlapping cues."""
+    left, right = previous[2].rstrip(), following[2].lstrip()
+    if (
+        not left
+        or not right
+        or not 0 <= following[0] - previous[1] <= 0.6
+        or left[-1] in '.?!。！？…:;”’»"'
+        or left[-1] in rules.terminators
+        or _SPEAKER_LABEL.match(right)
+    ):
+        return False
+    if right[0].islower():
+        return True
+    if not right[0].isupper() or not rules.capitalized_cue_continuation_after:
+        return False
+    # German capitalizes nouns mid-sentence. A preceding preposition gives a
+    # narrow positive cue; a starter or a visible speaker change does not.
+    # Require context before the preposition (not a standalone cue label).
+    previous_tail = left.rsplit(maxsplit=1)
+    first = right.split(maxsplit=1)[0].rstrip(".,!?:;")
     return (
-        0 <= following[0] - previous[1] <= 0.6
-        and previous[2][-1:] not in '.?!。！？…:;”’»"'
-        and following[2][:1].islower()
+        len(previous_tail) == 2
+        and previous_tail[-1] in rules.capitalized_cue_continuation_after
+        and first not in rules.sentence_restart_words
+        and first not in _CAPITALIZED_NON_NOUNS
+        and not looks_like_german_clause_restart(right, require_third_word=False)
     )
 
 
@@ -151,7 +197,7 @@ def build_sentence_timings(
     here = 0
     while here < len(cues):
         stop = here + 1
-        while stop < len(cues) and _joins(cues[stop - 1], cues[stop]):
+        while stop < len(cues) and _joins(cues[stop - 1], cues[stop], rules):
             stop += 1
         batch = cues[here:stop]
         here = stop
