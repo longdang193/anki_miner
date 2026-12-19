@@ -7,6 +7,7 @@ import logging
 import sys
 import unicodedata
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from itertools import chain
 from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
 
 from anki_miner.config import AnkiMinerConfig
@@ -1457,16 +1458,24 @@ class WordFilterService:
         """
         if not line_index:
             return
-        lines_by_text = {line.line_text: line for line in line_index}
+        # Reuse a computed count wherever the same sentence is offered by
+        # several words. Compute lazily so unoffered lines stay cheap.
+        lines_by_text: dict[str, LineLemmas | int] = {line.line_text: line for line in line_index}
         for word in words:
-            for variant in (word, *word.sentence_candidates):
-                line = lines_by_text.get(variant.sentence)
-                if line is None:
+            for variant in chain((word,), word.sentence_candidates):
+                line_or_count = lines_by_text.get(variant.sentence)
+                if line_or_count is None:
                     continue
-                if unknown_fronts is not None and line.front_spans:
-                    variant.line_unknown_count = len(line.fronts & unknown_fronts)
+                if isinstance(line_or_count, int):
+                    count = line_or_count
                 else:
-                    variant.line_unknown_count = len(line.lemmas & unknown_lemmas)
+                    line = line_or_count
+                    if unknown_fronts is not None and line.front_spans:
+                        count = len(line.fronts & unknown_fronts)
+                    else:
+                        count = len(line.lemmas & unknown_lemmas)
+                    lines_by_text[variant.sentence] = count
+                variant.line_unknown_count = count
 
     def filter_by_episode_count(
         self,
