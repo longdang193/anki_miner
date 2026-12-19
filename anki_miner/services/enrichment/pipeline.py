@@ -239,8 +239,8 @@ def _occurrences_overlap_same_evidence(
 
 def example_enrichment_connection(config: AnkiMinerConfig) -> ConnectionData:
     """Resolve the same provider settings and keyring as subtitle enrichment."""
-    if not config.ai_enabled:
-        raise AIError("Enable AI enrichment in Settings before requesting an example.")
+    if not config.can_recommend_examples:
+        raise AIError("Enable AI enrichment and Recommend example in Settings to request an example.")
     provider_name = config.ai_provider
     model = config.ai_batch_model or config.ai_default_model or config.ai_provider_models.get(provider_name, "")
     base_url = config.ai_provider_base_urls.get(provider_name, "").strip()

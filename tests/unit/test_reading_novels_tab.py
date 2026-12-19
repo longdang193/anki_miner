@@ -875,14 +875,18 @@ def test_novel_recommendation_is_opt_in_and_only_resolves_provider_on_request(mo
     token = replace(word, sentence=generated, surface_start=4, surface_end=10)
     parser = MagicMock(return_value=[token])
     processor = SimpleNamespace(config=replace(test_config, ai_enabled=False), parse_sentence_fn=parser)
-    tab = SimpleNamespace(worker_thread=SimpleNamespace(curation_processor=processor))
+    tab = SimpleNamespace(config=processor.config, worker_thread=SimpleNamespace(curation_processor=processor))
     connection = MagicMock(name="enrichment connection")
     suggest = MagicMock(return_value=example_selection.ExampleRecommendation(generated=generated))
     monkeypatch.setattr(pipeline, "example_enrichment_connection", connection)
     monkeypatch.setattr(example_selection, "suggest_example", suggest)
 
-    assert ReadingNovelsTab._curation_example_suggestion_fn(tab) is None
-    processor.config = replace(test_config, language="de", ai_enabled=True)
+    for master, opt_in in ((False, False), (False, True), (True, False)):
+        processor.config = tab.config = replace(test_config, ai_enabled=master, ai_example_recommendation_enabled=opt_in)
+        assert ReadingNovelsTab._curation_example_suggestion_fn(tab) is None
+    processor.config = tab.config = replace(
+        test_config, language="de", ai_enabled=True, ai_example_recommendation_enabled=True,
+    )
     callback = ReadingNovelsTab._curation_example_suggestion_fn(tab)
     assert callback is not None
     connection.assert_not_called()
@@ -894,3 +898,10 @@ def test_novel_recommendation_is_opt_in_and_only_resolves_provider_on_request(mo
     assert result.recommended is None and result.generated is not None
     assert result.generated.mined_form == word.mined_form
     assert result.generated.example_is_generated
+
+    from anki_miner.services.ai.client import AIError
+
+    tab.config = replace(tab.config, ai_example_recommendation_enabled=False)
+    with pytest.raises(AIError, match="disabled in Settings"):
+        callback(word, None)
+    connection.assert_called_once()
