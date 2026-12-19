@@ -3982,7 +3982,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return None
         anchor, result = stored
         shown = self._shown_word(idx)
-        return result if shown is anchor or shown is result.generated else None
+        return result if shown is anchor or shown is result.recommended or shown is result.generated else None
 
     def _refresh_example_context(self, idx: int) -> None:
         if self._example_suggestion_fn is None:

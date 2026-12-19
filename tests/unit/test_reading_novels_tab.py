@@ -891,6 +891,8 @@ def test_novel_recommendation_is_opt_in_and_only_resolves_provider_on_request(mo
     processor.config = tab.config = replace(
         test_config, language="de", ai_enabled=True, ai_example_recommendation_enabled=True,
     )
+    # The tab's later settings may not be the active worker's provider.
+    tab.config = replace(processor.config, ai_provider="claude", ai_batch_model="different-tab-model")
     callback = ReadingNovelsTab._curation_example_suggestion_fn(tab)
     assert callback is not None
     connection.assert_not_called()
