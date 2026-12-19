@@ -2419,7 +2419,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 dialog.cancel_button.setText(self.tr("Pause session"))
                 dialog.cancel_button.setToolTip(self.tr("Save this review and stop the run."))
 
-                def save_draft(_code: int, review: WordCurationDialog = dialog) -> None:
+                def save_draft(_code: int, review: WordCurationDialog | None = dialog) -> None:
+                    if review is None:
+                        return
                     try:
                         store.save(key, stage, review.native_session_draft())
                     except (MiningSessionError, ValueError, TypeError):
