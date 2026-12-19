@@ -118,8 +118,10 @@ order. A missing or unreadable index leaves the usual sort available.
 
 The bundled [offline German index](anki_miner/resources/word_families/NOTICE.md)
 includes direct dictionary-backed and corroborated word-formation links. A base
-comes first, then its direct relatives, then further verified steps when their
-intermediate words are present. At the same level, the teaching order puts verbs
+comes first, then its direct relatives, then further verified steps. A verified
+path can span up to two consecutive absent intermediates between curated words;
+the tooltip names those intermediates without adding them to the list. At the
+same level, the teaching order puts verbs
 before nouns and adjectives, then uses the normal table order to break ties.
 Compounds follow separately, shorter ones first. A group needs at least two
 different words from the curated list. **Form-related only** is a hint, not a

@@ -152,9 +152,47 @@ def test_chain_orders_the_intermediate_before_child_without_inventing_a_link(tmp
     assert all(row.family_key == ("arbeiten", "VERB") for row in grouped)
     assert grouped[-1].explanation == "Direct word-family link to Arbeiter."
 
-    no_bridge = group_word_families(rows[:2], index)
-    assert [row.row_index for row in no_bridge] == [2, 1]
-    assert all(row.family_key is None for row in no_bridge)
+    hidden_bridge = group_word_families(rows[:2], index)
+    assert [row.row_index for row in hidden_bridge] == [1, 2]
+    assert all(row.family_key == ("arbeiten", "VERB") for row in hidden_bridge)
+    assert hidden_bridge[-1].explanation == "Verified word-family path to arbeiten via Arbeiter."
+
+
+@pytest.mark.parametrize("kind", ["compound", "form_related", "ambiguous", "different_pos"])
+def test_hidden_bridge_must_have_one_verified_relative_link_with_matching_pos(tmp_path, kind):
+    child = _entry("Nachtarbeitstraining", "Nachtarbeit", base_pos="NOUN")
+    if kind == "compound":
+        middle = [_entry("Nachtarbeit", "Nacht", base_pos="NOUN", kind=kind, parts=["Nacht", "Arbeit"])]
+    elif kind == "form_related":
+        middle = [_entry("Nachtarbeit", "Nacht", base_pos="NOUN", kind=kind)]
+    elif kind == "ambiguous":
+        middle = [
+            _entry("Nachtarbeit", "Nacht", base_pos="NOUN"),
+            _entry("Nachtarbeit", "Arbeit", base_pos="NOUN"),
+        ]
+    else:
+        middle = [_entry("Nachtarbeit", "Nacht", pos="ADJ", base_pos="NOUN")]
+    rows = [(0, _word("Nachtarbeitstraining")), (1, _word("Nacht"))]
+    grouped = group_word_families(rows, _index(tmp_path, child, *middle))
+    assert [row.row_index for row in grouped] == [0, 1]
+    assert all(row.family_key is None for row in grouped)
+
+
+def test_hidden_bridge_is_bounded_and_stops_without_a_visible_endpoint(tmp_path):
+    index = _index(
+        tmp_path,
+        _entry("Stammkind", "Stamm", base_pos="NOUN"),
+        _entry("Stammenkel", "Stammkind", base_pos="NOUN"),
+        _entry("Stammurenkel", "Stammenkel", base_pos="NOUN"),
+        _entry("Stammururenkel", "Stammurenkel", base_pos="NOUN"),
+    )
+    base = (1, _word("Stamm"))
+    two_hidden = group_word_families([(0, _word("Stammurenkel")), base], index)
+    assert [row.row_index for row in two_hidden] == [1, 0]
+    assert two_hidden[-1].explanation == "Verified word-family path to Stamm via Stammkind → Stammenkel."
+    too_far = group_word_families([(0, _word("Stammururenkel")), base], index)
+    assert [row.row_index for row in too_far] == [0, 1]
+    assert all(row.family_key is None for row in too_far)
 
 
 def test_form_only_link_cannot_promote_a_row_or_bridge_families(tmp_path):
@@ -186,6 +224,11 @@ def test_cycle_is_a_hint_and_does_not_order_its_descendants(tmp_path):
     assert [row.row_index for row in grouped] == [0, 1, 2, 3]
     assert all(row.family_key is None for row in grouped)
     assert all(row.kind == "form_related" for row in grouped[1:])
+
+    hidden_cycle = group_word_families(words[:3], index)
+    assert [row.row_index for row in hidden_cycle] == [0, 1, 2]
+    assert all(row.family_key is None for row in hidden_cycle)
+    assert all(row.kind == "form_related" for row in hidden_cycle[1:])
 
 
 def test_single_link_or_unrelated_compound_does_not_override_curator_order(tmp_path):
@@ -223,6 +266,13 @@ def test_bundled_pack_orders_lesen_chain_and_keeps_work_compounds_separate():
     assert grouped[7].kind == grouped[8].kind == "compound"
     assert grouped[7].explanation == "Arbeit + Geber"
     assert grouped[-1].kind == "form_related"
+
+    without_intermediate = group_word_families([(0, _word("Lesbarkeit")), (1, _word("lesen", "VERB"))], index)
+    assert [(row.row_index, row.family_key) for row in without_intermediate] == [
+        (1, ("lesen", "VERB")),
+        (0, ("lesen", "VERB")),
+    ]
+    assert without_intermediate[-1].explanation == "Verified word-family path to lesen via lesbar."
 
 
 def test_homographs_require_pos_and_spelling_not_folded_to_sharp_s(tmp_path):

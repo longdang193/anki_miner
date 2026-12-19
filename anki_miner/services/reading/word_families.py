@@ -1,7 +1,7 @@
 """Read the optional German word-family index and arrange curator rows.
 
 The version 1 file supplies direct, POS-specific links. The view can lay out
-consecutive anchored links without claiming transitive semantic evidence.
+short anchored paths without claiming transitive semantic evidence.
 Showing a word next to a base never changes the selected word or asserts that
 the two contextual senses match.
 """
@@ -29,6 +29,7 @@ _MAX_ENTRIES = 150_000
 _MAX_LINKS_PER_WORD = 32
 _MAX_TEXT_LENGTH = 128
 _MAX_PARTS = 12
+_MAX_HIDDEN_STEPS = 2
 _POS = frozenset({"ADJ", "ADV", "NOUN", "PROPN", "VERB"})
 _LINK_KINDS = frozenset({"relative", "compound", "form_related"})
 _SOURCES = frozenset({"german_dictionary", "derivbase_v2", "derivcelex_v1"})
@@ -216,30 +217,73 @@ def _row_for_links(row_index: int, key: FamilyKey, links: tuple[_Link, ...]) -> 
     return WordFamilyRow(row_index, label, "form_related", f"Form related to {label}; meaning not confirmed.", sources)
 
 
-def _family_paths(sources: dict[FamilyKey, FamilyKey]) -> dict[FamilyKey, tuple[FamilyKey, int] | None]:
-    """Resolve unique direct-parent paths with no guessing across a missing word.
+class _HiddenBridge(NamedTuple):
+    endpoint: FamilyKey
+    names: tuple[str, ...]
+    sources: tuple[str, ...]
+
+
+def _family_paths(
+    parents: dict[FamilyKey, FamilyKey], bridges: dict[FamilyKey, _HiddenBridge]
+) -> dict[FamilyKey, tuple[FamilyKey, int] | None]:
+    """Resolve unique parent paths, counting verified hidden steps in their depth.
 
     Each key is visited at most once as an unseen path step. Cycles, possible
     in local packs, are unresolved rather than ordered by an arbitrary cut.
     """
 
     paths: dict[FamilyKey, tuple[FamilyKey, int] | None] = {}
-    for start in sources:
+    for start in parents:
         if start in paths:
             continue
         pending: list[FamilyKey] = []
         seen: set[FamilyKey] = set()
         node = start
-        while node not in paths and node in sources and node not in seen:
+        while node not in paths and node in parents and node not in seen:
             pending.append(node)
             seen.add(node)
-            node = sources[node]
+            node = parents[node]
         resolved = None if node in seen else paths.get(node, (node, 0))
         for child in reversed(pending):
             if resolved is not None:
-                resolved = (resolved[0], resolved[1] + 1)
+                bridge = bridges.get(child)
+                resolved = (resolved[0], resolved[1] + 1 + (len(bridge.names) if bridge else 0))
             paths[child] = resolved
     return paths
+
+
+def _bridge_hidden_parent(
+    child: FamilyKey,
+    parent: FamilyKey,
+    visible: set[FamilyKey],
+    labels: dict[FamilyKey, str],
+    index: WordFamilyIndex,
+) -> _HiddenBridge | None:
+    """Walk only short, verified relative links to another visible lesson row."""
+    via: list[str] = []
+    sources: set[str] = set()
+    seen = {child}
+    for _ in range(_MAX_HIDDEN_STEPS):
+        if parent in seen or parent in visible:
+            return None
+        seen.add(parent)
+        via.append(labels[parent])
+        links = index._by_lemma.get(parent)
+        if not links:
+            return None
+        step = _row_for_links(-1, parent, links)
+        if step.kind != "relative" or step.family_key is None or step.family_label is None:
+            return None
+        sources.update(step.sources)
+        parent = step.family_key
+        labels.setdefault(parent, step.family_label)
+        if parent in seen:
+            # Keep the cycle visible to _family_paths even if the cyclic node
+            # is absent from the curator; descendants must remain hints.
+            return _HiddenBridge(child, (), ())
+        if parent in visible:
+            return _HiddenBridge(parent, tuple(reversed(via)), tuple(sorted(sources)))
+    return None
 
 
 class _LearningStep(NamedTuple):
@@ -280,7 +324,15 @@ def group_word_families(rows: Sequence[tuple[int, TokenizedWord]], index: WordFa
                 parents[key] = result.family_key
         classified.append((key, result))
 
-    paths = _family_paths(parents)
+    visible = {key for key, _ in classified if key is not None}
+    bridges: dict[FamilyKey, _HiddenBridge] = {}
+    for child, parent in parents.items():
+        bridge = _bridge_hidden_parent(child, parent, visible, labels, index)
+        if bridge is not None:
+            parents[child] = bridge.endpoint
+            bridges[child] = bridge
+
+    paths = _family_paths(parents, bridges)
     destinations: dict[int, tuple[FamilyKey, int]] = {}
     roots: set[FamilyKey] = set()
     for key, result in classified:
@@ -309,6 +361,14 @@ def group_word_families(rows: Sequence[tuple[int, TokenizedWord]], index: WordFa
             if destination is not None:
                 family, depth = destination
                 result = replace(result, family_label=labels[family], family_key=family)
+                bridge = bridges.get(key)
+                if bridge is not None and result.kind == "relative":
+                    intermediates = " → ".join(bridge.names)
+                    result = replace(
+                        result,
+                        explanation=f"Verified word-family path to {labels[bridge.endpoint]} via {intermediates}.",
+                        sources=tuple(sorted(set(result.sources).union(bridge.sources))),
+                    )
                 families.setdefault(family, []).append(
                     _LearningStep(position, rows[position][1].lemma, key, depth, result)
                 )
