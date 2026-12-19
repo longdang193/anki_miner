@@ -123,10 +123,15 @@ path can span up to two consecutive absent intermediates between curated words;
 the tooltip names those intermediates without adding them to the list. At the
 same level, the teaching order puts verbs
 before nouns and adjectives, then uses the normal table order to break ties.
-Compounds follow separately, shorter ones first. A group needs at least two
-different words from the curated list. **Form-related only** is a hint, not a
-reason to move a word. These are word-formation links, not judgments about
-meaning in the current sentence. No model or automatic word generation is used.
+Compounds follow separately, with those seen more often in the current input
+first. Shorter compounds come first on a frequency tie, then the original
+order breaks any remaining tie. Where the original occurrence has a verified
+word span, the row can show one short **Source example**. It is an excerpt
+from your input, not a generated phrase, and does not change the card's example
+or prove a family link. A group needs at least two different words from the
+curated list. **Form-related only** is a hint, not a reason to move a word.
+These are word-formation links, not judgments about meaning in the current
+sentence. No model or automatic word generation is used.
 An advanced user may replace the version-1 JSON by placing `de-v1.json` in
 `word_families/` under the Anki Miner data directory (normally `~/.anki_miner`).
 If the replacement is unreadable, **Use bundled index** explicitly opens the

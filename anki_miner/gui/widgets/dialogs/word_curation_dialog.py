@@ -3491,6 +3491,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if result.explanation:
                 tooltip.append(result.explanation)
             tooltip.extend(result.sources)
+            if result.source_example:
+                example = tr_format(self.tr("Source example: %1"), " ".join(result.source_example.split()))
+                text = tr_format(self.tr("%1 — %2"), text, example)
+                tooltip.append(example)
         return text, "<br>".join(html.escape(line) for line in tooltip)
 
     def _leave_word_family_view(self) -> None:
