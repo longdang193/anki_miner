@@ -6336,7 +6336,16 @@ class EpisodeProcessor:
             if candidate.study_sentence_source not in {"ai", "source_excerpt"} or not candidate.study_sentence:
                 continue  # Preserve manual text and explicit original choices.
             chosen = representative_occurrence(candidate)
-            if chosen is None or chosen.sentence_id is None or chosen.source_sentence is None:
+            # A first-occurrence fallback is useful for displaying old
+            # candidates, but cannot prove their selected unit identity.
+            if (
+                chosen is None
+                or chosen.sentence_id is None
+                or chosen.source_sentence is None
+                or candidate.sentence_id != chosen.sentence_id
+                or candidate.source_sentence != chosen.source_sentence
+                or candidate.source_spans != chosen.source_spans
+            ):
                 continue
             units = ctx.reading_units_by_occurrence.get((chosen.sentence_id, chosen.source_sentence))
             if units and len(units) == 1 and (next(iter(units)), chosen.source_sentence) in switched:

@@ -2736,6 +2736,7 @@ def test_reading_unit_original_overrides_only_automatic_study_at_selected_occurr
         phrase("manual choice", [occurrence(3)]),
         phrase("source excerpt choice", [occurrence(3, origin="source_excerpt")]),
         phrase("unknown occurrence", [occurrence(9)]),
+        phrase("mismatched projection", [occurrence(3)]),
     ]
     reviewed = {}
 
@@ -2747,12 +2748,15 @@ def test_reading_unit_original_overrides_only_automatic_study_at_selected_occurr
         for candidate in candidates:
             expression = candidate.canonical_expression
             edit = CandidateEdit(study_sentence=manual_study) if expression == "manual choice" else None
-            reviewed[expression] = resolve_candidate(
+            resolved = resolve_candidate(
                 candidate,
                 occurrence_index=1 if expression == "other occurrence" else 0,
                 edit=edit,
                 curation_state="accepted",
             )
+            if expression == "mismatched projection":
+                resolved = replace(resolved, sentence_id="unproven-projection")
+            reviewed[expression] = resolved
         return list(reviewed.values())
 
     review.curates_learning_candidates = True
@@ -2797,3 +2801,4 @@ def test_reading_unit_original_overrides_only_automatic_study_at_selected_occurr
     assert exported["other occurrence"]["sentence_id"] == "unit-7"
     assert exported["manual choice"]["study_sentence"] == manual_study
     assert exported["unknown occurrence"]["study_sentence"] == auto_study
+    assert exported["mismatched projection"]["study_sentence"] == auto_study
