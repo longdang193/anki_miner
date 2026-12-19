@@ -40,6 +40,45 @@ _GERMAN_RESTART_ADVERBS = frozenset(
     }
 )
 _GERMAN_SUBJECT_PRONOUNS = frozenset({"du", "er", "es", "ich", "ihr", "man", "sie", "wir"})
+# High-confidence finite forms, only used after a known restart adverb and
+# before a capitalized subject. This is not a general German verb inventory.
+_GERMAN_FINITE_MODALS = frozenset(
+    {
+        "darf",
+        "dürfen",
+        "durfte",
+        "durften",
+        "dürfte",
+        "dürften",
+        "kann",
+        "können",
+        "konnte",
+        "konnten",
+        "könnte",
+        "könnten",
+        "mag",
+        "mögen",
+        "mochte",
+        "mochten",
+        "möchte",
+        "möchten",
+        "muss",
+        "müssen",
+        "musste",
+        "mussten",
+        "müsste",
+        "müssten",
+        "soll",
+        "sollen",
+        "sollte",
+        "sollten",
+        "will",
+        "wollen",
+        "wollte",
+        "wollten",
+    }
+)
+
 _CAPITALIZED_NON_NOUNS = frozenset(
     {
         "Aber",
@@ -156,15 +195,15 @@ def _spoken(text: str) -> str:
 def _german_cue_restart(text: str) -> bool:
     if looks_like_german_clause_restart(text, require_third_word=False):
         return True
-    # Inversion after a temporal adverb is a stronger signal than a fixed
-    # finite-verb list: Heute gehen wir ..., dann fahren sie ..., etc. Do not
-    # classify just the adverb as a restart (e.g. ... wollen / heute fahren).
-    parts = text.casefold().split(maxsplit=3)
-    return (
-        len(parts) >= 3
-        and parts[0] in _GERMAN_RESTART_ADVERBS
-        and parts[1].isalpha()
-        and parts[2].rstrip(".,!?:;") in _GERMAN_SUBJECT_PRONOUNS
+    # A restart adverb + verb + subject is evidence of inversion. A
+    # pronoun is useful even with an unlisted verb; a capitalized noun can
+    # also be a continuation, so require a recognizable finite modal there.
+    parts = text.split(maxsplit=3)
+    if len(parts) < 3 or parts[0].casefold() not in _GERMAN_RESTART_ADVERBS or not parts[1].isalpha():
+        return False
+    subject = parts[2].rstrip(".,!?:;")
+    return subject.casefold() in _GERMAN_SUBJECT_PRONOUNS or (
+        subject.isalpha() and subject[0].isupper() and parts[1].casefold() in _GERMAN_FINITE_MODALS
     )
 
 
