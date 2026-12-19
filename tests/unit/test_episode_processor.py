@@ -7061,6 +7061,43 @@ class TestPreflightCardTarget:
 
         mock_fetcher.fetch_video.assert_not_called()
 
+    def test_interactive_youtube_fetch_defers_anki_and_keeps_post_curation_separate(
+        self, test_config, mock_services, tmp_path, monkeypatch,
+    ):
+        from anki_miner.models import ProcessingResult
+        from anki_miner.models.curation import PostCurationHandoffDecision
+        from anki_miner.models.youtube import FetchedMedia
+
+        class Owner:
+            def curate(self, words, *, candidates=()):
+                return list(candidates or words)
+
+            def post_curation_handoff_callback(self, _context):
+                return PostCurationHandoffDecision(output_mode="export_only")
+
+        owner = Owner()
+        mock_services["anki_service"].verify_card_target.side_effect = AnkiConnectionError("offline")
+        fetcher = MagicMock()
+        fetcher.fetch_video.return_value = FetchedMedia(
+            video_file=tmp_path / "synthetic.mp4", subtitle_file=tmp_path / "synthetic.srt", sub_source="manual",
+        )
+        processor = self._make_youtube_processor(test_config, mock_services, fetcher)
+        mine = MagicMock(return_value=ProcessingResult(total_words_found=0, new_words_found=0, cards_created=0))
+        monkeypatch.setattr(processor, "process_episode", mine)
+        result = processor.process_youtube_url(
+            url="https://youtu.be/abc",
+            video_id="abc",
+            workspace=tmp_path,
+            sub_mode="manual_only",
+            cancel_event=threading.Event(),
+            post_curation_callback=owner.curate,
+        )
+        assert result.success
+        fetcher.fetch_video.assert_called_once()
+        mock_services["anki_service"].verify_card_target.assert_not_called()
+        assert mine.call_args.kwargs["curation_callback"] is None
+        assert mine.call_args.kwargs["post_curation_callback"] == owner.curate
+
     def test_youtube_preflight_resets_prior_write_state(self, test_config, mock_services, tmp_path):
         observed_states = []
         mock_services["anki_service"].anki_write_state = AnkiWriteState.NOTE_WRITE_CONFIRMED

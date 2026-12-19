@@ -259,6 +259,7 @@ class YouTubeQueueWorker(SequentialQueueWorker[YouTubeQueueItem]):
             progress_callback=mining_cb,
             fetch_progress_cb=lambda label, frac: self._emit_fetch_progress(idx, label, frac),
             curation_callback=self._active_curation_callback,
+            post_curation_callback=self._active_post_curation_callback,
             on_fetched=self._capture_curation_media,
             source_label=item.video_info.title,
             # Names the run in stats and receipts: "YouTube" keeps YT:<id>,

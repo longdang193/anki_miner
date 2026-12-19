@@ -50,7 +50,9 @@ from anki_miner.models.curation import (
     CurationDecisions,
     PostCurationHandoffContext,
     PostCurationHandoffDecision,
+    curation_callback_owner,
     find_anki_target_collisions,
+    resolve_curation_handoff,
     resolve_handoff_ai_sentence_scope,
 )
 from anki_miner.models.learning_candidate import (
@@ -3625,7 +3627,7 @@ class EpisodeProcessor:
         # artifact, not a user decision, so the per-episode info lines would
         # only mislead. The worker narrates the season flow itself.
         quiet = getattr(curation_callback, "suppress_curation_messages", False)
-        owner = getattr(curation_callback, "__self__", None)
+        owner = curation_callback_owner(curation_callback)
         supports_candidates = bool(
             getattr(curation_callback, "curates_learning_candidates", False)
             or getattr(owner, "curates_learning_candidates", False)
@@ -4072,6 +4074,7 @@ class EpisodeProcessor:
         secondary_subtitle_offset: float = 0.0,
         _outer_kind: str | None = None,
         handoff_callback: Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None] | None = None,
+        post_curation_callback: Callable[[list], list | None] | None = None,
     ) -> ProcessingResult:
         """Process a single episode and create Anki cards.
 
@@ -4091,6 +4094,8 @@ class EpisodeProcessor:
                 means "confirmed with nothing selected" → a completed run with
                 zero new cards), or ``None`` if the user cancelled/rejected the
                 dialog → a cancelled result.
+            post_curation_callback: Optional GUI owner and AI candidate review
+                callback, even when native word review is disabled.
             episode_name_override: Optional override for the episode identity
                 passed to stats_service. When ``None`` (default) the identity
                 is derived from ``video_file.stem`` (preserves current file-based
@@ -4151,12 +4156,11 @@ class EpisodeProcessor:
         series_name = _resolve_identity(series_name_override, video_file.parent.name)
         episode_name = _resolve_identity(episode_name_override, video_file.stem)
         fixed_subset = getattr(curation_callback, "fixed_subset", None)
-        handoff_owner = getattr(curation_callback, "__self__", None) if curation_callback is not None else None
+        ai_curation_callback = post_curation_callback or curation_callback
+        handoff_owner = curation_callback_owner(ai_curation_callback)
         active_handoff = handoff_callback
-        if active_handoff is None and fixed_subset is None and handoff_owner is not None:
-            candidate_handoff = getattr(handoff_owner, "post_curation_handoff_callback", None)
-            if callable(candidate_handoff):
-                active_handoff = candidate_handoff
+        if active_handoff is None and fixed_subset is None:
+            active_handoff = resolve_curation_handoff(ai_curation_callback)
         ctx = _EpisodeContext(
             start_time=time.time(),
             video_file_str=str(video_file),
@@ -4481,10 +4485,10 @@ class EpisodeProcessor:
                         return self._cancelled_result_from_ctx(ctx)
 
                     if ctx.learning_candidates:
-                        if curation_callback is not None:
-                            cb_owner = getattr(curation_callback, "__self__", None)
+                        if ai_curation_callback is not None:
+                            cb_owner = curation_callback_owner(ai_curation_callback)
                             supports_candidates = bool(
-                                getattr(curation_callback, "curates_learning_candidates", False)
+                                getattr(ai_curation_callback, "curates_learning_candidates", False)
                                 or getattr(cb_owner, "curates_learning_candidates", False)
                             )
                             if supports_candidates:
@@ -4493,7 +4497,7 @@ class EpisodeProcessor:
                                     [],
                                     line_index,
                                     self.subtitle_parser.count_fronts(subtitle_file),
-                                    curation_callback,
+                                    ai_curation_callback,
                                     candidates=ctx.learning_candidates,
                                     allow_empty_selection=True,
                                 )
@@ -6566,6 +6570,7 @@ class EpisodeProcessor:
         progress_callback: ProgressCallback | None = None,
         fetch_progress_cb: Callable[[str, float | None], None] | None = None,
         curation_callback: Callable[[list], list | None] | None = None,
+        post_curation_callback: Callable[[list], list | None] | None = None,
         on_fetched: Callable[[FetchedMedia], None] | None = None,
         source_label: str | None = None,
         fallback_allowed: bool = False,
@@ -6614,6 +6619,8 @@ class EpisodeProcessor:
                 indeterminate stages (merging, post-processing).
             curation_callback: Optional callback for word curation. Forwarded
                 unchanged to ``process_episode``; see its docstring for semantics.
+            post_curation_callback: Optional active GUI handoff and AI review
+                callback when native review is off. Forwarded to episode mining.
             on_fetched: Optional callback invoked with the ``FetchedMedia``
                 result after download completes, before the mining pipeline
                 starts. Called on the calling thread (the worker thread).
@@ -6686,13 +6693,12 @@ class EpisodeProcessor:
             if cancel_event.is_set():
                 return self._make_cancelled_result(start_time)
 
-            # Deliberate early check: fail before the video download rather than
-            # after.  process_episode re-runs the same pre-flight post-fetch;
-            # that double-check is intentional — cheap idempotent localhost calls.
-            # The staleness backstop is likewise cheap and fails before the
-            # download when an enabled index needs reimport.
+            # Automatic runs fail before downloading when their configured
+            # Anki destination is unavailable. An interactive run may choose
+            # Export only, so defer Anki until the actual output choice.
             self.check_resource_staleness()
-            if self.config.output_mode != "export_only":
+            interactive_handoff = resolve_curation_handoff(post_curation_callback or curation_callback)
+            if self.config.output_mode != "export_only" and interactive_handoff is None:
                 try:
                     self._preflight_card_target()
                 except AnkiConnectionError:
@@ -6757,6 +6763,7 @@ class EpisodeProcessor:
                 subtitle_file,
                 progress_callback=progress_callback,
                 curation_callback=curation_callback,
+                post_curation_callback=post_curation_callback,
                 episode_name_override=episode,
                 series_name_override=series,
                 source_label_override=source_label,

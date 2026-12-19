@@ -665,7 +665,7 @@ class YouTubeTab(YtdlpAvailabilityMixin, _ListQueueMiningTabBase):
         Whether to align captions is a Settings → YouTube choice now (D6 item 2),
         read from the config the tab holds.
         """
-        return YouTubeQueueWorker(
+        worker = YouTubeQueueWorker(
             processor=self._processor,
             config=self.config,
             items=items,
@@ -673,6 +673,8 @@ class YouTubeTab(YtdlpAvailabilityMixin, _ListQueueMiningTabBase):
             processor_factory=processor_factory,
             align_captions=self.config.youtube_align_captions,
         )
+        worker.configure_post_curation(self._curation_bridge)
+        return worker
 
     def _start_run(self, items: list[Any] | None = None) -> None:
         """Refuse a transcription run with no model, then launch as usual.

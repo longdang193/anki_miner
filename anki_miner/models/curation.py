@@ -7,10 +7,10 @@ occurrences, and accept/reject decisions uniformly.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from anki_miner.models.learning_candidate import (
     CandidateKind,
@@ -124,6 +124,26 @@ class PostCurationHandoffDecision:
     run_ai_enrichment: bool = False
     ai_sentence_scope: HandoffAISentenceScope | None = None
     output_selected: bool = True
+
+
+HandoffCallback = Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None]
+
+
+def curation_callback_owner(callback: object) -> object | None:
+    """Keep the GUI owner discoverable through the queue's curation memo."""
+    return getattr(callback, "__self__", None) or getattr(callback, "curation_owner", None)
+
+
+def resolve_curation_handoff(callback: object) -> HandoffCallback | None:
+    """Find a genuine interactive handoff without changing headless and fixed-subset calls."""
+    if callback is None or getattr(callback, "fixed_subset", None) is not None:
+        return None
+    owner = curation_callback_owner(callback)
+    handoff = getattr(owner, "post_curation_handoff_callback", None)
+    if not callable(handoff):
+        return None
+    guarded = getattr(callback, "curation_handoff", None)
+    return cast(HandoffCallback, guarded if callable(guarded) else handoff)
 
 
 @dataclass(frozen=True)

@@ -554,8 +554,9 @@ class TestHandoffOrchestrationWorkflow:
         assert mock_services["anki_service"].verify_card_target.call_count == 2
         mock_services["anki_service"].create_cards_batch.assert_not_called()
 
+    @pytest.mark.parametrize("review_native", [False, True])
     def test_zero_native_words_still_opens_handoff_and_can_run_ai_into_ai_only_curation(
-        self, processor, mock_services, tmp_path: Path, monkeypatch
+        self, processor, mock_services, tmp_path: Path, monkeypatch, review_native,
     ) -> None:
         sub = tmp_path / "ep01.srt"
         vid = tmp_path / "ep01.mkv"
@@ -614,8 +615,10 @@ class TestHandoffOrchestrationWorkflow:
         result = processor.process_episode(
             vid,
             sub,
-            curation_callback=curate,
+            curation_callback=curate if review_native else None,
             handoff_callback=handoff,
+            post_curation_callback=None if review_native else curate,
+            audio_only=not review_native,
         )
 
         assert seen_phases == ["handoff:post_native:0:0", "curate:0:1", "handoff:output:0:1"]

@@ -587,6 +587,7 @@ class TestRunStartup:
         assert kwargs["curation_callback"] is None
         # Worker handle set.
         assert tab.worker_thread is not None
+        tab.worker_thread.configure_post_curation.assert_called_once_with(tab._curation_bridge)
 
     def test_mine_waits_for_a_probing_item(self, tab):
         first = _add_ready_item(tab, "https://youtu.be/v1")
