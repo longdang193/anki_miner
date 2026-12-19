@@ -469,6 +469,14 @@ class _CandidateEditDialog(QDialog):
         )
 
 
+@dataclass(frozen=True)
+class ExamplePickerResult:
+    """Optional alternatives for the original native word, never an automatic pick."""
+
+    recommended: TokenizedWord | None = None
+    generated: TokenizedWord | None = None
+
+
 class WordCurationDialog(ScreenIssueHost, QDialog):
     """Dialog for selecting which words to include in card creation.
 
@@ -501,6 +509,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         parse_sentence_fn: Callable[[str], list[TokenizedWord]] | None = None,
         expression_audio_fetch_fn: Callable[[TokenizedWord, Callable[[], bool] | None], bool] | None = None,
         key_bindings: Mapping[str, str] | None = None,
+        example_suggestion_fn: Callable[[TokenizedWord, Callable[[], bool] | None], ExamplePickerResult] | None = None,
     ):
         super().__init__(parent)
         items: list[CurationItem] = list(words)
@@ -593,7 +602,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # sentences (it appears on >= 2 subtitle lines). The chosen variant per
         # word index lives in self._chosen; get_selected_words falls back to the
         # original word when the user never picks an alternative.
-        self._has_candidates = any(
+        self._example_suggestion_fn = example_suggestion_fn
+        self._example_results: dict[int, ExamplePickerResult] = {}
+        self._example_request_index: int | None = None
+        self._example_failed: set[int] = set()
+        self._has_candidates = example_suggestion_fn is not None or any(
             (isinstance(item, TokenizedWord) and len(item.sentence_candidates) > 1)
             or (isinstance(item, LearningCandidate) and len(item.occurrences) > 1)
             for item in self._words
@@ -1908,7 +1921,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if not hasattr(self, "clip_editor"):
             return
         self._clip_index = idx
-        if word is None or idx is None:
+        if word is None or idx is None or self._is_generated_example(word):
+            self._clip_index = None
             self.clip_editor.clear_word()
             return
         assert self._media_context is not None  # the strip exists only with one
@@ -1996,7 +2010,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         refreshes them.
         """
         ctx = self._media_context
-        if ctx is None:
+        if ctx is None or self._is_generated_example(chosen):
             return None
         video = chosen.video_file or ctx.video_file
         active = ctx if video is None or ctx.video_file == video else self._media_ctx_cache.get(video)
@@ -2252,6 +2266,15 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.sentence_pane_label = QLabel(self.tr("Sentences"))
         self.sentence_pane_label.setFont(self._make_font(12, QFont.Weight.Medium))
         vbox.addWidget(self.sentence_pane_label)
+        if self._example_suggestion_fn is not None:
+            self.recommend_example_button = ModernButton(self.tr("Recommend example"), variant="secondary")
+            self.recommend_example_button.setEnabled(False)
+            self.recommend_example_button.clicked.connect(self._recommend_example)
+            vbox.addWidget(self.recommend_example_button)
+            self.example_status_label = QLabel()
+            self.example_status_label.setWordWrap(True)
+            self.example_status_label.hide()
+            vbox.addWidget(self.example_status_label)
 
         # Plain text: a subtitle line is data, and "<i>" in one must print as
         # typed. No focus, ever: every curator key but confirm is scoped to the
@@ -3123,6 +3146,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if ctx is None or not self._has_translations:
             return ((TRANSLATION_COLUMN, "", "", ""),)
         chosen = self._chosen.get(idx, item)
+        if self._is_generated_example(chosen):
+            return ((TRANSLATION_COLUMN, "", "", ""),)
         video = chosen.video_file or ctx.video_file
         active = ctx if video is None or ctx.video_file == video else self._media_ctx_cache.get(video)
         if active is None or not active.secondary_entries:
@@ -3379,7 +3404,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             editor.finished.connect(partial(self._on_candidate_editor_finished, idx, editor))
             editor.open()
             return
-        if not self._can_edit_sentences or self._sentence_editor is not None:
+        if (
+            not self._can_edit_sentences
+            or self._sentence_editor is not None
+            or self._is_generated_example(self._chosen.get(idx, item))
+        ):
             return
         assert self._parse_sentence_fn is not None  # _can_edit_sentences
         seed = self._sentence_edits.get(idx)
@@ -3464,11 +3493,14 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # so the seek can be issued directly — see _on_candidate_chosen. An
         # active line expansion previews its merged window's start instead.
         window = self._expanded_window(chosen, idx)
-        self._preview_scene(
-            window.start if window is not None else chosen.start_time,
-            chosen.video_file,
-            frame_time=self._screenshot_instant(chosen, idx, window),
-        )
+        if self._is_generated_example(chosen):
+            self._clear_generated_example_preview()
+        else:
+            self._preview_scene(
+                window.start if window is not None else chosen.start_time,
+                chosen.video_file,
+                frame_time=self._screenshot_instant(chosen, idx, window),
+            )
 
         # Audio clip strip: the CHOSEN variant's window, for the same reason the
         # dictionary follows the pick — the strip edits the clip this row will
@@ -3707,6 +3739,91 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         logger.info("curator: dictionary pick for word %d (%r): %s", idx, term, self._dictionary_picks.get(idx))
         self._render_definitions(term, entries)
 
+    @staticmethod
+    def _is_generated_example(word: TokenizedWord) -> bool:
+        return bool(getattr(word, "example_is_generated", False))
+
+    def _example_target(self) -> tuple[TokenizedWord | None, int | None]:
+        word, idx = self._focused_word()
+        if not isinstance(word, TokenizedWord) or idx is None or self._closing:
+            return None, None
+        row = self.table.currentRow()
+        check = self.table.item(row, 0)
+        if self.table.isRowHidden(row) or check is None or check.checkState() != Qt.CheckState.Checked:
+            return None, None
+        return word, idx
+
+    def _refresh_example_control(self) -> None:
+        if not hasattr(self, "recommend_example_button"):
+            return
+        word, idx = self._example_target()
+        result = self._example_results.get(idx) if idx is not None else None
+        message = ""
+        if self._example_request_index is not None:
+            message = self.tr("Looking for an example…")
+        elif result is not None:
+            if word is not None and result.recommended is not None and self._same_pick(word, result.recommended):
+                message = self.tr("The original is the recommended example.")
+            elif result.recommended is not None or result.generated is not None:
+                message = self.tr("Choose an example from the list to use it.")
+            else:
+                message = self.tr("No suitable example found. The original is unchanged.")
+        elif idx is not None and idx in self._example_failed:
+            message = self.tr("Could not recommend an example. Try again.")
+        self.recommend_example_button.setEnabled(
+            word is not None and self._example_request_index is None and result is None
+        )
+        self.example_status_label.setText(message)
+        self.example_status_label.setVisible(bool(message))
+
+    def _recommend_example(self) -> None:
+        word, idx = self._example_target()
+        suggest = self._example_suggestion_fn
+        if suggest is None or word is None or idx is None or self._example_request_index is not None:
+            return
+        if idx in self._example_results:
+            return
+        self._example_request_index = idx
+        self._example_failed.discard(idx)
+        self._refresh_example_control()
+
+        def apply(value: object) -> None:
+            if self._closing:
+                return
+            if not isinstance(value, ExamplePickerResult):
+                self._example_failed.add(idx)
+                return
+            recommended, generated = value.recommended, value.generated
+            if recommended is not None and (
+                recommended.mined_form != word.mined_form or self._is_generated_example(recommended)
+            ):
+                recommended = None
+            if generated is not None and (
+                recommended is not None
+                or generated.mined_form != word.mined_form
+                or not self._is_generated_example(generated)
+                or not generated.sentence.strip()
+                or generated.sentence.strip() == word.sentence.strip()
+            ):
+                generated = None
+            self._example_results[idx] = ExamplePickerResult(recommended, generated)
+            _, focused_index = self._focused_word()
+            if focused_index == idx and self._pending_index == idx:
+                self._populate_candidate_list(word, idx)
+
+        def failed(_message: str) -> None:
+            if not self._closing:
+                self._example_failed.add(idx)
+
+        def finished() -> None:
+            if not self._closing:
+                self._example_request_index = None
+                self._refresh_example_control()
+
+        run_off_thread(
+            self, partial(suggest, word), apply, failed, pass_cancel_check=True, on_finished=finished
+        )
+
     def _populate_candidate_list(self, word: CurationItem, idx: int) -> None:
         """Fill the sentence picker for the focused item and select its current pick.
 
@@ -3754,11 +3871,26 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._populating_candidates = False
             return
 
-        candidates = word.sentence_candidates
-        self._candidate_list_words = list(candidates)
+        candidates = list(word.sentence_candidates)
+        chosen = self._chosen.get(idx, word)
+        recommendation = self._example_results.get(idx, ExamplePickerResult())
+        if self._example_suggestion_fn is not None:
+            # Keep the original and same-headword occurrences when the feature
+            # is enabled. A recommendation reorders the list, not the selection.
+            candidates = [
+                candidate for candidate in candidates
+                if candidate.mined_form == word.mined_form and not self._same_pick(candidate, word)
+            ]
+            candidates.insert(0, word)
+            recommended = recommendation.recommended
+            if recommended is not None:
+                candidates = [candidate for candidate in candidates if not self._same_pick(candidate, recommended)]
+                candidates.insert(0, recommended)
+            if recommendation.generated is not None:
+                candidates.append(recommendation.generated)
+        self._candidate_list_words = candidates
 
         if len(candidates) > 1:
-            chosen = self._chosen.get(idx, word)
             # Season curation: when candidates span several episodes, prefix
             # each row with its episode's filename stem so the user can tell
             # which episode a line (and its scene) comes from.
@@ -3768,13 +3900,18 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 text = cand.sentence
                 if multi_episode and cand.video_file is not None:
                     text = f"[{cand.video_file.stem}] {cand.sentence}"
+                copy_text = text
+                if self._is_generated_example(cand):
+                    text = tr_format(self.tr("AI-generated: %1"), text)
+                elif recommendation.recommended is not None and self._same_pick(cand, recommendation.recommended):
+                    text = tr_format(self.tr("Recommended: %1"), text)
                 # Display text carries the language's soft-wrap marks (ja: BudouX
                 # word joiners) so the row wraps at phrase boundaries; COPY_ROLE
                 # and the tooltip keep the pristine string so Ctrl+C never lifts
                 # an invisible character.
                 list_item = QListWidgetItem(content_phrase_wrap(text, self._content_style))
                 list_item.setToolTip(text)
-                list_item.setData(COPY_ROLE, text)
+                list_item.setData(COPY_ROLE, copy_text)
                 list_item.setFont(content_cell_font(self._content_style))
                 self.sentence_list.addItem(list_item)
                 if self._same_pick(cand, chosen):
@@ -3806,7 +3943,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         at identical timestamps in different episodes (OP/ED lyrics), and the
         episode is what tells them apart.
         """
-        return a.sentence == b.sentence and a.start_time == b.start_time and a.video_file == b.video_file
+        return (
+            a.sentence == b.sentence
+            and a.start_time == b.start_time
+            and a.video_file == b.video_file
+            and WordCurationDialog._is_generated_example(a) == WordCurationDialog._is_generated_example(b)
+        )
 
     def _on_candidate_chosen(self, list_row: int) -> None:
         """Apply the user's sentence/occurrence pick: record it, refresh row, seek scene."""
@@ -3841,7 +3983,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # does a picked screenshot frame, chosen while looking at the old scene.
         self._clip_overrides.pop(idx, None)
         self._line_expansions.pop(idx, None)
-        self._restamp_auto_expansion(chosen, idx)
+        if not self._is_generated_example(chosen):
+            self._restamp_auto_expansion(chosen, idx)
         self._screenshot_overrides.pop(idx, None)
         # And a sentence edit, written against the old line's text.
         self._sentence_edits.pop(idx, None)
@@ -3855,6 +3998,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._refresh_definition(chosen, idx)
         self._refresh_expansion_buttons()
         self._refresh_frame_buttons()
+        if self._is_generated_example(chosen):
+            self._clear_generated_example_preview()
+            return
 
         # Preview the chosen scene. Defer the seek to the next event-loop tick:
         # this handler runs synchronously inside the list's currentRowChanged
@@ -4026,6 +4172,13 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 self._clip_audio.stop()
                 self.play_clip_button.setEnabled(self._focused_clip() is not None)
             self._request_page_image(int(start_time))
+
+    def _clear_generated_example_preview(self) -> None:
+        """A fabricated sentence has no reading-unit audio or video scene."""
+        self._focused_unit_index = None
+        if self._clip_audio is not None:
+            self._clip_audio.stop()
+            self.play_clip_button.setEnabled(False)
 
     def _focused_clip(self) -> Path | None:
         """The focused card's own audio file (Anki-deck runs), if it is on disk."""
@@ -4236,7 +4389,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             video = self._candidate_video_file(self._effective_candidate(idx))
             return video is None or video == self._displayed_media_video
         chosen = self._chosen.get(idx, word)
-        return chosen.video_file is None or chosen.video_file == self._displayed_media_video
+        return not self._is_generated_example(chosen) and (
+            chosen.video_file is None or chosen.video_file == self._displayed_media_video
+        )
 
     def _request_page_image(self, unit_index: int) -> None:
         """Show the page image (with block highlight) for ``unit_index``.
@@ -4793,6 +4948,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         """
         self._refresh_bulk_labels()
         self._update_word_count()
+        self._refresh_example_control()
 
     def _refresh_bulk_labels(self) -> None:
         """Put each bulk verb's own live count on its own button."""
@@ -4890,6 +5046,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         front = edited.mined_form if edited is not None else word.mined_form
         pick = self._dictionary_picks.get(original_index)
         dictionary = pick[1] if pick is not None and pick[0] == front else ""
+        if self._is_generated_example(word):
+            return dataclasses.replace(
+                word, clip_override=None, line_expansion=(0, 0), screenshot_override=None,
+                sentence_edit=None, dictionary_pick=dictionary or word.dictionary_pick,
+            )
         # `expansion != word.line_expansion` rather than `!= (0, 0)`:
         # a word may ARRIVE stamped (the automatic cue merge), and
         # Reset has to be able to write the (0, 0) back over it.
