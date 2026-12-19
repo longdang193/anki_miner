@@ -142,29 +142,49 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
             # Do not resolve credentials or contact a provider on dialog open.
             from anki_miner.gui.widgets.dialogs.word_curation_dialog import ExamplePickerResult
             from anki_miner.services.ai.client import AIError, CancelledError
-            from anki_miner.services.enrichment.example_selection import suggest_example
+            from anki_miner.services.enrichment.example_selection import InvalidExampleRecommendation, suggest_example
             from anki_miner.services.enrichment.pipeline import example_enrichment_connection
             from anki_miner.services.sentence_edit import generated_example_word
 
             if cancelled is not None and cancelled():
                 raise CancelledError("Example suggestion cancelled.")
             if not self.config.can_recommend_examples:
-                raise AIError("Recommend example is disabled in Settings.")
+                return ExamplePickerResult(issue="disabled")
             config = processor.config
-            result = suggest_example(
-                word,
-                example_enrichment_connection(config),
-                config_language(config),
-                cancel_check=cancelled,
+            try:
+                # The live setting above can disable the feature, but an
+                # opted-in request uses the active run's provider and model.
+                connection = example_enrichment_connection(config)
+            except (AIError, ValueError):
+                return ExamplePickerResult(issue="settings")
+
+            generated: TokenizedWord | None = None
+
+            def verify_target(text: str) -> bool:
+                nonlocal generated
+                generated = generated_example_word(word, processor.parse_sentence_fn(text))
+                return generated is not None
+
+            try:
+                result = suggest_example(
+                    word, connection, config_language(config), cancel_check=cancelled,
+                    verify_target=verify_target,
+                    max_sentence_chars=0 if config.bypass_optional_filters else config.max_sentence_chars,
+                )
+            except CancelledError:
+                raise
+            except InvalidExampleRecommendation:
+                return ExamplePickerResult(issue="invalid")
+            except (AIError, ValueError):
+                return ExamplePickerResult(issue="provider")
+            return ExamplePickerResult(
+                recommended=result.recommended,
+                generated=generated if result.generated is not None else None,
+                originals_sampled=result.originals_sampled,
+                generated_i_plus_one_unverified=(
+                    generated is not None and config.use_i_plus_one_filter and not config.bypass_optional_filters
+                ),
             )
-            if cancelled is not None and cancelled():
-                raise CancelledError("Example suggestion cancelled.")
-            generated = (
-                generated_example_word(word, processor.parse_sentence_fn(result.generated))
-                if result.generated
-                else None
-            )
-            return ExamplePickerResult(recommended=result.recommended, generated=generated)
 
         return suggest
 

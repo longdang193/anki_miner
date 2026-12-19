@@ -78,12 +78,21 @@ def test_accepts_exact_form_or_current_surface_in_generated_fallback(monkeypatch
 @pytest.mark.parametrize(
     "response",
     [
-        '{"original_index":true}', '{"original_index":-1}', '{"original_index":1}',
-        '{"original_index":0,"original_index":0}', '{"original_index":0,"generated":"She ran home."}',
-        '{"generated":"She ran home.","other":1}', '{"generated":"She outran the bus."}',
-        '{"generated":"She can run-like sprinting."}', '{"generated":"She ran home"}',
-        '{"generated":"She ran home. Then she ate."}', '{"generated":"I ran home."}',
-        '{"generated":"She <b>ran</b> home."}', 'null', '[]', 'not JSON',
+        '{"original_index":true}',
+        '{"original_index":-1}',
+        '{"original_index":1}',
+        '{"original_index":0,"original_index":0}',
+        '{"original_index":0,"generated":"She ran home."}',
+        '{"generated":"She ran home.","other":1}',
+        '{"generated":"She outran the bus."}',
+        '{"generated":"She can run-like sprinting."}',
+        '{"generated":"She ran home"}',
+        '{"generated":"She ran home. Then she ate."}',
+        '{"generated":"I ran home."}',
+        '{"generated":"She <b>ran</b> home."}',
+        "null",
+        "[]",
+        "not JSON",
     ],
 )
 def test_invalid_or_nonverifiable_output_fails_closed(monkeypatch, response):
@@ -93,10 +102,13 @@ def test_invalid_or_nonverifiable_output_fails_closed(monkeypatch, response):
     assert response not in str(error.value)
 
 
-@pytest.mark.parametrize(("generated", "accepted"), [
-    ("\u3042\u306e\u732b\u304c\u5bdd\u3066\u3044\u308b\u3002", True),
-    ("\u732b\u80cc\u306f\u5982\u4f55\u306b\u6cbb\u3059\u304b\u3002", False),
-])
+@pytest.mark.parametrize(
+    ("generated", "accepted"),
+    [
+        ("\u3042\u306e\u732b\u304c\u5bdd\u3066\u3044\u308b\u3002", True),
+        ("\u732b\u80cc\u306f\u5982\u4f55\u306b\u6cbb\u3059\u304b\u3002", False),
+    ],
+)
 def test_japanese_boundary_accepts_particle_but_not_kanji_compound(monkeypatch, generated, accepted):
     _provider(monkeypatch, json.dumps({"generated": generated}))
     word = _word("\u732b\u304c\u3044\u308b\u3002", target="\u732b", surface="\u732b")
@@ -129,12 +141,75 @@ def test_no_provider_request_when_original_context_is_unavailable(monkeypatch):
     assert not observed
 
 
-def test_does_not_generate_when_the_originals_could_not_all_be_evaluated(monkeypatch):
+def test_sampled_originals_do_not_block_a_reviewable_generated_fallback(monkeypatch):
     word = _word()
     word.sentence_candidates.extend(_word(f"We ran in stadium number {i}.") for i in range(20))
-    observed = _provider(monkeypatch, '{"original_index":null}')
-    assert example_selection.suggest_example(word, _CONNECTION, "en") == example_selection.ExampleRecommendation()
-    assert json.loads(observed[0][1]["content"])["generation_allowed"] is False
-    _provider(monkeypatch, '{"generated":"She ran home from school."}')
+    observed = _provider(monkeypatch, '{"generated":"She ran home from school."}')
+    result = example_selection.suggest_example(word, _CONNECTION, "en")
+    assert result.generated == "She ran home from school."
+    payload = json.loads(observed[0][1]["content"])
+    assert payload["originals_sampled"] and payload["generation_allowed"]
+
+
+def test_overlong_current_context_does_not_hide_best_original(monkeypatch):
+    original = _word("x" * 1400 + " ran " + "y" * 1400)
+    good = _word("They ran home together.")
+    original.sentence_candidates.extend([_word("ran — fragment " + str(i)) for i in range(200)] + [good])
+    observed = _provider(monkeypatch, '{"original_index":0}')
+    assert example_selection.suggest_example(original, _CONNECTION, "en").recommended is good
+    payload = json.loads(observed[0][1]["content"])
+    assert len(payload["current_context"]) <= 1000 and " ran " in payload["current_context"]
+    assert all(len(entry["sentence"]) <= 1000 for entry in payload["occurrences"])
+
+
+def test_empty_original_can_find_alternative_but_cannot_guess_sense(monkeypatch):
+    original = _word("")
+    good = _word("They ran home together.")
+    original.sentence_candidates.append(good)
+    observed = _provider(monkeypatch, '{"original_index":0}')
+    assert example_selection.suggest_example(original, _CONNECTION, "en").recommended is good
+    assert not json.loads(observed[0][1]["content"])["generation_allowed"]
+
+
+def test_tokenizer_is_authority_for_inflection_and_length_is_checked_first(monkeypatch):
+    generated = "She runs home from school."
+    calls = []
+
+    def verify(text):
+        calls.append(text)
+        return True
+
+    _provider(monkeypatch, json.dumps({"generated": generated}))
+    result = example_selection.suggest_example(_word(), _CONNECTION, "en", verify_target=verify)
+    assert result.generated == generated
     with pytest.raises(AIError):
-        example_selection.suggest_example(word, _CONNECTION, "en")
+        example_selection.suggest_example(
+            _word(),
+            _CONNECTION,
+            "en",
+            verify_target=verify,
+            max_sentence_chars=10,
+        )
+    assert calls == [generated]
+
+
+@pytest.mark.parametrize("stale_text", ["The bus came late.", "She outran the bus."])
+def test_stale_current_text_cannot_be_recommended_or_anchor_generation(monkeypatch, stale_text):
+    word = _word(stale_text)
+    valid = _word("They ran home together.")
+    invalid = _word("They missed the train.")
+    word.sentence_candidates.extend([invalid, valid])
+    observed = _provider(monkeypatch, '{"original_index":0}')
+    assert example_selection.suggest_example(word, _CONNECTION, "en").recommended is valid
+    [request] = observed
+    payload = json.loads(request[1]["content"])
+    assert not payload["current_context"]
+    assert not payload["generation_allowed"]
+    assert [row["sentence"] for row in payload["occurrences"]] == [valid.sentence]
+
+
+def test_parser_surface_span_grounds_an_authentic_example_without_spaces(monkeypatch):
+    word = _word("\u4ed6\u770b\u4e66\u3002", target="\u770b", surface="\u770b")
+    word = replace(word, surface_start=1, surface_end=2)
+    _provider(monkeypatch, '{"original_index":0}')
+    assert example_selection.suggest_example(word, _CONNECTION, "zh").recommended is word
