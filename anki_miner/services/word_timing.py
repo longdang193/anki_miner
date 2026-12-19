@@ -24,7 +24,22 @@ _MAX_SIDECAR_BYTES = 64 * 1024**2
 _SAMPLE = 128 * 1024
 _MAX_PADDING = 0.08
 
-_SPEAKER_LABEL = re.compile(r"^[^\W\d_][\w'-]{0,20}(?:[ \t]+[^\W\d_][\w'-]{0,20}){0,2}[:\uff1a]")
+_SPEAKER_LABEL = re.compile(r"^[^\W\d_][\w'-]{0,20}(?:[ \t]+(?:[^\W\d_][\w'-]{0,20}|#?\d{1,4})){0,2}[ \t]*[:\uff1a]")
+_GERMAN_RESTART_ADVERBS = frozenset(
+    {
+        "anschlie\u00dfend",
+        "danach",
+        "dann",
+        "daraufhin",
+        "deshalb",
+        "gestern",
+        "heute",
+        "jetzt",
+        "morgen",
+        "pl\u00f6tzlich",
+    }
+)
+_GERMAN_SUBJECT_PRONOUNS = frozenset({"du", "er", "es", "ich", "ihr", "man", "sie", "wir"})
 _CAPITALIZED_NON_NOUNS = frozenset(
     {
         "Aber",
@@ -138,6 +153,21 @@ def _spoken(text: str) -> str:
     return "".join(char for char in unicodedata.normalize("NFC", text).lower() if char.isalnum())
 
 
+def _german_cue_restart(text: str) -> bool:
+    if looks_like_german_clause_restart(text, require_third_word=False):
+        return True
+    # Inversion after a temporal adverb is a stronger signal than a fixed
+    # finite-verb list: Heute gehen wir ..., dann fahren sie ..., etc. Do not
+    # classify just the adverb as a restart (e.g. ... wollen / heute fahren).
+    parts = text.casefold().split(maxsplit=3)
+    return (
+        len(parts) >= 3
+        and parts[0] in _GERMAN_RESTART_ADVERBS
+        and parts[1].isalpha()
+        and parts[2].rstrip(".,!?:;") in _GERMAN_SUBJECT_PRONOUNS
+    )
+
+
 def _joins(previous: Cue, following: Cue, rules: SentenceRules) -> bool:
     """Allow only strong continuations across closely spaced, non-overlapping cues."""
     left, right = previous[2].rstrip(), following[2].lstrip()
@@ -150,9 +180,12 @@ def _joins(previous: Cue, following: Cue, rules: SentenceRules) -> bool:
         or _SPEAKER_LABEL.match(right)
     ):
         return False
+    german_continuations = rules.capitalized_cue_continuation_after
+    if german_continuations and not left.endswith(",") and _german_cue_restart(right):
+        return False
     if right[0].islower():
         return True
-    if not right[0].isupper() or not rules.capitalized_cue_continuation_after:
+    if not right[0].isupper() or not german_continuations:
         return False
     # German capitalizes nouns mid-sentence. A preceding preposition gives a
     # narrow positive cue; a starter or a visible speaker change does not.
@@ -161,10 +194,9 @@ def _joins(previous: Cue, following: Cue, rules: SentenceRules) -> bool:
     first = right.split(maxsplit=1)[0].rstrip(".,!?:;")
     return (
         len(previous_tail) == 2
-        and previous_tail[-1] in rules.capitalized_cue_continuation_after
+        and previous_tail[-1] in german_continuations
         and first not in rules.sentence_restart_words
         and first not in _CAPITALIZED_NON_NOUNS
-        and not looks_like_german_clause_restart(right, require_third_word=False)
     )
 
 
