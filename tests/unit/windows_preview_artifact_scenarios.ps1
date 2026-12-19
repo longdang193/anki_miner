@@ -1,4 +1,6 @@
 #Requires -Version 7.0
+param([Parameter(Mandatory)] [string] $Root)
+
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot '../../scripts/WindowsPreviewArtifact.ps1')
@@ -29,7 +31,7 @@ function Assert-ThrowsLike {
     throw "Expected an error matching $Message"
 }
 
-$root = Join-Path ([IO.Path]::GetTempPath()) "preview-artifact-tests-$([guid]::NewGuid().ToString('N'))"
+
 $null = New-Item -Type Directory -Path $root
 $files = @('AnkiMiner.exe', 'Launch-AnkiMinerPreview.ps1', '_internal/required.dll')
 $zip = Join-Path $root good.zip
