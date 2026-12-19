@@ -2286,3 +2286,131 @@ def test_output_native_study_retry_keeps_draft_options_and_original_choices(qtbo
     assert set(final.rich_export_fields or ()) == want
     assert final.native_use_original_units == (4,)
     assert refreshed.native_study_list.item(1).checkState() == Qt.CheckState.Checked
+
+
+def test_output_study_choice_preserves_exact_opaque_media_unit_key(qtbot):
+    from anki_miner.models.curation import NativeStudyExample
+
+    unit = "cue:1234000:1800000:7fa3"
+    dialog = PostCurationHandoffDialog(
+        PostCurationHandoffContext(
+            native_selected_count=1,
+            native_total_count=1,
+            episode_name="Video",
+            subtitle_file=Path("episode.srt"),
+            stage="output",
+            native_study_examples=(NativeStudyExample(unit, "Exact cue text.", "Clean example."),),
+        ),
+        AnkiMinerConfig(),
+    )
+    qtbot.addWidget(dialog)
+    assert dialog.native_study_list is not None
+    item = dialog.native_study_list.item(0)
+    assert item is not None
+    assert item.checkState() == Qt.CheckState.Checked
+    assert dialog._build_decision().native_use_original_units == ()
+    item.setCheckState(Qt.CheckState.Unchecked)
+    assert dialog._build_decision().native_use_original_units == (unit,)
+
+
+def test_native_study_retry_keeps_source_media_export_options(qtbot, tmp_path):
+    from anki_miner.gui.widgets.enhanced import ModernButton
+
+    context = PostCurationHandoffContext(
+        native_selected_count=1,
+        native_total_count=1,
+        episode_name="Video",
+        subtitle_file=tmp_path / "source.srt",
+        video_file=tmp_path / "source.mkv",
+        stage="output",
+        retryable_native_study_units=1,
+    )
+    config = AnkiMinerConfig(ai_enabled=True)
+    before = PostCurationHandoffDialog(context, config)
+    qtbot.addWidget(before)
+    assert before.decision() is None
+    before.set_output_mode("anki_and_export")
+    before.rich_export_format_combo.setCurrentIndex(before.rich_export_format_combo.findData("json"))
+    path = tmp_path / "media-study.json"
+    before.rich_export_path_edit.setText(str(path))
+    before.json_scope_combo.setCurrentIndex(before.json_scope_combo.findData("selected_fields"))
+    selected = {"expression", "study_sentence"}
+    for index in range(before.export_field_list.count()):
+        item = before.export_field_list.item(index)
+        assert item is not None
+        item.setCheckState(
+            Qt.CheckState.Checked if item.data(Qt.ItemDataRole.UserRole) in selected else Qt.CheckState.Unchecked
+        )
+    before.export_audio_checkbox.setChecked(True)
+    before.export_screenshot_checkbox.setChecked(True)
+    before.media_policy_combo.setCurrentIndex(before.media_policy_combo.findData("available"))
+
+    retry = before.findChild(ModernButton, "retry-native-study")
+    assert retry is not None
+    retry.click()
+    draft = before.decision()
+    assert draft is not None and draft.retry_native_study_sentences and not draft.output_selected
+
+    reopened = PostCurationHandoffDialog(
+        replace(context, retryable_native_study_units=0, prior_output_decision=draft),
+        config,
+    )
+    qtbot.addWidget(reopened)
+    assert reopened.decision() is None  # Returning from the retry isn't consent to produce output.
+    assert reopened.findChild(ModernButton, "retry-native-study") is None
+    assert reopened.export_audio_checkbox.isChecked()
+    assert reopened.export_screenshot_checkbox.isChecked()
+    assert reopened.media_policy_combo.currentData() == "available"
+    reopened.confirm_output_button.click()
+    output = reopened.decision()
+    assert output is not None and output.output_selected and not output.retry_native_study_sentences
+    assert output.output_mode == draft.output_mode
+    assert output.rich_export_format == draft.rich_export_format
+    assert output.rich_export_path == draft.rich_export_path
+    assert output.rich_export_policy == draft.rich_export_policy
+    assert output.rich_export_fields == draft.rich_export_fields
+    assert set(output.rich_export_fields or ()) == selected | {
+        "audio",
+        "audio_clip_start",
+        "audio_clip_end",
+        "screenshot",
+    }
+
+
+@pytest.mark.parametrize("audio_only", [False, True])
+def test_native_study_media_label_tracks_original_and_audio_only_hides_screenshots(qtbot, tmp_path, audio_only):
+    from anki_miner.models.curation import NativeStudyExample
+
+    dialog = PostCurationHandoffDialog(
+        PostCurationHandoffContext(
+            native_selected_count=2,
+            native_total_count=2,
+            episode_name="Sample",
+            subtitle_file=tmp_path / "source.srt",
+            video_file=tmp_path / ("source.mp3" if audio_only else "source.mkv"),
+            stage="output",
+            native_study_examples=(
+                NativeStudyExample("cue:1", "Original with media.", "Study variant.", source_media_available=True),
+                NativeStudyExample("cue:2", "Original without media.", "Study variant."),
+            ),
+            audio_only=audio_only,
+        ),
+        AnkiMinerConfig(),
+    )
+    qtbot.addWidget(dialog)
+    assert dialog.native_study_list is not None
+    first = dialog.native_study_list.item(0)
+    second = dialog.native_study_list.item(1)
+    assert first is not None and second is not None
+    media_label = "source audio belongs here" if audio_only else "source media belongs here"
+    assert media_label in first.text().splitlines()[1]
+    assert media_label not in first.text().splitlines()[0]
+    assert media_label not in second.text()
+    assert dialog.export_screenshot_checkbox.isHidden() == audio_only
+
+    dialog.set_output_mode("export_only")
+    dialog.export_audio_checkbox.setChecked(True)
+    dialog.export_screenshot_checkbox.setChecked(True)
+    fields = dialog._build_decision().rich_export_fields or ()
+    assert "audio" in fields and "audio_clip_start" in fields and "audio_clip_end" in fields
+    assert ("screenshot" in fields) == (not audio_only)

@@ -188,6 +188,8 @@ class CandidateEdit:
 HandoffAISentenceScope = Literal["with_unknown", "all"]
 HANDOFF_AI_SENTENCE_SCOPES: tuple[HandoffAISentenceScope, ...] = ("with_unknown", "all")
 HandoffStage = Literal["post_native", "output"]
+# Novels use document indexes; media uses opaque exact cue identities.
+NativeStudyUnit = int | str
 
 
 def resolve_handoff_ai_sentence_scope(
@@ -207,11 +209,12 @@ def resolve_handoff_ai_sentence_scope(
 
 @dataclass(frozen=True)
 class NativeStudyExample:
-    """One selected reading unit whose validated study text is ready to use."""
+    """One selected source unit whose validated study text is ready to use."""
 
-    unit: int
+    unit: NativeStudyUnit
     original: str
     study: str
+    source_media_available: bool = False
 
 
 @dataclass(frozen=True)
@@ -234,6 +237,7 @@ class PostCurationHandoffContext:
     unresolved_native_study_units: int = 0
     retryable_native_study_units: int = 0
     prior_output_decision: PostCurationHandoffDecision | None = None
+    audio_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -248,7 +252,7 @@ class PostCurationHandoffDecision:
     output_selected: bool = True
     rich_export_fields: tuple[str, ...] | None = None
     rich_export_policy: RichExportPolicy = RichExportPolicy()
-    native_use_original_units: tuple[int, ...] = ()
+    native_use_original_units: tuple[NativeStudyUnit, ...] = ()
     retry_native_study_sentences: bool = False
 
 
