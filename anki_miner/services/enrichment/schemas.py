@@ -246,8 +246,7 @@ def _parse_item(raw: object, sentence: SentenceInput, item_index: int) -> Enrich
     if not isinstance(ranges, list) or not ranges:
         return reject("At least one evidence range is required")
 
-    evidence: list[EvidenceRange] = []
-    previous_end = -1
+    bounds: list[tuple[int, int]] = []
     for span in ranges:
         if not isinstance(span, dict):
             return reject("Evidence ranges must be objects")
@@ -260,12 +259,25 @@ def _parse_item(raw: object, sentence: SentenceInput, item_index: int) -> Enrich
             or start < 0
             or end < start
             or end >= len(sentence.tokens)
-            or start <= previous_end
         ):
-            return reject("Evidence ranges must be ordered in-bound inclusive token indices")
+            return reject("Evidence ranges must be valid in-bound inclusive token indices")
+        bounds.append((start, end))
+
+    # The model can list valid ranges in expression order rather than source
+    # order, or repeat overlapping evidence. Take their exact inclusive token
+    # union, leaving adjacent and genuinely discontinuous ranges separate.
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(bounds):
+        if merged and start <= merged[-1][1]:
+            previous_start, previous_end = merged[-1]
+            merged[-1] = (previous_start, max(previous_end, end))
+        else:
+            merged.append((start, end))
+
+    evidence: list[EvidenceRange] = []
+    for start, end in merged:
         first, last = sentence.tokens[start], sentence.tokens[end]
         evidence.append(EvidenceRange(start, end, first.start, last.end, sentence.text[first.start : last.end + 1]))
-        previous_end = end
 
     optional_names = ("meaning", "grammar_pattern", "example_sentence", "cefr", "learning_reason")
     optional: dict[str, str | None] = {}
