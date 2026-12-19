@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 _MAX_SIDECAR_BYTES = 64 * 1024**2
 _SAMPLE = 128 * 1024
 _MAX_PADDING = 0.08
+_MAX_PARTIAL_SPOKEN_CHARS = 16_000
+_MAX_PARTIAL_SENTENCES = 128
 
 _SPEAKER_LABEL = re.compile(r"^[^\W\d_][\w'-]{0,20}(?:[ \t]+(?:[^\W\d_][\w'-]{0,20}|#?\d{1,4})){0,2}[ \t]*[:\uff1a]")
 _GERMAN_RESTART_ADVERBS = frozenset(
@@ -252,6 +254,47 @@ class SentenceTiming:
         return self.cue_offset <= start < end <= self.cue_offset + self.length
 
 
+def _unique_occurrence(haystack: str, needle: str) -> int | None:
+    if not needle:
+        return None
+    start = haystack.find(needle)
+    return start if start >= 0 and haystack.find(needle, start + 1) == -1 else None
+
+
+def _partial_word_ranges(
+    sentence_keys: list[str], subtitle_spoken: str, timed_spoken: str, boundaries: dict[int, int]
+) -> dict[int, tuple[int, int]]:
+    """Only recover unambiguous exact sentences, not a best-effort alignment."""
+    if (
+        not 2 <= len(sentence_keys) <= _MAX_PARTIAL_SENTENCES
+        or max(len(subtitle_spoken), len(timed_spoken)) > _MAX_PARTIAL_SPOKEN_CHARS
+    ):
+        return {}
+    candidates: list[tuple[int, int, int]] = []
+    for index, key in enumerate(sentence_keys):
+        if _unique_occurrence(subtitle_spoken, key) is None:
+            continue
+        start = _unique_occurrence(timed_spoken, key)
+        if start is None:
+            continue
+        first, after = boundaries.get(start), boundaries.get(start + len(key))
+        if first is not None and after is not None and first < after:
+            candidates.append((index, first, after))
+
+    # A match cannot cross or overlap any other exact alternative in subtitle
+    # order. Drop both sides of an inversion, not an arbitrary winner.
+    right_starts = [len(boundaries)] * (len(candidates) + 1)
+    for position in range(len(candidates) - 1, -1, -1):
+        right_starts[position] = min(right_starts[position + 1], candidates[position][1])
+    ranges = {}
+    left_end = 0
+    for position, (index, first, after) in enumerate(candidates):
+        if left_end <= first < after <= right_starts[position + 1]:
+            ranges[index] = (first, after)
+        left_end = max(left_end, after)
+    return ranges
+
+
 def build_sentence_timings(
     cues: Sequence[Cue],
     words: Sequence[WordTiming],
@@ -265,6 +308,7 @@ def build_sentence_timings(
     ordered = sorted(words, key=lambda word: (word[1] + word[2]) / 2)
     midpoints = [(start + end) / 2 for _, start, end in ordered]
     result: dict[Cue, tuple[SentenceTiming, ...]] = {}
+    mismatch_batches = recovered_sentences = 0
     here = 0
     while here < len(cues):
         stop = here + 1
@@ -278,26 +322,46 @@ def build_sentence_timings(
         first, after = bisect_left(midpoints, start), bisect_left(midpoints, end)
         timed = [(key, ws, we) for text, ws, we in ordered[first:after] if (key := _spoken(text))]
         batch_text = " ".join(cue[2] for cue in batch)
-        if not timed or _spoken(batch_text) != "".join(item[0] for item in timed):
+        if not timed:
             continue
+        subtitle_spoken = _spoken(batch_text)
+        timed_spoken = "".join(item[0] for item in timed)
+        complete = subtitle_spoken == timed_spoken
+        if not complete:
+            mismatch_batches += 1
+            if max(len(batch_text), len(timed_spoken)) > _MAX_PARTIAL_SPOKEN_CHARS:
+                continue
         boundaries = {0: 0}
         total = 0
         for index, (key, _, _) in enumerate(timed, 1):
             total += len(key)
             boundaries[total] = index
+        sentences = split_sentences(batch_text, rules=rules)
+        sentence_keys = [_spoken(sentence) for sentence in sentences]
+        partial_ranges: dict[int, tuple[int, int]] = {}
+        if not complete:
+            partial_ranges = _partial_word_ranges(sentence_keys, subtitle_spoken, timed_spoken, boundaries)
+            if not partial_ranges:
+                continue
         mapped: list[tuple[int, int, str, tuple[float, float]]] = []
         char_position = spoken_position = 0
-        for sentence in split_sentences(batch_text, rules=rules):
+        for index, (sentence, key) in enumerate(zip(sentences, sentence_keys, strict=True)):
             pos = batch_text.find(sentence, char_position)
             if pos < 0:
                 break
             sentence_end = pos + len(sentence)
             char_position = sentence_end
-            first_word = boundaries.get(spoken_position)
-            spoken_position += len(_spoken(sentence))
-            last_word = boundaries.get(spoken_position)
-            if first_word is None or last_word is None or first_word >= last_word:
-                continue
+            if complete:
+                first_word = boundaries.get(spoken_position)
+                spoken_position += len(key)
+                last_word = boundaries.get(spoken_position)
+                if first_word is None or last_word is None or first_word >= last_word:
+                    continue
+            else:
+                word_range = partial_ranges.get(index)
+                if word_range is None:
+                    continue
+                first_word, last_word = word_range
             left, right = timed[first_word][1], timed[last_word - 1][2]
             before = timed[first_word - 1][2] if first_word else (ordered[first - 1][2] if first else 0.0)
             following = (
@@ -305,10 +369,20 @@ def build_sentence_timings(
                 if last_word < len(timed)
                 else (ordered[after][1] if after < len(ordered) else max(end, right))
             )
+            if not complete:
+                # Midpoint sorting can hide long overlaps beyond the closest
+                # neighbor. A partial recovery must not include unrelated
+                # words or clip one of its own words at either endpoint.
+                before = max((word[2] for word in timed[:first_word]), default=before)
+                following = min((word[1] for word in timed[last_word:]), default=following)
+                if any(ws < left or we > right for _, ws, we in timed[first_word:last_word]):
+                    continue
             if left < before or right > following or right <= left:
                 continue
             window = (max(0.0, left - _MAX_PADDING, before), min(right + _MAX_PADDING, following))
             mapped.append((pos, sentence_end, sentence, window))
+            if not complete:
+                recovered_sentences += 1
         cue_pos = mapped_pos = 0
         for cue in batch:
             cue_end = cue_pos + len(cue[2])
@@ -332,4 +406,10 @@ def build_sentence_timings(
             if parts:
                 result[cue] = tuple(parts)
             cue_pos = cue_end + 1
+    if mismatch_batches:
+        logger.info(
+            "Sentence timing: %d cue batches had mismatched speech; verified %d individual sentences in those batches",
+            mismatch_batches,
+            recovered_sentences,
+        )
     return result
