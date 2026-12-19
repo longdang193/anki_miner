@@ -78,7 +78,17 @@ def _merge_occurrence_pair(
     for item in (*existing.learning_options(), *incoming.learning_options()):
         gloss = " ".join((item.definition or "").split()).lower()
         pattern = " ".join((item.grammar_pattern or "").split()).lower()
-        interpretations.setdefault((item.category, gloss, pattern), item)
+        key = (item.category, gloss, pattern)
+        retained = interpretations.setdefault(key, item)
+        # Fill a missing suggestion only from this exact source/interpretation.
+        # A later discovery cannot change an explicit curator choice.
+        if retained.study_example is None and item.study_example is not None:
+            interpretations[key] = replace(
+                retained,
+                study_example=item.study_example,
+                study_example_source=item.study_example_source,
+                study_example_needs_review=False,
+            )
     options = tuple(interpretations.values())
     return replace(
         existing,
@@ -135,6 +145,18 @@ def merge_occurrence_group(
     )
     rep_occ = representative_occurrence(merged)
     if rep_occ is not None:
+        learning = rep_occ.learning
+        if (
+            learning is not None
+            and first.manual_study_sentence is None
+            and first.study_sentence_source not in {"manual", "original"}
+            and (first.study_sentence is None or first.study_sentence_source in {"ai", "source_excerpt"})
+        ):
+            merged = replace(
+                merged,
+                study_sentence=learning.study_example,
+                study_sentence_source=learning.study_example_source,
+            )
         return replace(
             merged,
             sentence_translation=rep_occ.sentence_translation,

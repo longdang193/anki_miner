@@ -19,16 +19,64 @@ from anki_miner.models.learning_candidate import (
     CurationStatus,
     ExtractionMethod,
     LearningCandidate,
+    StudySentenceSource,
     TranslationSource,
     from_tokenized_word,
     normalize_expression,
     occurrence_identity,
+    representative_occurrence,
     representative_occurrence_id,
 )
 from anki_miner.models.word import TokenizedWord
 
 CurationItem = TokenizedWord | LearningCandidate
 OccurrenceChoice = int | tuple[int, int]  # source index, or (source index, interpretation index)
+StudySentenceChoice = Literal["original", "suggested", "manual"]
+_STUDY_NEEDS_REVIEW = "study_example_needs_review"
+
+
+def study_suggestion(
+    candidate: LearningCandidate, occurrence_index: OccurrenceChoice | None = None,
+) -> tuple[str | None, StudySentenceSource | None, bool]:
+    """Get only the suggestion belonging to this occurrence and interpretation."""
+    source_index, variant = occurrence_index if isinstance(occurrence_index, tuple) else (occurrence_index, 0)
+    occurrence = (
+        representative_occurrence(candidate)
+        if source_index is None else resolve_candidate_occurrence(candidate, source_index)
+    )
+    options = occurrence.learning_options() if occurrence is not None else ()
+    if options:
+        learning = options[variant] if 0 <= variant < len(options) else options[0]
+        return learning.study_example, learning.study_example_source, learning.study_example_needs_review
+    if not candidate.occurrences and candidate.study_sentence_source in {"ai", "source_excerpt"}:
+        return candidate.study_sentence, candidate.study_sentence_source, False
+    return None, None, _STUDY_NEEDS_REVIEW in candidate.review_flags
+
+
+def _resolve_study_sentence(
+    candidate: LearningCandidate,
+    edit: CandidateEdit | None,
+    suggestion: tuple[str | None, StudySentenceSource | None, bool],
+    choice: StudySentenceChoice | None,
+) -> tuple[str | None, StudySentenceSource | None, str | None]:
+    proposed, proposed_source, _ = suggestion
+    manual = candidate.manual_study_sentence
+    if manual is None and candidate.study_sentence_source in {None, "manual"}:
+        manual = candidate.study_sentence  # Older explicitly curated records.
+    edited = edit is not None and edit.study_sentence is not None
+    if edited and edit is not None:
+        manual = _clean_optional_text(edit.study_sentence)
+    if choice == "original":
+        return None, "original", manual
+    if choice == "suggested":
+        return (proposed, proposed_source, manual) if proposed else (None, "original", manual)
+    if choice == "manual" or edited:
+        return (manual, "manual", manual) if manual else (None, "original", None)
+    if candidate.study_sentence_source == "original":
+        return None, "original", manual
+    if manual and candidate.study_sentence_source not in {"ai", "source_excerpt"}:
+        return manual, "manual", manual
+    return proposed, proposed_source, manual
 
 
 def _clean_optional_text(value: str | None) -> str | None:
@@ -387,6 +435,7 @@ def resolve_candidate(
     edit: CandidateEdit | None = None,
     occurrence_index: OccurrenceChoice | None = None,
     curation_state: CurationStatus | None = None,
+    study_choice: StudySentenceChoice | None = None,
 ) -> LearningCandidate:
     """Return a copy of ``candidate`` with staged edits/occurrence/state applied.
 
@@ -444,12 +493,14 @@ def resolve_candidate(
     example = _clean_optional_text(edit.example) if edit is not None and edit.example is not None else learning.example
     cefr = _clean_optional_text(edit.cefr) if edit is not None and edit.cefr is not None else learning.cefr
     reason = _clean_optional_text(edit.reason) if edit is not None and edit.reason is not None else learning.reason
-    study_sentence = (
-        _clean_optional_text(edit.study_sentence)
-        if edit is not None and edit.study_sentence is not None
-        else candidate.study_sentence
+    suggestion = study_suggestion(candidate, occurrence_index)
+    study_sentence, study_source, manual_study_sentence = _resolve_study_sentence(
+        candidate, edit, suggestion, study_choice,
     )
     flags = set(candidate.review_flags)
+    flags.discard(_STUDY_NEEDS_REVIEW)
+    if suggestion[2] and not study_sentence:
+        flags.add(_STUDY_NEEDS_REVIEW)
     if example or study_sentence:
         flags.discard("missing_example_sentence")
 
@@ -476,6 +527,8 @@ def resolve_candidate(
         sentence_translation_source=sentence_translation_source,
         video_file=video_file,
         study_sentence=study_sentence,
+        study_sentence_source=study_source,
+        manual_study_sentence=manual_study_sentence,
         review_flags=flags,
         occurrences=list(candidate.occurrences),
         curation_state=curation_state if curation_state is not None else candidate.curation_state,
@@ -487,6 +540,7 @@ def build_curation_decisions(
     *,
     candidate_edits: Mapping[int, CandidateEdit] | None = None,
     chosen_occurrences: Mapping[int, OccurrenceChoice] | None = None,
+    study_choices: Mapping[int, StudySentenceChoice] | None = None,
     pending_known_forms: set[str] | frozenset[str] = frozenset(),
     include_native_words_in_candidates: bool = False,
     collision_resolutions: Mapping[str, CollisionResolution] | None = None,
@@ -498,6 +552,7 @@ def build_curation_decisions(
     """
     edits = candidate_edits or {}
     occurrences = chosen_occurrences or {}
+    selected_study_choices = study_choices or {}
     resolutions = dict(collision_resolutions or {})
     accepted: list[CurationItem] = []
     rejected: list[CurationItem] = []
@@ -512,6 +567,7 @@ def build_curation_decisions(
                 edit=edits.get(index),
                 occurrence_index=occurrences.get(index),
                 curation_state=state,
+                study_choice=selected_study_choices.get(index),
             )
             candidates.append(resolved)
             if is_accepted:

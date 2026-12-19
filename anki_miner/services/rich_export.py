@@ -44,6 +44,7 @@ def export_format_label(format_name: str) -> str:
 DEFAULT_FIELDS = (
     "expression",
     "definition",
+    "study_sentence",
     "source_sentence",
     "sentence_translation",
     "category",
@@ -66,7 +67,7 @@ SUPPORTED_FIELDS = (
     "extraction_method",
     "audio_clip_start",
     "audio_clip_end",
-    "study_sentence",
+    "study_sentence_source",
 )
 _MEDIA_STATUS_FIELDS = ("audio_status", "screenshot_status")
 _FIELD_LABELS = {
@@ -74,6 +75,7 @@ _FIELD_LABELS = {
     "definition": "Definition",
     "source_sentence": "Source sentence",
     "study_sentence": "Study sentence",
+    "study_sentence_source": "Study sentence origin",
     "category": "Category",
     "grammar_pattern": "Grammar pattern",
     "example": "Example",
@@ -114,6 +116,7 @@ _JSON_METADATA_FIELDS = (
     "representative_occurrence_id",
     "occurrences",
     "study_sentence",
+    "study_sentence_source",
     "spans",
     "cue_timing",
     "audio_clip_start",
@@ -533,6 +536,8 @@ def _record(candidate: ExportRecord) -> Mapping[str, Any]:
             record["timing_scope"] = "subtitle_cue"
         if candidate.study_sentence:
             record["study_sentence"] = candidate.study_sentence
+            if candidate.study_sentence_source:
+                record["study_sentence_source"] = candidate.study_sentence_source
         return record
     if "occurrences" in candidate and isinstance(candidate["occurrences"], list):
         normalized = dict(candidate)

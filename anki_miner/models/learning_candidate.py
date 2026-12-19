@@ -105,6 +105,10 @@ def representative_occurrence(candidate: LearningCandidate) -> CandidateOccurren
     return candidate.occurrences[0]
 
 
+StudyExampleSource = Literal["ai", "source_excerpt"]
+StudySentenceSource = Literal["ai", "source_excerpt", "manual", "original"]
+
+
 @dataclass(frozen=True)
 class OccurrenceLearning:
     """Learning fields explained for this particular use."""
@@ -116,6 +120,9 @@ class OccurrenceLearning:
     example: str | None = None
     cefr: str | None = None
     reason: str | None = None
+    study_example: str | None = None
+    study_example_source: StudyExampleSource | None = None
+    study_example_needs_review: bool = False
 
 
 @dataclass(frozen=True)
@@ -178,8 +185,10 @@ class LearningCandidate:
     occurrences: list[CandidateOccurrence] = field(default_factory=list)
     candidate_id: str = ""
     video_file: Path | None = field(default=None, repr=False, compare=False)
-    # Explicit curator choice, never inferred from an optional provider example.
+    # The card sentence choice, separate from the provider's raw Example and source.
     study_sentence: str | None = None
+    study_sentence_source: StudySentenceSource | None = None
+    manual_study_sentence: str | None = None
 
     def __post_init__(self) -> None:
         if not self.candidate_id:

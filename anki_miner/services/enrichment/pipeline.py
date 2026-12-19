@@ -355,6 +355,7 @@ def enrich_subtitle_entries(
     secondary_entries: Sequence[SubtitleEntry] | None = None,
     translation_offset: float = 0.0,
     unit_translations: Mapping[float, str] | None = None,
+    prefer_ai_study_examples: bool = False,
 ) -> EpisodeEnrichment:
     """Enrich source text with caller-supplied windows (times or document positions)."""
     if source_key is None:
@@ -492,6 +493,8 @@ def enrich_subtitle_entries(
             source=str(subtitle_file) if subtitle_file is not None else episode,
             episode=episode,
             timings=timings,
+            source_language=source_language,
+            prefer_ai_study_examples=prefer_ai_study_examples,
         )
         for item in run.sentences:
             unit_start, unit_end = timings.get(item.sentence_id, (None, None))
