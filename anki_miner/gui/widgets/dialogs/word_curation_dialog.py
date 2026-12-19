@@ -2770,13 +2770,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return
         if len(self._candidate_list_words) <= 1:
             return
-        row = self.sentence_list.currentRow()
-        if row < 0:
-            # Browsing to another page does not itself pick a new sentence.
-            row = 0 if step > 0 else self.sentence_list.count() - 1
-            self.sentence_list.setCurrentRow(row)
-            return
-        target = self._candidate_page_start + row + step
+        # Browsing changes only the visible page. Step from the actual pick
+        # even when that page has no selected widget row.
+        target = self._candidate_selected_index + step
         if 0 <= target < len(self._candidate_list_words):
             page_start = target // _SENTENCE_PAGE_SIZE * _SENTENCE_PAGE_SIZE
             if page_start != self._candidate_page_start:

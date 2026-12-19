@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from anki_miner.gui.utils.qt_helpers import COPY_ROLE
 from anki_miner.gui.widgets.dialogs.word_curation_dialog import (
     _SENTENCE_PAGE_SIZE,
@@ -104,3 +106,22 @@ def test_learning_candidate_page_index_points_to_real_occurrence(qtbot):
     dialog.sentence_list.setCurrentRow(1)
     assert dialog._chosen_occurrences[0] == _SENTENCE_PAGE_SIZE + 1
     assert dialog._effective_candidate(0).source_sentence == occurrences[-1].source_sentence
+
+@pytest.mark.parametrize(("pick", "step", "expected"), [(2, 1, 3), (2, -1, 1), (0, -1, 0)])
+def test_keyboard_steps_from_actual_pick_after_browsing_another_page(qtbot, pick, step, expected):
+    word = _word(0)
+    word.sentence_candidates = [_word(i) for i in range(_SENTENCE_PAGE_SIZE * 3)]
+    dialog = WordCurationDialog([word])
+    qtbot.addWidget(dialog)
+    _focus(dialog)
+    dialog.sentence_list.setCurrentRow(pick)
+    dialog.sentence_next_page.click()
+    dialog.sentence_next_page.click()
+    assert dialog.sentence_list.currentRow() == -1
+    assert dialog.get_selected_words()[0].start_time == pick
+
+    dialog._step_sentence(step)
+
+    assert dialog.get_selected_words()[0].start_time == expected
+    # At the boundary, a step is a no-op, including the browsed page.
+    assert dialog._candidate_page_start == (_SENTENCE_PAGE_SIZE * 2 if pick == expected else 0)
