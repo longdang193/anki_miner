@@ -169,15 +169,27 @@ In Reading, enrichment defaults to text units containing the selected native wor
 when there are any. The broader option covers the current reading item. Each pass
 is limited to 300 text units; for longer sources, narrow the word selection or
 mine a shorter excerpt. The chosen text is sent to the configured provider only
-after **Start AI Enrichment**. AI candidates retain their source location without
-invented media timestamps. Existing native-card media handling is unchanged.
+after **Start AI Enrichment**.
 
-For an AI-mined phrase, **Choose or enter study example** opens the saved
-suggestion (if any) or lets you enter one locally. Check **Use this example in
-the card's Sentence field** to use it for study. This keeps the original as source
-evidence. If the study sentence differs, Anki does not play or show the original
-sentence's audio, image, or translation as if they belonged to the new text.
-Rich exports can include **Study sentence** separately from source text and media.
+When opted-in enrichment supplies a usable study sentence, it becomes the card
+sentence by default. Good originals can stay unchanged. For a typo or broken
+source block, enrichment asks for the smallest clear repair, without changing
+the target words or inventing details. You can compare the suggestion with the
+exact original and choose the original instead; there is no need to confirm
+every good suggestion. If the result cannot be validated, the original is
+kept. Native Reading adjustments are requested in the same enrichment batches,
+not in a separate request per word.
+
+The original stays attached as source evidence. When the card sentence differs,
+Anki does not play or show the original sentence's audio, image, or translation
+as if they belonged to the new text. Rich exports can include **Study sentence**
+separately from source text and media.
+
+The separate **Recommend example** control prefers a usable, exact source
+sentence containing the selected word. Headings, lists, and incomplete snippets
+are not offered as whole originals. If no suitable original exists and
+recommendation is enabled, the model can suggest one generated sentence without
+replacing the existing selection on its own.
 
 **Optional cloud transcription:** In **Settings → Transcription & Alignment**, choose
 **Deepgram (cloud)** as the **Generate Subtitles provider**, then select Nova-3
