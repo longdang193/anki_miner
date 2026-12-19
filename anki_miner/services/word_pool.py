@@ -169,10 +169,14 @@ def merge_candidate_pools(pools: Sequence[Sequence[LearningCandidate]]) -> list[
             key = candidate.candidate_id or candidate_identity(candidate.kind, candidate.canonical_expression)
             groups.setdefault(key, []).append(candidate)
     return [
-        merge_occurrence_group(items)
-        if len(items) > 1
-        else dataclasses.replace(
-            items[0], review_flags=set(items[0].review_flags), occurrences=list(items[0].occurrences),
+        (
+            merge_occurrence_group(items)
+            if len(items) > 1
+            else dataclasses.replace(
+                items[0],
+                review_flags=set(items[0].review_flags),
+                occurrences=list(items[0].occurrences),
+            )
         )
         for items in groups.values()
     ]

@@ -110,8 +110,10 @@ def merge_occurrence_group(
     """Merge a nonempty kind-scoped group once, preserving its first card's order and defaults."""
     first = candidates[0]
     expression = normalize_expression(first.canonical_expression)
-    if any(item.kind != first.kind or normalize_expression(item.canonical_expression) != expression
-           for item in candidates[1:]):
+    if any(
+        item.kind != first.kind or normalize_expression(item.canonical_expression) != expression
+        for item in candidates[1:]
+    ):
         raise ValueError("candidates must have the same kind and normalized expression")
     methods = {item.extraction_method for item in candidates}
     method: ExtractionMethod = "both" if len(methods) > 1 else first.extraction_method

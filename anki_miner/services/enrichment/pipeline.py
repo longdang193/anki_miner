@@ -268,7 +268,10 @@ def _merge_candidate_evidence(
             if any(
                 (previous := timed[slot][2]) in kept
                 and _occurrences_overlap_same_evidence(
-                    records[previous][0], occ, records[previous][1], evidence,
+                    records[previous][0],
+                    occ,
+                    records[previous][1],
+                    evidence,
                 )
                 for slot in range(lo, hi)
             ):
@@ -533,9 +536,7 @@ def enrich_subtitle_entries(
                 continue
             if id(candidate) in candidate_cue_evidence:
                 by_id.setdefault(candidate.candidate_id, []).append(candidate)
-        result.candidates = [
-            _merge_candidate_evidence(group, candidate_cue_evidence) for group in by_id.values()
-        ]
+        result.candidates = [_merge_candidate_evidence(group, candidate_cue_evidence) for group in by_id.values()]
         for item in run.sentences:
             result.sentence_counts[item.cache_state] = result.sentence_counts.get(item.cache_state, 0) + 1
             if item.error_code:
