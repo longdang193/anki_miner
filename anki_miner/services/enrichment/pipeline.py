@@ -6,9 +6,11 @@ import hashlib
 import ipaddress
 import logging
 import uuid
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
+from itertools import accumulate
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
@@ -16,13 +18,13 @@ from urllib.parse import urlsplit
 from anki_miner.languages.registry import get_profile
 from anki_miner.models.learning_candidate import (
     CandidateOccurrence,
-    ExtractionMethod,
     LearningCandidate,
     TranslationSource,
+    occurrence_identity,
 )
 from anki_miner.services.ai.client import AIError, ConnectionData, Provider
 from anki_miner.services.ai.integration import OSKeyringCredentialBackend
-from anki_miner.services.candidate_matching import merge_occurrences
+from anki_miner.services.candidate_matching import merge_occurrence_group
 from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seconds
 from anki_miner.services.enrichment.cache import EnrichmentCache, EnrichmentCacheError
 from anki_miner.services.enrichment.candidates import learning_candidates
@@ -255,6 +257,69 @@ def _occurrences_overlap_same_evidence(
             for cue2, s2, e2 in incoming_cue_evidence
         )
     return _token_overlap_matches(existing_occ, incoming_occ)
+
+
+def _merge_candidate_evidence(
+    candidates: list[LearningCandidate],
+    cue_evidence: Mapping[int, tuple[_CueEvidenceSpan, ...] | None],
+) -> LearningCandidate:
+    """Compare only overlapping time windows; keep original order for duplicate resolution."""
+    if len(candidates) == 1:
+        return candidates[0]
+
+    records = [(occ, cue_evidence[id(item)], item.surface) for item in candidates for occ in item.occurrences]
+    timed = sorted(
+        (occ.cue_start, occ.cue_end, index)
+        for index, (occ, _, _) in enumerate(records)
+        if occ.cue_start is not None and occ.cue_end is not None
+    )
+    starts = [start for start, _, _ in timed]
+    max_ends = list(accumulate((end for _, end, _ in timed), max))
+    kept: set[int] = set()
+    retained: list[CandidateOccurrence] = []
+    untimed: set[CandidateOccurrence] = set()
+    retained_ids: set[str] = set()
+    for index, (occ, evidence, _) in enumerate(records):
+        identity = occurrence_identity(occ)
+        if identity in retained_ids:
+            # Merge interpretations without adding another source location.
+            retained.append(occ)
+            continue
+        if occ.cue_start is None or occ.cue_end is None:
+            if occ in untimed:
+                continue
+            untimed.add(occ)
+        else:
+            lo = bisect_left(max_ends, occ.cue_start)
+            hi = bisect_right(starts, occ.cue_end)
+            overlapping = min(
+                (
+                    previous
+                    for slot in range(lo, hi)
+                    if (previous := timed[slot][2]) in kept
+                    and _occurrences_overlap_same_evidence(
+                        records[previous][0],
+                        occ,
+                        records[previous][1],
+                        evidence,
+                    )
+                ),
+                default=None,
+            )
+            if overlapping is not None:
+                original, _, surface = records[overlapping]
+                if original.learning is not None:
+                    surface = original.learning.surface
+                options = tuple(replace(use, surface=surface) for use in occ.learning_options())
+                if options:
+                    # Only carry the interpretation across. The retained anchor
+                    # still owns the sentence, spans, translation, and media.
+                    retained.append(replace(original, learning=options[0], learning_alternatives=options[1:]))
+                continue
+        kept.add(index)
+        retained.append(occ)
+        retained_ids.add(identity)
+    return merge_occurrence_group(candidates, occurrences=retained)
 
 
 def example_enrichment_connection(config: AnkiMinerConfig) -> ConnectionData:
@@ -501,43 +566,22 @@ def enrich_subtitle_entries(
                 for start, end in mapped_char_spans
             )
             candidate.occurrences = [
-                replace(occurrence, source_sentence=source_text, source_spans=mapped_token_spans)
+                replace(
+                    occurrence,
+                    source_sentence=source_text,
+                    source_spans=mapped_token_spans,
+                    learning=replace(occurrence.learning, surface=candidate.surface) if occurrence.learning else None,
+                )
                 for occurrence in candidate.occurrences
             ]
             candidate_cue_evidence[id(candidate)] = cue_evidence
-        by_id: dict[str, LearningCandidate] = {}
-        seen_evidence: dict[str, list[tuple[CandidateOccurrence, tuple[_CueEvidenceSpan, ...] | None]]] = {}
+        by_id: dict[str, list[LearningCandidate]] = {}
         for candidate in additions:
             if candidate.sentence_id is None or candidate.source_sentence != source_texts[candidate.sentence_id]:
                 continue
-            if id(candidate) not in candidate_cue_evidence:
-                continue
-            incoming_evidence = candidate_cue_evidence[id(candidate)]
-            existing = by_id.get(candidate.candidate_id)
-            if existing is None:
-                by_id[candidate.candidate_id] = candidate
-                seen_evidence[candidate.candidate_id] = [
-                    (occ, incoming_evidence) for occ in candidate.occurrences
-                ]
-                continue
-            incoming_occ = candidate.occurrences[0] if candidate.occurrences else None
-            if incoming_occ is not None and any(
-                _occurrences_overlap_same_evidence(prev_occ, incoming_occ, prev_ev, incoming_evidence)
-                for prev_occ, prev_ev in seen_evidence[candidate.candidate_id]
-            ):
-                methods = {existing.extraction_method, candidate.extraction_method}
-                method: ExtractionMethod = "both" if len(methods) > 1 else existing.extraction_method
-                by_id[candidate.candidate_id] = replace(
-                    existing,
-                    extraction_method=method,
-                    review_flags=existing.review_flags | candidate.review_flags,
-                )
-            else:
-                by_id[candidate.candidate_id] = merge_occurrences(existing, candidate)
-                seen_evidence[candidate.candidate_id].extend(
-                    (occ, incoming_evidence) for occ in candidate.occurrences
-                )
-        result.candidates = list(by_id.values())
+            if id(candidate) in candidate_cue_evidence:
+                by_id.setdefault(candidate.candidate_id, []).append(candidate)
+        result.candidates = [_merge_candidate_evidence(group, candidate_cue_evidence) for group in by_id.values()]
         for item in run.sentences:
             result.sentence_counts[item.cache_state] = result.sentence_counts.get(item.cache_state, 0) + 1
             if item.error_code:
