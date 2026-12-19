@@ -8,8 +8,11 @@ import os
 import sqlite3
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import fields
 from pathlib import Path
 from typing import Any
+
+from anki_miner.models.word import SentenceEdit, TokenizedWord
 
 _KEY_VERSION = 1
 _FILE_CHUNK = 1024 * 1024
@@ -55,9 +58,63 @@ def file_identity(path: Path) -> dict[str, object]:
         for chunk in iter(lambda: stream.read(_FILE_CHUNK), b""):
             digest.update(chunk)
         after = os.fstat(stream.fileno())
-    if _stat_identity(before) != _stat_identity(after) or _stat_identity(after) != _stat_identity(path.stat()):
+    # Windows path.stat and fstat may report different creation times for
+    # the same open file after an overwrite (NTFS metadata tunneling). Compare
+    # ctime only on the same handle; the path still must identify that file.
+    if _stat_identity(before) != _stat_identity(after) or _stat_identity(after)[:4] != _stat_identity(path.stat())[:4]:
         raise OSError("Mining input changed while it was being fingerprinted")
     return {"size": after.st_size, "sha256": digest.hexdigest()}
+
+
+def native_curation_stage(words: list[Any], source: str) -> str | None:
+    """Bind row indices to the current source, exact order and offered examples."""
+    if not all(isinstance(word, TokenizedWord) for word in words):
+        return None
+
+    def identity(word: TokenizedWord) -> list[object]:
+        return [
+            word.mined_form, word.lemma, word.reading, word.sentence, word.position_label,
+            word.start_time, word.end_time, word.surface_start, word.surface_end,
+            str(word.video_file) if word.video_file is not None else None,
+        ]
+
+    rows = [[identity(word), [identity(candidate) for candidate in word.sentence_candidates]] for word in words]
+    return "curation-" + session_key("native-review", {"source": source, "rows": rows}, {"draft": 1})
+
+
+def encode_draft_word(word: TokenizedWord) -> dict[str, Any]:
+    """Serialize a picked/edited token, not its redundant tree of alternatives."""
+    raw = {field.name: getattr(word, field.name) for field in fields(TokenizedWord)}
+    raw.pop("sentence_candidates")
+    raw["video_file"] = str(word.video_file) if word.video_file is not None else None
+    if edit := word.sentence_edit:
+        raw["sentence_edit"] = {"text": edit.text, "target_start": edit.target_start, "target_end": edit.target_end}
+    return raw
+
+
+def decode_draft_word(payload: object) -> TokenizedWord | None:
+    if not isinstance(payload, dict):
+        return None
+    raw = dict(payload)
+    try:
+        # The store only reads locally captured data. Check the structurally
+        # important fields so a malformed row is skipped, never misapplied.
+        if not all(isinstance(raw.get(key), str) for key in ("surface", "lemma", "reading", "sentence")):
+            return None
+        if not all(type(raw.get(key)) in (int, float) for key in ("start_time", "end_time", "duration")):
+            return None
+        raw["video_file"] = Path(raw["video_file"]) if raw.get("video_file") is not None else None
+        for key in ("clip_override", "sentence_audio_window", "line_expansion", "line_skip"):
+            if raw.get(key) is not None:
+                raw[key] = tuple(raw[key])
+        if "frequency_sources" in raw:
+            raw["frequency_sources"] = [tuple(item) for item in raw["frequency_sources"]]
+        if raw.get("sentence_edit") is not None:
+            raw["sentence_edit"] = SentenceEdit(**raw["sentence_edit"])
+        raw.pop("sentence_candidates", None)
+        return TokenizedWord(**raw)
+    except (TypeError, ValueError):
+        return None
 
 
 class MiningSessionStore:

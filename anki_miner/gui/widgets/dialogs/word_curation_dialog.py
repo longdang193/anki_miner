@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from PyQt6.QtGui import QPainter
@@ -114,6 +114,7 @@ from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCa
 from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seconds
 from anki_miner.services.dictionary.preview_html import PREVIEW_CSS, to_preview_html
 from anki_miner.services.media_extractor import resolve_screenshot_time
+from anki_miner.services.mining_sessions import decode_draft_word, encode_draft_word
 from anki_miner.services.secondary_subtitles import match_secondary_line
 from anki_miner.services.word_filter import MergedLineWindow, find_cue_index, merge_cue_window
 from anki_miner.utils.audio_track_detector import JAPANESE_LANGUAGE_CODES, TitleLanguage
@@ -5572,6 +5573,87 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 dictionary_pick=dictionary or word.dictionary_pick,
             )
         return word
+
+    def native_session_draft(self) -> dict[str, object]:
+        """Capture native review intent, without committing known words or delivery."""
+        excluded: list[int] = []
+        for row in range(self.table.rowCount()):
+            cell = self.table.item(row, 0)
+            if cell is None:
+                continue
+            idx = cell.data(Qt.ItemDataRole.UserRole)
+            if type(idx) is not int:
+                continue
+            if self._known_prior_check.get(idx, cell.checkState()) != Qt.CheckState.Checked:
+                excluded.append(idx)
+
+        return {
+            "excluded": excluded,
+            "chosen": {str(idx): encode_draft_word(word) for idx, word in self._chosen.items()},
+            "edits": {str(idx): encode_draft_word(word) for idx, word in self._sentence_edits.items()},
+            "clips": {str(idx): clip for idx, clip in self._clip_overrides.items()},
+            "expansions": {str(idx): span for idx, span in self._line_expansions.items()},
+            "frames": {str(idx): frame for idx, frame in self._screenshot_overrides.items()},
+            "dictionaries": {str(idx): choice for idx, choice in self._dictionary_picks.items()},
+        }
+
+    def restore_native_session_draft(self, payload: Mapping[str, Any]) -> None:
+        """Restore after the caller has verified the exact ordered source rows."""
+        count = len(self._words)
+
+        def rows(name: str) -> Iterable[tuple[int, Any]]:
+            values = payload.get(name)
+            if isinstance(values, dict):
+                for key, value in values.items():
+                    if isinstance(key, str) and key.isascii() and key.isdecimal() and len(key) <= 10:
+                        idx = int(key)
+                        if 0 <= idx < count:
+                            yield idx, value
+
+        for target, name in ((self._chosen, "chosen"), (self._sentence_edits, "edits")):
+            for idx, value in rows(name):
+                word = decode_draft_word(value)
+                if word is not None:
+                    target[idx] = word
+
+        for idx, value in rows("clips"):
+            if isinstance(value, list) and len(value) == 2 and all(type(v) in (float, int) for v in value):
+                low, high = map(float, value)
+                if 0 <= low < high < float("inf"):
+                    self._clip_overrides[idx] = (low, high)
+        for idx, value in rows("expansions"):
+            if isinstance(value, list) and len(value) == 2 and all(type(v) is int and v >= 0 for v in value):
+                self._line_expansions[idx] = (value[0], value[1])
+        for idx, value in rows("frames"):
+            if type(value) in (float, int) and 0 <= value < float("inf"):
+                self._screenshot_overrides[idx] = float(value)
+        for idx, value in rows("dictionaries"):
+            if isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value):
+                self._dictionary_picks[idx] = (value[0], value[1])
+
+        excluded = payload.get("excluded")
+        excluded_indices = {idx for idx in excluded if type(idx) is int} if isinstance(excluded, list) else set()
+        dirty = self._chosen.keys() | self._sentence_edits.keys() | self._line_expansions.keys()
+        sorting = self.table.isSortingEnabled()
+        with QSignalBlocker(self.table):
+            self.table.setSortingEnabled(False)
+            try:
+                for row in range(self.table.rowCount()):
+                    cell = self.table.item(row, 0)
+                    if cell is None:
+                        continue
+                    idx = cell.data(Qt.ItemDataRole.UserRole)
+                    if not isinstance(idx, int) or not (0 <= idx < count):
+                        continue
+                    if idx in excluded_indices and self._is_checkable(cell):
+                        cell.setCheckState(Qt.CheckState.Unchecked)
+                    if idx in dirty:
+                        self._write_pick_cells(row, idx, self._shown_word(idx))
+            finally:
+                if sorting:
+                    self.table.setSortingEnabled(True)
+                    self._apply_data_surface()
+        self._refresh_summary()
 
     def candidate_edits(self) -> dict[int, CandidateEdit]:
         """Return a shallow copy of staged candidate edits keyed by original item index."""

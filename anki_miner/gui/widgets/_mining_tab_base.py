@@ -83,6 +83,11 @@ from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.processing import NOT_MINED_FAILURES
 from anki_miner.services.enrichment.pipeline import EpisodeEnrichment, enrich_subtitle_entries
 from anki_miner.services.enrichment.service import EnrichmentProgress, SentenceEnrichment
+from anki_miner.services.mining_sessions import (
+    MiningSessionError,
+    MiningSessionStore,
+    native_curation_stage,
+)
 from anki_miner.services.rich_export import DEFAULT_FIELDS, RichExportAttemptResult, export_format_label
 from anki_miner.services.subtitle_parser import SubtitleParserService
 from anki_miner.utils.i18n import tr_format
@@ -2377,7 +2382,18 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             return
         dialog: WordCurationDialog | None = None
         try:
-            audio_fetch_fn = self._curation_audio_fetch_fn()
+            worker = getattr(self, "worker_thread", None)
+            store = getattr(worker, "curation_session_store", None)
+            key = getattr(worker, "curation_session_key", None)
+            source = getattr(worker, "curation_session_item", "")
+            resuming = getattr(worker, "curation_session_resuming", False) is True
+            stage = (
+                native_curation_stage(words, source if isinstance(source, str) else "")
+                if isinstance(store, MiningSessionStore) and isinstance(key, str)
+                else None
+            )
+            # Reopening local review must never start a network audio fetch.
+            audio_fetch_fn = None if resuming else self._curation_audio_fetch_fn()
             example_suggestion_fn = self._curation_example_suggestion_fn()
             dialog = WordCurationDialog(
                 words,
@@ -2392,6 +2408,27 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 word_family_index_path=self._curation_word_family_index_path(),
                 key_bindings=self.config.key_bindings,
             )
+            if stage is not None and isinstance(store, MiningSessionStore) and isinstance(key, str):
+                if resuming:
+                    try:
+                        draft = store.load(key, stage)
+                        if draft is not None:
+                            dialog.restore_native_session_draft(draft)
+                    except (MiningSessionError, ValueError, TypeError):
+                        logger.warning("Saved mining review could not be restored.")
+                dialog.cancel_button.setText(self.tr("Pause session"))
+                dialog.cancel_button.setToolTip(self.tr("Save this review and stop the run."))
+
+                def save_draft(_code: int, review: WordCurationDialog = dialog) -> None:
+                    try:
+                        store.save(key, stage, review.native_session_draft())
+                    except (MiningSessionError, ValueError, TypeError):
+                        logger.warning("Mining review could not be saved.")
+
+                # Save before releasing the waiting worker; this prevents the
+                # following batch item from racing and replacing the source.
+                dialog.finished.connect(save_draft)
+
             self._curation_dialog_seq += 1
             presentation = self._curation_dialog_seq
             self._curation_pending_dialog = presentation
