@@ -104,6 +104,7 @@ from anki_miner.models.curation import (
     CandidateEdit,
     CurationDecisions,
     CurationItem,
+    OccurrenceChoice,
     build_curation_decisions,
     candidate_supports_known,
     format_cue_timestamp,
@@ -647,11 +648,15 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._example_cancelling = False
         self._has_candidates = example_suggestion_fn is not None or any(
             (isinstance(item, TokenizedWord) and len(item.sentence_candidates) > 1)
-            or (isinstance(item, LearningCandidate) and len(item.occurrences) > 1)
+            or (
+                isinstance(item, LearningCandidate)
+                and (len(item.occurrences) > 1 or any(occ.learning_alternatives for occ in item.occurrences))
+            )
             for item in self._words
         )
         self._chosen: dict[int, TokenizedWord] = {}
-        self._chosen_occurrences: dict[int, int] = {}
+        self._chosen_occurrences: dict[int, OccurrenceChoice] = {}
+        self._candidate_occurrence_choices: list[OccurrenceChoice] | None = None
         self._candidate_edits: dict[int, CandidateEdit] = {}
         self._candidate_editor: _CandidateEditDialog | None = None
         # Per-word audio clip windows the user edited, keyed by original word
@@ -4184,12 +4189,29 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return
         self._candidate_list_index = idx
         selected = 0
+        self._candidate_occurrence_choices = None
         if isinstance(word, LearningCandidate):
             occurrences = word.occurrences
-            selected = self._chosen_occurrences.get(idx, 0)
-            if not (0 <= selected < len(occurrences)):
-                selected = 0
-            self._candidate_list_words = occurrences
+            choice = self._chosen_occurrences.get(idx, 0)
+            if any(occ.learning_alternatives for occ in occurrences):
+                choices: list[OccurrenceChoice] = []
+                previews: list[CandidateOccurrence] = []
+                for index, occ in enumerate(occurrences):
+                    if occ.learning_alternatives:
+                        for variant, learning in enumerate(occ.learning_options()):
+                            choices.append((index, variant))
+                            previews.append(dataclasses.replace(occ, learning=learning))
+                    else:
+                        choices.append(index)
+                        previews.append(occ)
+                if isinstance(choice, int) and choice not in choices:
+                    choice = (choice, 0)
+                selected = choices.index(choice) if choice in choices else 0
+                self._candidate_occurrence_choices = choices
+                self._candidate_list_words = previews
+            else:
+                selected = choice if isinstance(choice, int) and 0 <= choice < len(occurrences) else 0
+                self._candidate_list_words = occurrences
             self._candidate_multi_episode = self._has_multiple_sources(
                 self._occurrence_source(occ) for occ in occurrences
             )
@@ -4288,7 +4310,13 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             sentence = candidate.source_sentence or ""
             label = self._occurrence_source(candidate)
             text = f"[{label}] {sentence}" if self._candidate_multi_episode and label else sentence
-            return text, text
+            copy_text = text
+            learning = candidate.learning
+            if candidate.learning_alternatives and learning is not None:
+                gloss = learning.definition or learning.grammar_pattern
+                meaning = f"{gloss} ({learning.category})" if gloss else learning.category
+                text = f"{text} | {meaning}"
+            return text, copy_text
 
         text = candidate.sentence
         if self._candidate_multi_episode and candidate.video_file is not None:
@@ -4393,7 +4421,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             item = self._words[idx]
             if not isinstance(item, LearningCandidate):
                 return
-            self._chosen_occurrences[idx] = selected_index
+            choices = self._candidate_occurrence_choices
+            self._chosen_occurrences[idx] = choices[selected_index] if choices is not None else selected_index
             self._repaint_candidate_row(idx)
             effective = self._effective_candidate(idx)
             self._definition_index = idx

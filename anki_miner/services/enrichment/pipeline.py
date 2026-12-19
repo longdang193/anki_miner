@@ -20,6 +20,7 @@ from anki_miner.models.learning_candidate import (
     CandidateOccurrence,
     LearningCandidate,
     TranslationSource,
+    occurrence_identity,
 )
 from anki_miner.services.ai.client import AIError, ConnectionData, Provider
 from anki_miner.services.ai.integration import OSKeyringCredentialBackend
@@ -257,7 +258,13 @@ def _merge_candidate_evidence(
     kept: set[int] = set()
     retained: list[CandidateOccurrence] = []
     untimed: set[CandidateOccurrence] = set()
+    retained_ids: set[str] = set()
     for index, (occ, evidence) in enumerate(records):
+        identity = occurrence_identity(occ)
+        if identity in retained_ids:
+            # Merge interpretations without adding another source location.
+            retained.append(occ)
+            continue
         if occ.cue_start is None or occ.cue_end is None:
             if occ in untimed:
                 continue
@@ -278,6 +285,7 @@ def _merge_candidate_evidence(
                 continue
         kept.add(index)
         retained.append(occ)
+        retained_ids.add(identity)
     return merge_occurrence_group(candidates, occurrences=retained)
 
 

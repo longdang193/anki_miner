@@ -139,6 +139,13 @@ class CandidateOccurrence:
     )
 
     learning: OccurrenceLearning | None = field(default=None, compare=False)
+    learning_alternatives: tuple[OccurrenceLearning, ...] = field(default=(), compare=False)
+
+    def learning_options(self) -> tuple[OccurrenceLearning, ...]:
+        """Interpretations of this one source occurrence, in first-seen order."""
+        if self.learning is None:
+            return self.learning_alternatives
+        return (self.learning, *self.learning_alternatives)
 
 
 @dataclass

@@ -10,6 +10,7 @@ from anki_miner.models.learning_candidate import (
     CandidateOccurrence,
     ExtractionMethod,
     LearningCandidate,
+    OccurrenceLearning,
     TranslationSource,
     normalize_expression,
     occurrence_identity,
@@ -73,9 +74,15 @@ def _merge_occurrence_pair(
         translation = None
         source = None
 
+    interpretations: dict[tuple[str, str], OccurrenceLearning] = {}
+    for item in (*existing.learning_options(), *incoming.learning_options()):
+        gloss = " ".join((item.definition or item.grammar_pattern or "").split()).lower()
+        interpretations.setdefault((item.category, gloss), item)
+    options = tuple(interpretations.values())
     return replace(
         existing,
-        learning=existing.learning or incoming.learning,
+        learning=options[0] if options else None,
+        learning_alternatives=options[1:],
         audio_ref=existing.audio_ref or incoming.audio_ref,
         screenshot_ref=existing.screenshot_ref or incoming.screenshot_ref,
         sentence_translation=translation,
