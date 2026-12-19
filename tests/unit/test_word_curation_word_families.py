@@ -39,6 +39,7 @@ def test_families_are_opt_in_and_keep_focus_picks_checks_and_export_order(qtbot,
     base = _word("arbeiten", "VERB")
     unrelated = _word("Buch")
     relative = _word("Arbeiter", sentence="Ein Arbeiter kam.")
+    relative.surface_start, relative.surface_end = 4, 12
     alternative = _word("Arbeiter", sentence="Der Arbeiter arbeitet.")
     relative.sentence_candidates = [relative, alternative]
     path = tmp_path / "de-v1.json"
@@ -90,6 +91,10 @@ def test_families_are_opt_in_and_keep_focus_picks_checks_and_export_order(qtbot,
     assert dialog._focused_word()[1] == 0
     assert dialog.table.item(0, dialog._word_family_column).text().endswith("Base")
     assert "german_dictionary" in dialog.table.item(1, dialog._word_family_column).toolTip()
+    family_cell = dialog.table.item(1, dialog._word_family_column)
+    assert "Source example: Ein Arbeiter kam." in family_cell.text()
+    assert "Source example: Ein Arbeiter kam." in family_cell.toolTip()
+    assert "Der Arbeiter arbeitet." not in family_cell.toolTip()
     assert dialog.table.item(2, dialog._word_family_column).text() == "Ungrouped"
     assert dialog.table.isRowHidden(2)
     assert dialog.get_selected_words() == exported_before

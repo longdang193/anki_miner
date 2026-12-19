@@ -342,3 +342,55 @@ def test_limits_and_io_failures(tmp_path, monkeypatch):
     monkeypatch.setattr(word_families, "_MAX_LINKS_PER_WORD", 1)
     with pytest.raises(ValueError, match="Too many direct claims"):
         _index(tmp_path, _entry(), _entry(base="Arbeit", base_pos="NOUN"))
+
+def test_compounds_follow_derivatives_and_use_attested_frequency_with_stable_ties(tmp_path):
+    compounds = [
+        ("Arbeitsamt", "Amt", 1),
+        ("Arbeitsvertrag", "Vertrag", 5),
+        ("Arbeitszeit", "Zeit", 5),
+        ("Arbeitsplan", "Plan", 5),
+    ]
+    index = _index(
+        tmp_path, _entry("Arbeiter", "Arbeit", base_pos="NOUN"),
+        *(_entry(lemma, "Arbeit", base_pos="NOUN", kind="compound", parts=["Arbeit", "-s-", part])
+          for lemma, part, _ in compounds),
+    )
+    words = [_word(lemma) for lemma, _, _ in compounds]
+    for word, (_, _, occurrences) in zip(words, compounds, strict=True):
+        word.occurrence_count = occurrences
+    rows = [(0, _word("Arbeit")), *enumerate(words, start=1), (5, _word("Arbeiter"))]
+    grouped = group_word_families(rows, index)
+    assert [row.row_index for row in grouped] == [0, 5, 3, 4, 2, 1]
+    assert [row.kind for row in grouped] == ["base", "relative"] + ["compound"] * 4
+    assert [word.occurrence_count for word in words] == [1, 5, 5, 5]
+
+
+def test_source_example_is_attested_bounded_and_not_a_new_family_link(tmp_path):
+    index = _index(tmp_path, _entry("Arbeiter", "Arbeit", base_pos="NOUN"))
+    worker = _word("Arbeiter")
+    worker.sentence = "Irrelevant introduction " * 12 + "Der Arbeiter kam am Morgen. " + "Weiter " * 20
+    worker.surface_start = worker.sentence.index(worker.surface)
+    worker.surface_end = worker.surface_start + len(worker.surface)
+    base = _word("Arbeit")
+    base.sentence = "Die Arbeit beginnt."
+    base.surface_start = 4
+    base.surface_end = 10
+    unrelated = _word("Buch")
+    unrelated.sentence = "Das Buch ist interessant."
+    unrelated.surface_start = 4
+    unrelated.surface_end = 8
+
+    rows = [(0, base), (1, worker), (2, unrelated)]
+    result = group_word_families(rows, index)
+    assert result[0].source_example == "Die Arbeit beginnt."
+    example = result[1].source_example
+    assert example is not None and example in worker.sentence
+    assert "Der Arbeiter kam am Morgen." in example and len(example) <= 120
+    assert result[1].sources == ("german_dictionary",)
+    assert result[2].source_example is None and result[2].family_key is None
+
+    worker.example_is_generated = True
+    assert group_word_families(rows, index)[1].source_example is None
+    worker.example_is_generated = False
+    worker.surface_start += 1
+    assert group_word_families(rows, index)[1].source_example is None

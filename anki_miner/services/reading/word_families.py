@@ -9,6 +9,7 @@ the two contextual senses match.
 from __future__ import annotations
 
 import json
+import re
 import unicodedata
 from dataclasses import dataclass, replace
 from types import MappingProxyType
@@ -30,6 +31,8 @@ _MAX_LINKS_PER_WORD = 32
 _MAX_TEXT_LENGTH = 128
 _MAX_PARTS = 12
 _MAX_HIDDEN_STEPS = 2
+_MAX_EXAMPLE_CONTEXT = 48
+_MAX_EXAMPLE_LENGTH = 120
 _POS = frozenset({"ADJ", "ADV", "NOUN", "PROPN", "VERB"})
 _LINK_KINDS = frozenset({"relative", "compound", "form_related"})
 _SOURCES = frozenset({"german_dictionary", "derivbase_v2", "derivcelex_v1"})
@@ -65,6 +68,7 @@ class WordFamilyRow:
     explanation: str | None = None
     sources: tuple[str, ...] = ()
     family_key: FamilyKey | None = None
+    source_example: str | None = None
 
 
 def _normalized(lemma: str) -> str:
@@ -179,6 +183,33 @@ def _word_key(word: TokenizedWord) -> FamilyKey | None:
     return _normalized(word.lemma), pos
 
 
+def _source_example(word: TokenizedWord) -> str | None:
+    """Return one bounded exact excerpt around an attested surface span."""
+    if word.example_is_generated or word.sentence_edit is not None:
+        return None
+    sentence, start, end = word.sentence, word.surface_start, word.surface_end
+    if (
+        not 0 <= start < end <= len(sentence)
+        or end - start > _MAX_EXAMPLE_CONTEXT
+        or sentence[start:end] != word.surface
+    ):
+        return None
+
+    # Short source lines are already useful; crop long ones at whitespace
+    # rather than inventing a collocation or consulting another resource.
+    left, right = max(0, start - _MAX_EXAMPLE_CONTEXT), min(len(sentence), end + _MAX_EXAMPLE_CONTEXT)
+    if left and not sentence[left - 1].isspace():
+        match = re.search(r"\s", sentence[left:start])
+        left = left + match.end() if match else start
+    if right < len(sentence) and not sentence[right].isspace():
+        matches = list(re.finditer(r"\s", sentence[end:right]))
+        right = end + matches[-1].start() if matches else end
+    example = sentence[left:right].strip()
+    if not len(word.surface) < len(example) <= _MAX_EXAMPLE_LENGTH or len(example.split()) < 2:
+        return None
+    return example
+
+
 def _row_for_links(row_index: int, key: FamilyKey, links: tuple[_Link, ...]) -> WordFamilyRow:
     # A unique, explicit dictionary link can settle competing dataset
     # links. Do not ignore a competing compound or explicit uncertainty.
@@ -289,6 +320,7 @@ def _bridge_hidden_parent(
 class _LearningStep(NamedTuple):
     position: int
     lemma: str
+    occurrences: int
     key: FamilyKey
     depth: int
     row: WordFamilyRow
@@ -299,7 +331,8 @@ def group_word_families(rows: Sequence[tuple[int, TokenizedWord]], index: WordFa
 
     Confirmed relatives are ordered by depth, then a simple verb/noun/adjective
     teaching order within each step. Compounds follow in a separate block and
-    never connect families. Original order breaks ties and is preserved for
+    never connect families; more frequent source forms come first there.
+    Original order breaks ties and is preserved for
     words outside groups of at least two distinct entries.
     """
 
@@ -360,7 +393,8 @@ def group_word_families(rows: Sequence[tuple[int, TokenizedWord]], index: WordFa
                 result = WordFamilyRow(result.row_index, labels[key], "base", family_key=key)
             if destination is not None:
                 family, depth = destination
-                result = replace(result, family_label=labels[family], family_key=family)
+                word = rows[position][1]
+                result = replace(result, family_label=labels[family], family_key=family, source_example=_source_example(word))
                 bridge = bridges.get(key)
                 if bridge is not None and result.kind == "relative":
                     intermediates = " → ".join(bridge.names)
@@ -370,7 +404,7 @@ def group_word_families(rows: Sequence[tuple[int, TokenizedWord]], index: WordFa
                         sources=tuple(sorted(set(result.sources).union(bridge.sources))),
                     )
                 families.setdefault(family, []).append(
-                    _LearningStep(position, rows[position][1].lemma, key, depth, result)
+                    _LearningStep(position, word.lemma, max(0, word.occurrence_count), key, depth, result)
                 )
             elif result.kind == "relative" and paths[key] is None:
                 result = replace(
@@ -384,7 +418,7 @@ def group_word_families(rows: Sequence[tuple[int, TokenizedWord]], index: WordFa
     def preference(item: _LearningStep) -> tuple[int, int, int]:
         role = _FAMILY_ROLES[item.row.kind]
         if item.row.kind == "compound":
-            return role, len(item.lemma), 0
+            return role, -item.occurrences, len(item.lemma)
         return role, item.depth, _TEACHING_POS[item.key[1]]
 
     def first_core(items: list[_LearningStep]) -> int:
@@ -394,7 +428,7 @@ def group_word_families(rows: Sequence[tuple[int, TokenizedWord]], index: WordFa
     ordered = [item.row for items in sorted(groups, key=first_core) for item in sorted(items, key=preference)]
     grouped = {row.row_index for row in ordered}
     ordered.extend(
-        replace(row, family_key=None) if row.family_key is not None else row
+        replace(row, family_key=None, source_example=None) if row.family_key is not None else row
         for row in resolved_rows
         if row.row_index not in grouped
     )
