@@ -31,6 +31,7 @@ from anki_miner.services.enrichment.schemas import (
     ValidationFlag,
     bound_sentence_diagnostics,
     bound_validation_flags,
+    grounding_repair_identity,
     validate_enrichment_response,
 )
 
@@ -500,6 +501,9 @@ def enrich_sentences(
     diagnostics_by_id: dict[str, tuple[ValidationFlag, ...]] = {
         sid: prior_diagnostics[sid] for sid in prior_diagnostics if sid in {s.sentence_id for s in pending}
     }
+    # These are deliberately scoped to this execution. Cached diagnostics
+    # carry no rejected expression and cannot acquire a new identity later.
+    grounding_repair_ids: dict[str, dict[ValidationFlag, tuple[str, str]]] = {}
     persisted_final_ids: set[str] = set()
     pending_corrections: deque[tuple[SentenceInput, tuple[ValidationFlag, ...]]] = deque()
     next_batch = 0
@@ -857,8 +861,12 @@ def enrich_sentences(
                             before = prior_items.get(sid, ())
                             merged_items = _merge_items_bounded(before, item.items, options.max_items)
                             remaining_grounding = _unrepaired_grounding_flags(
-                                diagnostics_by_id.get(sid, ()), before=before, after=merged_items,
+                                diagnostics_by_id.get(sid, ()),
                             )
+                            grounding_repair_ids[sid] = {
+                                flag: identity for flag, identity in item.grounding_rejections
+                                if flag not in remaining_grounding
+                            }
                             if item.state == "success" and not remaining_grounding:
                                 results_by_id[sid] = SentenceResult(sid, "success", merged_items, ())
                                 diagnostics_by_id[sid] = ()
@@ -891,12 +899,12 @@ def enrich_sentences(
                                     pending_corrections.append((by_id[sid], diag_flags))
                             else:
                                 code = batch_failure_code or "missing_response"
-                                diag_flags = bound_validation_flags([_safe_diagnostic_flag(code)])
-                                missing_state: SentenceState = "partial" if merged_items else "missing"
+                                diag_flags = bound_validation_flags([*remaining_grounding, _safe_diagnostic_flag(code)])
+                                missing_state: SentenceState = "partial" if merged_items or remaining_grounding else "missing"
                                 results_by_id[sid] = SentenceResult(sid, missing_state, merged_items, diag_flags)
                                 diagnostics_by_id[sid] = diag_flags
                                 errors[sid] = code
-                                warning_by_id[sid].add(code)
+                                warning_by_id[sid].update(flag.code for flag in diag_flags)
                                 prior_items[sid] = merged_items
                                 _persist_sentence_state(
                                     sid,
@@ -923,7 +931,9 @@ def enrich_sentences(
                             flag.code == "excess_items" for flag in corrected.flags
                         )
                         remaining_grounding = _unrepaired_grounding_flags(
-                            diagnostics_by_id.get(sid, ()), before=before, after=merged_items,
+                            diagnostics_by_id.get(sid, ()),
+                            identities=grounding_repair_ids.pop(sid, {}),
+                            repaired=merged_items[len(before):],
                         )
                         if (corrected.state == "success" or cap_resolved) and not remaining_grounding:
                             results_by_id[sid] = SentenceResult(sid, "success", merged_items, ())
@@ -1414,14 +1424,23 @@ def _collect_run_diagnostics(sentences: Sequence[SentenceEnrichment]) -> tuple[S
 def _unrepaired_grounding_flags(
     diagnostics: Sequence[ValidationFlag],
     *,
-    before: Sequence[EnrichmentItem],
-    after: Sequence[EnrichmentItem],
+    identities: Mapping[ValidationFlag, tuple[str, str]] | None = None,
+    repaired: Sequence[EnrichmentItem] = (),
 ) -> tuple[ValidationFlag, ...]:
-    # The cache contains no rejected provider text to correlate against. Keep
-    # the original diagnostics if not enough new validated items survive the
-    # output cap. An empty response or a repetition does not repair citations.
-    grounding = tuple(flag for flag in diagnostics if flag.code == "ungrounded_expression")
-    return grounding if len(after) - len(before) < len(grounding) else ()
+    # The caller supplies only new validated rows surviving the output cap.
+    # An unrelated row, echo, or item dropped by the cap is not a repair. An
+    # accepted row can repair at most one matching rejected identity.
+    by_identity = [grounding_repair_identity(item) for item in repaired]
+    remaining = []
+    for flag in diagnostics:
+        if flag.code != "ungrounded_expression":
+            continue
+        identity = identities.get(flag) if identities is not None else None
+        if identity is not None and identity in by_identity:
+            by_identity.remove(identity)
+        else:
+            remaining.append(flag)
+    return tuple(remaining)
 
 
 def _merge_items_bounded(
