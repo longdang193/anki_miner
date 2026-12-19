@@ -90,6 +90,9 @@ def build_profile() -> LanguageProfile:
             closers=DE_CLOSERS,
             ordinal_leads=DE_ORDINAL_LEADS,
             sentence_restart_words=frozenset({"Danach", "Dann", "Daraufhin", "Deshalb", "Er", "Ich", "Sie", "Wir"}),
+            capitalized_cue_continuation_after=frozenset(
+                {"aus", "bei", "gegen", "mit", "nach", "seit", "von", "wegen"}
+            ),
         ),
         normalize=nfc_normalize,
         dict_keys=DE_KEYS,

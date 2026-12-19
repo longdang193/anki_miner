@@ -63,7 +63,11 @@ def test_generate_subtitle_streams_audio_and_keeps_word_times(monkeypatch, tmp_p
     def post(wav, **kwargs):
         assert wav.read_bytes() == b"RIFF-audio-test"
         calls.append(kwargs)
-        return 200, json.dumps(_successful_payload()).encode()
+        payload = _successful_payload()
+        alternative = payload["results"]["channels"][0]["alternatives"][0]
+        alternative["transcript"] = "Hallo Welt. Tschüss."
+        alternative["words"].append({"punctuated_word": "Tschüss.", "start": 2.0, "end": 2.6})
+        return 200, json.dumps(payload).encode()
 
     monkeypatch.setattr(deepgram, "_post_audio", post)
     wav_source = tmp_path / "source.wav"
@@ -74,7 +78,9 @@ def test_generate_subtitle_streams_audio_and_keeps_word_times(monkeypatch, tmp_p
     )
     result = generate_subtitle_one(config, extractor, wav_source, srt, provider="deepgram", language="de")
     assert result.status == SubtitleGenStatus.SUCCESS
-    assert "Hallo Welt." in srt.read_text(encoding="utf-8-sig")
+    subtitle = srt.read_text(encoding="utf-8-sig")
+    assert subtitle.count("Hallo Welt.") == subtitle.count("Tschüss.") == 1
+    assert subtitle.index("Hallo Welt.") < subtitle.index("Tschüss.")
     assert extractor.wav is not None and not extractor.wav.exists()
     (kwargs,) = calls
     assert kwargs["params"] == {
@@ -90,6 +96,7 @@ def test_generate_subtitle_streams_audio_and_keeps_word_times(monkeypatch, tmp_p
     assert read_word_timings(srt, wav_source, track_language="de") == (
         ("Hallo", 0.1, 0.4),
         ("Welt.", 0.5, 1.0),
+        ("Tschüss.", 2.0, 2.6),
     )
     local.assert_not_called()
 
@@ -164,6 +171,50 @@ def test_missing_utterances_use_word_intervals_instead_of_one_long_cue():
     line = result["channels"][0]["alternatives"][0]
     line["words"] += [{"word": "wiedersehen", "punctuated_word": "Wiedersehen.", "start": 12, "end": 13}]
     assert deepgram._read_result(payload, "de").segments == [(0.1, 1.0, "Hallo Welt."), (12, 13, "Wiedersehen.")]
+
+
+def test_partial_utterances_keep_valid_cues_and_recover_all_uncovered_speech():
+    payload = _successful_payload()
+    results = payload["results"]
+    alternative = results["channels"][0]["alternatives"][0]
+    alternative["transcript"] = "Heute hallo. Noch Text. Eine Pause. Ende."
+    alternative["words"] = [
+        {"word": "heute", "punctuated_word": "Heute.", "start": 0.10, "end": 0.20},
+        {"word": "hallo", "punctuated_word": "Hallo.", "start": 0.8, "end": 1.01},
+        {"word": "noch", "punctuated_word": "Noch", "start": 1.2, "end": 1.4},
+        {"word": "text", "punctuated_word": "Text.", "start": 1.4, "end": 1.7},
+        {"word": "ende", "punctuated_word": "Ende.", "start": 4.0, "end": 4.7},
+    ]
+    results["utterances"] = [
+        {"transcript": "Hallo!", "start": 1.0, "end": 1.2},
+        {"transcript": "Eine Pause.", "start": 2.0, "end": 3.0},
+    ]
+    assert deepgram._read_result(payload, "de").segments == [
+        (0.10, 0.20, "Heute."),
+        (1.0, 1.2, "Hallo!"),
+        (1.2, 1.7, "Noch Text."),
+        (2.0, 3.0, "Eine Pause."),
+        (4.0, 4.7, "Ende."),
+    ]
+
+
+def test_recovered_word_runs_do_not_cross_valid_utterance_or_long_pause():
+    payload = _successful_payload()
+    results = payload["results"]
+    alternative = results["channels"][0]["alternatives"][0]
+    alternative["transcript"] = "Eins, Pause! zwei drei."
+    alternative["words"] = [
+        {"word": "eins", "punctuated_word": "Eins", "start": 0.1, "end": 0.4},
+        {"word": "zwei", "start": 0.8, "end": 1.0},
+        {"word": "drei", "punctuated_word": "drei.", "start": 8.0, "end": 8.6},
+    ]
+    results["utterances"] = [{"transcript": "Pause!", "start": 0.4, "end": 0.8}, {"transcript": "broken"}]
+    assert deepgram._read_result(payload, "de").segments == [
+        (0.1, 0.4, "Eins"),
+        (0.4, 0.8, "Pause!"),
+        (0.8, 1.0, "zwei"),
+        (8.0, 8.6, "drei."),
+    ]
 
 
 def test_smart_format_retains_display_numbers_in_timing_payload():
