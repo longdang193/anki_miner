@@ -320,3 +320,40 @@ def test_cli_reading_entry_opens_relative_markdown_path(tmp_path, monkeypatch):
 def test_thematic_breaks_do_not_remove_a_markdown_heading(tmp_path):
     document = _load(tmp_path, "---\n# First chapter\n---\n\nOpening prose.")
     assert document.units[0].location_label == "First chapter · ¶1"
+
+
+@pytest.mark.parametrize("separator", ["  \n", "\\\n", "<br>"])
+def test_structured_markdown_fields_keep_separate_units_in_one_paragraph(tmp_path, separator):
+    lines = ["**Date:** Saturday", "**Price:** 99 euros", "**Meeting:** City Hall"]
+    document = _load(tmp_path, "# Event\n\n" + separator.join(lines), rules=get_profile("en").sentence_rules)
+    assert [unit.text for unit in document.units] == [
+        "Date: Saturday", "Price: 99 euros", "Meeting: City Hall",
+    ]
+    assert len({unit.location_label for unit in document.units}) == 1
+
+
+@pytest.mark.parametrize("ellipsis", ["...", "\u2026"])
+def test_markdown_uses_line_ending_ellipsis_only_before_a_clear_restart(tmp_path, ellipsis):
+    document = _load(
+        tmp_path, f"Perhaps the fox will{ellipsis}\nThen a bird sang.\n\nShe paused{ellipsis}\nand waited.",
+        rules=get_profile("en").sentence_rules,
+    )
+    assert [unit.text for unit in document.units] == [
+        f"Perhaps the fox will{ellipsis}", "Then a bird sang.", f"She paused{ellipsis} and waited.",
+    ]
+    assert document.units[0].location_label == document.units[1].location_label
+    assert document.units[2].location_label != document.units[1].location_label
+
+
+def test_standalone_contact_and_literal_bullet_lines_dont_join_adjacent_prose(tmp_path):
+    document = _load(
+        tmp_path,
+        "Contact the organizers\nhelp@example.org\n+49 123 456 789\n"
+        "https://example.org\n\u2022 Bring water\ncontinued on a wrapped line\n\u2022 Pack a coat",
+        rules=get_profile("en").sentence_rules,
+    )
+    assert [unit.text for unit in document.units] == [
+        "Contact the organizers", "help@example.org", "+49 123 456 789", "https://example.org",
+        "\u2022 Bring water continued on a wrapped line", "\u2022 Pack a coat",
+    ]
+    assert len({unit.location_label for unit in document.units}) == 1

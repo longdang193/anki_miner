@@ -47,6 +47,17 @@ _HTML_HIDDEN_STYLE = re.compile(
 )
 
 
+# CommonMark already isolates real list items. These patterns recognize only
+# visible record lines and copied bullet glyphs left in prose-shaped blocks.
+_FIELD_LINE = re.compile(r"^[^\W\d_]+(?:[-/][^\W\d_]+)*\s*:\s+(?P<value>\S.*)$")
+_LITERAL_BULLET = re.compile(r"^[\u2022\u2023\u25aa\u25ab\u25e6]\s+\S")
+_CONTACT_LINE = re.compile(
+    r"(?:[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+|(?:https?://|www\.)\S+)", re.IGNORECASE,
+)
+_PHONE_LINE = re.compile(r"\+?[\d ().-]+")
+_ELLIPSIS_END = re.compile(r"(?:\.{3}|\u2026)[\u2019\u201d\u00bb\u203a\x22')\]]*$")
+
+
 class _VisibleHtml(HTMLParser):
     """Extract visible HTML blocks. Tags and embedded resources remain inert."""
 
@@ -127,12 +138,47 @@ def _inline_markup(children: list, cancel_check: Callable[[], bool] | None) -> s
     return "".join(parts)
 
 
-def _text_blocks(markup: str, rules: SentenceRules | None, parser: _VisibleHtml) -> Iterator[str]:
+def _is_contact_line(line: str) -> bool:
+    return bool(_CONTACT_LINE.fullmatch(line)) or (
+        bool(_PHONE_LINE.fullmatch(line)) and sum(char.isdecimal() for char in line) >= 7
+    )
+
+
+def _prose_runs(visible: str, rules: SentenceRules | None) -> Iterator[str]:
+    """Keep structural line boundaries without turning ordinary wraps into cards."""
+    lines = visible.splitlines()
+    run: list[str] = []
+    previous = ""
+    run_has_field = False
+    previous_contact = False
+    for raw in lines:
+        line = raw.strip()
+        field = _FIELD_LINE.match(line) if line[:1].isupper() else None
+        contact = _is_contact_line(field["value"] if field else line)
+        opening = line.lstrip("\u201c\u2018\u00ab\u2039\x22'(")
+        if run and (
+            (field and run_has_field)
+            or contact
+            or previous_contact
+            or _LITERAL_BULLET.match(line)
+            or (opening and opening[0].isupper() and _ELLIPSIS_END.search(previous))
+        ):
+            yield "\n".join(join_hard_wraps(run, rules)).strip()
+            run = []
+            run_has_field = False
+        run.append(raw)
+        run_has_field |= field is not None
+        previous, previous_contact = line, contact
+    if run:
+        yield "\n".join(join_hard_wraps(run, rules)).strip()
+
+
+def _text_blocks(markup: str, rules: SentenceRules | None, parser: _VisibleHtml) -> Iterator[tuple[str, ...]]:
     parser.feed(markup)
     for visible in parser.take_blocks():
-        content = "\n".join(join_hard_wraps(visible.splitlines() or [visible], rules)).strip()
-        if content:
-            yield content
+        runs = tuple(run for run in _prose_runs(visible, rules) if run)
+        if runs:
+            yield runs
 
 
 def _frontmatter(text: str, fallback_title: str) -> tuple[str, str]:
@@ -182,7 +228,7 @@ def _parse_blocks(
     *,
     rules: SentenceRules | None,
     cancel_check: Callable[[], bool] | None,
-) -> Iterator[tuple[str, str]]:
+) -> Iterator[tuple[tuple[str, ...], str]]:
     try:
         parser = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
         # Parse the document as a whole, then release tokens during conversion
@@ -215,7 +261,7 @@ def _parse_blocks(
         content_blocks = _text_blocks(markup, rules, visible_html)
         if heading_level is not None:
             content = " ".join(
-                line.strip() for block in content_blocks for line in block.splitlines() if line.strip()
+                line.strip() for runs in content_blocks for run in runs for line in run.splitlines() if line.strip()
             )
             if content:
                 while len(headings) < heading_level:
@@ -272,12 +318,13 @@ def load(
     raise_if_cancelled(cancel_check, READING_CANCELLED)
     units: list[ReadingUnit] = []
     paragraph_count = 0
-    for block, location in _parse_blocks(text, rules=rules, cancel_check=cancel_check):
+    for runs, location in _parse_blocks(text, rules=rules, cancel_check=cancel_check):
         paragraph_count += 1
         raise_if_cancelled(cancel_check, READING_CANCELLED)
-        for sentence in split_sentences(block, rules=rules):
-            raise_if_cancelled(cancel_check, READING_CANCELLED)
-            units.append(ReadingUnit(text=sentence, index=len(units), location_label=location))
+        for run in runs:
+            for sentence in split_sentences(run, rules=rules):
+                raise_if_cancelled(cancel_check, READING_CANCELLED)
+                units.append(ReadingUnit(text=sentence, index=len(units), location_label=location))
 
     raise_if_cancelled(cancel_check, READING_CANCELLED)
     document = ReadingDocument(title=title, kind="book", series="Books", episode=title, units=units)
