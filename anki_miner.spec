@@ -3,12 +3,18 @@ import importlib.util
 import os
 import platform
 import re
+import sys
 
 import budoux
 import unidic_lite
 from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
 from anki_miner.languages import AVAILABLE_LANGUAGES, SHARED_PACK_CODES
+
+if sys.version_info[:2] != (3, 12):
+    raise RuntimeError(
+        "Anki Miner must be built with CPython 3.12; the downloadable spaCy language packs use cp312 wheels."
+    )
 
 block_cipher = None
 

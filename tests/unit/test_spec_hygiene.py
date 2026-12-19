@@ -77,3 +77,11 @@ def test_tkinter_is_excluded_from_the_graph() -> None:
     excludes = _list_body("excludes")
     for engine in ("tkinter", "_tkinter"):
         assert f'"{engine}",' in excludes, f"anki_miner.spec does not exclude {engine}"
+
+
+def test_build_requires_python_312_for_language_pack_wheels() -> None:
+    text = SPEC.read_text(encoding="utf-8")
+    assert re.search(
+        r"if sys\.version_info\[:2\] != \(3, 12\):\s+raise RuntimeError\(",
+        text,
+    ), "anki_miner.spec must reject build interpreters incompatible with the cp312 language packs"
