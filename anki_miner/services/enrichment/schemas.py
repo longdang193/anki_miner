@@ -9,6 +9,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from anki_miner.services.enrichment.study_sentence import study_request_forms, validated_study_sentence
+
 ALLOWED_CATEGORIES = (
     "collocation",
     "idiom",
@@ -40,6 +42,7 @@ class SentenceInput:
     translation_requested: bool = False
     translation_context: str = ""
     dialogue_context: tuple[str, str] = ("", "")  # Previous and next turns, never evidence.
+    study_sentence_forms: tuple[str, ...] = ()  # Opt-in and exact selected source forms.
 
 
 @dataclass(frozen=True)
@@ -124,6 +127,7 @@ class SentenceResult:
     grounding_rejections: tuple[tuple[ValidationFlag, tuple[str, str]], ...] = field(
         default=(), compare=False, repr=False,
     )
+    study_sentence: str | None = None  # Suggested reading text; not source evidence.
 
 
 @dataclass(frozen=True)
@@ -202,12 +206,20 @@ def validate_enrichment_response(
             flags.append(ValidationFlag("duplicate_sentence_id", "Response contains this sentence_id more than once"))
         record = found[0]
         raw_items = record.get("items") if isinstance(record, dict) else None
+        study_sentence = None
+        if len(found) == 1 and isinstance(record, dict) and sentence.study_sentence_forms:
+            forms = study_request_forms(sentence.text, sentence.study_sentence_forms, source_language)
+            if forms:
+                study_sentence = validated_study_sentence(
+                    record.get("study_sentence"), source_language, forms, source_text=sentence.text,
+                )
         if not isinstance(raw_items, list):
             flags.append(ValidationFlag("invalid_items", "Sentence items must be an array"))
             translation, translation_warning = _parse_translation(record, sentence)
             output.append(
                 SentenceResult(
-                    sentence.sentence_id, "partial", (), bound_validation_flags(flags), translation, translation_warning
+                    sentence.sentence_id, "partial", (), bound_validation_flags(flags), translation, translation_warning,
+                    study_sentence=study_sentence,
                 )
             )
             continue
@@ -252,6 +264,7 @@ def validate_enrichment_response(
                 translation,
                 translation_warning,
                 tuple(grounding_rejections),
+                study_sentence,
             )
         )
     return EnrichmentResult(tuple(output), bound_validation_flags(global_flags))
