@@ -1224,3 +1224,46 @@ def test_correction_that_cannot_fit_does_not_consume_its_retry_budget(fake_clien
     assert result.cache_state == "partial"
     assert result.correction_attempted is False
     assert "correction_payload_too_large" in result.warning_codes
+
+
+def test_correction_checks_exact_limit_after_removing_the_last_detail(fake_client, monkeypatch):
+    from anki_miner.services.enrichment import service
+
+    sentence = make_sentence("s1", "valid phrase")
+    corrections = []
+
+    def handler(_connection, messages, _cancel):
+        content = messages[1]["content"]
+        assert len(content) <= service._MAX_BATCH_CHARS
+        payload = json.loads(content)
+        if "correction_request" in payload:
+            corrections.append(payload)
+            return json.dumps({"sentences": [{"sentence_id": "s1", "items": []}]})
+        valid = valid_record(payload["sentences"][0])
+        valid["items"].append({"expression": "bad item"})
+        return json.dumps({"sentences": [valid]})
+
+    fake_client.handler = handler
+    run_options = options(cache_enabled=False)
+    initial = enrich_sentences([sentence], run_options, None).sentences[0]
+    assert initial.correction_attempted
+    (normal_request,) = corrections
+    assert len(normal_request["correction_request"]["validation_errors"]) == 1
+    normal_request["correction_request"]["validation_errors"].clear()
+    limit = len(service._encode_payload(normal_request))
+
+    corrections.clear()
+    monkeypatch.setattr(service, "_MAX_BATCH_CHARS", limit)
+    result = enrich_sentences([sentence], run_options, None).sentences[0]
+    assert corrections == [normal_request]
+    assert result.correction_attempted
+    assert result.result.state == "success"
+    assert len(result.result.items) == 1
+
+    corrections.clear()
+    monkeypatch.setattr(service, "_MAX_BATCH_CHARS", limit - 1)
+    skipped = enrich_sentences([sentence], run_options, None).sentences[0]
+    assert corrections == []
+    assert not skipped.correction_attempted
+    assert "correction_payload_too_large" in skipped.warning_codes
+    assert len(skipped.result.items) == 1

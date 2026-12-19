@@ -581,12 +581,13 @@ def enrich_sentences(
                 "validation_errors": errors,
             },
         }
-        while errors:
+        while True:
             content = _encode_payload(payload)
             if len(content) <= _MAX_BATCH_CHARS:
                 return content
+            if not errors:
+                return None
             errors.pop()
-        return None
 
     def correction_request(record: Mapping[str, object], content: str) -> str:
         return client.complete(
