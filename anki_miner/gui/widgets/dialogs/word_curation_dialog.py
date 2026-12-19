@@ -389,6 +389,7 @@ class _CandidateEditDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(SPACING.sm)
 
+        self._offer_study_sentence = effective.extraction_method in ("ai", "both")
         evidence_lines = [tr_format(self.tr("Surface: %1"), effective.surface or "-")]
         if effective.source_sentence:
             evidence_lines.append(tr_format(self.tr("Source sentence: %1"), effective.source_sentence))
@@ -424,6 +425,19 @@ class _CandidateEditDialog(QDialog):
         self.example_edit = QLineEdit()
         self.example_edit.setPlaceholderText(self.tr("Example sentence (optional)"))
         form.addRow(self.tr("Example:"), self.example_edit)
+        self.study_sentence_edit = QLineEdit(self)
+        self.use_example_checkbox = QCheckBox(self.tr("Use this study example in the card's Sentence field"))
+        if self._offer_study_sentence:
+            self.study_sentence_edit.setPlaceholderText(self.tr("Choose or enter a study sentence"))
+            form.addRow(self.tr("Study sentence:"), self.study_sentence_edit)
+            self.use_example_checkbox.setToolTip(self.tr(
+                "Keep the original sentence as evidence. Original sentence audio, image, and translation "
+                "will not be attached to a different study sentence on the card."
+            ))
+            form.addRow("", self.use_example_checkbox)
+            self.study_sentence_edit.textChanged.connect(self._study_sentence_changed)
+        else:
+            self.study_sentence_edit.hide()
 
         self.cefr_edit = QLineEdit()
         self.cefr_edit.setPlaceholderText(self.tr("CEFR (optional)"))
@@ -458,8 +472,21 @@ class _CandidateEditDialog(QDialog):
         self.meaning_edit.setPlainText(candidate.definition or "")
         self.pattern_edit.setText(candidate.grammar_pattern or "")
         self.example_edit.setText(candidate.example or "")
+        self.study_sentence_edit.setText(candidate.study_sentence or candidate.example or "")
+        self._study_sentence_changed(self.study_sentence_edit.text())
+        self.use_example_checkbox.setChecked(self._offer_study_sentence and bool(candidate.study_sentence))
         self.cefr_edit.setText(candidate.cefr or "")
         self.reason_edit.setText(candidate.reason or "")
+
+    def _study_sentence_changed(self, text: str) -> None:
+        has_example = bool(text.strip())
+        self.use_example_checkbox.setEnabled(has_example)
+        if not has_example:
+            self.use_example_checkbox.setChecked(False)
+
+    def focus_example(self) -> None:
+        self.study_sentence_edit.setFocus()
+        self.study_sentence_edit.selectAll()
 
     def _reset_to_base(self) -> None:
         self._populate_from(self._base)
@@ -470,7 +497,13 @@ class _CandidateEditDialog(QDialog):
             canonical_expression=self.expression_edit.text(),
             definition=self.meaning_edit.toPlainText(),
             grammar_pattern=self.pattern_edit.text(),
-            example=self.example_edit.text(),
+            example=(
+                self.example_edit.text() if self.example_edit.text() != (self._base.example or "") else None
+            ),
+            study_sentence=(
+                (self.study_sentence_edit.text() if self.use_example_checkbox.isChecked() else "")
+                if self._offer_study_sentence else None
+            ),
             cefr=self.cefr_edit.text(),
             reason=self.reason_edit.text(),
         )
@@ -2337,6 +2370,14 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.sentence_pane_label = QLabel(self.tr("Sentences"))
         self.sentence_pane_label.setFont(self._make_font(12, QFont.Weight.Medium))
         vbox.addWidget(self.sentence_pane_label)
+        if any(isinstance(item, LearningCandidate) and item.extraction_method in ("ai", "both") for item in self._words):
+            self.study_example_button = ModernButton(self.tr("Choose or enter study example"), variant="secondary")
+            self.study_example_button.setToolTip(self.tr(
+                "Use the supplied example or enter your own. This does not call an AI provider."
+            ))
+            self.study_example_button.hide()
+            self.study_example_button.clicked.connect(self._edit_focused_study_example)
+            vbox.addWidget(self.study_example_button)
         if self._example_suggestion_fn is not None:
             self.recommend_example_button = ModernButton(self.tr("Recommend example"), variant="secondary")
             example_help = self.tr(
@@ -2424,7 +2465,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         item = self._words[idx]
         if isinstance(item, LearningCandidate):
             effective = self._effective_candidate(idx)
-            sentence = effective.source_sentence or ""
+            sentence = effective.study_sentence or effective.source_sentence or ""
         else:
             edit = self._sentence_edits.get(idx)
             shown = edit if edit is not None else self._shown_line(idx)
@@ -2535,7 +2576,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if candidate.grammar_pattern:
             parts.append(f"<p><b>Pattern:</b> {html.escape(candidate.grammar_pattern)}</p>")
             has_meaning = True
-        if candidate.example:
+        if candidate.study_sentence:
+            label = html.escape(self.tr("Study sentence (used on card)"))
+            parts.append(f"<p><b>{label}:</b> {html.escape(candidate.study_sentence)}</p>")
+            has_meaning = True
+        elif candidate.example:
             parts.append(f"<p><b>Example:</b> {html.escape(candidate.example)}</p>")
             has_meaning = True
         if candidate.reason:
@@ -2549,6 +2594,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             evidence_rows.append(f"<b>Surface:</b> {html.escape(candidate.surface)}")
         if candidate.source_sentence:
             evidence_rows.append(f"<b>Source sentence:</b> {html.escape(candidate.source_sentence)}")
+        if candidate.study_sentence and candidate.sentence_translation:
+            label = html.escape(self.tr("Source translation"))
+            evidence_rows.append(f"<b>{label}:</b> {html.escape(candidate.sentence_translation)}")
         evidence_rows.append(f"<b>Source:</b> {html.escape(_format_candidate_provenance(candidate))}")
         if candidate.review_flags:
             flags_text = ", ".join(sorted(candidate.review_flags))
@@ -2955,7 +3003,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._make_readonly_item(str(occ_count), role=CellRole.NUMBER, sort_value=float(occ_count)),
         )
 
-        sentence = effective.source_sentence or ""
+        sentence = effective.study_sentence or effective.source_sentence or ""
         self.table.setItem(row, 7, self._make_readonly_item("-", role=CellRole.NUMBER, sort_value=float("inf")))
         self.table.setItem(
             row,
@@ -2990,7 +3038,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
     def _candidate_pick_cell_values(
         self, candidate: LearningCandidate, n_occurrences: int
     ) -> tuple[tuple[int, str, str, str], ...]:
-        sentence = candidate.source_sentence or ""
+        sentence = candidate.study_sentence or candidate.source_sentence or ""
+        tooltip = self._sentence_tooltip(sentence, n_occurrences)
+        if candidate.study_sentence:
+            tooltip = self.tr("Study sentence") + ": " + sentence
         surface = candidate.surface or candidate.canonical_expression
         return (
             (1, candidate.canonical_expression, candidate.canonical_expression, candidate.canonical_expression),
@@ -2999,7 +3050,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             (
                 4,
                 self._sentence_display(sentence, n_occurrences),
-                self._sentence_tooltip(sentence, n_occurrences),
+                tooltip,
                 sentence,
             ),
         )
@@ -3063,7 +3114,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 if cell is not None:
                     update_table_item(cell, text, tooltip=tooltip, copy_text=copy_text)
             self._stamp_candidate_form(row, effective)
-            sentence_len = len(effective.source_sentence or "")
+            sentence_len = len(effective.study_sentence or effective.source_sentence or "")
             len_cell = self.table.item(row, 8)
             if len_cell is not None:
                 update_table_item(len_cell, str(sentence_len), sort_value=float(sentence_len))
@@ -3226,6 +3277,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         item = self._words[idx]
         if isinstance(item, LearningCandidate):
             effective = self._effective_candidate(idx)
+            if effective.study_sentence and effective.study_sentence != effective.source_sentence:
+                return ((TRANSLATION_COLUMN, "", "", ""),)
             if effective.sentence_translation:
                 text = effective.sentence_translation
                 return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)
@@ -3697,7 +3750,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if idx is not None:
             self._edit_word(idx)
 
-    def _edit_word(self, idx: int) -> None:
+    def _edit_focused_study_example(self) -> None:
+        word, idx = self._focused_word()
+        if idx is not None and isinstance(word, LearningCandidate) and word.extraction_method in ("ai", "both"):
+            self._edit_word(idx, focus_example=True)
+
+    def _edit_word(self, idx: int, *, focus_example: bool = False) -> None:
         """Open the sentence editor for native words, or learning-field editor for candidates."""
         if self._closing:
             return
@@ -3706,7 +3764,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if self._candidate_editor is not None:
                 return
             editor = _CandidateEditDialog(
-                item,
+                resolve_candidate(item, occurrence_index=self._chosen_occurrences.get(idx)),
                 self._effective_candidate(idx),
                 content_style=self._content_style,
                 parent=self,
@@ -3714,6 +3772,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._candidate_editor = editor
             editor.finished.connect(partial(self._on_candidate_editor_finished, idx, editor))
             editor.open()
+            if focus_example:
+                editor.focus_example()
             return
         if (
             not self._can_edit_sentences
@@ -4086,11 +4146,19 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._refresh_example_control()
 
     def _refresh_example_control(self) -> None:
+        if hasattr(self, "study_example_button"):
+            focused, _ = self._focused_word()
+            # A local, no-network editor replaces the inapplicable native recommendation control.
+            study_target = isinstance(focused, LearningCandidate) and focused.extraction_method in ("ai", "both")
+            self.study_example_button.setVisible(study_target)
+        else:
+            study_target = False
         if not hasattr(self, "recommend_example_button"):
             return
         word, idx = self._example_target()
         result = self._example_result(idx) if idx is not None else None
         busy = self._example_request_index is not None
+        self.recommend_example_button.setVisible(not study_target or busy)
         message = ""
         if busy:
             message = self.tr("Cancelling recommendation…") if self._example_cancelling else self.tr(
@@ -5071,7 +5139,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if action == copy_word_action:
                 clipboard.setText(effective.canonical_expression)
             elif action == copy_sentence_action:
-                clipboard.setText(effective.source_sentence or "")
+                clipboard.setText(effective.study_sentence or effective.source_sentence or "")
             return
         # BOTH copies read what the row shows: the edit, else the user's sentence
         # pick, else the default — the same resolution as get_selected_words.

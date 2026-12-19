@@ -66,12 +66,14 @@ SUPPORTED_FIELDS = (
     "extraction_method",
     "audio_clip_start",
     "audio_clip_end",
+    "study_sentence",
 )
 _MEDIA_STATUS_FIELDS = ("audio_status", "screenshot_status")
 _FIELD_LABELS = {
     "expression": "Expression",
     "definition": "Definition",
     "source_sentence": "Source sentence",
+    "study_sentence": "Study sentence",
     "category": "Category",
     "grammar_pattern": "Grammar pattern",
     "example": "Example",
@@ -111,6 +113,7 @@ _JSON_METADATA_FIELDS = (
     "curation_state",
     "representative_occurrence_id",
     "occurrences",
+    "study_sentence",
     "spans",
     "cue_timing",
     "audio_clip_start",
@@ -528,6 +531,8 @@ def _record(candidate: ExportRecord) -> Mapping[str, Any]:
         }
         if rep_cue_start is not None or rep_cue_end is not None:
             record["timing_scope"] = "subtitle_cue"
+        if candidate.study_sentence:
+            record["study_sentence"] = candidate.study_sentence
         return record
     if "occurrences" in candidate and isinstance(candidate["occurrences"], list):
         normalized = dict(candidate)

@@ -62,13 +62,14 @@ class CandidateEdit:
     cefr: str | None = None
     reason: str | None = None
     category: str | None = None
+    study_sentence: str | None = None
 
     def is_empty_for(self, candidate: LearningCandidate) -> bool:
         """Return True when every staged field matches ``candidate`` as-is."""
         resolved_expr = _clean_required_text(self.canonical_expression, candidate.canonical_expression)
         if resolved_expr != candidate.canonical_expression:
             return False
-        for field_name in ("definition", "grammar_pattern", "example", "cefr", "reason"):
+        for field_name in ("definition", "grammar_pattern", "example", "cefr", "reason", "study_sentence"):
             staged = getattr(self, field_name)
             if staged is not None and _clean_optional_text(staged) != _clean_optional_text(
                 getattr(candidate, field_name)
@@ -443,6 +444,14 @@ def resolve_candidate(
     example = _clean_optional_text(edit.example) if edit is not None and edit.example is not None else learning.example
     cefr = _clean_optional_text(edit.cefr) if edit is not None and edit.cefr is not None else learning.cefr
     reason = _clean_optional_text(edit.reason) if edit is not None and edit.reason is not None else learning.reason
+    study_sentence = (
+        _clean_optional_text(edit.study_sentence)
+        if edit is not None and edit.study_sentence is not None
+        else candidate.study_sentence
+    )
+    flags = set(candidate.review_flags)
+    if example or study_sentence:
+        flags.discard("missing_example_sentence")
 
     return replace(
         candidate,
@@ -466,7 +475,8 @@ def resolve_candidate(
         sentence_translation=sentence_translation,
         sentence_translation_source=sentence_translation_source,
         video_file=video_file,
-        review_flags=set(candidate.review_flags),
+        study_sentence=study_sentence,
+        review_flags=flags,
         occurrences=list(candidate.occurrences),
         curation_state=curation_state if curation_state is not None else candidate.curation_state,
     )
