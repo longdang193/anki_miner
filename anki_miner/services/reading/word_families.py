@@ -1,17 +1,18 @@
 """Read the optional German word-family index and arrange curator rows.
 
-The version 1 file supplies direct, POS-specific links, not connected
-components. Showing a word next to a base never changes the selected word,
-and a form-related link does not assert that two contextual senses match.
+The version 1 file supplies direct, POS-specific links. The view can lay out
+consecutive anchored links without claiming transitive semantic evidence.
+Showing a word next to a base never changes the selected word or asserts that
+the two contextual senses match.
 """
 
 from __future__ import annotations
 
 import json
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -33,7 +34,8 @@ _LINK_KINDS = frozenset({"relative", "compound", "form_related"})
 _SOURCES = frozenset({"german_dictionary", "derivbase_v2", "derivcelex_v1"})
 _CORROBORATING_SOURCES = frozenset({"derivbase_v2", "derivcelex_v1"})
 _ENTRY_FIELDS = frozenset({"lemma", "pos", "base", "base_pos", "kind", "sources"})
-_KIND_ORDER: dict[RowKind, int] = {"base": 0, "relative": 1, "compound": 2, "form_related": 3, "ungrouped": 4}
+_TEACHING_POS = {"VERB": 0, "NOUN": 1, "ADJ": 2, "ADV": 3, "PROPN": 4}
+_FAMILY_ROLES = {"base": 0, "relative": 1, "compound": 2}
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,10 +193,14 @@ def _row_for_links(row_index: int, key: FamilyKey, links: tuple[_Link, ...]) -> 
     if kinds == {"compound"}:
         decompositions = {link.parts for link in links if link.parts}
         if len(decompositions) == 1:
-            explanation = " + ".join(next(iter(decompositions)))
+            parts = next(iter(decompositions))
+            explanation = " + ".join(parts)
+            if base is not None and not any(_normalized(part) == base[0] for part in parts):
+                base = None
         else:
             explanation = "Compound; no single confirmed decomposition."
-        return WordFamilyRow(row_index, label, "compound", explanation, sources, base)
+            base = None
+        return WordFamilyRow(row_index, label if base is not None else None, "compound", explanation, sources, base)
     if len(bases) > 1:
         labels = ", ".join(sorted(set(bases.values())))
         return WordFamilyRow(
@@ -207,54 +213,129 @@ def _row_for_links(row_index: int, key: FamilyKey, links: tuple[_Link, ...]) -> 
         and ("german_dictionary" in sources or _CORROBORATING_SOURCES.issubset(sources))
     ):
         return WordFamilyRow(row_index, label, "relative", f"Direct word-family link to {label}.", sources, base)
-    return WordFamilyRow(
-        row_index, label, "form_related", f"Form related to {label}; meaning not confirmed.", sources, base
-    )
+    return WordFamilyRow(row_index, label, "form_related", f"Form related to {label}; meaning not confirmed.", sources)
+
+
+def _family_paths(sources: dict[FamilyKey, FamilyKey]) -> dict[FamilyKey, tuple[FamilyKey, int] | None]:
+    """Resolve unique direct-parent paths with no guessing across a missing word.
+
+    Each key is visited at most once as an unseen path step. Cycles, possible
+    in local packs, are unresolved rather than ordered by an arbitrary cut.
+    """
+
+    paths: dict[FamilyKey, tuple[FamilyKey, int] | None] = {}
+    for start in sources:
+        if start in paths:
+            continue
+        pending: list[FamilyKey] = []
+        seen: set[FamilyKey] = set()
+        node = start
+        while node not in paths and node in sources and node not in seen:
+            pending.append(node)
+            seen.add(node)
+            node = sources[node]
+        resolved = None if node in seen else paths.get(node, (node, 0))
+        for child in reversed(pending):
+            if resolved is not None:
+                resolved = (resolved[0], resolved[1] + 1)
+            paths[child] = resolved
+    return paths
+
+
+class _LearningStep(NamedTuple):
+    position: int
+    lemma: str
+    key: FamilyKey
+    depth: int
+    row: WordFamilyRow
 
 
 def group_word_families(rows: Sequence[tuple[int, TokenizedWord]], index: WordFamilyIndex) -> tuple[WordFamilyRow, ...]:
-    """Group only directly linked words, retaining every original row exactly once.
+    """Lay out direct learning steps; uncertain links are display hints only.
 
-    Families follow the first appearance of any member in the input ordering.
-    Within each, base rows precede direct relatives, then compounds and
-    uncertain form relations; ties preserve curator order. Unanchored rows
-    follow in curator order. No indirect links or spelling guesses are made.
+    Confirmed relatives are ordered by depth, then a simple verb/noun/adjective
+    teaching order within each step. Compounds follow in a separate block and
+    never connect families. Original order breaks ties and is preserved for
+    words outside groups of at least two distinct entries.
     """
 
-    keys: list[FamilyKey | None] = []
-    results: list[WordFamilyRow] = []
-    anchors: dict[FamilyKey, str] = {}
+    classified: list[tuple[FamilyKey | None, WordFamilyRow]] = []
     seen_rows: set[int] = set()
+    parents: dict[FamilyKey, FamilyKey] = {}
+    labels: dict[FamilyKey, str] = {}
     for row_index, word in rows:
         if row_index in seen_rows:
             raise ValueError("duplicate curator row index")
         seen_rows.add(row_index)
         key = _word_key(word)
-        keys.append(key)
         links = index._by_lemma.get(key) if key is not None else None
         result = (
             _row_for_links(row_index, key, links)
             if key is not None and links
             else WordFamilyRow(row_index, None, "ungrouped")
         )
-        if (
-            result.kind in {"relative", "compound"}
-            and result.family_key is not None
-            and result.family_label is not None
-        ):
-            anchors.setdefault(result.family_key, result.family_label)
-        results.append(result)
+        if key is not None and result.family_key is not None and result.family_label is not None:
+            labels.setdefault(result.family_key, result.family_label)
+            if result.kind == "relative":
+                parents[key] = result.family_key
+        classified.append((key, result))
 
-    families: dict[FamilyKey, list[WordFamilyRow]] = {}
-    unanchored: list[WordFamilyRow] = []
-    for key, result in zip(keys, results, strict=True):
-        if result.kind == "ungrouped" and key is not None and key in anchors:
-            result = WordFamilyRow(result.row_index, anchors[key], "base", family_key=key)
-        if result.family_key is None:
-            unanchored.append(result)
+    paths = _family_paths(parents)
+    destinations: dict[int, tuple[FamilyKey, int]] = {}
+    roots: set[FamilyKey] = set()
+    for key, result in classified:
+        if key is None or result.family_key is None:
+            continue
+        if result.kind == "relative":
+            path = paths[key]
+        elif result.kind == "compound":
+            # Stay with the constituent's established family without using
+            # the compound itself as a semantic edge or linking its other base.
+            path = paths.get(result.family_key, (result.family_key, 0))
         else:
-            families.setdefault(result.family_key, []).append(result)
-    return tuple(
-        [row for family in families.values() for row in sorted(family, key=lambda row: _KIND_ORDER[row.kind])]
-        + unanchored
+            continue
+        if path is not None:
+            destinations[result.row_index] = path
+            roots.add(path[0])
+
+    families: dict[FamilyKey, list[_LearningStep]] = {}
+    resolved_rows: list[WordFamilyRow] = []
+    for position, (key, result) in enumerate(classified):
+        if key is not None:
+            destination = destinations.get(result.row_index)
+            if destination is None and key in roots:
+                destination = (key, 0)
+                result = WordFamilyRow(result.row_index, labels[key], "base", family_key=key)
+            if destination is not None:
+                family, depth = destination
+                result = replace(result, family_label=labels[family], family_key=family)
+                families.setdefault(family, []).append(
+                    _LearningStep(position, rows[position][1].lemma, key, depth, result)
+                )
+            elif result.kind == "relative" and paths[key] is None:
+                result = replace(
+                    result,
+                    kind="form_related",
+                    family_key=None,
+                    explanation="Direct links form a cycle; no reliable order.",
+                )
+        resolved_rows.append(result)
+
+    def preference(item: _LearningStep) -> tuple[int, int, int]:
+        role = _FAMILY_ROLES[item.row.kind]
+        if item.row.kind == "compound":
+            return role, len(item.lemma), 0
+        return role, item.depth, _TEACHING_POS[item.key[1]]
+
+    def first_core(items: list[_LearningStep]) -> int:
+        return next((item.position for item in items if item.row.kind != "compound"), items[0].position)
+
+    groups = [items for items in families.values() if len({item.key for item in items}) > 1]
+    ordered = [item.row for items in sorted(groups, key=first_core) for item in sorted(items, key=preference)]
+    grouped = {row.row_index for row in ordered}
+    ordered.extend(
+        replace(row, family_key=None) if row.family_key is not None else row
+        for row in resolved_rows
+        if row.row_index not in grouped
     )
+    return tuple(ordered)

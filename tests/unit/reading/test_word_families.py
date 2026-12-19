@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -55,18 +56,18 @@ def test_open_and_group_all_original_rows_without_modifying_selection(tmp_path):
         (8, "base", ("arbeiten", "VERB")),
         (6, "relative", ("arbeiten", "VERB")),
         (1, "relative", ("arbeiten", "VERB")),
-        (9, "form_related", ("arbeiten", "VERB")),
-        (2, "compound", ("arbeit", "NOUN")),
+        (2, "compound", ("arbeiten", "VERB")),
         (4, "ungrouped", None),
+        (9, "form_related", None),
         (33, "ungrouped", None),
     ]
-    assert result[4].explanation == "Arbeit + -s- + Verhältnis"
+    assert result[3].explanation == "Arbeit + -s- + Verhältnis"
     assert result[1].sources == ("german_dictionary",)
     assert result[-1].explanation is None
     assert [row_id for row_id, _ in words] == [4, 6, 2, 1, 8, 9, 33]
 
 
-def test_groups_follow_first_encounter_and_preserve_order_within_roles(tmp_path):
+def test_groups_follow_first_core_encounter_and_preserve_sibling_order(tmp_path):
     index = _index(
         tmp_path,
         _entry("Arbeitsamt", "Arbeit", base_pos="NOUN", kind="compound", parts=["Arbeit", "-s-", "Amt"]),
@@ -83,7 +84,7 @@ def test_groups_follow_first_encounter_and_preserve_order_within_roles(tmp_path)
         (5, _word("Arbeit")),
     ]
     grouped = group_word_families(rows, index)
-    assert [row.row_index for row in grouped] == [5, 2, 0, 4, 1, 3]
+    assert [row.row_index for row in grouped] == [4, 1, 3, 5, 2, 0]
 
 
 def test_separate_dataset_claims_must_agree_on_exact_direct_edge(tmp_path):
@@ -143,12 +144,85 @@ def test_shared_compound_does_not_merge_otherwise_separate_families(tmp_path):
     assert grouped[4].explanation == "Nacht + Schicht"
 
 
-def test_even_confirmed_direct_links_do_not_create_indirect_members(tmp_path):
+def test_chain_orders_the_intermediate_before_child_without_inventing_a_link(tmp_path):
     index = _index(tmp_path, _entry(), _entry("Arbeiterin", "Arbeiter", base_pos="NOUN"))
-    rows = [(1, _word("arbeiten", "VERB")), (2, _word("Arbeiterin")), (3, _word("Arbeiter"))]
-    grouped = {row.row_index: row for row in group_word_families(rows, index)}
-    assert grouped[3].family_key == ("arbeiten", "VERB")
-    assert grouped[2].family_key == ("arbeiter", "NOUN")
+    rows = [(2, _word("Arbeiterin")), (1, _word("arbeiten", "VERB")), (3, _word("Arbeiter"))]
+    grouped = group_word_families(rows, index)
+    assert [row.row_index for row in grouped] == [1, 3, 2]
+    assert all(row.family_key == ("arbeiten", "VERB") for row in grouped)
+    assert grouped[-1].explanation == "Direct word-family link to Arbeiter."
+
+    no_bridge = group_word_families(rows[:2], index)
+    assert [row.row_index for row in no_bridge] == [2, 1]
+    assert all(row.family_key is None for row in no_bridge)
+
+
+def test_form_only_link_cannot_promote_a_row_or_bridge_families(tmp_path):
+    index = _index(
+        tmp_path,
+        _entry("Einstellung", "einstellen", kind="form_related"),
+        _entry("Einstellungsfrage", "Einstellung", base_pos="NOUN"),
+    )
+    words = [(0, _word("Buch")), (1, _word("einstellen", "VERB")), (2, _word("Einstellung"))]
+    grouped = group_word_families(words, index)
+    assert [row.row_index for row in grouped] == [0, 1, 2]
+    assert grouped[-1].kind == "form_related" and grouped[-1].family_key is None
+
+    with_child = group_word_families([*words, (3, _word("Einstellungsfrage"))], index)
+    assert [row.row_index for row in with_child] == [2, 3, 0, 1]
+    assert with_child[0].family_key == ("einstellung", "NOUN")
+    assert with_child[-1].family_key is None
+
+
+def test_cycle_is_a_hint_and_does_not_order_its_descendants(tmp_path):
+    index = _index(
+        tmp_path,
+        _entry("Lauf", "Laufen", base_pos="NOUN"),
+        _entry("Laufen", "Lauf", base_pos="NOUN"),
+        _entry("Laufer", "Lauf", base_pos="NOUN"),
+    )
+    words = [(0, _word("Buch")), (1, _word("Laufer")), (2, _word("Lauf")), (3, _word("Laufen"))]
+    grouped = group_word_families(words, index)
+    assert [row.row_index for row in grouped] == [0, 1, 2, 3]
+    assert all(row.family_key is None for row in grouped)
+    assert all(row.kind == "form_related" for row in grouped[1:])
+
+
+def test_single_link_or_unrelated_compound_does_not_override_curator_order(tmp_path):
+    index = _index(
+        tmp_path,
+        _entry(),
+        _entry("Hausaufgabe", "Arbeit", base_pos="NOUN", kind="compound", parts=["Haus", "Aufgabe"]),
+    )
+    rows = [(0, _word("Buch")), (1, _word("Arbeiter")), (2, _word("Arbeit")), (3, _word("Hausaufgabe"))]
+    grouped = group_word_families(rows, index)
+    assert [row.row_index for row in grouped] == [0, 1, 2, 3]
+    assert all(row.family_key is None for row in grouped)
+    assert grouped[-1].explanation == "Haus + Aufgabe"
+
+
+def test_bundled_pack_orders_lesen_chain_and_keeps_work_compounds_separate():
+    root = Path(__file__).resolve().parents[3]
+    index = load_word_family_index(root / "anki_miner" / "resources" / "word_families" / "de-v1.json")
+    words = [
+        ("Lesbarkeit", "NOUN"),
+        ("Arbeiter", "NOUN"),
+        ("einstellen", "VERB"),
+        ("Arbeitgeber", "NOUN"),
+        ("Arbeit", "NOUN"),
+        ("lesen", "VERB"),
+        ("Leser", "NOUN"),
+        ("lesbar", "ADJ"),
+        ("Einstellung", "NOUN"),
+        ("Arbeitsverh\u00e4ltnis", "NOUN"),
+        ("arbeiten", "VERB"),
+    ]
+    grouped = group_word_families([(i, _word(word, pos)) for i, (word, pos) in enumerate(words)], index)
+    assert [r.row_index for r in grouped] == [5, 6, 7, 0, 4, 10, 1, 3, 9, 2, 8]
+    assert grouped[3].explanation == "Direct word-family link to lesbar."
+    assert grouped[7].kind == grouped[8].kind == "compound"
+    assert grouped[7].explanation == "Arbeit + Geber"
+    assert grouped[-1].kind == "form_related"
 
 
 def test_homographs_require_pos_and_spelling_not_folded_to_sharp_s(tmp_path):
@@ -156,8 +230,8 @@ def test_homographs_require_pos_and_spelling_not_folded_to_sharp_s(tmp_path):
     rows = [(1, _word("Masse")), (2, _word("Maße", None)), (3, _word("A\u0308nderung")), (4, _word("Maße"))]
     grouped = {row.row_index: row for row in group_word_families(rows, index)}
     assert grouped[1].kind == grouped[2].kind == "ungrouped"
-    assert grouped[3].family_key == ("ändern", "VERB")
-    assert grouped[4].family_key == ("maß", "NOUN")
+    assert grouped[3].kind == grouped[4].kind == "relative"
+    assert grouped[3].family_key is grouped[4].family_key is None
 
 
 def test_empty_index_does_not_modify_row_order_and_rejects_duplicate_indexes(tmp_path):

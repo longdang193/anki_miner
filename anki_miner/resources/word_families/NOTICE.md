@@ -30,10 +30,19 @@ cross-checking the dictionary descriptions for
 [Arbeitskraft](https://de.wiktionary.org/wiki/Arbeitskraft),
 [Arbeitsplatz](https://de.wiktionary.org/wiki/Arbeitsplatz),
 [Arbeitsvertrag](https://de.wiktionary.org/wiki/Arbeitsvertrag),
-[Arbeitsverhältnis](https://de.wiktionary.org/wiki/Arbeitsverh%C3%A4ltnis), and
-[Arbeitszeit](https://de.wiktionary.org/wiki/Arbeitszeit). Neither page prose
-nor illustrative quotations are included. These notes cover a limited number
-of compounds; the app does not guess splits for other compounds.
+[Arbeitsverhältnis](https://de.wiktionary.org/wiki/Arbeitsverh%C3%A4ltnis),
+[Arbeitszeit](https://de.wiktionary.org/wiki/Arbeitszeit),
+[Arbeitgeber](https://de.wiktionary.org/wiki/Arbeitgeber),
+[Arbeitnehmer](https://de.wiktionary.org/wiki/Arbeitnehmer),
+[Arbeitsalltag](https://de.wiktionary.org/wiki/Arbeitsalltag),
+[Hausaufgabe](https://de.wiktionary.org/wiki/Hausaufgabe),
+[Haustür](https://de.wiktionary.org/wiki/Haust%C3%BCr),
+[Buchhandlung](https://de.wiktionary.org/wiki/Buchhandlung),
+[Fahrradweg](https://de.wiktionary.org/wiki/Fahrradweg),
+[Kaffeetasse](https://de.wiktionary.org/wiki/Kaffeetasse), and
+[Zugfahrt](https://de.wiktionary.org/wiki/Zugfahrt). Neither page prose nor
+illustrative quotations are included. These notes cover a limited number of
+compounds; the app does not guess splits for other compounds.
 
 To reproduce the index from the repository root, download the original
 v2.0 ZIP and v1 text file from Stuttgart, then run:

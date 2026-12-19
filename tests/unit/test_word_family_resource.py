@@ -70,8 +70,8 @@ def test_bundled_pack_keeps_clear_work_family_separate_from_uncertain_links(monk
     work = [r for r in grouped if r.family_label == "Arbeit"]
     assert [(words[r.row_index][0], r.kind) for r in work] == [
         ("Arbeit", "base"),
-        ("Arbeiter", "relative"),
         ("arbeiten", "relative"),
+        ("Arbeiter", "relative"),
         ("Arbeitsverhältnis", "compound"),
     ]
     assert work[-1].explanation == "Arbeit + -s- + Verhältnis"

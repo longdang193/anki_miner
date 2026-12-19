@@ -117,9 +117,14 @@ chosen examples, cards, or export order. Unmatched words retain their normal
 order. A missing or unreadable index leaves the usual sort available.
 
 The bundled [offline German index](anki_miner/resources/word_families/NOTICE.md)
-includes direct dictionary-backed and corroborated word-formation links. The
-**Form-related** and **Compound** labels describe structure, not the meaning
-of an occurrence. There is no model request or automatic word generation.
+includes direct dictionary-backed and corroborated word-formation links. A base
+comes first, then its direct relatives, then further verified steps when their
+intermediate words are present. At the same level, the teaching order puts verbs
+before nouns and adjectives, then uses the normal table order to break ties.
+Compounds follow separately, shorter ones first. A group needs at least two
+different words from the curated list. **Form-related only** is a hint, not a
+reason to move a word. These are word-formation links, not judgments about
+meaning in the current sentence. No model or automatic word generation is used.
 An advanced user may replace the version-1 JSON by placing `de-v1.json` in
 `word_families/` under the Anki Miner data directory (normally `~/.anki_miner`).
 Remove a replacement to restore the bundled data.
