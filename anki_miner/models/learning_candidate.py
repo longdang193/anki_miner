@@ -197,7 +197,8 @@ def from_tokenized_word(word: TokenizedWord) -> LearningCandidate:
         source_sentence=word.sentence,
         cue_start=word.start_time,
         cue_end=word.end_time,
-        sentence_audio_window=None if word.example_is_generated else word.sentence_audio_window,
+        sentence_audio_window=None if word.example_is_generated else (word.clip_override or word.sentence_audio_window),
+        video_file=word.video_file,
         sentence_translation=translation,
         sentence_translation_source=translation_source,
     )
@@ -217,5 +218,6 @@ def from_tokenized_word(word: TokenizedWord) -> LearningCandidate:
         cue_start=word.start_time,
         cue_end=word.end_time,
         extraction_method="native",
+        review_flags={"ai_generated_example"} if word.example_is_generated else set(),
         occurrences=[occurrence],
     )

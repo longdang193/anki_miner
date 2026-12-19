@@ -129,6 +129,7 @@ class LogWidget(QWidget):
     ai_resume_requested = pyqtSignal()
     ai_cancel_requested = pyqtSignal()
     export_retry_requested = pyqtSignal()
+    export_retry_available_requested = pyqtSignal()
 
     # Rotation: exceeding MAX_LINES retained entries drops the oldest until
     # only KEEP_LINES remain, so len(entries) <= MAX_LINES always holds.
@@ -462,6 +463,13 @@ class LogWidget(QWidget):
         top.addWidget(self.export_retry_button)
 
         outer.addLayout(top)
+        self.export_retry_available_button = self._make_button(self.tr("Retry with available media"), "secondary")
+        self.export_retry_available_button.setToolTip(
+            self.tr("Export every card, include available media, and mark missing assets without rerunning AI.")
+        )
+        self.export_retry_available_button.clicked.connect(self.export_retry_available_requested.emit)
+        self.export_retry_available_button.hide()
+        outer.addWidget(self.export_retry_available_button)
 
         self.export_error_label = QLabel("")
         self.export_error_label.setObjectName("validation-status")
@@ -490,6 +498,7 @@ class LogWidget(QWidget):
         attempt: int = 1,
         is_retry: bool = False,
         can_retry: bool = False,
+        can_retry_available: bool = False,
     ) -> None:
         """Update the Activity Console's rich-export strip independently of AI and Anki."""
         self._export_state = status
@@ -539,6 +548,7 @@ class LogWidget(QWidget):
 
         self.export_retry_button.setVisible(bool(can_retry) and status in {"failed", "cancelled"})
         self.export_retry_button.setEnabled(bool(can_retry) and status in {"failed", "cancelled"})
+        self.export_retry_available_button.setVisible(can_retry_available and status == "failed")
         self.export_status_panel.show()
 
     def clear_export_activity(self) -> None:
@@ -548,6 +558,7 @@ class LogWidget(QWidget):
         self.export_error_label.clear()
         self.export_error_label.hide()
         self.export_retry_button.hide()
+        self.export_retry_available_button.hide()
         self.export_status_panel.hide()
 
     # -------------------------------------------------------------- Public

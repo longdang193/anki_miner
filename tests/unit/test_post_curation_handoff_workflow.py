@@ -111,6 +111,33 @@ def _sample_candidate(expression: str = "Wie bitte") -> LearningCandidate:
 
 
 class TestPostCurationHandoffDialog:
+    def test_selected_json_and_available_media_are_explicit_output_choices(self, qtbot, tmp_path) -> None:
+        context = PostCurationHandoffContext(
+            native_selected_count=1, native_total_count=1, episode_name="Sample",
+            subtitle_file=tmp_path / "source.srt", stage="output",
+        )
+        config = AnkiMinerConfig(
+            output_mode="export_only", rich_export_format="json", rich_export_path=tmp_path / "sample.json",
+        )
+        dialog = PostCurationHandoffDialog(context, config)
+        qtbot.addWidget(dialog)
+        dialog.show()
+        assert dialog.json_scope_combo.currentData() == "full_provenance"
+        assert dialog.media_policy_combo.currentData() == "require_all"
+        assert not dialog.export_audio_checkbox.isChecked()
+        dialog.json_scope_combo.setCurrentIndex(dialog.json_scope_combo.findData("selected_fields"))
+        for index in range(dialog.export_field_list.count()):
+            item = dialog.export_field_list.item(index)
+            if item.text() != "Expression":
+                item.setCheckState(Qt.CheckState.Unchecked)
+        dialog.export_audio_checkbox.click()
+        dialog.media_policy_combo.setCurrentIndex(dialog.media_policy_combo.findData("available"))
+        dialog.confirm_output_button.click()
+        decision = dialog.decision()
+        assert decision.rich_export_fields == ("expression", "audio", "audio_clip_start", "audio_clip_end")
+        assert decision.rich_export_policy.json_scope == "selected_fields"
+        assert decision.rich_export_policy.media_policy == "available"
+
     def test_export_only_guard_disables_anki_destinations_and_labels_paid_action(self, qtbot) -> None:
         context = PostCurationHandoffContext(
             native_selected_count=1,

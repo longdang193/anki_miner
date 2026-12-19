@@ -56,6 +56,7 @@ from anki_miner.models.curation import (
     resolve_curation_handoff,
     resolve_handoff_ai_sentence_scope,
 )
+from anki_miner.models.export import DEFAULT_EXPORT_POLICY, RichExportPolicy
 from anki_miner.models.learning_candidate import (
     LearningCandidate,
     TranslationSource,
@@ -582,6 +583,7 @@ class _EpisodeContext:
     prepared_export_path: str = ""
     prepared_export_title: str = ""
     prepared_export_fields: tuple[str, ...] | None = None
+    prepared_export_policy: RichExportPolicy = DEFAULT_EXPORT_POLICY
     prepared_export_metadata: dict[str, str] | None = None
 
     def build_result(self, **overrides: Any) -> ProcessingResult:
@@ -611,6 +613,7 @@ class _EpisodeContext:
             "prepared_export_path": self.prepared_export_path,
             "prepared_export_title": self.prepared_export_title,
             "prepared_export_fields": self.prepared_export_fields,
+            "prepared_export_policy": self.prepared_export_policy,
             "prepared_export_metadata": self.prepared_export_metadata,
         }
         defaults.update(overrides)
@@ -1093,6 +1096,7 @@ class EpisodeProcessor:
             prepared_export_path=ctx.prepared_export_path,
             prepared_export_title=ctx.prepared_export_title,
             prepared_export_fields=ctx.prepared_export_fields,
+            prepared_export_policy=ctx.prepared_export_policy,
             prepared_export_metadata=ctx.prepared_export_metadata,
         )
 
@@ -4595,6 +4599,8 @@ class EpisodeProcessor:
                 ctx.effective_output_mode = output_decision.output_mode
                 ctx.effective_rich_export_format = output_decision.rich_export_format
                 ctx.effective_rich_export_path = output_decision.rich_export_path
+                ctx.prepared_export_fields = output_decision.rich_export_fields
+                ctx.prepared_export_policy = replace(output_decision.rich_export_policy, audio_track_override=audio_track_override)
                 output_message = {
                     "anki_only": "Output selected: Anki only (creates cards)",
                     "export_only": "Output selected: Export only (no Anki changes)",
@@ -4837,6 +4843,7 @@ class EpisodeProcessor:
             prepared_export_path=ctx.prepared_export_path,
             prepared_export_title=ctx.prepared_export_title,
             prepared_export_fields=ctx.prepared_export_fields,
+            prepared_export_policy=ctx.prepared_export_policy,
             prepared_export_metadata=ctx.prepared_export_metadata,
         )
 
@@ -4851,6 +4858,7 @@ class EpisodeProcessor:
         secondary_subtitle_file: Path | None = None,
         secondary_subtitle_offset: float = 0.0,
         export_fields: Sequence[str] = DEFAULT_FIELDS,
+        export_policy: RichExportPolicy = DEFAULT_EXPORT_POLICY,
         accept_all: bool = False,
         accept_ids: Collection[str] | None = None,
         expected_discovery_id: str | None = None,
@@ -5038,6 +5046,7 @@ class EpisodeProcessor:
                 ctx.prepared_export_path = str(path) if path is not None else ""
                 ctx.prepared_export_title = ctx.episode_name
                 ctx.prepared_export_fields = tuple(export_fields)
+                ctx.prepared_export_policy = export_policy
                 ctx.prepared_export_metadata = {"discovery_id": discovery_id} if export_format == "json" else None
                 self._announce_operation(
                     progress_callback,
@@ -5048,6 +5057,7 @@ class EpisodeProcessor:
                     ctx.prepared_export_candidates,
                     format=export_format,
                     fields=ctx.prepared_export_fields,
+                    policy=export_policy,
                     extractor=self.media_extractor,
                     fallback_video=video_file,
                     progress=progress_callback,
@@ -5298,15 +5308,18 @@ class EpisodeProcessor:
         ctx.prepared_export_format = export_format
         ctx.prepared_export_path = str(path) if path is not None else ""
         ctx.prepared_export_title = ctx.episode_name
-        outcome = export_rich_candidates(
-            path,
-            candidates,
-            format=export_format,
-            title=ctx.episode_name,
-            cancelled=lambda: self.cancelled,
-            attempt=attempt,
-            is_retry=is_retry,
-        )
+        export_fields = DEFAULT_FIELDS if ctx.prepared_export_fields is None else ctx.prepared_export_fields
+        if any(field in {"audio", "screenshot"} for field in export_fields):
+            outcome = export_with_selected_media(
+                path, ctx.prepared_export_candidates, format=export_format, fields=export_fields,
+                policy=ctx.prepared_export_policy, extractor=self.media_extractor, progress=progress_callback,
+                title=ctx.episode_name, cancelled=lambda: self.cancelled, attempt=attempt, is_retry=is_retry,
+            )
+        else:
+            outcome = export_rich_candidates(
+                path, candidates, format=export_format, fields=export_fields, policy=ctx.prepared_export_policy,
+                title=ctx.episode_name, cancelled=lambda: self.cancelled, attempt=attempt, is_retry=is_retry,
+            )
         ctx.export_outcome = outcome
         if outcome.status == "succeeded":
             ctx.exported_count = outcome.published_count
@@ -5331,6 +5344,7 @@ class EpisodeProcessor:
         title: str | None = None,
         attempt: int = 2,
         fields: Sequence[str] = DEFAULT_FIELDS,
+        policy: RichExportPolicy = DEFAULT_EXPORT_POLICY,
         metadata: Mapping[str, Any] | None = None,
         cancel_event: threading.Event | None = None,
         progress_callback: ProgressCallback | None = None,
@@ -5349,6 +5363,7 @@ class EpisodeProcessor:
                 candidates,
                 format=format,
                 fields=fields,
+                policy=policy,
                 extractor=self.media_extractor,
                 progress=progress_callback,
                 title=title,
@@ -5635,6 +5650,8 @@ class EpisodeProcessor:
             effective_output_mode=decision.output_mode,
             effective_rich_export_format=decision.rich_export_format,
             effective_rich_export_path=decision.rich_export_path,
+            prepared_export_fields=decision.rich_export_fields,
+            prepared_export_policy=replace(decision.rich_export_policy, audio_track_override=audio_track_override),
             learning_candidates=[c for c in candidates if c.curation_state != "rejected"],
         )
         self._reset_run_write_state()
@@ -6434,6 +6451,8 @@ class EpisodeProcessor:
                 ctx.effective_output_mode = decision.output_mode
                 ctx.effective_rich_export_format = decision.rich_export_format
                 ctx.effective_rich_export_path = decision.rich_export_path
+                ctx.prepared_export_fields = decision.rich_export_fields
+                ctx.prepared_export_policy = decision.rich_export_policy
 
             unknown_words = self._apply_strict_card_order(unknown_words, all_words)
             effective_mode = self._effective_output_mode(ctx, self.config)

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, cast
 
+from anki_miner.models.export import RichExportPolicy
 from anki_miner.models.learning_candidate import (
     CandidateKind,
     CandidateOccurrence,
@@ -125,6 +126,8 @@ class PostCurationHandoffDecision:
     run_ai_enrichment: bool = False
     ai_sentence_scope: HandoffAISentenceScope | None = None
     output_selected: bool = True
+    rich_export_fields: tuple[str, ...] | None = None
+    rich_export_policy: RichExportPolicy = RichExportPolicy()
 
 
 HandoffCallback = Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None]

@@ -200,6 +200,24 @@ def test_export_only_default_writes_pending_candidates_with_zero_anki_mutations(
     assert not booted.stats_db_path.exists()
 
 
+def test_available_media_and_selected_fields_can_export_without_video(booted, monkeypatch, out, tmp_path):
+    sub = _sub(tmp_path)
+    path = tmp_path / "strict-selection.json"
+    env = _setup_pipeline(monkeypatch)
+    code = entry.main([
+        "discover", str(sub), "--output", str(path), "--fields", "expression,audio",
+        "--json-scope", "selected_fields", "--media-policy", "available",
+    ])
+    assert code == 0
+    result = out()[-1]
+    assert result["destinations"]["export"]["missing_media_count"] == 1
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert document["records"] == [{"expression": "\u732b", "audio": None, "audio_status": "missing"}]
+    assert document["discovery_id"] == result["discovery_id"]
+    env.extractor.extract_media_batch.assert_not_called()
+    env.anki.create_cards_batch.assert_not_called()
+
+
 def test_profile_authority_and_ai_enrichment_expression_filtering(
     booted, monkeypatch, out, tmp_path: Path
 ) -> None:
