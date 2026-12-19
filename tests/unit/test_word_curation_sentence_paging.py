@@ -107,6 +107,7 @@ def test_learning_candidate_page_index_points_to_real_occurrence(qtbot):
     assert dialog._chosen_occurrences[0] == _SENTENCE_PAGE_SIZE + 1
     assert dialog._effective_candidate(0).source_sentence == occurrences[-1].source_sentence
 
+
 @pytest.mark.parametrize(("pick", "step", "expected"), [(2, 1, 3), (2, -1, 1), (0, -1, 0)])
 def test_keyboard_steps_from_actual_pick_after_browsing_another_page(qtbot, pick, step, expected):
     word = _word(0)
@@ -125,3 +126,56 @@ def test_keyboard_steps_from_actual_pick_after_browsing_another_page(qtbot, pick
     assert dialog.get_selected_words()[0].start_time == expected
     # At the boundary, a step is a no-op, including the browsed page.
     assert dialog._candidate_page_start == (_SENTENCE_PAGE_SIZE * 2 if pick == expected else 0)
+
+
+def test_refocusing_large_list_does_not_rescan_candidates(qtbot, monkeypatch):
+    word = _word(0)
+    count = _SENTENCE_PAGE_SIZE * 20
+    word.sentence_candidates = [_word(i) for i in range(count)]
+    other = _word(0, lemma="other")
+    dialog = WordCurationDialog([word, other], example_suggestion_fn=lambda _w, _check: ExamplePickerResult())
+    qtbot.addWidget(dialog)
+    _focus(dialog, 0)
+    dialog.sentence_next_page.click()
+    dialog.sentence_list.setCurrentRow(3)
+    _focus(dialog, 1)
+    original_same_pick = dialog._same_pick
+    comparisons = 0
+
+    def counted(left, right):
+        nonlocal comparisons
+        comparisons += 1
+        return original_same_pick(left, right)
+
+    monkeypatch.setattr(dialog, "_same_pick", counted)
+    _focus(dialog, 0)
+    assert dialog.sentence_list.currentRow() == 3
+    assert dialog.get_selected_words()[0].start_time == _SENTENCE_PAGE_SIZE + 3
+    # Label comparisons for one visible page are fine; rechecking the entire
+    # collection on every focus is not.
+    assert comparisons <= _SENTENCE_PAGE_SIZE * 3
+
+
+def test_large_list_rebuilds_when_recommendation_is_added_or_invalidated(qtbot):
+    word = _word(0)
+    word.sentence_candidates = [_word(i) for i in range(_SENTENCE_PAGE_SIZE * 2)]
+    recommended = word.sentence_candidates[-1]
+    dialog = WordCurationDialog(
+        [word],
+        example_suggestion_fn=lambda _w, _check: ExamplePickerResult(
+            recommended=recommended,
+        ),
+    )
+    qtbot.addWidget(dialog)
+    _focus(dialog, 0)
+    assert dialog.sentence_list.item(0).data(COPY_ROLE) == word.sentence
+
+    dialog.recommend_example_button.click()
+    qtbot.waitUntil(lambda: dialog._example_request_index is None)
+    assert dialog.sentence_list.item(0).data(COPY_ROLE) == recommended.sentence
+    assert dialog.get_selected_words()[0].start_time == 0
+
+    dialog.sentence_list.setCurrentRow(2)  # Neither the request anchor nor the suggestion.
+    assert dialog.get_selected_words()[0].start_time == 1
+    assert dialog.sentence_list.item(0).data(COPY_ROLE) == word.sentence
+    assert dialog.sentence_list.currentRow() == 1

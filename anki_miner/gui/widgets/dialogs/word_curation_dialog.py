@@ -473,6 +473,20 @@ class _CandidateEditDialog(QDialog):
         )
 
 
+@dataclass
+class _PreparedNativeSentences:
+    # Occurrence lists are assembled before opening the curator. Retain the
+    # source reference, not a second snapshot of the underlying words.
+    source: Sequence[TokenizedWord]
+    source_count: int
+    recommended: TokenizedWord | None
+    generated: TokenizedWord | None
+    candidates: Sequence[TokenizedWord]
+    multi_episode: bool
+    chosen: TokenizedWord
+    selected: int
+
+
 @dataclass(frozen=True)
 class ExamplePickerResult:
     """Optional alternatives for the original native word, never an automatic pick."""
@@ -676,6 +690,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # repopulation from being mistaken for a user pick.
         self._candidate_list_index: int | None = None
         self._candidate_list_words: Sequence[TokenizedWord | CandidateOccurrence] = ()
+        self._prepared_native_sentences: OrderedDict[int, _PreparedNativeSentences] = OrderedDict()
         self._candidate_page_start = 0
         self._candidate_selected_index = 0
         self._candidate_multi_episode = False
@@ -4138,32 +4153,77 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 self._occurrence_source(occ) for occ in occurrences
             )
         else:
-            candidates = word.sentence_candidates
-            chosen = self._chosen.get(idx, word)
-            if self._example_suggestion_fn is not None:
-                # A recommendation reorders the list, not the selection.
-                candidates = [
-                    candidate
-                    for candidate in candidates
-                    if candidate.mined_form == word.mined_form and not self._same_pick(candidate, word)
-                ]
-                candidates.insert(0, word)
-                recommendation = self._example_result(idx) or ExamplePickerResult()
-                recommended = recommendation.recommended
-                if recommended is not None and idx not in self._sentence_edits:
-                    candidates = [candidate for candidate in candidates if not self._same_pick(candidate, recommended)]
-                    candidates.insert(0, recommended)
-                if recommendation.generated is not None:
-                    candidates.append(recommendation.generated)
-            self._candidate_list_words = candidates
-            self._candidate_multi_episode = self._has_multiple_sources(c.video_file for c in candidates)
-            for i, candidate in enumerate(candidates):
-                if self._same_pick(candidate, chosen):
-                    selected = i
+            prepared = self._prepare_native_sentences(word, idx)
+            self._candidate_list_words = prepared.candidates
+            self._candidate_multi_episode = prepared.multi_episode
+            selected = prepared.selected
 
         self._candidate_selected_index = selected
         self._set_sentence_pane_count(len(self._candidate_list_words))
         self._paint_candidate_page(selected // _SENTENCE_PAGE_SIZE * _SENTENCE_PAGE_SIZE)
+
+    def _prepare_native_sentences(self, word: TokenizedWord, idx: int) -> _PreparedNativeSentences:
+        source = word.sentence_candidates
+        chosen = self._chosen.get(idx, word)
+        recommendation = self._example_result(idx)
+        recommended = (
+            recommendation.recommended if recommendation is not None and idx not in self._sentence_edits else None
+        )
+        generated = recommendation.generated if recommendation is not None else None
+        cached = self._prepared_native_sentences.get(idx)
+        if (
+            cached is not None
+            and cached.source is source
+            and cached.source_count == len(source)
+            and cached.recommended is recommended
+            and cached.generated is generated
+            and cached.chosen is chosen
+        ):
+            self._prepared_native_sentences.move_to_end(idx)
+            return cached
+
+        candidates = source
+        if self._example_suggestion_fn is not None:
+            # A recommendation reorders the list, not the selection. Combine
+            # original/recommendation exclusion in one pass over the source.
+            front = word.mined_form
+            candidates = [
+                candidate
+                for candidate in source
+                if candidate.mined_form == front
+                and not self._same_pick(candidate, word)
+                and (recommended is None or not self._same_pick(candidate, recommended))
+            ]
+            if recommended is not None:
+                candidates.insert(0, recommended)
+                if not self._same_pick(word, recommended):
+                    candidates.insert(1, word)
+            else:
+                candidates.insert(0, word)
+            if generated is not None:
+                candidates.append(generated)
+        selected = 0
+        for i, candidate in enumerate(candidates):
+            if self._same_pick(candidate, chosen):
+                selected = i
+        prepared = _PreparedNativeSentences(
+            source,
+            len(source),
+            recommended,
+            generated,
+            candidates,
+            self._has_multiple_sources(c.video_file for c in candidates),
+            chosen,
+            selected,
+        )
+        self._prepared_native_sentences.pop(idx, None)
+        if len(source) > _SENTENCE_PAGE_SIZE:
+            # Only keep the last four large native lists. Common short
+            # lists are cheaper to rebuild and must not evict large ones.
+            self._prepared_native_sentences[idx] = prepared
+            if len(self._prepared_native_sentences) > 4:
+                self._prepared_native_sentences.popitem(last=False)
+        return prepared
 
     @staticmethod
     def _occurrence_source(occurrence: CandidateOccurrence) -> str:
@@ -4304,6 +4364,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return
 
         self._chosen[idx] = chosen
+        prepared = self._prepared_native_sentences.get(idx)
+        if prepared is not None and prepared.candidates is self._candidate_list_words:
+            prepared.chosen = chosen
+            prepared.selected = selected_index
 
         # A clip window was measured against the OLD line's timings, so the pick
         # invalidates it: dropping the override and reseeding from the new
