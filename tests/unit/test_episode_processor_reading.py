@@ -2305,3 +2305,102 @@ def test_reading_does_not_send_text_when_anki_check_fails_and_warning_is_decline
     assert not result.success
     enrich.assert_not_called()
     anki.create_cards_batch.assert_not_called()
+
+
+def test_novel_worker_reopens_without_loading_parsing_or_delivering(test_config, tmp_path):
+    from anki_miner.gui.workers.reading_queue_worker import ReadingQueueWorker
+    from anki_miner.models.reading import ReadingSourceRef
+    from anki_miner.models.reading_queue import ReadingQueueItem
+
+    path = tmp_path / "chapter.md"
+    path.write_text("A book.", encoding="utf-8")
+    config = replace(test_config, known_words_db_path=tmp_path / "checkpoints" / "known.sqlite3")
+    ref = ReadingSourceRef("markdown", path=path)
+    item = ReadingQueueItem(ref, "Chapter", "markdown")
+    word = _word("本", 0)
+    document = _document([_unit(0)], kind="book")
+    observed = []
+
+    class Review:
+        def review(self, words):
+            observed.append([word.mined_form for word in words])
+            return None  # window close, not permission to export or write to Anki
+
+    parser = MagicMock()
+    parser.parse_text_units.return_value = ([word], [], collections.Counter({word.mined_form: 1}))
+    svc = _make_anki_service()
+    processor = _make_processor(config, subtitle_parser=parser, anki_service=svc)
+    review = Review()
+
+    def make_worker(attempt_config):
+        worker = ReadingQueueWorker(
+            processor=processor, config=attempt_config, items=[item], curation_callback=review.review
+        )
+        worker.configure_novel_sessions(start_fresh=False)
+        return worker
+
+    with patch("anki_miner.gui.workers.reading_queue_worker.load_reading_source", return_value=document) as load:
+        original = make_worker(config)
+        original._mine_one(0, item)
+        # Reopening gets a fresh worker and reads SQLite checkpoints, not the
+        # first worker's memoized state. AI being enabled does not affect parsing.
+        reopened = make_worker(replace(config, ai_enabled=True))
+        reopened._mine_one(0, item)
+        assert load.call_count == 1
+        assert parser.parse_text_units.call_count == 1
+        assert reopened.curation_session_resuming
+        assert reopened.curation_session_key == original.curation_session_key
+
+    assert observed == [[word.mined_form], [word.mined_form]]
+    assert not svc.create_cards_batch.called
+
+
+def test_novel_mine_resume_reopens_curator_with_selected_words(qtbot, test_config, tmp_path):
+    from PyQt6.QtCore import Qt
+
+    from anki_miner.gui.widgets.reading_novels_tab import ReadingNovelsTab
+
+    path = tmp_path / "chapter.md"
+    path.write_text("A book.", encoding="utf-8")
+    config = replace(test_config, known_words_db_path=tmp_path / "checkpoints" / "known.sqlite3")
+    document = _document([_unit(0), _unit(1)], kind="book")
+    words = [_word("本", 0), _word("猫", 1)]
+    parser = MagicMock()
+    parser.parse_text_units.return_value = (words, [], collections.Counter(w.mined_form for w in words))
+    svc = _make_anki_service()
+
+    def screen(active_config):
+        processor = _make_processor(active_config, subtitle_parser=parser, anki_service=svc)
+        tab = ReadingNovelsTab(active_config, processor=processor, presenter=NullPresenter())
+        qtbot.addWidget(tab)
+        tab.book_selector.set_path(str(path))
+        return tab
+
+    with patch("anki_miner.gui.workers.reading_queue_worker.load_reading_source", return_value=document) as load:
+        first = screen(config)
+        first.review_words_checkbox.setChecked(True)
+        assert first._novel_ai_status.text() == "AI enrichment: off."
+        first.mine_button.click()
+        qtbot.waitUntil(lambda: first._active_curation_dialog is not None, timeout=8000)
+        dialog = first._active_curation_dialog
+        row = dialog._visual_row_for_index(0)
+        dialog._set_check_state([row], Qt.CheckState.Unchecked)
+        selected = [word.mined_form for word in dialog.get_selected_words()]
+        assert len(selected) == 1
+        dialog.close()
+        qtbot.waitUntil(lambda: first.worker_thread is None, timeout=8000)
+
+        reopened = screen(replace(config, ai_enabled=True))
+        reopened.review_words_checkbox.setChecked(False)
+        assert "starts only on request" in reopened._novel_ai_status.text()
+        reopened.mine_button.click()
+        qtbot.waitUntil(lambda: reopened._active_curation_dialog is not None, timeout=8000)
+        dialog = reopened._active_curation_dialog
+        assert [word.mined_form for word in dialog.get_selected_words()] == selected
+        assert dialog.cancel_button.text() == "Pause session"
+        dialog.close()
+        qtbot.waitUntil(lambda: reopened.worker_thread is None, timeout=8000)
+
+    assert load.call_count == 1
+    assert parser.parse_text_units.call_count == 1
+    assert not svc.create_cards_batch.called
