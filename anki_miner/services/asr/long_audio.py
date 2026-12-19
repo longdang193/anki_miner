@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from anki_miner.services.asr import model_manager, transcript_cache
+from anki_miner.services.word_timing import WordTiming
 from anki_miner.utils.audio_track_detector import get_media_duration_seconds
 from anki_miner.utils.ffmpeg_resolver import resolve_ffprobe
 from anki_miner.utils.logging_ext import log_summary
@@ -64,6 +65,7 @@ class LongAudioResult:
     status: LongAudioStatus
     #: Absolute ``(start_s, end_s, text)`` tuples in chronological order; empty unless OK.
     segments: list[tuple[float, float, str]]
+    words: tuple[WordTiming, ...] = ()
 
 
 def pick_cut_sample(
@@ -110,6 +112,7 @@ def transcribe_media(
     probe_duration: Callable[[Path], float | None] | None = None,
     sentence_rules: SentenceRules | None = None,
     use_cache: bool = False,
+    collect_words: bool = False,
     on_cache_hit: Callable[[], None] | None = None,
 ) -> LongAudioResult:
     """Extract → load → transcribe *media_path*, windowed when it is longer than one window.
@@ -128,6 +131,8 @@ def transcribe_media(
     model and language is returned without extracting or transcribing
     (``on_cache_hit`` fires, then ``progress_cb(1.0)``), and a fresh non-empty
     transcript is saved (F-12, :mod:`~anki_miner.services.asr.transcript_cache`).
+    With ``collect_words``, a legacy entry that never attempted word timing is
+    refreshed once. Engines without word timing then reuse their empty result.
     """
     language = model_manager.decode_language(config.asr_model, language)
 
@@ -136,14 +141,18 @@ def transcribe_media(
         # A hit returns at once, past every later check: a run cancelled before it got here stops here.
         if _is_cancelled(cancel_event):
             return LongAudioResult(LongAudioStatus.CANCELLED, [])
-        cached = transcript_cache.load_transcript(key)
+        if collect_words:
+            record = transcript_cache.load_transcript_with_words(key)
+            cached, cached_words = record if record is not None else (None, ())
+        else:
+            cached, cached_words = transcript_cache.load_transcript(key), ()
         if cached is not None:
             log_summary(logger, "Transcript reused", file=media_path, segments=len(cached))
             if on_cache_hit is not None:
                 on_cache_hit()
             if progress_cb is not None:
                 progress_cb(1.0)
-            return LongAudioResult(LongAudioStatus.OK, cached)
+            return LongAudioResult(LongAudioStatus.OK, cached, cached_words)
 
     from anki_miner.services.asr import transcriber
     from anki_miner.services.media_extractor import wav_to_float32
@@ -162,6 +171,7 @@ def transcribe_media(
     if sentence_rules is not None:  # MS-21; omitted when absent, same reason
         transcribe_kwargs["sentence_rules"] = sentence_rules
 
+    collected: list[WordTiming] = []
     reported = 0.0  # last fraction handed to progress_cb
 
     def _decode(
@@ -173,6 +183,12 @@ def transcribe_media(
                 reported = min((window_start + fraction * seconds) / total, 1.0) if total > 0 else fraction
                 progress_cb(reported)
 
+        def _add_word(word: WordTiming) -> None:
+            text, start, end = word
+            if end <= seconds + 0.001:
+                collected.append((text, start + window_start, min(end, seconds) + window_start))
+
+        kwargs = transcribe_kwargs | {"on_word": _add_word} if collect_words else transcribe_kwargs
         return transcriber.transcribe(
             audio,
             model_name=config.asr_model,
@@ -184,7 +200,7 @@ def transcribe_media(
             device=config.asr_device,
             cuda_libs_root=config.cuda_libs_root,
             onnx_pack_root=config.onnx_pack_root,
-            **transcribe_kwargs,
+            **kwargs,
         )
 
     if on_extract_start is not None:
@@ -270,5 +286,5 @@ def transcribe_media(
         segments=len(segments),
     )
     if key is not None and segments:
-        transcript_cache.store_transcript(key, segments)
-    return LongAudioResult(LongAudioStatus.OK, segments)
+        transcript_cache.store_transcript(key, segments, words=tuple(collected) if collect_words else None)
+    return LongAudioResult(LongAudioStatus.OK, segments, tuple(collected))

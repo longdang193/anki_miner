@@ -286,6 +286,29 @@ class SubtitlesSettingsPanel(FormPanel):
         """Engine download row, model/device dropdowns, their GPU downloads, and engine guidance."""
         self.add_section(self.tr("Speech-to-text"))
 
+        self.provider_combo = QComboBox()
+        self.provider_combo.addItem(self.tr("Local Whisper"), "whisper")
+        self.provider_combo.addItem(self.tr("Deepgram (cloud)"), "deepgram")
+        self.add_field(
+            self.tr("Generate Subtitles provider"),
+            self.provider_combo,
+            helper=self.tr("This choice does not change alignment, Audiobook Sync, or YouTube."),
+        )
+        self.deepgram_model_combo = QComboBox()
+        self.deepgram_model_combo.addItem("Nova-3", "nova-3")
+        self.deepgram_model_combo.addItem("Nova-2", "nova-2")
+        self.add_field(self.tr("Deepgram model"), self.deepgram_model_combo)
+        self._deepgram_help = self._add_help(
+            self.tr(
+                "Deepgram sends the audio track of files you choose to Deepgram and may incur charges. "
+                "Cancel closes the connection but cannot undo audio already sent or reverse billing. "
+                "Set DEEPGRAM_API_KEY in Anki Miner's environment before launching. The key is not saved in Settings."
+            )
+        )
+        self._deepgram_widgets = (*field_row_widgets(self, self.deepgram_model_combo), self._deepgram_help)
+        self.provider_combo.currentIndexChanged.connect(self._sync_deepgram_widgets)
+        self._sync_deepgram_widgets()
+
         # The engine itself. Bundled installs download it here — it is an
         # on-demand pack (services/asr/asr_pack_installer.py), not bundle content;
         # a pip install with the [asr] extra has it importable and never sees
@@ -1436,6 +1459,9 @@ class SubtitlesSettingsPanel(FormPanel):
         startup-freeze fix), so the labels/buttons settle a moment after load.
         """
         # ASR
+        self.provider_combo.setCurrentIndex(self.provider_combo.findData(config.asr_provider))
+        self.deepgram_model_combo.setCurrentIndex(self.deepgram_model_combo.findData(config.deepgram_model))
+        self._sync_deepgram_widgets()
         self._models_root = config.asr_models_root
         # Signals blocked: this method probes the loaded model itself at the end
         # (or deliberately not at all under suppress_optional_startup), so the
@@ -1471,9 +1497,19 @@ class SubtitlesSettingsPanel(FormPanel):
         preserved. Called by :meth:`SettingsTab.commit_settings` as part of
         the contribute fold.
         """
-        updated = replace(config, asr_model=self.get_model(), asr_device=self.get_device())
+        updated = replace(
+            config,
+            asr_model=self.get_model(),
+            asr_device=self.get_device(),
+            asr_provider=self.provider_combo.currentData() or "whisper",
+            deepgram_model=self.deepgram_model_combo.currentData() or "nova-3",
+        )
         if not self._alass_path_offered:
             # The row is not on this platform; a hand-set path is kept (D15 item 4).
             return updated
         path = self.alass_selector.path_or_none()
         return replace(updated, alass_location=Path(path) if path is not None else None)
+
+    def _sync_deepgram_widgets(self) -> None:
+        for widget in self._deepgram_widgets:
+            widget.setVisible(self.provider_combo.currentData() == "deepgram")

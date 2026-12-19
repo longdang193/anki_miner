@@ -164,6 +164,33 @@ def test_export_falls_back_to_candidate_timing_for_the_same_untimed_occurrence(t
     assert (target.parent / record["audio"]).is_file()
 
 
+@pytest.mark.parametrize(("window", "expected"), [((1.5, 2.25), (1.5, 0.75)), ((1.5, 1.0), (1.0, 2.0))])
+def test_export_preserves_verified_sentence_audio_when_only_candidate_has_cue_bounds(tmp_path, window, expected):
+    from anki_miner.services.media_extractor import resolve_audio_window
+
+    video = tmp_path / "synthetic.mp4"
+    video.touch()
+    candidate = _candidate("timed candidate", video)
+    candidate.occurrences = [
+        CandidateOccurrence(source_sentence=candidate.source_sentence, video_file=video, sentence_audio_window=window)
+    ]
+
+    def extract(source, words, *args, **kwargs):
+        (word,) = words
+        assert resolve_audio_window(word, padding=0.0) == expected
+        assert (word.start_time, word.end_time) == (1.0, 3.0)
+        return _extract(source, words, *args, **kwargs)
+
+    outcome = export_with_selected_media(
+        tmp_path / "export.json",
+        [candidate],
+        format="json",
+        fields=("audio", "screenshot"),
+        extractor=Mock(extract_media_batch=Mock(side_effect=extract)),
+    )
+    assert outcome.status == "succeeded"
+
+
 def test_export_never_pairs_candidate_timing_with_a_different_occurrence_video(tmp_path):
     candidate_video = tmp_path / "candidate.mp4"
     occurrence_video = tmp_path / "occurrence.mp4"
@@ -172,7 +199,9 @@ def test_export_never_pairs_candidate_timing_with_a_different_occurrence_video(t
     candidate = _candidate("timed candidate", candidate_video)
     candidate.video_file = candidate_video
     candidate.occurrences = [
-        CandidateOccurrence(source_sentence=candidate.source_sentence, video_file=occurrence_video)
+        CandidateOccurrence(
+            source_sentence=candidate.source_sentence, video_file=occurrence_video, sentence_audio_window=(1.5, 2.25)
+        )
     ]
     target = tmp_path / "export.json"
     extractor = Mock()

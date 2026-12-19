@@ -196,6 +196,10 @@ class SubtitleCreationTab(_ToolTabBase):
         self.engine_notice_label.setWordWrap(True)
         self.engine_notice_label.hide()
         layout.addWidget(self.engine_notice_label)
+        self.deepgram_notice_label = QLabel()
+        self.deepgram_notice_label.setObjectName("helper-text")
+        self.deepgram_notice_label.setWordWrap(True)
+        layout.addWidget(self.deepgram_notice_label)
 
         self._build_mode_row(
             layout,
@@ -281,7 +285,28 @@ class SubtitleCreationTab(_ToolTabBase):
 
     def _probe_engine(self) -> Callable[[], object]:
         """Probe ASR engine availability (the Generate guard)."""
+        if self.config.asr_provider == "deepgram":
+            from anki_miner.services.asr.deepgram import api_key_present
+
+            return api_key_present
         return _engine.available
+
+    def _refresh_engine_state(self) -> None:
+        deepgram = self.config.asr_provider == "deepgram"
+        self.deepgram_notice_label.setVisible(deepgram)
+        if deepgram:
+            self.deepgram_notice_label.setText(
+                tr_format(
+                    self.tr("Provider: Deepgram (%1). Generate uploads the selected audio and may incur charges."),
+                    self.config.deepgram_model,
+                )
+            )
+        self.engine_notice_label.setText(
+            self.tr("Deepgram is not ready. Set DEEPGRAM_API_KEY before starting Anki Miner.")
+            if deepgram
+            else self.tr("Transcription is not ready. Open Settings → Transcription & Alignment to finish setup.")
+        )
+        super()._refresh_engine_state()
 
     # ------------------------------------------------------------------
     # Mode toggle
@@ -372,7 +397,7 @@ class SubtitleCreationTab(_ToolTabBase):
         # the bundle with a 15 s timeout on first call and this runs on the GUI
         # thread — if the device turns out to be absent at run time the worker
         # falls back to CT2 and surfaces the real error.
-        if not self._any_usable_model_installed():
+        if self.config.asr_provider != "deepgram" and not self._any_usable_model_installed():
             self.show_screen_issue(
                 ScreenIssue(
                     summary=tr_format(

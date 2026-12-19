@@ -242,6 +242,8 @@ class TokenizedWord:
     # meaning. Consumed by media_extractor.resolve_audio_window, which is the
     # only place either bound is read.
     clip_override: tuple[float, float] | None = None
+    # Verified spoken sentence bounds, separate from the source cue and manual clip.
+    sentence_audio_window: tuple[float, float] | None = None
     # Curator "add previous/next subtitle line" intent: (lines_before,
     # lines_after) merged into this word's sentence + media window (Issue
     # #120). (0, 0) = untouched (every non-interactive path). Stamped by the

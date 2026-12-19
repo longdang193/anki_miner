@@ -152,8 +152,29 @@ For full development setup, see [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Audiobooks** - mine audiobooks, podcasts, radio, songs (audio + subtitle/transcript pairs).
 - **Reading** - mine manga (mokuro), novels (`.epub`, `.txt`, `.pdf`, `.md`, `.markdown`; single book or a whole folder), standalone subtitle files, or pasted text.
 - **Analytics** - mining history, difficulty rankings, milestones.
-- **Utilities** - generate subtitles (local Whisper), retime subtitles (ffsubsync/alass), condense media to dialogue-only audio, download video/audio/subtitles from any site yt-dlp supports, copy the worth-learning part of a premade deck into a new one, backfill fields on existing cards, OCR manga page images into .mokuro files (mokuro), and time an audiobook to its book's text (Audiobook Sync).
+- **Utilities** - generate subtitles (local Whisper by default, optionally Deepgram), retime subtitles (ffsubsync/alass), condense media to dialogue-only audio, download video/audio/subtitles from any site yt-dlp supports, copy the worth-learning part of a premade deck into a new one, backfill fields on existing cards, OCR manga page images into .mokuro files (mokuro), and time an audiobook to its book's text (Audiobook Sync).
 - **Settings** - everything configurable.
+
+**Optional cloud transcription:** In **Settings → Transcription & Alignment**, choose
+**Deepgram (cloud)** as the **Generate Subtitles provider**, then select Nova-3
+or Nova-2. Set `DEEPGRAM_API_KEY` in the environment that launches Anki Miner.
+The key is never saved in app settings. Starting **Generate Subtitles** uploads
+the selected audio track to Deepgram and may incur charges. The request opts
+out of Deepgram's model-improvement program. Smart Format and Utterances are
+on by default, using Deepgram's 0.8-second utterance split. Cancel closes the
+local connection promptly and sends no other file. It cannot undo bytes already
+sent, stop server-side work, or reverse billing. A request also has a total time limit.
+Alignment, Audiobook Sync, YouTube, and the CLI keep using their existing
+local transcription behavior. See [Deepgram's supported languages and models](https://developers.deepgram.com/docs/models-languages-overview/).
+
+**Sentence-timed card audio:** Keep `episode.words.json` beside `episode.srt`
+and select the SRT as usual. Generate Subtitles writes the companion file
+when the transcription engine provides usable word times. Anki Miner checks
+that it matches the subtitle and media, and uses the full spoken sentence for
+card audio where it can match the words reliably. The original cue timing is
+still used for source positions. Existing SRTs still work without the companion
+file. Missing or unverified timings, a nonzero subtitle offset, or a manually
+selected audio track use cue timing instead. Manual clip edits take precedence.
 
 ## Other Features
 

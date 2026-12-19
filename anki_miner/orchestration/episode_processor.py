@@ -1292,6 +1292,59 @@ class EpisodeProcessor:
         )
         return all_words, line_index
 
+    def _sentence_audio_preparer(
+        self,
+        subtitle: Path,
+        media: Path | None,
+        subtitle_offset: float | None,
+        audio_track_override: int | None = None,
+    ) -> Callable[[list[TokenizedWord]], list[TokenizedWord]]:
+        """Build the optional alignment once, only when finalized cards use it."""
+        from anki_miner.services.sentence_audio import apply_sentence_audio
+        from anki_miner.services.word_timing import build_sentence_timings, read_word_timings, word_timing_path
+
+        offset = self.config.subtitle_offset if subtitle_offset is None else subtitle_offset
+        # The sidecar refers to the decoded audio's time and default track.
+        if media is None or offset != 0 or audio_track_override is not None or subtitle.suffix.lower() != ".srt":
+            return lambda words: words
+        timings = None
+
+        def prepare(words: list[TokenizedWord]) -> list[TokenizedWord]:
+            nonlocal timings
+            if not words:
+                return words
+            if timings is None:
+                language = config_language(self.config)
+                saved = read_word_timings(subtitle, media, track_language=language)
+                timings = (
+                    build_sentence_timings(
+                        self.subtitle_parser.parse_raw_entries(subtitle, subtitle_offset),
+                        saved,
+                        get_profile(language).sentence_rules,
+                    )
+                    if saved
+                    else {}
+                )
+                if not timings and word_timing_path(subtitle).is_file():
+                    self.presenter.show_info(
+                        QCoreApplication.translate("EpisodeProcessor", "Audio timing: subtitle cues")
+                    )
+            result = apply_sentence_audio(words, timings, media=media, parse_sentence=self._parse_sentence)
+            count = sum(word.sentence_audio_window is not None for word in result)
+            if count:
+                self.presenter.show_info(
+                    tr_format(
+                        QCoreApplication.translate(
+                            "EpisodeProcessor", "Audio timing: sentence-level for %1 of %2 cards"
+                        ),
+                        count,
+                        len(result),
+                    )
+                )
+            return result
+
+        return prepare
+
     def _register_op_ed_chapters(self, video_file: Path, subtitle_file: Path, subtitle_offset: float | None) -> None:
         """Tell the parser which of the video's chapters to leave out (F-08 step 2).
 
@@ -4505,12 +4558,15 @@ class EpisodeProcessor:
                     QCoreApplication.translate("EpisodeProcessor", output_message),
                 )
 
+            prepare_sentence_audio = self._sentence_audio_preparer(
+                subtitle_file, video_file, subtitle_offset, audio_track_override
+            )
             # Outside the curation branch: the merge can now be stamped with no
             # curator in the loop (Review words off, batch). Both
             # calls fast-path out when nothing was stamped or edited, so an
             # untouched run pays nothing for standing here.
             unknown_words = self._materialize_line_expansions(unknown_words, subtitle_file, subtitle_offset)
-            unknown_words = self._materialize_sentence_edits(unknown_words)
+            unknown_words = self._materialize_sentence_edits(prepare_sentence_audio(unknown_words))
 
             if secondary_entries is not None:
                 # Apply after curation and sentence edits, before either destination.
@@ -4568,7 +4624,7 @@ class EpisodeProcessor:
                 if any(isinstance(item, TokenizedWord) for item in curation_decisions.accepted):
                     anki_words = [item for item in curation_decisions.items_for_anki if isinstance(item, TokenizedWord)]
                     anki_words = self._materialize_line_expansions(anki_words, subtitle_file, subtitle_offset)
-                    anki_words = self._materialize_sentence_edits(anki_words)
+                    anki_words = self._materialize_sentence_edits(prepare_sentence_audio(anki_words))
                     if secondary_entries is not None:
                         attach_translations(anki_words, secondary_entries, offset=translation_offset, preserve_ai=True)
                 anki_candidates = [
@@ -4840,7 +4896,8 @@ class EpisodeProcessor:
                 _note_dropped(ctx.not_mined, NotMinedReason.SAME_CARD, unknown_words, collapsed)
                 unknown_words = collapsed
                 unknown_words = self._materialize_line_expansions(unknown_words, subtitle_file, subtitle_offset)
-                unknown_words = self._materialize_sentence_edits(unknown_words)
+                prepare_sentence_audio = self._sentence_audio_preparer(subtitle_file, video_file, subtitle_offset)
+                unknown_words = self._materialize_sentence_edits(prepare_sentence_audio(unknown_words))
                 if secondary_entries is not None:
                     attach_translations(unknown_words, secondary_entries, offset=translation_offset, preserve_ai=True)
                 unknown_words = self._apply_strict_card_order(unknown_words, all_words)

@@ -282,6 +282,8 @@ def test_audio_only_line_shares_the_cover_and_copies_only_audio(test_config, tmp
 # A changed value for every TokenizedWord field whose default is None (its type
 # cannot be read off the value). A new None-default field must be added here.
 _NONE_FIELD_VALUES = {
+    "sentence_audio_window": (0.25, 0.75),
+    "sentence_translation_source": "subtitle",
     "video_file": Path("other.mkv"),
     "pronunciation": "タベル",
     "frequency_rank": 7,
@@ -345,5 +347,5 @@ def test_words_sharing_a_key_run_identical_commands(test_config, tmp_path, media
             assert commands(variant) == base_commands, f"{field.name} changes a command but is not in the key"
         else:
             changed += 1
-    assert changed == 4  # start_time, duration, clip_override, screenshot_override
-    assert shared == len(dataclasses.fields(TokenizedWord)) - 4
+    assert changed == 5  # cue start/duration, manual/sentence clip window, screenshot
+    assert shared == len(dataclasses.fields(TokenizedWord)) - changed

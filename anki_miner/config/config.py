@@ -62,6 +62,8 @@ _ENUM_RESETS: dict[str, tuple[frozenset[str], str]] = {
     # faster-whisper. The authoritative set lives in services/asr/model_manager.py;
     # duplicated here to keep config self-contained and import-free.
     "asr_model": (frozenset({"large-v3", "small"}), "large-v3"),
+    "asr_provider": (frozenset({"whisper", "deepgram"}), "whisper"),
+    "deepgram_model": (frozenset({"nova-3", "nova-2"}), "nova-3"),
     # Nor an unsupported backend name through to the transcriber.
     "asr_device": (frozenset({"auto", "cuda", "cpu", "vulkan"}), "auto"),
     # Opt-in AI connection and enrichment enumerations.
@@ -980,6 +982,10 @@ class AnkiMinerConfig:
     # `asr_models_root` is the directory where downloaded model weights are
     # stored; derived from ANKI_MINER_HOME (never user-configurable directly).
     asr_model: str = "large-v3"
+    # Opt-in only for an explicitly started Generate Subtitles run.
+    # The API key lives in DEEPGRAM_API_KEY, never in the app config.
+    asr_provider: str = "whisper"
+    deepgram_model: str = "nova-3"
     # `asr_device` selects the transcription backend: "auto" = GPU (CUDA) if
     # usable else CPU; "cuda"/"cpu" force GPU/CPU. Unknown values reset to "auto".
     asr_device: str = "auto"
@@ -1151,7 +1157,7 @@ class AnkiMinerConfig:
         # code with no .qm.
         object.__setattr__(self, "ui_language", str(self.ui_language).strip().lower() or "en")
 
-        for name in ("asr_model", "asr_device"):
+        for name in ("asr_model", "asr_device", "asr_provider", "deepgram_model"):
             allowed, default = _ENUM_RESETS[name]
             if getattr(self, name) not in allowed:
                 object.__setattr__(self, name, default)
