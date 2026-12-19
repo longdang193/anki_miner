@@ -162,6 +162,23 @@ def test_episode_mining_discovers_neighbor_and_cuts_second_sentence(tmp_path, sp
     assert _candidate_window(candidate, media, include_audio=False) == (media.resolve(), 0.0, 4.0, None)
 
 
+@pytest.mark.parametrize("study", [None, "Heute lesen wir zusammen."])
+def test_timing_does_not_replace_a_source_cue_shown_in_study_comparison(tmp_path, study):
+    cue = (0.0, 4.0, _TEXT)
+    timings = build_sentence_timings([cue], _WORDS, _RULES)
+    original = replace(token(_TEXT), study_sentence=study)
+    (prepared,) = apply_sentence_audio(
+        [original],
+        timings,
+        media=tmp_path / "lesson.wav",
+        parse_sentence=lambda text: [token(text)],
+        preserve_source_cues={cue},
+    )
+
+    assert prepared is original
+    assert resolve_audio_window(prepared, 0) == (0.0, 4.0)
+
+
 def test_timing_can_span_a_cue_boundary(tmp_path):
     cues = [(1.8, 2.63, "Heute lesen"), (2.63, 3.65, "wir ein Buch.")]
     matches = build_sentence_timings(cues, _WORDS[2:], _RULES)

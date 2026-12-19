@@ -61,6 +61,7 @@ from anki_miner.models.curation import (
 from anki_miner.models.export import DEFAULT_EXPORT_POLICY, RichExportPolicy
 from anki_miner.models.learning_candidate import (
     LearningCandidate,
+    StudyExampleSource,
     TranslationSource,
     from_tokenized_word,
     normalize_expression,
@@ -489,6 +490,124 @@ def compute_discovery_id(subtitle_file: Path, candidate_ids: Sequence[str]) -> s
         separators=(",", ":"),
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+_MediaStudyKey = tuple[float, float, str]
+
+
+@dataclass
+class _MediaNativeStudies:
+    """Interactive handoff state, bound to exact selected native source cues."""
+
+    words: dict[_MediaStudyKey, list[int]] = field(default_factory=dict)
+    suspect_units: set[_MediaStudyKey] = field(default_factory=set)
+    forms: dict[_MediaStudyKey, tuple[str, ...]] = field(default_factory=dict)
+    suggestions: dict[_MediaStudyKey, str] = field(default_factory=dict)
+    origins: dict[_MediaStudyKey, StudyExampleSource] = field(default_factory=dict)
+
+    @staticmethod
+    def unit(key: _MediaStudyKey) -> str:
+        start, end, source = key
+        return "cue:" + hashlib.sha256(f"{start!r}:{end!r}:{source}".encode()).hexdigest()
+
+    def select(self, words: Sequence[TokenizedWord], eligible: set[_MediaStudyKey], language: str) -> None:
+        from anki_miner.services.enrichment.study_sentence import study_request_forms, validated_study_sentence
+        from anki_miner.services.reading.example_sentence import is_usable_single_sentence, usable_source_sentence_span
+
+        anchors: dict[_MediaStudyKey, list[TokenizedWord]] = {}
+        for index, word in enumerate(words):
+            key = (word.start_time, word.end_time, word.sentence)
+            if (
+                key not in eligible or word.example_is_generated or word.sentence_edit is not None
+                or word.line_expansion != (0, 0) or word.line_skip or word.study_sentence
+                or not word.surface.strip()
+            ):
+                continue
+            self.words.setdefault(key, []).append(index)
+            anchors.setdefault(key, []).append(word)
+        for key, group in anchors.items():
+            source = key[2]
+            clean = is_usable_single_sentence(source, language)
+            if not clean:
+                self.suspect_units.add(key)
+            forms = study_request_forms(source, tuple(dict.fromkeys(word.surface for word in group)), language)
+            if not forms:
+                continue
+            spans = set() if clean else {
+                usable_source_sentence_span(source, word.surface_start, word.surface_end, language)
+                if source[word.surface_start:word.surface_end] == word.surface else None
+                for word in group
+            }
+            if len(spans) == 1 and None not in spans:
+                span = next(iter(spans))
+                if span is not None and (excerpt := validated_study_sentence(
+                    source[span[0]:span[1]], language, forms, source_text=source
+                )):
+                    self.suggestions[key] = excerpt
+                    self.origins[key] = "source_excerpt"
+                    continue
+            self.forms[key] = forms
+
+    def accept(self, returned: Mapping[_MediaStudyKey, str], language: str) -> None:
+        from anki_miner.services.enrichment.study_sentence import validated_study_sentence
+
+        for key, forms in self.forms.items():
+            if study := validated_study_sentence(returned.get(key), language, forms, source_text=key[2]):
+                self.suggestions.setdefault(key, study)
+                self.origins.setdefault(key, "ai")
+
+    def apply(
+        self,
+        words: list[TokenizedWord],
+        originals: Collection[NativeStudyUnit],
+        candidates: list[LearningCandidate],
+        *,
+        subtitle_file: Path,
+        episode: str,
+    ) -> None:
+        requested = set(originals)
+        switched: set[_MediaStudyKey] = set()
+        for key, study in self.suggestions.items():
+            use_original = self.unit(key) in requested
+            for index in self.words[key]:
+                word = words[index]
+                if (word.start_time, word.end_time, word.sentence) != key:
+                    continue
+                if use_original:
+                    switched.add(key)
+                    words[index] = replace(word, study_sentence_source="original")
+                else:
+                    words[index] = replace(word, study_sentence=study, study_sentence_source=self.origins[key])
+        if not switched:
+            return
+
+        expected_source = str(subtitle_file)
+        for index, candidate in enumerate(candidates):
+            if candidate.study_sentence_source not in {"ai", "source_excerpt"} or not candidate.study_sentence:
+                continue  # Manual study text and existing explicit originals are authoritative.
+            start, end, source = candidate.cue_start, candidate.cue_end, candidate.source_sentence
+            if (
+                start is None or end is None or source is None or (start, end, source) not in switched
+                or candidate.source != expected_source or candidate.episode != episode
+                or not candidate.sentence_id or not candidate.source_spans
+            ):
+                continue
+            # A heuristic representative-occurrence fallback isn't exact
+            # evidence, and multiple flat matches are ambiguous.
+            matches = [
+                occurrence
+                for occurrence in candidate.occurrences
+                if (
+                    occurrence.source == expected_source
+                    and occurrence.episode == episode
+                    and occurrence.sentence_id == candidate.sentence_id
+                    and occurrence.source_sentence == source
+                    and occurrence.source_spans == candidate.source_spans
+                    and (occurrence.cue_start, occurrence.cue_end) == (start, end)
+                )
+            ]
+            if len(matches) == 1:
+                candidates[index] = replace(candidate, study_sentence=None, study_sentence_source="original")
 
 
 @dataclass
@@ -1382,6 +1501,7 @@ class EpisodeProcessor:
         audio_track_override: int | None = None,
         *,
         load_timings: Callable[[], Mapping[Cue, tuple[SentenceTiming, ...]]] | None = None,
+        preserve_source_cues: Collection[Cue] = frozenset(),
     ) -> Callable[[list[TokenizedWord]], list[TokenizedWord]]:
         from anki_miner.services.sentence_audio import apply_sentence_audio
 
@@ -1392,7 +1512,10 @@ class EpisodeProcessor:
         def prepare(words: list[TokenizedWord]) -> list[TokenizedWord]:
             if not words or media is None:
                 return words
-            result = apply_sentence_audio(words, load(), media=media, parse_sentence=self._parse_sentence)
+            result = apply_sentence_audio(
+                words, load(), media=media, parse_sentence=self._parse_sentence,
+                preserve_source_cues=preserve_source_cues,
+            )
             count = sum(word.sentence_audio_window is not None for word in result)
             if count:
                 self.presenter.show_info(
@@ -1414,12 +1537,16 @@ class EpisodeProcessor:
         subtitle: Path,
         media: Path | None,
         load_timings: Callable[[], Mapping[Cue, tuple[SentenceTiming, ...]]],
+        *,
+        preserve_source_cues: Collection[Cue] = frozenset(),
     ) -> list[LearningCandidate]:
         from anki_miner.services.sentence_audio import apply_candidate_sentence_audio
 
         if not candidates or media is None:
             return candidates
-        return apply_candidate_sentence_audio(candidates, load_timings(), subtitle=subtitle, media=media)
+        return apply_candidate_sentence_audio(
+            candidates, load_timings(), subtitle=subtitle, media=media, preserve_source_cues=preserve_source_cues,
+        )
 
     def _register_op_ed_chapters(
         self, video_file: Path, subtitle_file: Path, subtitle_offset: float | None
@@ -4488,6 +4615,7 @@ class EpisodeProcessor:
                 unknown_words = outcome
 
             curation_decisions: CurationDecisions | None = None
+            reviewed_native_examples: Collection[Cue] = frozenset()
             if active_handoff is not None and fixed_subset is None:
                 confirmed_native_words = list(unknown_words)
                 ctx.new_words_found = len(confirmed_native_words)
@@ -4523,6 +4651,7 @@ class EpisodeProcessor:
                     episode_name=ctx.episode_name,
                     subtitle_file=subtitle_file,
                     video_file=video_file,
+                    audio_only=audio_only,
                     anki_available=False if ctx.anki_destination_error is not None else None,
                     ai_eligible_sentences=all_eligible_count,
                     ai_selected_word_sentences=selected_eligible_count,
@@ -4532,7 +4661,9 @@ class EpisodeProcessor:
                     return self._cancelled_result_from_ctx(ctx)
 
                 output_decision: PostCurationHandoffDecision | None = None
-                if handoff_decision.run_ai_enrichment:
+                native_studies = _MediaNativeStudies()
+                first_pass: EpisodeEnrichment | None = None
+                if handoff_decision.run_ai_enrichment and self.config.ai_enabled:
                     handoff_scope = resolve_handoff_ai_sentence_scope(
                         handoff_decision.ai_sentence_scope,
                         has_selected_native_words=bool(confirmed_native_words),
@@ -4571,7 +4702,7 @@ class EpisodeProcessor:
                             prior_run_id = getattr(prior_run, "run_id", None)
                     if callable(ai_begin_fn):
                         ai_begin_fn(subtitle_file, ctx.episode_name)
-                    enrichment, used_entries = self._enrich_episode_sentences(
+                    first_pass, used_entries = self._enrich_episode_sentences(
                         ctx,
                         subtitle_file,
                         subtitle_offset,
@@ -4584,15 +4715,16 @@ class EpisodeProcessor:
                         prior_sentences=prior_sentences,
                         run_id=prior_run_id,
                         prefer_ai_study_examples=True,
+                        native_studies=native_studies,
                     )
-                    if callable(ai_done_fn) and enrichment is not None:
+                    if callable(ai_done_fn) and first_pass is not None:
                         resolved_handoff_decision = (
                             replace(handoff_decision, ai_sentence_scope=handoff_scope)
                             if handoff_decision.ai_sentence_scope is None
                             else handoff_decision
                         )
                         ai_done_fn(
-                            enrichment=enrichment,
+                            enrichment=first_pass,
                             subtitle_file=subtitle_file,
                             video_file=video_file,
                             episode_name=ctx.episode_name,
@@ -4653,23 +4785,62 @@ class EpisodeProcessor:
                     return ctx.build_result(new_words_found=0, cards_created=0)
 
                 if handoff_decision.run_ai_enrichment or not handoff_decision.output_selected:
-                    self._announce_operation(
-                        progress_callback,
-                        QCoreApplication.translate("EpisodeProcessor", "Choosing output options"),
+                    prior_output = None
+                    retryable = (
+                        len(first_pass.study_retryable_entries & native_studies.suspect_units)
+                        if first_pass is not None else 0
                     )
-                    output_decision = active_handoff(replace(
-                        handoff_context,
-                        native_selected_count=len(unknown_words),
-                        anki_available=(
-                            False if ctx.anki_destination_error is not None else handoff_context.anki_available
-                        ),
-                        stage="output",
-                        ai_selected_count=len(accepted_ai_candidates),
-                    ))
-                    if output_decision is None or self.cancelled:
-                        return self._cancelled_result_from_ctx(ctx)
-                    if handoff_context.export_only_required and output_decision.output_mode != "export_only":
-                        return self._cancelled_result_from_ctx(ctx)
+                    source_media_available = video_file.is_file()
+                    while True:
+                        self._announce_operation(
+                            progress_callback, QCoreApplication.translate("EpisodeProcessor", "Choosing output options")
+                        )
+                        output_decision = active_handoff(replace(
+                            handoff_context,
+                            native_selected_count=len(unknown_words),
+                            anki_available=(
+                                False if ctx.anki_destination_error is not None else handoff_context.anki_available
+                            ),
+                            stage="output",
+                            ai_selected_count=len(accepted_ai_candidates),
+                            native_study_examples=tuple(
+                                NativeStudyExample(
+                                    native_studies.unit(key), key[2], study, source_media_available=source_media_available,
+                                )
+                                for key, study in native_studies.suggestions.items()
+                            ),
+                            unresolved_native_study_units=len(
+                                native_studies.suspect_units - native_studies.suggestions.keys()
+                            ),
+                            retryable_native_study_units=retryable,
+                            prior_output_decision=prior_output,
+                        ))
+                        if output_decision is None or self.cancelled:
+                            return self._cancelled_result_from_ctx(ctx)
+                        if handoff_context.export_only_required and output_decision.output_mode != "export_only":
+                            return self._cancelled_result_from_ctx(ctx)
+                        if not output_decision.retry_native_study_sentences:
+                            if prior_output is not None and not output_decision.output_selected:
+                                return self._cancelled_result_from_ctx(ctx)
+                            break
+                        if not retryable or first_pass is None:
+                            return self._cancelled_result_from_ctx(ctx)
+                        prior_output, retryable = output_decision, 0
+                        self._announce_operation(
+                            progress_callback, QCoreApplication.translate("EpisodeProcessor", "Retrying missing study sentences")
+                        )
+                        self._enrich_episode_sentences(
+                            ctx, subtitle_file, subtitle_offset, confirmed_native_words, secondary_entries,
+                            translation_offset, native_studies=native_studies,
+                            study_retry=(first_pass, used_entries),
+                        )
+                        if self.cancelled:
+                            return self._cancelled_result_from_ctx(ctx)
+                    native_studies.apply(
+                        unknown_words, output_decision.native_use_original_units, ctx.learning_candidates,
+                        subtitle_file=subtitle_file, episode=ctx.episode_name,
+                    )
+                    reviewed_native_examples = native_studies.suggestions.keys()
                 else:
                     output_decision = handoff_decision
 
@@ -4693,9 +4864,11 @@ class EpisodeProcessor:
             )
             prepare_sentence_audio = self._sentence_audio_preparer(
                 subtitle_file, video_file, subtitle_offset, audio_track_override, load_timings=load_sentence_audio,
+                preserve_source_cues=reviewed_native_examples,
             )
             ctx.learning_candidates = self._prepare_candidate_sentence_audio(
                 ctx.learning_candidates, subtitle_file, video_file, load_sentence_audio,
+                preserve_source_cues=reviewed_native_examples,
             )
             # Outside the curation branch: the merge can now be stamped with no
             # curator in the loop (Review words off, batch). Both
@@ -5468,38 +5641,57 @@ class EpisodeProcessor:
         prior_sentences: Sequence[SentenceEnrichment] | None = None,
         run_id: str | None = None,
         prefer_ai_study_examples: bool = False,
+        native_studies: _MediaNativeStudies | None = None,
+        study_retry: tuple[EpisodeEnrichment, list[tuple[float, float, str] | tuple[float, float, str, str]]] | None = None,
     ) -> tuple[EpisodeEnrichment | None, list[tuple[float, float, str] | tuple[float, float, str, str]]]:
         """Run the optional AI branch on cleaned source cues, independently of mined words."""
         selected_entries: list[tuple[float, float, str] | tuple[float, float, str, str]] = []
         try:
-            source_entries = self.subtitle_parser.parse_raw_entries_with_source(subtitle_file, subtitle_offset)
-            dialogue_entries = (
-                merge_dialogue_entries(
-                    source_entries,
-                    source_language=config_language(self.config),
-                    audio_padding=self.config.audio_padding,
-                )
-                if self.config.merge_incomplete_cues
-                else list(source_entries)
-            )
-            effective_scope = sentence_scope if sentence_scope is not None else self.config.ai_sentence_scope
-            selected_dialogue_entries = select_sentence_entries(
-                dialogue_entries,
-                [(word.start_time, word.end_time) for word in unknown_words],
-                effective_scope,
-            )
-            if self.config.merge_incomplete_cues:
-                selected_entries = [
-                    source_entry
-                    for source_entry in source_entries
-                    if any(
-                        dialogue_entry[0] <= source_entry[0] and source_entry[1] <= dialogue_entry[1]
-                        for dialogue_entry in selected_dialogue_entries
-                    )
-                ]
+            if study_retry is not None:
+                first_pass, selected_entries = study_retry
+                prior_sentences, run_id = first_pass.sentences, first_pass.run_id
             else:
-                selected_entries = selected_dialogue_entries
+                source_entries = self.subtitle_parser.parse_raw_entries_with_source(subtitle_file, subtitle_offset)
+                dialogue_entries = (
+                    merge_dialogue_entries(
+                        source_entries,
+                        source_language=config_language(self.config),
+                        audio_padding=self.config.audio_padding,
+                    )
+                    if self.config.merge_incomplete_cues
+                    else list(source_entries)
+                )
+                effective_scope = sentence_scope if sentence_scope is not None else self.config.ai_sentence_scope
+                selected_dialogue_entries = select_sentence_entries(
+                    dialogue_entries,
+                    [(word.start_time, word.end_time) for word in unknown_words],
+                    effective_scope,
+                )
+                if self.config.merge_incomplete_cues:
+                    selected_entries = [
+                        source_entry
+                        for source_entry in source_entries
+                        if any(
+                            dialogue_entry[0] <= source_entry[0] and source_entry[1] <= dialogue_entry[1]
+                            for dialogue_entry in selected_dialogue_entries
+                        )
+                    ]
+                else:
+                    selected_entries = selected_dialogue_entries
+                if native_studies is not None:
+                    native_studies.select(
+                        unknown_words, {(entry[0], entry[1], entry[2]) for entry in selected_dialogue_entries},
+                        config_language(self.config),
+                    )
             enrich_kwargs: dict[str, Any] = {}
+            if native_studies is not None and native_studies.forms:
+                forms = native_studies.forms
+                if study_retry is not None:
+                    retry_keys = study_retry[0].study_retryable_entries & native_studies.suspect_units
+                    forms = {key: forms[key] for key in retry_keys}
+                enrich_kwargs["study_sentence_forms"] = forms
+            if study_retry is not None:
+                enrich_kwargs["retry_study_sentences"] = True
             if prefer_ai_study_examples:
                 enrich_kwargs["prefer_ai_study_examples"] = True
             if progress_callback is not None:
@@ -5520,6 +5712,11 @@ class EpisodeProcessor:
                 cancelled=lambda: self.cancelled or (ai_cancel_check() if ai_cancel_check is not None else False),
                 **enrich_kwargs,
             )
+            if native_studies is not None:
+                native_studies.accept(enrichment.study_sentences, config_language(self.config))
+            if study_retry is not None:
+                ctx.ai_warning_codes.extend(enrichment.warning_codes)
+                return enrichment, selected_entries
             ctx.learning_candidates = enrichment.candidates
             for word in unknown_words:
                 if getattr(word, "sentence_translation", ""):

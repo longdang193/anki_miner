@@ -87,6 +87,7 @@ class EpisodeEnrichment:
     diagnostics: tuple[SentenceDiagnostic, ...] = ()
     sentence_translations: dict[str, tuple[float | None, float | None, str, str]] = field(default_factory=dict)
     study_sentences: dict[tuple[float, float, str], str] = field(default_factory=dict)
+    study_retryable_entries: set[tuple[float, float, str]] = field(default_factory=set)
 
 
 def _sentence_rules(source_language: str):
@@ -511,6 +512,8 @@ def enrich_subtitle_entries(
         for item in run.sentences:
             unit_start, unit_end = timings.get(item.sentence_id, (None, None))
             study_key = requested_studies.get(item.sentence_id)
+            if study_key is not None and getattr(item, "study_retry_available", False):
+                result.study_retryable_entries.add(study_key)
             study = getattr(item.result, "study_sentence", None)
             if study_key is not None and study and study != study_key[2]:
                 result.study_sentences[study_key] = study

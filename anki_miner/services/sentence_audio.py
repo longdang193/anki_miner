@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -27,6 +27,7 @@ def apply_sentence_audio(
     *,
     media: Path,
     parse_sentence: Callable[[str], Sequence[TokenizedWord]],
+    preserve_source_cues: Collection[Cue] = frozenset(),
 ) -> list[TokenizedWord]:
     """Preserve the selected word, source cue, and explicit curator choices."""
     if not timings:
@@ -47,6 +48,11 @@ def apply_sentence_audio(
         choices = timings.get(cue, ())
         if len(choices) == 1 and choices[0].text == word.sentence:
             return replace(word, sentence_audio_window=choices[0].audio_window)
+        if cue in preserve_source_cues:
+            # A post-AI comparison already exposed this exact source and its clip.
+            # Neither picking Original nor keeping the study text can silently
+            # substitute a narrower/different quotation at export.
+            return word
         candidate = next((choice for choice in choices if choice.covers(word.surface_start, word.bold_end)), None)
         if candidate is None or word.sentence_translation:
             # An already-provided translation applies to the cue, not a shorter/longer sentence.
@@ -85,6 +91,7 @@ def apply_candidate_sentence_audio(
     *,
     subtitle: Path,
     media: Path,
+    preserve_source_cues: Collection[Cue] = frozenset(),
 ) -> list[LearningCandidate]:
     """Align the selected authentic occurrence, never the generated example."""
     if not timings:
@@ -147,20 +154,21 @@ def apply_candidate_sentence_audio(
             spans = occurrence.source_spans
             display_text = original_text
         else:
-            if occurrence.sentence_translation or candidate.sentence_translation:
+            if cue in preserve_source_cues or occurrence.sentence_translation or candidate.sentence_translation:
                 # The existing translation may cover all the lines in this cue.
                 return candidate
             tokens = tokenize_whitespace(text)
             spans = occurrence.source_spans
             if not spans or not all(0 <= start <= end < len(tokens) for start, end in spans):
                 return candidate
-            match = next(
+            narrowed_match = next(
                 (choice for choice in choices if choice.sentence_offset == 0 and choice.length == len(choice.text)
                  and all(choice.covers(tokens[start].start, tokens[end].end + 1) for start, end in spans)),
                 None,
             )
-            if match is None:
+            if narrowed_match is None:
                 return candidate
+            match = narrowed_match
             display_text = match.text
             projected = {(token.start, token.end): index for index, token in enumerate(tokenize_whitespace(match.text))}
             mapped_spans = []
