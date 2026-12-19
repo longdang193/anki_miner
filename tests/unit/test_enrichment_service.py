@@ -381,7 +381,7 @@ def test_changed_sentence_does_not_reuse_prior_success(fake_client, cache):
 
 def test_standalone_single_words_are_suppressed_and_prompt_schema_versions_bumped(fake_client, cache):
     assert PROMPT_VERSION == "sentence-enrichment/v4"
-    assert SCHEMA_VERSION == "sentence-enrichment-schema/v3"
+    assert SCHEMA_VERSION == "sentence-enrichment-schema/v4"
     fake_client.handler = lambda _c, messages, _cancel: reply(
         messages,
         lambda ss: [
@@ -396,6 +396,7 @@ def test_standalone_single_words_are_suppressed_and_prompt_schema_versions_bumpe
                     {
                         "expression": "nicht in Frage kommen",
                         "category": "idiom",
+                        "meaning": "be out of the question",
                         "evidence_ranges": [{"start": 5, "end": 7}],
                     },
                 ],
@@ -1144,3 +1145,156 @@ def test_translation_recovered_from_other_occurrence_clears_previous_warning(fak
     retried = enrich_sentences([source], options(), cache, prior_results={source.sentence_id: prior}).sentences[0]
     assert retried.result.sentence_translation == "English translation"
     assert "translation_unavailable" not in retried.warning_codes
+
+
+def test_filters_category_before_cap_and_keeps_translation_through_correction(fake_client, cache):
+    calls = []
+
+    def handler(_connection, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        if "correction_request" in payload:
+            return json.dumps({"sentences": [{"sentence_id": "a", "items": []}]})
+        valid = valid_record(payload["sentences"][0], "eine Entscheidung treffen")
+        valid["sentence_translation"] = "We make a decision."
+        valid["items"][0]["evidence_ranges"] = [{"start": 1, "end": 3}]
+        valid["items"].insert(0, {**valid["items"][0], "category": "idiom"})
+        return json.dumps({"sentences": [valid]})
+
+    fake_client.handler = handler
+    sentence = replace(make_sentence("a", "Wir treffen eine Entscheidung."), translation_requested=True)
+    opt = options(source_language="de", categories=("collocation",), max_items=1)
+    result = enrich_sentences([sentence], opt, cache).sentences[0]
+    assert [item.expression for item in result.result.items] == ["eine Entscheidung treffen"]
+    assert result.result.sentence_translation == "We make a decision."
+    assert len(calls) == 2  # existing bounded correction, no separate translation call
+    assert calls[1]["sentences"][0]["request_sentence_translation"] is False
+    fake_client.handler = lambda *_: pytest.fail("validated phrase and translation should both be cached")
+    assert enrich_sentences([sentence], opt, cache).sentences[0].result == result.result
+
+
+def test_oversized_sentence_is_flagged_locally_without_blocking_neighbors(fake_client, cache):
+    from anki_miner.services.enrichment.service import _MAX_BATCH_CHARS
+
+    sent = []
+    progress = []
+
+    def handler(_connection, messages, _cancel):
+        assert len(messages[1]["content"]) <= _MAX_BATCH_CHARS
+        def records(ss):
+            sent.extend(s["sentence_id"] for s in ss)
+            return [valid_record(s) for s in ss]
+
+        return reply(messages, records)
+
+    fake_client.handler = handler
+    sentences = [
+        make_sentence("start", "small phrase"),
+        make_sentence("long", " ".join(["word"] * 1000)),
+        make_sentence("end", "another phrase"),
+    ]
+    result = enrich_sentences(sentences, options(batch_size=8), cache, progress_callback=progress.append)
+    assert sent == ["start", "end"]
+    assert [row.cache_state for row in result.sentences] == ["succeeded", "failed", "succeeded"]
+    assert result.sentences[1].error_code == "sentence_payload_too_large"
+    assert result.state == "partial"
+    assert progress[-1].completed_sentences == 3
+    assert progress[-1].failed_sentences == 1
+
+
+def test_correction_that_cannot_fit_does_not_consume_its_retry_budget(fake_client, cache, monkeypatch):
+    from anki_miner.services.enrichment import service
+
+    sentence = make_sentence("s1", "valid phrase")
+    size = len(service._encode_payload({
+        "sentences": [service._provider_sentence_payload(sentence, request_translation=False)],
+    }))
+    monkeypatch.setattr(service, "_MAX_BATCH_CHARS", size)
+
+    def handler(_connection, messages, _cancel):
+        payload = json.loads(messages[1]["content"])
+        assert "correction_request" not in payload
+        valid = valid_record(payload["sentences"][0])
+        valid["items"].append({"expression": "bad item"})
+        return json.dumps({"sentences": [valid]})
+
+    fake_client.handler = handler
+    result = enrich_sentences([sentence], options(), cache).sentences[0]
+    assert len(result.result.items) == 1
+    assert result.cache_state == "partial"
+    assert result.correction_attempted is False
+    assert "correction_payload_too_large" in result.warning_codes
+
+
+def test_correction_checks_exact_limit_after_removing_the_last_detail(fake_client, monkeypatch):
+    from anki_miner.services.enrichment import service
+
+    sentence = make_sentence("s1", "valid phrase")
+    corrections = []
+
+    def handler(_connection, messages, _cancel):
+        content = messages[1]["content"]
+        assert len(content) <= service._MAX_BATCH_CHARS
+        payload = json.loads(content)
+        if "correction_request" in payload:
+            corrections.append(payload)
+            return json.dumps({"sentences": [{"sentence_id": "s1", "items": []}]})
+        valid = valid_record(payload["sentences"][0])
+        valid["items"].append({"expression": "bad item"})
+        return json.dumps({"sentences": [valid]})
+
+    fake_client.handler = handler
+    run_options = options(cache_enabled=False)
+    initial = enrich_sentences([sentence], run_options, None).sentences[0]
+    assert initial.correction_attempted
+    (normal_request,) = corrections
+    assert len(normal_request["correction_request"]["validation_errors"]) == 1
+    normal_request["correction_request"]["validation_errors"].clear()
+    limit = len(service._encode_payload(normal_request))
+
+    corrections.clear()
+    monkeypatch.setattr(service, "_MAX_BATCH_CHARS", limit)
+    result = enrich_sentences([sentence], run_options, None).sentences[0]
+    assert corrections == [normal_request]
+    assert result.correction_attempted
+    assert result.result.state == "success"
+    assert len(result.result.items) == 1
+
+    corrections.clear()
+    monkeypatch.setattr(service, "_MAX_BATCH_CHARS", limit - 1)
+    skipped = enrich_sentences([sentence], run_options, None).sentences[0]
+    assert corrections == []
+    assert not skipped.correction_attempted
+    assert "correction_payload_too_large" in skipped.warning_codes
+    assert len(skipped.result.items) == 1
+
+
+@pytest.mark.parametrize("record_count", [1, 2])
+@pytest.mark.parametrize("spare", [-1, 0, 1, 2])
+def test_batch_size_limit_matches_the_actual_json_envelope(fake_client, monkeypatch, record_count, spare):
+    from anki_miner.services.enrichment import service
+
+    sentences = [make_sentence(str(i), 'Er sagt: "Gr\u00fc\u00df dich!"') for i in range(record_count)]
+    records = [service._provider_sentence_payload(sentence, request_translation=False) for sentence in sentences]
+    combined = service._encode_payload({"sentences": records})
+    limit = len(combined) + spare
+    monkeypatch.setattr(service, "_MAX_BATCH_CHARS", limit)
+    requests = []
+
+    def handler(_connection, messages, _cancel):
+        content = messages[1]["content"]
+        requests.append(content)
+        return reply(messages, lambda batch: [{"sentence_id": row["sentence_id"], "items": []} for row in batch])
+
+    fake_client.handler = handler
+    result = enrich_sentences(sentences, options(batch_size=2, cache_enabled=False), None)
+    if spare >= 0:
+        assert requests == [combined]
+        assert result.state == "completed"
+    elif record_count == 1:
+        assert requests == []
+        assert result.sentences[0].error_code == "sentence_payload_too_large"
+    else:
+        assert requests == [service._encode_payload({"sentences": [record]}) for record in records]
+        assert result.state == "completed"
+    assert all(len(request) <= limit for request in requests)
