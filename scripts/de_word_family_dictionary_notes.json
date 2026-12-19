@@ -118,5 +118,132 @@
     "sources": [
       "german_dictionary"
     ]
+  },
+  {
+    "lemma": "Arbeitgeber",
+    "pos": "NOUN",
+    "base": "Arbeit",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Arbeit",
+      "Geber"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Arbeitnehmer",
+    "pos": "NOUN",
+    "base": "Arbeit",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Arbeit",
+      "Nehmer"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Arbeitsalltag",
+    "pos": "NOUN",
+    "base": "Arbeit",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Arbeit",
+      "-s-",
+      "Alltag"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Hausaufgabe",
+    "pos": "NOUN",
+    "base": "Haus",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Haus",
+      "Aufgabe"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Haustür",
+    "pos": "NOUN",
+    "base": "Haus",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Haus",
+      "Tür"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Buchhandlung",
+    "pos": "NOUN",
+    "base": "Buch",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Buch",
+      "Handlung"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Fahrradweg",
+    "pos": "NOUN",
+    "base": "Fahrrad",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Fahrrad",
+      "Weg"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Kaffeetasse",
+    "pos": "NOUN",
+    "base": "Kaffee",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Kaffee",
+      "Tasse"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Zugfahrt",
+    "pos": "NOUN",
+    "base": "Zug",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Zug",
+      "Fahrt"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
   }
 ]
