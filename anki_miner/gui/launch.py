@@ -11,9 +11,12 @@ from pathlib import Path
 from types import TracebackType
 from typing import cast
 
+from anki_miner.preview import PREVIEW_COMMIT, configure_preview_home, write_build_commit
+
 TRUSTSTORE_INJECTED = False
 _EARLY_EXCEPTHOOK_INSTALLED = False
 APP_MUTEX_NAME = r"Local\AnkiMiner-15B09250-AC39-4792-A15A-B73BD8E218A1"
+PREVIEW_MUTEX_NAME = r"Local\AnkiMinerPreview-15B09250-AC39-4792-A15A-B73BD8E218A1"
 _APP_MUTEX_HANDLE: int | None = None
 
 # The supervised ffsubsync child re-enters this same entry script (ffsubsync
@@ -279,7 +282,7 @@ def _create_windows_app_mutex() -> None:
         create_mutex = ctypes.windll.kernel32.CreateMutexW
         create_mutex.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
         create_mutex.restype = wintypes.HANDLE
-        handle = create_mutex(None, False, APP_MUTEX_NAME)
+        handle = create_mutex(None, False, PREVIEW_MUTEX_NAME if PREVIEW_COMMIT else APP_MUTEX_NAME)
         if not handle:
             raise OSError("CreateMutexW returned a null handle")
         # Keep the handle referenced for process lifetime so Windows does not close the mutex.
@@ -377,6 +380,10 @@ def main() -> int:
     # helper boots a second GUI. A no-op outside a frozen bundle. Called through
     # the module because PyInstaller's runtime hook replaces the attribute.
     multiprocessing.freeze_support()
+    if sys.argv[1:] == ["--preview-commit"]:
+        # Metadata only: no home, logger, app imports or locks.
+        return write_build_commit()
+    configure_preview_home()
 
     # Next, before the crash sink, the Windows app mutex and the instance
     # lock: the child is a headless one-shot worker for the application that

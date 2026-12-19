@@ -22,6 +22,7 @@ from pathlib import Path
 
 from anki_miner.exceptions import SetupError
 from anki_miner.interfaces.progress import DownloadProgressFn
+from anki_miner.preview import PREVIEW_COMMIT
 from anki_miner.services._install_common import cleanup_part, verify_sha256
 from anki_miner.services.resource_downloader import CancelledCheck, download_to_temp
 from anki_miner.services.update_checker import UpdateInfo, running_appimage
@@ -66,6 +67,8 @@ def _windows_stage_dir() -> Path:
 
 def in_place_supported(info: UpdateInfo) -> bool:
     """True when this install can apply *info* itself."""
+    if PREVIEW_COMMIT:
+        return False
     if info.asset_url is None or info.asset_sha256 is None:
         return False
     if info.target == "appimage":
