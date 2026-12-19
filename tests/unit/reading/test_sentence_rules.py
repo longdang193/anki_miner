@@ -165,3 +165,11 @@ def test_no_symmetric_ascii_quote_is_both_opener_and_closer():
 )
 def test_german_recovers_clear_sentence_boundaries(text, expected):
     assert split_sentences(text, rules=get_profile("de").sentence_rules) == expected
+
+
+@pytest.mark.parametrize(("opener", "closer"), [("„", "“"), ('"', '"')])
+def test_german_tail_abbreviation_before_a_closing_quote(opener, closer):
+    rules = get_profile("de").sentence_rules
+    quote = f"{opener}Das ist alles usw.{closer}"
+    assert split_sentences(f"{quote} Danach ging er.", rules=rules) == [quote, "Danach ging er."]
+    assert split_sentences(f"{quote} meinte er.", rules=rules) == [f"{quote} meinte er."]

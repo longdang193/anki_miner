@@ -220,7 +220,14 @@ def split_sentences(
             if restart_words and depth == 1 and c in _QUOTE_CLOSERS and _after_quote(text, i + 1, openers):
                 mark = text[i - 1]
                 if mark == _ASCII_DOT and (i < 2 or text[i - 2] != _ASCII_DOT):
-                    quote_end = not _period_continues(mark, buf, abbreviations, openers, ordinal_leads)
+                    quote_end = not _period_continues(
+                        mark,
+                        buf,
+                        abbreviations,
+                        openers,
+                        ordinal_leads,
+                        likely_restart=_looks_like_restart(text, i + 1, restart_words),
+                    )
                 elif mark != _DOT:
                     quote_end = mark in terminators and mark != _ASCII_DOT
             if depth > 0:  # unmatched closer: never goes negative
@@ -241,7 +248,12 @@ def split_sentences(
             buf.append(run)
             # A lone ． between digits (３．５) is a decimal point, not a full stop.
             decimal = run == _DOT and i > 0 and text[i - 1].isdigit() and j < n and text[j].isdigit()
-            likely_restart = bool(restart_words) and run == _ASCII_DOT and _looks_like_restart(text, j, restart_words)
+            straight_quote_end = bool(restart_words) and j < n and text[j] == '"' and _after_quote(text, j + 1, openers)
+            likely_restart = (
+                bool(restart_words)
+                and run == _ASCII_DOT
+                and _looks_like_restart(text, j + int(straight_quote_end), restart_words)
+            )
             # Do not recover inside a URL, initialism, decimal, or an arbitrary
             # dotted word. A glued full stop needs a strong next word.
             has_unspaced_boundary = (
@@ -254,7 +266,6 @@ def split_sentences(
                     or (run == _ASCII_DOT and likely_restart and i - token_start >= 4 and text[token_start:i].isalpha())
                 )
             )
-            straight_quote_end = bool(restart_words) and j < n and text[j] == '"' and _after_quote(text, j + 1, openers)
             i = j
             # space_aware: a terminator set containing "." only splits when the
             # run is followed by whitespace or end-of-text, so "3.14" survives,
