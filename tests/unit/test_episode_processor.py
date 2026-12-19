@@ -5141,6 +5141,42 @@ def test_cached_audiobook_reopens_native_review_before_output(test_config, mock_
     no_ai.assert_not_called()
 
 
+@pytest.mark.parametrize("cached", [False, True])
+def test_automatic_ai_only_for_fresh_unattended_media(
+    cached, test_config, mock_services, tmp_path, monkeypatch
+):
+    from collections import Counter
+
+    from anki_miner.services.media_mining_sessions import MediaMiningSession, MediaParseCheckpoint
+
+    config = replace(test_config, ai_enabled=True, known_words_db_path=tmp_path / "known.sqlite3")
+    audio = tmp_path / "track.wav"
+    subtitle = tmp_path / "track.srt"
+    audio.write_bytes(b"synthetic audio")
+    subtitle.write_bytes(b"synthetic subtitle")
+    config = replace(config, pick_best_sentence=True)
+    word = _make_word("cat")
+    session = MediaMiningSession(config)
+    if cached:
+        key = session.parse_key(subtitle, offset=config.subtitle_offset, ranges=(), line_index=True)
+        assert key is not None
+        session.save_parse(key, MediaParseCheckpoint([word], [], Counter(cat=1), {}))
+    parser = mock_services["subtitle_parser"]
+    parser.parse_subtitle_file_with_index.return_value = ([word], [])
+    parser.count_fronts.return_value = Counter(cat=1)
+    mock_services["word_filter"].filter_unknown.return_value = []
+    processor = build_processor(config=config, presenter=NullPresenter(), **mock_services)
+    enrich = MagicMock()
+    monkeypatch.setattr(processor, "_enrich_episode_sentences", enrich)
+
+    # Review words is off and the unattended worker has no interactive handoff.
+    result = processor.process_episode(audio, subtitle, audio_only=True, saved_session=MediaMiningSession(config))
+
+    assert result.success
+    assert enrich.call_count == (0 if cached else 1)
+    assert parser.parse_subtitle_file_with_index.call_count == (0 if cached else 1)
+
+
 class TestProcessYoutubeUrl:
     """Tests for EpisodeProcessor.process_youtube_url."""
 
@@ -5155,6 +5191,60 @@ class TestProcessYoutubeUrl:
         mock_services["media_extractor"].extract_media_batch.return_value = [(word, media)]
         mock_services["definition_service"].get_definitions_batch.return_value = ["1. to eat"]
         mock_services["anki_service"].create_cards_batch.return_value = [1]
+
+    @pytest.mark.parametrize("stage", ["transcribe", "align"])
+    def test_reused_online_subtitle_blocks_automatic_ai_even_when_parse_is_fresh(
+        self, stage, test_config, mock_services, tmp_path, monkeypatch
+    ):
+        from collections import Counter
+
+        from anki_miner.services.media_mining_sessions import MediaMiningSession
+
+        config = replace(test_config, ai_enabled=True, known_words_db_path=tmp_path / "known.sqlite3")
+        media = tmp_path / "synthetic.mp4"
+        media.write_bytes(b"synthetic media")
+        subtitle = tmp_path / "caption.srt"
+        subtitle.write_bytes(b"synthetic caption")
+        completed = tmp_path / "completed.srt"
+        completed.write_bytes(b"synthetic completed subtitle")
+        config = replace(config, pick_best_sentence=True)
+        transcribing = stage == "transcribe"
+        mode = "transcribe" if transcribing else "manual_only"
+        fetched = FetchedMedia(media, None if transcribing else subtitle, "generated" if transcribing else "manual")
+        first = MediaMiningSession(config)
+        key = first.online_subtitle_key(fetched, stage=stage, sub_mode=mode)
+        assert key is not None
+        first.save_online_subtitle(key, completed)
+        fetcher = MagicMock()
+        fetcher.fetch_video.return_value = fetched
+        processor = build_processor(config=config, presenter=NullPresenter(), youtube_fetcher=fetcher, **mock_services)
+        word = _make_word("cat")
+        parser = mock_services["subtitle_parser"]
+        parser.parse_subtitle_file_with_index.return_value = ([word], [])
+        parser.count_fronts.return_value = Counter(cat=1)
+        mock_services["word_filter"].filter_unknown.return_value = []
+        enrich = MagicMock()
+        transcribe = MagicMock(side_effect=AssertionError("Must reuse the saved transcript"))
+        align = MagicMock(side_effect=AssertionError("Must reuse the saved alignment"))
+        monkeypatch.setattr(processor, "_enrich_episode_sentences", enrich)
+        monkeypatch.setattr(processor, "_transcribe_fetched", transcribe)
+        monkeypatch.setattr(processor, "_align_fetched", align)
+
+        result = processor.process_youtube_url(
+            url="https://youtu.be/synthetic",
+            video_id="synthetic",
+            workspace=tmp_path,
+            sub_mode=mode,
+            cancel_event=threading.Event(),
+            align_captions=not transcribing,
+            saved_session=MediaMiningSession(config),
+        )
+
+        assert result.success
+        parser.parse_subtitle_file_with_index.assert_called_once()  # No local parse checkpoint at launch.
+        transcribe.assert_not_called()
+        align.assert_not_called()
+        enrich.assert_not_called()
 
     def test_missing_fetcher_raises_runtime_error(self, test_config, mock_services, tmp_path):
         """process_youtube_url on a processor without a fetcher raises RuntimeError."""

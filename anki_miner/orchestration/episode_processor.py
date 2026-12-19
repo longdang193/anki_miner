@@ -4160,6 +4160,7 @@ class EpisodeProcessor:
         post_curation_callback: Callable[[list], list | None] | None = None,
         saved_session: MediaMiningSession | None = None,
         allow_automatic_ai: bool = True,
+        _reused_online_subtitle: bool = False,
     ) -> ProcessingResult:
         """Process a single episode and create Anki cards.
 
@@ -4219,6 +4220,11 @@ class EpisodeProcessor:
             secondary_subtitle_offset: Seconds to shift that track by, applied
                 at match time so the curator, which holds the same zero-offset
                 cues, can move the offset without a re-parse.
+            saved_session: Optional local, phase-level mining checkpoints.
+            allow_automatic_ai: Whether a fresh unattended episode may start enrichment.
+                A restored stage never qualifies; interactive opt-in still works.
+            _reused_online_subtitle: The online wrapper restored its transcription
+                or alignment result, even if this episode needs a fresh parse.
             _outer_kind: Private seam for ``process_youtube_url``: the run's
                 ``Pipeline start``/``Pipeline end`` receipt was already stamped
                 by that outer entry point (which owns the fetch stage this call
@@ -4339,7 +4345,17 @@ class EpisodeProcessor:
                     unknown_words = self._phase2_filter(ctx, all_words, line_index, progress_callback, collapse=False)
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
-            if self.config.ai_enabled and fixed_subset is None and active_handoff is None and allow_automatic_ai:
+            # Restoring a completed stage is local work, not new consent to
+            # send subtitle text. The online stage can hit even when the
+            # parser misses (e.g. after changing tokenization settings).
+            resumed_saved_work = ctx.reused_media_parse or _reused_online_subtitle
+            if (
+                self.config.ai_enabled
+                and fixed_subset is None
+                and active_handoff is None
+                and allow_automatic_ai
+                and not resumed_saved_work
+            ):
                 self._announce_operation(
                     progress_callback,
                     QCoreApplication.translate("EpisodeProcessor", "Running AI sentence enrichment"),
@@ -4436,7 +4452,7 @@ class EpisodeProcessor:
             # A matching saved episode should open the native review even if
             # the optional review toggle is now off. The queue's post-curation
             # callback supplies that same review and the explicit output gate.
-            native_review = curation_callback or (post_curation_callback if ctx.reused_media_parse else None)
+            native_review = curation_callback or (post_curation_callback if resumed_saved_work else None)
             if native_review is not None and fixed_subset is None and (
                 unknown_words or ctx.learning_candidates or makes_words
             ):
@@ -6884,6 +6900,7 @@ class EpisodeProcessor:
                     fallback_allowed=fallback_allowed,
                 )
 
+            reused_online_subtitle = False
             # Transcribe mode fetched no captions: fill the hole from local ASR
             # before anything downstream (the curator preview included) sees the
             # media. This is the stage that collapses the user's old three-step
@@ -6895,6 +6912,7 @@ class EpisodeProcessor:
                     key = saved_session.online_subtitle_key(fetched, stage="transcribe", sub_mode=sub_mode) if saved_session else None
                     cached = saved_session.load_online_subtitle(key, fetched, workspace) if saved_session and key else None
                     if cached is not None:
+                        reused_online_subtitle = True
                         fetched = cached
                         self.presenter.show_info(
                             QCoreApplication.translate("EpisodeProcessor", "Reused saved transcription")
@@ -6917,6 +6935,7 @@ class EpisodeProcessor:
                     key = saved_session.online_subtitle_key(fetched, stage="align", sub_mode=sub_mode) if saved_session else None
                     cached = saved_session.load_online_subtitle(key, fetched, workspace) if saved_session and key else None
                     if cached is not None:
+                        reused_online_subtitle = True
                         aligned = cached
                         self.presenter.show_info(
                             QCoreApplication.translate("EpisodeProcessor", "Reused saved subtitle alignment")
@@ -6958,6 +6977,7 @@ class EpisodeProcessor:
                 source_label_override=source_label,
                 cancel_event=cancel_event,
                 _outer_kind="youtube",
+                _reused_online_subtitle=reused_online_subtitle,
                 **saved_session_kwargs(saved_session),
             )
 
