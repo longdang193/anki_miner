@@ -1314,14 +1314,16 @@ class EpisodeProcessor:
             if not words:
                 return words
             if timings is None:
-                saved = read_word_timings(subtitle, media)
+                language = config_language(self.config)
+                saved = read_word_timings(subtitle, media, track_language=language)
                 timings = (
                     build_sentence_timings(
                         self.subtitle_parser.parse_raw_entries(subtitle, subtitle_offset),
                         saved,
-                        get_profile(config_language(self.config)).sentence_rules,
+                        get_profile(language).sentence_rules,
                     )
-                    if saved else {}
+                    if saved
+                    else {}
                 )
                 if not timings and word_timing_path(subtitle).is_file():
                     self.presenter.show_info(
@@ -1331,9 +1333,13 @@ class EpisodeProcessor:
             count = sum(word.sentence_audio_window is not None for word in result)
             if count:
                 self.presenter.show_info(
-                    tr_format(QCoreApplication.translate(
-                        "EpisodeProcessor", "Audio timing: sentence-level for %1 of %2 cards"
-                    ), count, len(result))
+                    tr_format(
+                        QCoreApplication.translate(
+                            "EpisodeProcessor", "Audio timing: sentence-level for %1 of %2 cards"
+                        ),
+                        count,
+                        len(result),
+                    )
                 )
             return result
 

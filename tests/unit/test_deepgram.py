@@ -24,10 +24,19 @@ class _Extractor:
 def _successful_payload():
     return {
         "results": {
-            "channels": [{"alternatives": [{"transcript": "Hallo Welt.", "words": [
-                {"word": "hallo", "punctuated_word": "Hallo", "start": 0.1, "end": 0.4},
-                {"word": "welt", "punctuated_word": "Welt.", "start": 0.5, "end": 1.0},
-            ]}]}],
+            "channels": [
+                {
+                    "alternatives": [
+                        {
+                            "transcript": "Hallo Welt.",
+                            "words": [
+                                {"word": "hallo", "punctuated_word": "Hallo", "start": 0.1, "end": 0.4},
+                                {"word": "welt", "punctuated_word": "Welt.", "start": 0.5, "end": 1.0},
+                            ],
+                        }
+                    ]
+                }
+            ],
             "utterances": [{"transcript": "Hallo Welt.", "start": 0.1, "end": 1.0}],
         },
     }
@@ -66,19 +75,29 @@ def test_generate_subtitle_streams_audio_and_keeps_word_times(monkeypatch, tmp_p
     wav_source = tmp_path / "source.wav"
     wav_source.write_bytes(b"synthetic-input")
     srt = tmp_path / "subtitles.srt"
-    config = AnkiMinerConfig(asr_provider="deepgram", deepgram_model="nova-2", media_temp_folder=tmp_path)
+    config = AnkiMinerConfig(
+        language="de", asr_provider="deepgram", deepgram_model="nova-2", media_temp_folder=tmp_path
+    )
     result = generate_subtitle_one(config, extractor, wav_source, srt, provider="deepgram", language="de")
     assert result.status == SubtitleGenStatus.SUCCESS
     assert "Hallo Welt." in srt.read_text(encoding="utf-8-sig")
     assert extractor.wav is not None and not extractor.wav.exists()
-    (url, kwargs), = calls
+    ((url, kwargs),) = calls
     assert url == "https://api.deepgram.com/v1/listen"
-    assert kwargs["params"] == {"model": "nova-2", "language": "de", "punctuate": "true",
-                                "utterances": "true", "mip_opt_out": "true"}
+    assert kwargs["params"] == {
+        "model": "nova-2",
+        "language": "de",
+        "smart_format": "true",
+        "utterances": "true",
+        "mip_opt_out": "true",
+    }
     assert kwargs["headers"]["Authorization"] == "Token synthetic-key"
     assert kwargs["allow_redirects"] is False
-    assert deepgram._read_result(_successful_payload(), "de").words == (
-        ("hallo", 0.1, 0.4), ("welt", 0.5, 1.0),
+    from anki_miner.services.word_timing import read_word_timings
+
+    assert read_word_timings(srt, wav_source, track_language="de") == (
+        ("Hallo", 0.1, 0.4),
+        ("Welt.", 0.5, 1.0),
     )
     local.assert_not_called()
 
@@ -100,7 +119,9 @@ def test_missing_key_and_unsupported_language_never_extract_or_upload(monkeypatc
     post = Mock()
     monkeypatch.setattr(deepgram.requests, "post", post)
     monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
-    config = AnkiMinerConfig(asr_provider="deepgram", deepgram_model="nova-2", media_temp_folder=tmp_path)
+    config = AnkiMinerConfig(
+        language="de", asr_provider="deepgram", deepgram_model="nova-2", media_temp_folder=tmp_path
+    )
     with pytest.raises(deepgram.DeepgramError, match="DEEPGRAM_API_KEY"):
         deepgram.transcribe_media(config, extractor, tmp_path / "a.mp4", language="de")
     monkeypatch.setenv("DEEPGRAM_API_KEY", "test-token")
@@ -122,8 +143,12 @@ def test_cancel_after_upload_does_not_publish_and_cleans_temp(monkeypatch, tmp_p
     monkeypatch.setenv("DEEPGRAM_API_KEY", "test-token")
     output = tmp_path / "out.srt"
     result = generate_subtitle_one(
-        AnkiMinerConfig(media_temp_folder=tmp_path), extractor,
-        tmp_path / "a.mp4", output, provider="deepgram", cancel_event=cancel,
+        AnkiMinerConfig(media_temp_folder=tmp_path),
+        extractor,
+        tmp_path / "a.mp4",
+        output,
+        provider="deepgram",
+        cancel_event=cancel,
     )
     assert result.status == SubtitleGenStatus.CANCELLED
     assert not output.exists()
@@ -147,3 +172,18 @@ def test_missing_utterances_use_word_intervals_instead_of_one_long_cue():
     line = result["channels"][0]["alternatives"][0]
     line["words"] += [{"word": "wiedersehen", "punctuated_word": "Wiedersehen.", "start": 12, "end": 13}]
     assert deepgram._read_result(payload, "de").segments == [(0.1, 1.0, "Hallo Welt."), (12, 13, "Wiedersehen.")]
+
+
+def test_smart_format_retains_display_numbers_in_timing_payload():
+    payload = _successful_payload()
+    results = payload["results"]
+    alternative = results["channels"][0]["alternatives"][0]
+    alternative["transcript"] = "33 Bücher."
+    alternative["words"] = [
+        {"word": "dreiunddreißig", "punctuated_word": "33", "start": 0.1, "end": 0.4},
+        {"word": "bücher", "punctuated_word": "Bücher.", "start": 0.5, "end": 1.0},
+    ]
+    results["utterances"] = [{"start": 0.1, "end": 1.0, "transcript": "33 Bücher."}]
+    result = deepgram._read_result(payload, "de")
+    assert result.segments == [(0.1, 1.0, "33 Bücher.")]
+    assert result.words == (("33", 0.1, 0.4), ("Bücher.", 0.5, 1.0))

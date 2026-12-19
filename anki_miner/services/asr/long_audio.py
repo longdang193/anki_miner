@@ -186,7 +186,7 @@ def transcribe_media(
             if end <= seconds + 0.001:
                 collected.append((text, start + window_start, min(end, seconds) + window_start))
 
-        word_args = {"on_word": _add_word} if collect_words else {}
+        kwargs = transcribe_kwargs | {"on_word": _add_word} if collect_words else transcribe_kwargs
         return transcriber.transcribe(
             audio,
             model_name=config.asr_model,
@@ -198,8 +198,7 @@ def transcribe_media(
             device=config.asr_device,
             cuda_libs_root=config.cuda_libs_root,
             onnx_pack_root=config.onnx_pack_root,
-            **transcribe_kwargs,
-            **word_args,
+            **kwargs,
         )
 
     if on_extract_start is not None:

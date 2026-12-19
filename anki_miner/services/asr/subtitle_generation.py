@@ -134,7 +134,7 @@ def generate_subtitle_one(
             use_cache=True,
             collect_words=True,
         )
-    if result.status is long_audio.LongAudioStatus.CANCELLED:
+    if result.status is long_audio.LongAudioStatus.CANCELLED or (cancel_event is not None and cancel_event.is_set()):
         return SubtitleGenResult(SubtitleGenStatus.CANCELLED)
     if result.status is long_audio.LongAudioStatus.EXTRACTION_FAILED:
         return SubtitleGenResult(SubtitleGenStatus.EXTRACTION_FAILED)
@@ -150,5 +150,5 @@ def generate_subtitle_one(
     out_srt.parent.mkdir(parents=True, exist_ok=True)
     srt_writer.segments_to_srt(result.segments, out_srt)
     if result.words:
-        write_word_timings(out_srt, video_path, result.words)
+        write_word_timings(out_srt, video_path, result.words, track_language=config_language(config))
     return SubtitleGenResult(SubtitleGenStatus.SUCCESS, out_srt=out_srt)

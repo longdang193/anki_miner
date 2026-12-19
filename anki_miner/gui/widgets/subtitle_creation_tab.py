@@ -303,8 +303,8 @@ class SubtitleCreationTab(_ToolTabBase):
             )
         self.engine_notice_label.setText(
             self.tr("Deepgram is not ready. Set DEEPGRAM_API_KEY before starting Anki Miner.")
-            if deepgram else
-            self.tr("Transcription is not ready. Open Settings → Transcription & Alignment to finish setup.")
+            if deepgram
+            else self.tr("Transcription is not ready. Open Settings → Transcription & Alignment to finish setup.")
         )
         super()._refresh_engine_state()
 

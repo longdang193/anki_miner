@@ -22,10 +22,37 @@ _ENDPOINT = "https://api.deepgram.com/v1/listen"
 _MAX_AUDIO_BYTES = 2_000_000_000
 _MODELS = frozenset({"nova-3", "nova-2"})
 # Current Nova-2 monolingual options for Anki Miner's supported language profiles.
-_NOVA_2_LANGUAGES = frozenset({
-    "ca", "da", "de", "el", "en", "es", "fi", "fr", "hu", "id", "it", "ja", "ko", "lt",
-    "nl", "no", "pl", "pt", "ro", "ru", "sv", "th", "tr", "uk", "vi", "zh", "zh-HK",
-})
+_NOVA_2_LANGUAGES = frozenset(
+    {
+        "ca",
+        "da",
+        "de",
+        "el",
+        "en",
+        "es",
+        "fi",
+        "fr",
+        "hu",
+        "id",
+        "it",
+        "ja",
+        "ko",
+        "lt",
+        "nl",
+        "no",
+        "pl",
+        "pt",
+        "ro",
+        "ru",
+        "sv",
+        "th",
+        "tr",
+        "uk",
+        "vi",
+        "zh",
+        "zh-HK",
+    }
+)
 
 
 class DeepgramError(RuntimeError):
@@ -62,17 +89,13 @@ def _timed_text(record: object, key: str) -> tuple[float, float, str] | None:
     return float(start), float(end), " ".join(text.split())
 
 
-def _fallback_segments(raw_words: list, language: str) -> list[tuple[float, float, str]]:
+def _fallback_segments(timed: list[tuple[float, float, str]], language: str) -> list[tuple[float, float, str]]:
     """Keep fallback cues bounded without fabricating timing when utterances are absent."""
-    timed = [
-        item for row in raw_words
-        if (item := _timed_text(row, "punctuated_word") or _timed_text(row, "word")) is not None
-    ]
     joiner = "" if language in {"ja", "zh", "zh-HK", "th"} else " "
     cues = []
     pending: list[str] = []
     cue_start = cue_end = 0.0
-    for start, end, word in sorted(timed):
+    for start, end, word in timed:
         if not pending:
             cue_start = start
         pending.append(word)
@@ -98,14 +121,19 @@ def _read_result(payload: object, language: str) -> LongAudioResult:
         raise DeepgramError("Deepgram returned an incomplete transcription response.") from None
     if not isinstance(text, str) or not isinstance(raw_words, list) or not isinstance(raw_utterances, list):
         raise DeepgramError("Deepgram returned an invalid transcription response.")
-    timed = [item for word in raw_words if (item := _timed_text(word, "word")) is not None]
+    timed = [
+        item
+        for word in raw_words
+        if (item := _timed_text(word, "punctuated_word") or _timed_text(word, "word")) is not None
+    ]
+    timed.sort()
     segments = [item for utterance in raw_utterances if (item := _timed_text(utterance, "transcript")) is not None]
     segments.sort()
     if (not segments or len(segments) != len(raw_utterances)) and text.strip():
-        segments = _fallback_segments(raw_words, language)
+        segments = _fallback_segments(timed, language)
     if text.strip() and not segments:
         raise DeepgramError("Deepgram returned text without usable subtitle timing.")
-    words = tuple((word, start, end) for start, end, word in sorted(timed))
+    words = tuple((word, start, end) for start, end, word in timed)
     return LongAudioResult(LongAudioStatus.OK, segments, words=words)
 
 
@@ -113,20 +141,23 @@ def _upload(wav: Path, *, key: str, model: str, language: str) -> LongAudioResul
     if wav.stat().st_size > _MAX_AUDIO_BYTES:
         raise DeepgramError("The WAV exceeds Deepgram's 2 GB upload limit. Use local Whisper or a shorter file.")
     try:
-        with wav.open("rb") as audio, requests.post(
-            _ENDPOINT,
-            params={
-                "model": model,
-                "language": language,
-                "punctuate": "true",
-                "utterances": "true",
-                "mip_opt_out": "true",
-            },
-            headers={"Authorization": f"Token {key}", "Content-Type": "audio/wav"},
-            data=audio,
-            timeout=(10, 610),
-            allow_redirects=False,
-        ) as response:
+        with (
+            wav.open("rb") as audio,
+            requests.post(
+                _ENDPOINT,
+                params={
+                    "model": model,
+                    "language": language,
+                    "smart_format": "true",
+                    "utterances": "true",
+                    "mip_opt_out": "true",
+                },
+                headers={"Authorization": f"Token {key}", "Content-Type": "audio/wav"},
+                data=audio,
+                timeout=(10, 610),
+                allow_redirects=False,
+            ) as response,
+        ):
             status = response.status_code
             if status in {401, 403}:
                 raise DeepgramError("Deepgram denied the request. Check the API key and project permissions.")

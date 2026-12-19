@@ -52,7 +52,7 @@ def test_episode_mining_discovers_neighbor_and_cuts_second_sentence(tmp_path):
     srt = tmp_path / "lesson.srt"
     srt.write_text(f"1\n00:00:00,000 --> 00:00:04,000\n{_TEXT}\n", encoding="utf-8")
     initial = srt.read_bytes()
-    write_word_timings(srt, media, _WORDS)
+    write_word_timings(srt, media, _WORDS, track_language="de")
 
     processor = SimpleNamespace(
         config=SimpleNamespace(subtitle_offset=0.0, mining_language="de", language="de"),
@@ -123,13 +123,14 @@ def test_sidecar_is_optional_and_bound_to_both_files(tmp_path):
     media.write_bytes(b"first")
     srt = tmp_path / "episode.srt"
     srt.write_bytes(b"subtitles")
-    assert not read_word_timings(srt, media)
-    write_word_timings(srt, media, _WORDS)
-    assert read_word_timings(srt, media) == _WORDS
+    assert not read_word_timings(srt, media, track_language="de")
+    write_word_timings(srt, media, _WORDS, track_language="de")
+    assert read_word_timings(srt, media, track_language="de") == _WORDS
+    assert not read_word_timings(srt, media, track_language="en")
     media.write_bytes(b"wrong")
-    assert not read_word_timings(srt, media)
+    assert not read_word_timings(srt, media, track_language="de")
     media.write_bytes(b"first")
     srt.write_bytes(b"edited subtitles")
-    assert not read_word_timings(srt, media)
+    assert not read_word_timings(srt, media, track_language="de")
     word_timing_path(srt).write_text("{invalid", encoding="utf-8")
-    assert not read_word_timings(srt, media)
+    assert not read_word_timings(srt, media, track_language="de")

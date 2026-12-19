@@ -58,20 +58,25 @@ def as_word_timing(row: object) -> WordTiming | None:
     return None
 
 
-def write_word_timings(subtitle: Path, media: Path, words: Iterable[WordTiming]) -> None:
+def write_word_timings(subtitle: Path, media: Path, words: Iterable[WordTiming], *, track_language: str) -> None:
     """Save timing data atomically, after the corresponding SRT is written."""
     ordered = sorted((word for row in words if (word := as_word_timing(row))), key=lambda word: (word[1], word[2]))
     if not ordered:
         return
     try:
-        payload = {"version": 1, "source": _signature(subtitle, media), "words": ordered}
+        payload = {
+            "version": 1,
+            "source": _signature(subtitle, media),
+            "track_language": track_language,
+            "words": ordered,
+        }
         with atomic_write_path(word_timing_path(subtitle)) as staging:
             staging.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     except OSError:
         logger.warning("Subtitle saved, but optional word timings could not be saved", exc_info=True)
 
 
-def read_word_timings(subtitle: Path, media: Path) -> tuple[WordTiming, ...]:
+def read_word_timings(subtitle: Path, media: Path, *, track_language: str) -> tuple[WordTiming, ...]:
     """Fail closed on stale, unrelated, oversized or malformed timing data."""
     if subtitle.suffix.lower() != ".srt":
         return ()
@@ -84,6 +89,7 @@ def read_word_timings(subtitle: Path, media: Path) -> tuple[WordTiming, ...]:
             not isinstance(data, dict)
             or type(data.get("version")) is not int
             or data["version"] != 1
+            or data.get("track_language") != track_language
             or not isinstance(data.get("words"), list)
             or data["source"] != _signature(subtitle, media)
         ):
