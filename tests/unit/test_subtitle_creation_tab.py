@@ -20,6 +20,7 @@ Note on _engine.available patching:
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -72,6 +73,33 @@ def _make_tab(config, qtbot):
 def test_generate_button_exists(qtbot, tmp_path):
     tab = _make_tab(_make_config(tmp_path), qtbot)
     assert tab.generate_button is not None
+
+
+def test_deepgram_can_run_without_local_engine_or_model(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "synthetic-key")
+    config = replace(_make_config(tmp_path), asr_provider="deepgram", deepgram_model="nova-2")
+    with patch(_ENGINE_AVAILABLE, return_value=False) as local_engine, patch(_IS_DOWNLOADED, return_value=False):
+        tab = SubtitleCreationTab(config)
+        qtbot.addWidget(tab)
+        qtbot.waitUntil(tab.generate_button.isEnabled)
+        source = tmp_path / "synthetic.wav"
+        source.touch()
+        tab.file_selector.set_path(str(source))
+        with patch.object(tab, "_start_queue_worker") as start, patch(_WORKER_CLS) as worker:
+            tab.generate_button.click()
+            start.assert_called_once_with(worker.return_value)
+            assert worker.call_args.args[0].asr_provider == "deepgram"
+        local_engine.assert_not_called()
+        assert "uploads the selected audio" in tab.deepgram_notice_label.text()
+
+
+def test_deepgram_without_key_keeps_generate_disabled(qtbot, tmp_path, monkeypatch):
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    tab = SubtitleCreationTab(replace(_make_config(tmp_path), asr_provider="deepgram"))
+    qtbot.addWidget(tab)
+    qtbot.waitUntil(lambda: not tab.engine_notice_label.isHidden())
+    assert not tab.generate_button.isEnabled()
+    assert "DEEPGRAM_API_KEY" in tab.engine_notice_label.text()
 
 
 def test_update_config_adopts_new_asr_model(qtbot, tmp_path):

@@ -65,6 +65,25 @@ def test_panel_constructs(qtbot):
     assert panel is not None
 
 
+def test_deepgram_model_visible_only_when_selected_and_round_trips(qtbot):
+    panel = SubtitlesSettingsPanel(suppress_optional_startup=True)
+    qtbot.addWidget(panel)
+    original = AnkiMinerConfig()
+    panel.load_from_config(original)
+    assert panel.provider_combo.currentData() == "whisper"
+    assert panel.deepgram_model_combo.isHidden()
+    panel.provider_combo.setCurrentIndex(panel.provider_combo.findData("deepgram"))
+    assert not panel.deepgram_model_combo.isHidden()
+    panel.deepgram_model_combo.setCurrentIndex(panel.deepgram_model_combo.findData("nova-2"))
+    changed = panel.contribute(original)
+    assert changed.asr_provider == "deepgram"
+    assert changed.deepgram_model == "nova-2"
+    panel.load_from_config(changed)
+    assert panel.deepgram_model_combo.currentData() == "nova-2"
+    panel.provider_combo.setCurrentIndex(panel.provider_combo.findData("whisper"))
+    assert panel.deepgram_model_combo.isHidden()
+
+
 def test_the_auto_device_item_is_translated(qtbot):
     """Z5b: the label reached the combo as raw module data, so no catalogue ever held it."""
     from PyQt6.QtCore import QTranslator

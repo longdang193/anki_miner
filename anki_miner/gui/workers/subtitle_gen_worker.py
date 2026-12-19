@@ -90,6 +90,9 @@ class SubtitleGenWorker(FileQueueWorker):
         self._ct2_model_session: Ct2ModelSession | None = None
 
     def _process_queue(self) -> None:
+        if self._config.asr_provider == "deepgram":
+            super()._process_queue()
+            return
         from anki_miner.services.asr.transcriber import Ct2ModelSession
 
         session = Ct2ModelSession()
@@ -133,7 +136,10 @@ class SubtitleGenWorker(FileQueueWorker):
             # minutes with no segment to report. Without this line the
             # "Extracting audio" message stays up through all of it, and a stall
             # in the transcriber reads as an ffmpeg problem.
-            self.file_progress.emit(idx, 0, tr_format(self.tr("Transcribing: %1%"), 0))
+            if self._config.asr_provider == "deepgram":
+                self.file_progress.emit(idx, UNMEASURED, self.tr("Transcribing with Deepgram…"))
+            else:
+                self.file_progress.emit(idx, 0, tr_format(self.tr("Transcribing: %1%"), 0))
 
         def _transcribe_progress(fraction: float) -> None:
             pct = min(int(fraction * 100), 100)
@@ -151,6 +157,7 @@ class SubtitleGenWorker(FileQueueWorker):
                 cancel_event=self._cancel_event,
                 ct2_model_session=self._ct2_model_session,
                 language=get_profile(config_language(self._config)).asr_language,
+                provider=self._config.asr_provider,
             )
         except Exception as exc:  # noqa: BLE001 — per-file isolation
             logger.exception("subtitle_gen_worker: error on %s", video_path)

@@ -65,6 +65,7 @@ def generate_subtitle_one(
     cancel_event: threading.Event | None = None,
     ct2_model_session: Ct2ModelSession | None = None,
     language: str = "ja",
+    provider: str = "whisper",
 ) -> SubtitleGenResult:
     """Transcribe one video to an SRT at *out_srt*.
 
@@ -106,20 +107,33 @@ def generate_subtitle_one(
     # MS-21: long segments are re-broken at the mining language's sentence
     # ends. F-12: a transcript saved by an earlier run (here or in Audiobook
     # Sync) on the same file, model and language is reused.
-    result = long_audio.transcribe_media(
-        config,
-        extractor,
-        video_path,
-        cancel_event=cancel_event,
-        progress_cb=transcribe_progress_cb,
-        on_extract_start=on_extract_start,
-        on_transcribe_start=on_transcribe_start,
-        ct2_model_session=ct2_model_session,
-        language=language,
-        sentence_rules=get_profile(config_language(config)).sentence_rules,
-        use_cache=True,
-        collect_words=True,
-    )
+    if provider == "deepgram":
+        from anki_miner.services.asr.deepgram import transcribe_media
+
+        result = transcribe_media(
+            config,
+            extractor,
+            video_path,
+            cancel_event=cancel_event,
+            on_extract_start=on_extract_start,
+            on_transcribe_start=on_transcribe_start,
+            language=language,
+        )
+    else:
+        result = long_audio.transcribe_media(
+            config,
+            extractor,
+            video_path,
+            cancel_event=cancel_event,
+            progress_cb=transcribe_progress_cb,
+            on_extract_start=on_extract_start,
+            on_transcribe_start=on_transcribe_start,
+            ct2_model_session=ct2_model_session,
+            language=language,
+            sentence_rules=get_profile(config_language(config)).sentence_rules,
+            use_cache=True,
+            collect_words=True,
+        )
     if result.status is long_audio.LongAudioStatus.CANCELLED:
         return SubtitleGenResult(SubtitleGenStatus.CANCELLED)
     if result.status is long_audio.LongAudioStatus.EXTRACTION_FAILED:
