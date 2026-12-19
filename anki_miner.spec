@@ -760,6 +760,8 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
         #   timeit              spacy/language.py
         #   cProfile, pstats    spacy/cli/profile.py (spacy/__init__ imports spacy.cli)
         #   zoneinfo            pydantic/_internal/_generate_schema.py, _validators.py
+        #   pickletools         torch.package.package_exporter (reached while
+        #                       importing the shared spaCy transformer engine)
         # A missing one is a ModuleNotFoundError for all eight languages in the
         # frozen app; the seeded language smokes (scripts/bundle_smoke.sh) are the
         # gate, tests/unit/languages/test_shared_pack_bundling.py pins the list.
@@ -767,6 +769,7 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
         "cProfile",
         "pstats",
         "zoneinfo",
+        "pickletools",
         # Per-language tokenizer + pack manifest modules; see the generator
         # above for why bytecode analysis cannot find them.
         *language_hiddenimports,
@@ -808,9 +811,8 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
         # test_asr_pack_bundling.py reads it from the manifest so the two cannot
         # drift. hf_xet is excluded but NOT shipped: huggingface_hub activates
         # xet only on a dist-info the pack does not carry (and the bundle never
-        # did), so the wheel would be inert bytes. yaml: its only other importer,
-        # numpy/__config__.py, imports it FUNCTION-locally inside show(mode=
-        # "dicts"), which nothing calls — do not "repair" this by keeping yaml.
+        # did), so the wheel would be inert bytes. PyYAML is shared with the
+        # base Markdown reader and remains a bundled app dependency.
         # Excluding at Analysis time is the ONLY safe way out: the pre-v2.10 lean
         # .deb stripped package dirs after the build, the pure-Python halves
         # stayed in the PYZ, find_spec reported the engine present and the
@@ -824,7 +826,6 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
         "av",
         "tokenizers",
         "huggingface_hub",
-        "yaml",
         "filelock",
         "httpx",
         "httpcore",

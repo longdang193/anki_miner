@@ -33,8 +33,9 @@ def _build(language: str) -> Any:
     # Generic resolution: any language whose package ships
     # ``<lang>/tokenizer.py::build_tagger()`` registers itself with no
     # per-language code here. An unresolvable module (or a tokenizer whose own
-    # third-party import is missing) is reported as an unregistered language —
-    # the ValueError callers already handle — with the ImportError chained.
+    # third-party import or engine initialization fails) is reported as an
+    # unregistered language — the ValueError callers already handle — with the
+    # original exception chained.
     import importlib
 
     try:
@@ -46,13 +47,11 @@ def _build(language: str) -> Any:
         # ModuleNotFoundError past every ``except ValueError`` this contract
         # tells callers to write.
         return module.build_tagger()
-    except ImportError as exc:
-        # Two very different installs land here: a language that ships no
-        # tokenizer at all, and one whose engine is present but unimportable (a
-        # missing shared library, a half-extracted pack). The flat sentence
-        # stays - every caller handles this ValueError - but the import failure
-        # now travels inside it, and is recorded even where a caller swallows
-        # the exception to fall back.
+    except Exception as exc:
+        # A language that ships no tokenizer and an installed engine that fails
+        # during initialization (including native-extension errors) share the
+        # same caller contract. Keep the original cause in the log and chain it
+        # into the ValueError every caller already handles.
         detail = f"{type(exc).__name__}: {exc}"
         log_summary(
             logger,

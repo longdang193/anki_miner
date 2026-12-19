@@ -52,7 +52,7 @@ def test_the_real_codes_evaluate_without_raising():
 #: missing was a ModuleNotFoundError for every spaCy language in the frozen app:
 #: timeit (spacy/language.py), cProfile + pstats (spacy/cli/profile.py, which
 #: spacy/__init__ reaches through spacy.cli), zoneinfo (pydantic/_internal).
-SPACY_PACK_STDLIB = ("timeit", "cProfile", "pstats", "zoneinfo")
+SPACY_PACK_STDLIB = ("timeit", "cProfile", "pstats", "zoneinfo", "pickletools")
 
 
 def test_the_stdlib_modules_the_spacy_pack_needs_from_the_base_stay_pinned():

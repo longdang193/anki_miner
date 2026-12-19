@@ -1101,6 +1101,23 @@ class TestKoResolutionLadder:
         assert isinstance(excinfo.value.__cause__, ImportError)
         assert "Mining Language" in str(excinfo.value.__cause__)
 
+    def test_the_provider_chains_non_import_engine_failures(self, monkeypatch) -> None:
+        import importlib
+        from types import SimpleNamespace
+
+        from anki_miner.languages import tagger_provider
+
+        def fail_to_build():
+            raise NameError("name '_C' is not defined")
+
+        monkeypatch.setattr(importlib, "import_module", lambda _name: SimpleNamespace(build_tagger=fail_to_build))
+
+        with pytest.raises(ValueError, match="No tokenizer registered.*NameError") as excinfo:
+            tagger_provider._build("de")
+
+        assert isinstance(excinfo.value.__cause__, NameError)
+        assert "_C" in str(excinfo.value.__cause__)
+
 
 class TestKoAvailability:
     """Also absorbed: the availability gate reads the same three tiers."""

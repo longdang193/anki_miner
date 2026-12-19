@@ -99,6 +99,12 @@ A recognized leading YAML frontmatter block MUST be excluded from mined text. Th
 - **AND** a safely parsed scalar `title` supplies the book title when present
 - **AND** invalid or absent title metadata falls back to the filename stem without preventing body parsing
 
+#### Scenario: Packaged app reads Markdown frontmatter
+
+- **WHEN** the packaged desktop app loads a Markdown novel with YAML frontmatter
+- **THEN** its bundled YAML support parses the metadata safely
+- **AND** the user does not need to install the optional ASR engine pack
+
 ### Requirement: Markdown headings provide source locations
 
 Markdown headings MUST provide location context for following sentence units and MUST NOT become standalone sentence units. Each unit's text MUST remain the body prose produced by the existing segmentation rules.

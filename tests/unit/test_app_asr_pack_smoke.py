@@ -34,7 +34,7 @@ def test_passes_when_every_pack_package_is_absent(capsys) -> None:
 
 def test_fails_naming_the_packages_still_in_the_bundle(capsys) -> None:
     with (
-        patch("anki_miner.gui.app.importlib.util.find_spec", _find_spec_returning_for({"yaml", "huggingface_hub"})),
+        patch("anki_miner.gui.app.importlib.util.find_spec", _find_spec_returning_for({"huggingface_hub"})),
         patch("anki_miner.services.asr._engine.available", return_value=False),
     ):
         rc = _run_asr_pack_absent_bundled_smoke()
@@ -42,7 +42,7 @@ def test_fails_naming_the_packages_still_in_the_bundle(capsys) -> None:
     assert rc != 0
     err = capsys.readouterr().err
     assert "BUNDLED_SMOKE_FAIL" in err
-    assert "huggingface_hub" in err and "yaml" in err
+    assert "huggingface_hub" in err
 
 
 def test_fails_when_the_engine_probe_disagrees(capsys) -> None:

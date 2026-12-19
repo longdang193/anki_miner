@@ -16,7 +16,6 @@ _LOCK_VERSIONS = {
     "ctranslate2": "4.8.0",
     "av": "13.1.0",
     "tokenizers": "0.23.1",
-    "yaml": "6.0.3",
     "huggingface_hub": "1.16.1",
     "filelock": "3.29.4",
     "httpx": "0.28.1",
@@ -73,7 +72,7 @@ def test_per_platform_tables_cover_the_release_matrix() -> None:
 
 def test_cp312_pins_match_the_bundle_python_and_abi3_pins_do_not_pin() -> None:
     by_name = {c.import_name: c for c in PACK.components}
-    for name in ("ctranslate2", "av", "yaml"):
+    for name in ("ctranslate2", "av"):
         assert by_name[name].abi == _BUNDLE_PYTHON
         for spec in _specs(by_name[name]):
             assert "-cp312-cp312-" in spec.url

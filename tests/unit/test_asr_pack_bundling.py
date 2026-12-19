@@ -48,6 +48,18 @@ def test_no_pack_package_is_pinned_into_the_import_graph() -> None:
             assert pin not in hiddenimports, f"anki_miner.spec still pins {name} into the graph"
 
 
+def test_yaml_is_owned_by_the_base_markdown_reader() -> None:
+    """The ASR engine also imports yaml, but Markdown frontmatter needs it in the base app."""
+    excludes = _list_body("excludes")
+    markdown_source = (PROJECT_ROOT / "anki_miner" / "services" / "reading" / "markdown_source.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert '"yaml",' not in excludes
+    assert "import yaml" in markdown_source
+    assert "yaml" not in PACKED
+
+
 def test_the_modules_the_pack_needs_from_the_base_stay_pinned() -> None:
     hiddenimports = _list_body("hiddenimports")
     for name in HIDDEN:

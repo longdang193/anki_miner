@@ -11,8 +11,9 @@ could never work.
 
 Component set = the Requires-Dist closure of faster-whisper that nothing else
 in the bundle imports, filtered to what the ASR runtime path actually imports
-(``import faster_whisper``, ``WhisperModel``, ``download_model``): ``yaml`` is
-in because ``ctranslate2.converters`` imports it at package load;
+(``import faster_whisper``, ``WhisperModel``, ``download_model``). PyYAML is
+shared with the base Markdown reader and is shipped in the app dependencies,
+so it is not duplicated in this on-demand pack;
 ``fsspec``/``typer``/``shellingham``/``annotated_doc``/``setuptools`` are
 exclusive dependencies too but are never imported on that path, so they are
 neither shipped nor excluded; ``hf_xet`` is exclusive AND excluded but NOT
@@ -36,7 +37,7 @@ ctranslate2 and the Linux/Windows av wheels carry an auditwheel/delvewheel
 ``<pkg>.libs/`` tree beside the package that the extension resolves by an
 ``$ORIGIN``-relative rpath, declared as a directory root member; every other
 compiled component keeps its libraries inside the package dir (the macOS av
-wheels put theirs in ``av/.dylibs/``). cp312 pins (ctranslate2, av, yaml)
+wheels put theirs in ``av/.dylibs/``). cp312 pins (ctranslate2, av)
 mirror ``onnx_pack_installer._BUNDLE_PYTHON``; tokenizers ships a stable-ABI
 wheel (``abi=None``).
 """
@@ -163,37 +164,6 @@ _TOKENIZERS = PackComponent(
     },
 )
 
-_YAML = PackComponent(
-    import_name="yaml",
-    required=True,
-    sentinels=("__init__.py",),
-    abi=(3, 12),
-    per_platform={
-        _LINUX: _wheel(
-            "8b/9d/b3589d3877982d4f2329302ef98a8026e7f4443c765c46cfecc8858c6b4b/"
-            "pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
-            "ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc",
-            "yaml/",
-        ),
-        _WINDOWS: _wheel(
-            "86/bf/899e81e4cce32febab4fb42bb97dcdf66bc135272882d1987881a4b519e9/pyyaml-6.0.3-cp312-cp312-win_amd64.whl",
-            "5fcd34e47f6e0b794d17de1b4ff496c00986e1c83f7ab2fb8fcfe9616ff7477b",
-            "yaml/",
-        ),
-        _MAC_ARM: _wheel(
-            "89/a0/6cf41a19a1f2f3feab0e9c0b74134aa2ce6849093d5517a0c550fe37a648/pyyaml-6.0.3-cp312-cp312-macosx_11_0_arm64.whl",
-            "fc09d0aa354569bc501d4e787133afc08552722d3ab34836a80547331bb5d4a0",
-            "yaml/",
-        ),
-        _MAC_INTEL: _wheel(
-            "d1/33/422b98d2195232ca1826284a76852ad5a86fe23e31b009c9886b2d0fb8b2/pyyaml-6.0.3-cp312-cp312-macosx_10_13_x86_64.whl",
-            "7f047e29dcae44602496db43be01ad42fc6f1cc0d8cd6c83d342306c32270196",
-            "yaml/",
-        ),
-    },
-)
-
-
 def _pure(name: str, path: str, sha256: str, *sentinels: str) -> PackComponent:
     return PackComponent(
         import_name=name,
@@ -249,7 +219,6 @@ PACK = DependencyPack(
         _CTRANSLATE2,
         _AV,
         _TOKENIZERS,
-        _YAML,
         _HUGGINGFACE_HUB,
         _FILELOCK,
         _HTTPX,

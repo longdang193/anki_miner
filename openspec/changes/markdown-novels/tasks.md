@@ -6,4 +6,4 @@
 - [x] 4. Use one authoritative book-extension-to-kind mapping for detector, folder scan, and derived UI filters; wire `.md` and `.markdown` through selection, drag-and-drop, folder enumeration, and refusal/help messages.
 - [x] 5. Add parser, detector, folder, UI, and Reading integration coverage for formatting, tolerant syntax, tables, HTML safety, locations, decoding, size limits, cancellation checkpoints, mixed folders, and existing-format regressions.
 - [x] 6. Update README and API/CLI Reading source documentation, including the already-supported PDF format.
-- [x] 7. Run focused Reading checks, CLI/API checks, and a packaged-app smoke check; confirm one failed Markdown source does not stop sibling books.
+- [x] 7. Run focused Reading checks, CLI/API checks, and a packaged-app smoke check including YAML frontmatter; confirm one failed Markdown source does not stop sibling books.
