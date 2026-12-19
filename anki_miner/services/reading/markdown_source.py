@@ -49,7 +49,19 @@ _HTML_HIDDEN_STYLE = re.compile(
 
 # CommonMark already isolates real list items. These patterns recognize only
 # visible record lines and copied bullet glyphs left in prose-shaped blocks.
-_FIELD_LINE = re.compile(r"^[^\W\d_]+(?:[-/][^\W\d_]+)*\s*:\s+(?P<value>\S.*)$")
+_FIELD_LABEL = r"[^\W\d_]+(?:[ /-][^\W\d_]+){0,3}"
+_FIELD_LINE = re.compile(rf"^(?P<label>{_FIELD_LABEL})\s*:\s+(?P<value>\S.*)$")
+_FORMATTED_FIELD = re.compile(
+    rf"(?:^|<br\s*/?>)[ \t]*(?P<marker>\*\*|__)(?P<label>{_FIELD_LABEL})"
+    r"(?::(?P=marker)|(?P=marker):)[ \t]+\S",
+    re.MULTILINE,
+)
+_KNOWN_FIELDS = frozenset({
+    "address", "contact", "cost", "date", "email", "e-mail", "fee", "location",
+    "meeting", "phone", "price", "registration", "time", "venue",
+    "adresse", "anmeldung", "datum", "eintritt", "kontakt", "kosten", "ort", "preis",
+    "telefon", "termin", "treffpunkt", "uhrzeit", "veranstaltungsort", "zeit",
+})
 _LITERAL_BULLET = re.compile(r"^[\u2022\u2023\u25aa\u25ab\u25cf\u25e6]\s*\S")
 _CONTACT_LINE = re.compile(
     r"(?:[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+|(?:https?://|www\.)\S+)", re.IGNORECASE,
@@ -61,6 +73,15 @@ _SENTENCE_RESTART = re.compile(
     r"^(?:I|He|She|It|We|They|You|The|This|That|Then|But|Now|However|"
     r"Ich|Du|Er|Sie|Es|Wir|Ihr|Der|Die|Das|Dieser|Diese|Dieses|"
     r"Dann|Danach|Doch|Aber|Jetzt|Deshalb|Anschlie\u00dfend)\b"
+)
+
+# A finite verb in second position is additional evidence of a separate
+# clause after an ellipsis (e.g. German temporal adverb + verb + subject).
+# A capitalized noun alone is not: it can be a wrapped object.
+_VERB_SECOND_RESTART = re.compile(
+    r"^[^\W\d_]+[ \t]+(?:begann|beginnt|blieb|bleibt|endete|endet|fuhr|f\u00e4hrt|"
+    r"gab|gibt|ging|geht|ist|kam|kommt|las|liest|lief|l\u00e4uft|machte|macht|"
+    r"sagte|sagt|sind|stand|steht|traf|trifft|war|waren|wird|wurde)[ \t]+\S"
 )
 
 
@@ -150,42 +171,51 @@ def _is_contact_line(line: str) -> bool:
     )
 
 
-def _prose_runs(visible: str, rules: SentenceRules | None) -> Iterator[str]:
+def _prose_runs(
+    visible: str, rules: SentenceRules | None, explicit_fields: frozenset[str],
+) -> Iterator[str]:
     """Keep structural line boundaries without turning ordinary wraps into cards."""
     lines = visible.splitlines()
+    field_labels = _KNOWN_FIELDS | explicit_fields
     run: list[str] = []
     previous = ""
-    run_has_field = False
+    previous_field = False
     previous_contact = False
     for raw in lines:
         line = raw.strip()
-        field = _FIELD_LINE.match(line) if line[:1].isupper() else None
-        contact = _is_contact_line(field["value"] if field else line)
+        label = _FIELD_LINE.match(line)
+        field = bool(label and label["label"].casefold() in field_labels)
+        contact = _is_contact_line(label["value"] if label else line)
         opening = line.lstrip("\u201c\u2018\u00ab\u2039\x22'(")
         if run and (
-            (field and run_has_field)
+            field
+            or (previous_field and opening[:1].isupper() and line.endswith((".", "!", "?")))
             or contact
             or previous_contact
             or _LITERAL_BULLET.match(line)
             or (
                 opening and opening[0].isupper() and _ELLIPSIS_END.search(previous)
-                and (_SENTENCE_RESTART.match(opening) or _ELLIPSIS_STRONG_END.search(previous))
+                and (
+                    _SENTENCE_RESTART.match(opening)
+                    or _VERB_SECOND_RESTART.match(opening)
+                    or _ELLIPSIS_STRONG_END.search(previous)
+                )
             )
         ):
             yield "\n".join(join_hard_wraps(run, rules)).strip()
             run = []
-            run_has_field = False
         run.append(raw)
-        run_has_field |= field is not None
-        previous, previous_contact = line, contact
+        previous, previous_field, previous_contact = line, field, contact
     if run:
         yield "\n".join(join_hard_wraps(run, rules)).strip()
 
 
-def _text_blocks(markup: str, rules: SentenceRules | None, parser: _VisibleHtml) -> Iterator[tuple[str, ...]]:
+def _text_blocks(
+    markup: str, rules: SentenceRules | None, parser: _VisibleHtml, explicit_fields: frozenset[str],
+) -> Iterator[tuple[str, ...]]:
     parser.feed(markup)
     for visible in parser.take_blocks():
-        runs = tuple(run for run in _prose_runs(visible, rules) if run)
+        runs = tuple(run for run in _prose_runs(visible, rules, explicit_fields) if run)
         if runs:
             yield runs
 
@@ -261,13 +291,15 @@ def _parse_blocks(
             continue
         if token.type == "inline":
             markup = _inline_markup(token.children or [], cancel_check)
+            explicit_fields = frozenset(match["label"].casefold() for match in _FORMATTED_FIELD.finditer(token.content))
         elif token.type == "html_block":
             markup = token.content
+            explicit_fields = frozenset()
         else:
             # Fenced and indented code tokens intentionally do not become prose.
             continue
 
-        content_blocks = _text_blocks(markup, rules, visible_html)
+        content_blocks = _text_blocks(markup, rules, visible_html, explicit_fields)
         if heading_level is not None:
             content = " ".join(
                 line.strip() for runs in content_blocks for run in runs for line in run.splitlines() if line.strip()

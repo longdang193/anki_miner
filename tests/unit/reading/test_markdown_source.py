@@ -375,3 +375,38 @@ def test_german_markdown_ellipsis_distinguishes_noun_wrap_from_sentence_restart(
     ]
     assert document.units[1].location_label == document.units[2].location_label
     assert document.units[3].location_label == document.units[4].location_label
+
+
+@pytest.mark.parametrize("separator", ["\n", "  \n", "<br>"])
+@pytest.mark.parametrize("ellipsis", ["...", "\u2026"])
+def test_german_markdown_ellipsis_restarts_with_an_inverted_clause(tmp_path, separator, ellipsis):
+    document = _load(
+        tmp_path, f"Wir warteten {ellipsis}{separator}Morgen kam Alex.",
+        rules=get_profile("de").sentence_rules,
+    )
+    assert [unit.text for unit in document.units] == [f"Wir warteten {ellipsis}", "Morgen kam Alex."]
+    assert len({unit.location_label for unit in document.units}) == 1
+
+
+@pytest.mark.parametrize("separator", ["\n", "  \n"])
+@pytest.mark.parametrize("field", ["Date: Saturday", "**Doors open:** Saturday", "__Doors open__: Saturday"])
+@pytest.mark.parametrize("lead", ["Join us at the venue.", "Join us at the venue"])
+def test_markdown_isolates_first_and_last_field_from_neighboring_prose(tmp_path, separator, field, lead):
+    document = _load(
+        tmp_path, separator.join((lead, field, "We meet at ten.")),
+        rules=get_profile("en").sentence_rules,
+    )
+    assert [unit.text for unit in document.units] == [
+        lead, field.replace("**", "").replace("__", ""), "We meet at ten.",
+    ]
+    assert len({unit.location_label for unit in document.units}) == 1
+
+
+def test_markdown_does_not_treat_an_ordinary_colon_wrap_as_a_field(tmp_path):
+    document = _load(
+        tmp_path, "Look at this:\nSnow: it covered the road.\n\nMeeting: City Hall,\nnear the bus stop.",
+        rules=get_profile("en").sentence_rules,
+    )
+    assert [unit.text for unit in document.units] == [
+        "Look at this: Snow: it covered the road.", "Meeting: City Hall, near the bus stop.",
+    ]
