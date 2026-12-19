@@ -6032,7 +6032,8 @@ class EpisodeProcessor:
             scope = resolve_handoff_ai_sentence_scope(decision.ai_sentence_scope, has_selected_native_words=bool(words))
             chosen = selected_entries if scope == "with_unknown" else entries
             if 0 < len(chosen) <= self._READING_AI_UNIT_LIMIT:
-                self._enrich_reading_entries(ctx, document, words, chosen, getattr(handoff, "__self__", None))
+                owner = curation_callback_owner(review) or curation_callback_owner(handoff)
+                self._enrich_reading_entries(ctx, document, words, chosen, owner)
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
                 if ctx.learning_candidates:

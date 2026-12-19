@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import replace
 from typing import Any
 
 from anki_miner.config import AnkiMinerConfig
@@ -49,7 +48,7 @@ from anki_miner.gui.workers._queue_progress import QueueMiningProgressAdapter
 from anki_miner.gui.workers._queue_worker_base import AttemptOutcome, SequentialQueueWorker
 from anki_miner.languages.registry import config_language, get_profile
 from anki_miner.models import CANCELLED_ERROR, MiningOutcome, ProcessingResult, classify_result, result_error_text
-from anki_miner.models.curation import PostCurationHandoffContext, PostCurationHandoffDecision
+from anki_miner.models.curation import resolve_curation_handoff
 from anki_miner.models.mining_queue import ReadyItemStatus
 from anki_miner.models.reading import ReadingDocument, ReadingSourceRef
 from anki_miner.models.reading_queue import ReadingQueueItem
@@ -130,8 +129,6 @@ class ReadingQueueWorker(SequentialQueueWorker[ReadingQueueItem]):
         parent=None,
         *,
         processor_factory: Callable[[], EpisodeProcessor] | None = None,
-        handoff_callback: Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None] | None = None,
-        ai_review_callback: Callable[[list], list | None] | None = None,
     ) -> None:
         """Initialize the queue worker (see :class:`SequentialQueueWorker`)."""
         super().__init__(
@@ -149,9 +146,6 @@ class ReadingQueueWorker(SequentialQueueWorker[ReadingQueueItem]):
         # parked in the curation Event wait, so the parked worker cannot
         # overwrite it mid-dialog and no lock is needed.
         self.curation_document: ReadingDocument | None = None
-        self._handoff_callback = handoff_callback
-        self._ai_review_callback = ai_review_callback
-        self._interactive_mining = False
 
     def _stale_reimport_message(self) -> str | None:
         return stale_resource_reimport_error(self._config)
@@ -169,10 +163,8 @@ class ReadingQueueWorker(SequentialQueueWorker[ReadingQueueItem]):
 
     def _attempt_once(self, idx: int, item: ReadingQueueItem) -> AttemptOutcome:
         """Run one load + mine attempt, classifying whether it may be repeated."""
-        self._interactive_mining = False
         try:
-            outcome = self._classify_return(self._mine_one(idx, item))
-            return replace(outcome, retryable=False) if self._interactive_mining else outcome
+            return self._classify_return(self._mine_one(idx, item))
         except OperationCancelled:
             logger.info("ReadingQueueWorker item %d load cancelled", idx)
             return self._classify_return(
@@ -191,8 +183,7 @@ class ReadingQueueWorker(SequentialQueueWorker[ReadingQueueItem]):
             return self._classify_exception(exc, message=str(exc))
         except Exception as exc:  # noqa: BLE001 - surface any failure to GUI
             logger.exception("ReadingQueueWorker item %d failed", idx)
-            outcome = self._classify_exception(exc)
-            return replace(outcome, retryable=False) if self._interactive_mining else outcome
+            return self._classify_exception(exc)
 
     def _mark_item_claimed(self, item: ReadingQueueItem) -> None:
         item.status = ReadyItemStatus.PROCESSING
@@ -253,13 +244,12 @@ class ReadingQueueWorker(SequentialQueueWorker[ReadingQueueItem]):
 
         mining_cb = QueueMiningProgressAdapter(idx, self.item_progress.emit)
 
-        # Do not silently repeat consent, paid requests, or export after a
-        # downstream failure; only pre-interaction failures may auto-retry.
+        post_curation = self._active_post_curation_callback
         handoff_options: dict[str, Any] = {}
-        if self._handoff_callback is not None:
-            self._interactive_mining = True
+        if post_curation is not None:
             handoff_options.update(
-                handoff_callback=self._handoff_callback, ai_review_callback=self._ai_review_callback
+                handoff_callback=resolve_curation_handoff(post_curation),
+                ai_review_callback=post_curation,
             )
         return self._processor.process_reading(
             document,
