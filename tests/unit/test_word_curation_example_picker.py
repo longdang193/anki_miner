@@ -71,6 +71,8 @@ def test_recommendation_ranks_authentic_occurrence_without_changing_pick(qtbot):
     dialog.sentence_list.setCurrentRow(0)
     assert dialog.get_selected_words() == [alternative]
     assert dialog.get_selected_words()[0].mined_form == original.mined_form
+    assert dialog.sentence_list.item(dialog.sentence_list.currentRow()).text().startswith("Recommended:")
+    assert not dialog.recommend_example_button.isEnabled()
 
 
 def test_generated_is_explicit_and_never_uses_source_preview_or_overrides(qtbot, monkeypatch):

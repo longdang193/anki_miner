@@ -152,7 +152,9 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
                 return ExamplePickerResult(issue="disabled")
             config = processor.config
             try:
-                connection = example_enrichment_connection(self.config)
+                # The live setting above can disable the feature, but an
+                # opted-in request uses the active run's provider and model.
+                connection = example_enrichment_connection(config)
             except (AIError, ValueError):
                 return ExamplePickerResult(issue="settings")
 
