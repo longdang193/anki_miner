@@ -12,6 +12,7 @@ from PyQt6.QtCore import Qt
 from anki_miner.config import create_default_config
 from anki_miner.gui.widgets._mining_tab_base import MiningTabBase
 from anki_miner.gui.widgets.dialogs.word_curation_dialog import WordCurationDialog
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.word import SentenceEdit, TokenizedWord
 from anki_miner.services.mining_sessions import (
     MiningSessionStore,
@@ -118,6 +119,40 @@ def test_draft_token_roundtrip_keeps_edit_and_media_intent(tmp_path):
     )
     assert decode_draft_word(json.loads(json.dumps(encode_draft_word(word)))) == word
     assert decode_draft_word({"surface": "Hallo"}) is None
+
+
+def test_draft_roundtrip_restores_checked_and_unchecked_over_initial_defaults(qtbot):
+    items = [
+        LearningCandidate("phrase", "Alpha Beta", "Alpha Beta", "collocation", curation_state="rejected"),
+        _word("Hallo", "Hallo zusammen."),
+    ]
+    first = WordCurationDialog(items)
+    qtbot.addWidget(first)
+    rejected = first._visual_row_for_index(0)
+    included = first._visual_row_for_index(1)
+    assert rejected is not None and included is not None
+    assert first.table.item(rejected, 0).checkState() == Qt.CheckState.Unchecked
+    assert first.table.item(included, 0).checkState() == Qt.CheckState.Checked
+    first._set_check_state([rejected], Qt.CheckState.Checked)
+    first._set_check_state([included], Qt.CheckState.Unchecked)
+    payload = json.loads(json.dumps(first.native_session_draft()))
+    first.close()
+
+    reopened = WordCurationDialog(items)
+    qtbot.addWidget(reopened)
+    reopened.restore_native_session_draft(payload)
+    kept = reopened.get_selected_words()
+    assert len(kept) == 1
+    assert isinstance(kept[0], LearningCandidate)
+    assert kept[0].canonical_expression == "Alpha Beta"
+
+
+def test_preexisting_exclusions_only_native_draft_still_restores(qtbot):
+    words = [_word("Hallo", "Hallo zusammen."), _word("Guten", "Guten Morgen.")]
+    reopened = WordCurationDialog(words)
+    qtbot.addWidget(reopened)
+    reopened.restore_native_session_draft({"excluded": [0]})
+    assert reopened.get_selected_words() == words[1:]
 
 
 class _MiningTab(MiningTabBase):

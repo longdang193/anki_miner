@@ -5576,7 +5576,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
     def native_session_draft(self) -> dict[str, object]:
         """Capture native review intent, without committing known words or delivery."""
-        excluded: list[int] = []
+        checked: dict[str, bool] = {}
         for row in range(self.table.rowCount()):
             cell = self.table.item(row, 0)
             if cell is None:
@@ -5584,11 +5584,13 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             idx = cell.data(Qt.ItemDataRole.UserRole)
             if type(idx) is not int:
                 continue
-            if self._known_prior_check.get(idx, cell.checkState()) != Qt.CheckState.Checked:
-                excluded.append(idx)
+            # A staged Known Words action remains intentionally unsaved.
+            # Keep the checkbox as it was before that temporary mark.
+            state = self._known_prior_check.get(idx, cell.checkState())
+            checked[str(idx)] = state == Qt.CheckState.Checked
 
         return {
-            "excluded": excluded,
+            "checked": checked,
             "chosen": {str(idx): encode_draft_word(word) for idx, word in self._chosen.items()},
             "edits": {str(idx): encode_draft_word(word) for idx, word in self._sentence_edits.items()},
             "clips": {str(idx): clip for idx, clip in self._clip_overrides.items()},
@@ -5631,8 +5633,13 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value):
                 self._dictionary_picks[idx] = (value[0], value[1])
 
-        excluded = payload.get("excluded")
-        excluded_indices = {idx for idx in excluded if type(idx) is int} if isinstance(excluded, list) else set()
+        checked = {idx: state for idx, state in rows("checked") if type(state) is bool}
+        if "checked" not in payload:
+            # Earlier native drafts saved only exclusions. Preserve those
+            # choices without guessing any checkbox they did not store.
+            excluded = payload.get("excluded")
+            if isinstance(excluded, list):
+                checked = {idx: False for idx in excluded if type(idx) is int}
         dirty = self._chosen.keys() | self._sentence_edits.keys() | self._line_expansions.keys()
         sorting = self.table.isSortingEnabled()
         with QSignalBlocker(self.table):
@@ -5645,8 +5652,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                     idx = cell.data(Qt.ItemDataRole.UserRole)
                     if not isinstance(idx, int) or not (0 <= idx < count):
                         continue
-                    if idx in excluded_indices and self._is_checkable(cell):
-                        cell.setCheckState(Qt.CheckState.Unchecked)
+                    if idx in checked and self._is_checkable(cell):
+                        cell.setCheckState(Qt.CheckState.Checked if checked[idx] else Qt.CheckState.Unchecked)
                     if idx in dirty:
                         self._write_pick_cells(row, idx, self._shown_word(idx))
             finally:
