@@ -105,16 +105,26 @@ $runUrl = "https://github.com/$Repository/actions/runs/$RunId"
 Write-Host "Waiting for Windows preview $Commit at $runUrl"
 Write-Host "Resume this request with -Repository $Repository -RunId $RunId -Commit $Commit."
 $deadline = [DateTime]::UtcNow.AddMinutes($WaitMinutes)
+$registrationDeadline = [DateTime]::UtcNow.AddSeconds(60)
 while ($true) {
     $run = Invoke-Gh -Arguments (@('api') + $headers + @("$endpoint/actions/runs/$RunId")) | ConvertFrom-Json
     if ([long] $run.id -ne $RunId -or $run.event -ne 'workflow_dispatch' -or
-        $run.path -notmatch '^\.github/workflows/release\.yml(?:@.*)?$' -or
-        $run.display_title -notmatch '^Windows preview \[[a-zA-Z0-9_-]{0,64}\]$' -or
-        ($requestId -and $run.display_title -cne "Windows preview [$requestId]")) {
+        $run.path -notmatch '^\.github/workflows/release\.yml(?:@.*)?$') {
         throw "Run $RunId is not the requested Windows preview: $runUrl"
     }
     if ($run.head_sha -ne $Commit) {
         throw "The run checked out a different commit ($($run.head_sha), expected $Commit). No artifact was downloaded."
+    }
+    if ($run.display_title -notmatch '^Windows preview \[[a-zA-Z0-9_-]{0,64}\]$' -or
+        ($requestId -and $run.display_title -cne "Windows preview [$requestId]")) {
+        # GitHub can expose the run before applying its custom run-name.
+        # Keep checking this same run briefly, never pick a different run.
+        if ($run.status -in @('queued', 'requested', 'waiting', 'pending') -and
+            [DateTime]::UtcNow -lt $registrationDeadline -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Seconds 3
+            continue
+        }
+        throw "Run $RunId is not the requested Windows preview: $runUrl"
     }
     if ($run.status -eq 'completed') {
         if ($run.conclusion -ne 'success') {

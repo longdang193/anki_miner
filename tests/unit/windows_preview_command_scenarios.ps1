@@ -15,6 +15,7 @@ $global:PreviewCommandFixture = @{
     previewTitle = $true
     scratch = $Root
     runStatus = 'completed'
+    pendingTitleOnce = $true
 }
 
 function Assert-True([bool] $Test, [string] $Message) {
@@ -31,6 +32,7 @@ function Expect-Failure([scriptblock] $Action, [string] $Expected) {
     }
     throw "Expected a failure containing '$Expected'."
 }
+function Start-Sleep { param([int] $Seconds) }
 function gh {
     $request = @($args)
     $global:LASTEXITCODE = 0
@@ -52,10 +54,16 @@ function gh {
         } else {
             'Regular dry-run'
         }
+        $status = $global:PreviewCommandFixture.runStatus
+        if ($global:PreviewCommandFixture.pendingTitleOnce) {
+            $global:PreviewCommandFixture.pendingTitleOnce = $false
+            $title = 'Build Executables'
+            $status = 'queued'
+        }
         return @{
             id = 123
             head_sha = $global:PreviewCommandFixture.fakeHead
-            status = $global:PreviewCommandFixture.runStatus
+            status = $status
             event = 'workflow_dispatch'
             conclusion = $global:PreviewCommandFixture.runConclusion
             path = '.github/workflows/release.yml'
@@ -86,6 +94,7 @@ Assert-True ($global:PreviewCommandFixture.requested.inputs.preview -eq 'true') 
 Assert-True ($global:PreviewCommandFixture.requested.inputs.platforms -eq 'windows') 'Preview must be Windows only.'
 Assert-True ($global:PreviewCommandFixture.requested.inputs.preview_request_id -match '^[a-f0-9]{32}$') 'Missing unique run marker.'
 Assert-True ($global:PreviewCommandFixture.events[-1] -like 'run download 123 *AnkiMiner-Windows-preview-aa1234567890*') 'Wrong run or artifact downloaded.'
+Assert-True (@($global:PreviewCommandFixture.events | Where-Object { $_ -like '*actions/runs/123' }).Count -eq 2) 'Should wait for the same run to receive its custom title.'
 Assert-True (Test-Path -LiteralPath (Join-Path $normal 'AnkiMiner-Windows-preview-aa1234567890-123/Launch-AnkiMinerPreview.ps1')) 'Expected complete artifact.'
 
 $global:PreviewCommandFixture.events.Clear()
