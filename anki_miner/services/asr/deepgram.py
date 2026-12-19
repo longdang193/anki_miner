@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-import os
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from anki_miner.services.asr.deepgram_credentials import CredentialError, resolve_api_key
 from anki_miner.services.asr.long_audio import LongAudioResult, LongAudioStatus
 
 if TYPE_CHECKING:
@@ -61,7 +61,10 @@ class DeepgramError(RuntimeError):
 
 
 def api_key_present() -> bool:
-    return bool(os.environ.get("DEEPGRAM_API_KEY", "").strip())
+    try:
+        return bool(resolve_api_key())
+    except CredentialError:
+        return False
 
 
 def _wire_language(model: str, language: str) -> str:
@@ -258,9 +261,12 @@ def transcribe_media(
     cancelled = cancel_event is not None and cancel_event.is_set
     if cancelled and cancelled():
         return LongAudioResult(LongAudioStatus.CANCELLED, [])
-    key = os.environ.get("DEEPGRAM_API_KEY", "").strip()
-    if not key or not key.isascii() or any(ch.isspace() for ch in key):
-        raise DeepgramError("Set a valid DEEPGRAM_API_KEY in Anki Miner's environment before generating subtitles.")
+    try:
+        key = resolve_api_key()
+    except CredentialError as exc:
+        raise DeepgramError(str(exc)) from None
+    if not key:
+        raise DeepgramError("Save a Deepgram API key in Transcription & Alignment or set DEEPGRAM_API_KEY.")
     model = config.deepgram_model
     language = _wire_language(model, language)
     config.media_temp_folder.mkdir(parents=True, exist_ok=True)

@@ -13,9 +13,10 @@ import pytest
 
 pytest.importorskip("PyQt6.QtWidgets")
 
-from PyQt6.QtWidgets import QLabel
+from PyQt6.QtWidgets import QLabel, QLineEdit, QScrollArea
 
 from anki_miner.config import AnkiMinerConfig
+from anki_miner.gui.resources.styles.theme import Theme
 from anki_miner.gui.widgets.panels.subtitles_settings_panel import (
     SubtitlesSettingsPanel,
     _device_options,
@@ -65,15 +66,21 @@ def test_panel_constructs(qtbot):
     assert panel is not None
 
 
-def test_deepgram_model_visible_only_when_selected_and_round_trips(qtbot):
+def test_only_selected_provider_controls_show_and_both_preserve_settings(qtbot, monkeypatch):
+    monkeypatch.setattr(f"{_PANEL_MOD}.deepgram_credentials.saved_api_key_present", lambda: False)
     panel = SubtitlesSettingsPanel(suppress_optional_startup=True)
     qtbot.addWidget(panel)
-    original = AnkiMinerConfig()
+    original = AnkiMinerConfig(asr_model="small", asr_device="cpu")
     panel.load_from_config(original)
     assert panel.provider_combo.currentData() == "whisper"
-    assert panel.deepgram_model_combo.isHidden()
+    assert not panel.deepgram_model_combo.isVisibleTo(panel)
     panel.provider_combo.setCurrentIndex(panel.provider_combo.findData("deepgram"))
-    assert not panel.deepgram_model_combo.isHidden()
+    assert panel.deepgram_model_combo.isVisibleTo(panel)
+    assert panel.deepgram_key_edit.isVisibleTo(panel)
+    assert not panel.model_combo.isVisibleTo(panel)
+    assert not panel.device_combo.isVisibleTo(panel)
+    assert not panel._vad_help_label.isVisibleTo(panel)
+    assert any(label.text() == "Alignment" and label.isVisibleTo(panel) for label in panel.findChildren(QLabel))
     panel.deepgram_model_combo.setCurrentIndex(panel.deepgram_model_combo.findData("nova-2"))
     changed = panel.contribute(original)
     assert changed.asr_provider == "deepgram"
@@ -81,7 +88,75 @@ def test_deepgram_model_visible_only_when_selected_and_round_trips(qtbot):
     panel.load_from_config(changed)
     assert panel.deepgram_model_combo.currentData() == "nova-2"
     panel.provider_combo.setCurrentIndex(panel.provider_combo.findData("whisper"))
-    assert panel.deepgram_model_combo.isHidden()
+    assert not panel.deepgram_model_combo.isVisibleTo(panel)
+
+    assert panel.model_combo.isVisibleTo(panel)
+    assert panel.device_combo.isVisibleTo(panel)
+    assert panel.get_model() == "small"
+    assert panel.get_device() == "cpu"
+    assert not panel.deepgram_key_edit.isVisibleTo(panel)
+
+
+def test_deepgram_masks_saves_and_removes_key_without_serializing_it(qtbot, monkeypatch):
+    values = []
+    monkeypatch.setattr(f"{_PANEL_MOD}.deepgram_credentials.saved_api_key_present", lambda: bool(values and values[-1]))
+    monkeypatch.setattr(f"{_PANEL_MOD}.deepgram_credentials.save_api_key", values.append)
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "synthetic-env")
+    panel = SubtitlesSettingsPanel(suppress_optional_startup=True)
+    qtbot.addWidget(panel)
+    cfg = AnkiMinerConfig(asr_provider="deepgram")
+    panel.load_from_config(cfg)
+    assert panel.deepgram_key_edit.echoMode() == QLineEdit.EchoMode.Password
+    assert panel.deepgram_key_edit.text() == ""
+    assert "environment variable" in panel._deepgram_key_status.text()
+    assert not panel._deepgram_save_key_button.isEnabled()
+    panel.deepgram_key_edit.setText("synthetic-vault-key")
+    panel._deepgram_save_key_button.click()
+    assert values == ["synthetic-vault-key"]
+    assert panel.deepgram_key_edit.text() == ""
+    assert "credential store" in panel._deepgram_key_status.text()
+    assert "synthetic-vault-key" not in repr(panel.contribute(cfg))
+    panel.load_from_config(cfg)
+    assert panel.deepgram_key_edit.text() == ""  # A saved key is never pre-filled.
+    panel._deepgram_remove_key_button.click()
+    assert values[-1] == ""
+    assert "environment variable" in panel._deepgram_key_status.text()
+
+
+def test_deepgram_key_storage_error_is_sanitized(qtbot, monkeypatch):
+    from anki_miner.services.asr.deepgram_credentials import CredentialError
+
+    def fail(_key):
+        raise CredentialError("sensitive exception text")
+
+    monkeypatch.setattr(f"{_PANEL_MOD}.deepgram_credentials.saved_api_key_present", lambda: False)
+    monkeypatch.setattr(f"{_PANEL_MOD}.deepgram_credentials.save_api_key", fail)
+    panel = SubtitlesSettingsPanel(suppress_optional_startup=True)
+    qtbot.addWidget(panel)
+    panel.load_from_config(AnkiMinerConfig(asr_provider="deepgram"))
+    panel.deepgram_key_edit.setText("synthetic-vault-key")
+    panel._deepgram_save_key_button.click()
+    assert "Could not save" in panel._deepgram_key_status.text()
+    assert "sensitive" not in panel._deepgram_key_status.text()
+    assert panel.deepgram_key_edit.text() == "synthetic-vault-key"
+
+
+@pytest.mark.parametrize("width", [650, 920])
+def test_deepgram_cloud_guidance_has_room_for_every_line(qtbot, monkeypatch, width):
+    monkeypatch.setattr(f"{_PANEL_MOD}.deepgram_credentials.saved_api_key_present", lambda: False)
+    panel = SubtitlesSettingsPanel(suppress_optional_startup=True)
+    scroll = QScrollArea()
+    qtbot.addWidget(scroll)
+    scroll.setStyleSheet(Theme.get_stylesheet())
+    scroll.setWidgetResizable(True)
+    scroll.setWidget(panel)
+    scroll.resize(width, 420)
+    panel.load_from_config(AnkiMinerConfig(asr_provider="deepgram"))
+    scroll.show()
+    qtbot.waitUntil(lambda: panel._deepgram_help.isVisible() and panel._deepgram_help.width() > 0)
+    label = panel._deepgram_help
+    assert label.height() >= label.heightForWidth(label.width())
+    assert panel.width() <= scroll.viewport().width()
 
 
 def test_the_auto_device_item_is_translated(qtbot):

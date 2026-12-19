@@ -21,18 +21,22 @@ next to the "Run OCR" button it enables.
 
 import importlib.util
 import logging
+import os
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
-from PyQt6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, pyqtSignal
+from PyQt6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, QSignalBlocker, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -46,6 +50,7 @@ from anki_miner.services.asr import (
     _engine,
     asr_pack_installer,
     cuda_pack_installer,
+    deepgram_credentials,
     ggml_model_installer,
     model_manager,
     onnx_pack_installer,
@@ -265,9 +270,36 @@ class SubtitlesSettingsPanel(FormPanel):
     def _setup_fields(self) -> None:
         """Build the Speech-to-text, add-ons, and Alignment sections."""
         self._setup_asr_section()
-        self._setup_addons_section()
+        with self._provider_group() as self._deepgram_group:
+            self._setup_deepgram_section()
+        with self._provider_group() as self._whisper_group:
+            self._setup_local_whisper_section()
+            self._setup_addons_section()
         self._setup_alass_section()
         self.add_stretch()
+        self.provider_combo.currentIndexChanged.connect(self._sync_deepgram_widgets)
+        self._sync_deepgram_widgets()
+
+    @contextmanager
+    def _provider_group(self) -> Iterator[QWidget]:
+        """Keep provider rows and their helpers together without losing search anchors."""
+        group = QWidget()
+        layout = QVBoxLayout(group)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(self._main_layout.spacing())
+        saved = self._main_layout, self._active_form_layout, self._active_section_label, self._active_section_synonyms
+        self._main_layout = layout
+        self._open_form_after_block()
+        try:
+            yield group
+        finally:
+            (
+                self._main_layout,
+                self._active_form_layout,
+                self._active_section_label,
+                self._active_section_synonyms,
+            ) = saved
+        self.add_widget(group, anchor_ignore="provider controls have their own settings anchors")
 
     def _add_help(self, text: str) -> QLabel:
         """Add a visible muted help line as its own full-width form row.
@@ -283,7 +315,7 @@ class SubtitlesSettingsPanel(FormPanel):
         return label
 
     def _setup_asr_section(self) -> None:
-        """Engine download row, model/device dropdowns, their GPU downloads, and engine guidance."""
+        """Controls shared by both subtitle transcription providers."""
         self.add_section(self.tr("Speech-to-text"))
 
         self.provider_combo = QComboBox()
@@ -294,20 +326,17 @@ class SubtitlesSettingsPanel(FormPanel):
             self.provider_combo,
             helper=self.tr("This choice does not change alignment, Audiobook Sync, or YouTube."),
         )
+
+    def _setup_deepgram_section(self) -> None:
         self.deepgram_model_combo = QComboBox()
         self.deepgram_model_combo.addItem("Nova-3", "nova-3")
         self.deepgram_model_combo.addItem("Nova-2", "nova-2")
         self.add_field(self.tr("Deepgram model"), self.deepgram_model_combo)
-        self._deepgram_help = self._add_help(
-            self.tr(
-                "Deepgram sends the audio track of files you choose to Deepgram and may incur charges. "
-                "Cancel closes the connection but cannot undo audio already sent or reverse billing. "
-                "Set DEEPGRAM_API_KEY in Anki Miner's environment before launching. The key is not saved in Settings."
-            )
-        )
-        self._deepgram_widgets = (*field_row_widgets(self, self.deepgram_model_combo), self._deepgram_help)
-        self.provider_combo.currentIndexChanged.connect(self._sync_deepgram_widgets)
-        self._sync_deepgram_widgets()
+        self._setup_deepgram_key()
+
+    def _setup_local_whisper_section(self) -> None:
+        """Engine/model downloads and device-specific Whisper controls."""
+        self.add_section(self.tr("Local Whisper"))
 
         # The engine itself. Bundled installs download it here — it is an
         # on-demand pack (services/asr/asr_pack_installer.py), not bundle content;
@@ -494,6 +523,102 @@ class SubtitlesSettingsPanel(FormPanel):
             self._asr_engine_guidance,
             anchor_ignore="conditional install instructions, not a setting",
         )
+
+    def _setup_deepgram_key(self) -> None:
+        self.deepgram_key_edit = QLineEdit()
+        self.deepgram_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.deepgram_key_edit.setAccessibleName(self.tr("Deepgram API key"))
+        self.deepgram_key_edit.setPlaceholderText(self.tr("Enter a new API key"))
+        self._deepgram_save_key_button = ModernButton(self.tr("Save key"), variant="secondary")
+        self._deepgram_save_key_button.setToolTip(self.tr("Save immediately to the system credential store."))
+        self._deepgram_remove_key_button = ModernButton(self.tr("Remove saved key"), variant="secondary")
+        self._deepgram_remove_key_button.setToolTip(self.tr("Remove only the saved key, not the environment variable."))
+        actions = QHBoxLayout()
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.addWidget(self._deepgram_save_key_button)
+        actions.addWidget(self._deepgram_remove_key_button)
+        actions.addStretch()
+
+        self._deepgram_key_status = QLabel()
+        self._deepgram_key_status.setObjectName("helper-text")
+        self._deepgram_key_status.setWordWrap(True)
+        self._deepgram_key_status.setTextFormat(Qt.TextFormat.PlainText)
+
+        key_container = QWidget()
+        key_layout = QVBoxLayout(key_container)
+        key_layout.setContentsMargins(0, 0, 0, 0)
+        key_layout.addWidget(self.deepgram_key_edit)
+        key_layout.addLayout(actions)
+        key_layout.addWidget(self._deepgram_key_status)
+        self.add_field(
+            self.tr("Deepgram API key"),
+            key_container,
+            anchor="deepgram_api_key",
+            anchor_focus=self.deepgram_key_edit,
+        )
+        self._deepgram_help = QLabel(
+            self.tr(
+                "Deepgram uploads the selected audio and may incur charges. "
+                "Cancel stops the connection but cannot undo audio already sent or reverse billing."
+            )
+        )
+        self._deepgram_help.setObjectName("helper-text")
+        self._deepgram_help.setWordWrap(True)
+        self._deepgram_help.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        policy.setHeightForWidth(True)
+        self._deepgram_help.setSizePolicy(policy)
+        # A capped form row can measure this label at the wrong width. Use a
+        # full-width block so the vertical layout reserves every wrapped line.
+        self.add_widget(self._deepgram_help, anchor_ignore="cloud provider safety guidance")
+        self._deepgram_save_key_button.setEnabled(False)
+        self._deepgram_remove_key_button.setEnabled(False)
+        self.deepgram_key_edit.textChanged.connect(
+            lambda text: self._deepgram_save_key_button.setEnabled(bool(text.strip()))
+        )
+        self.deepgram_key_edit.returnPressed.connect(self._save_deepgram_key)
+        self._deepgram_save_key_button.clicked.connect(self._save_deepgram_key)
+        self._deepgram_remove_key_button.clicked.connect(self._remove_deepgram_key)
+
+    def _refresh_deepgram_key_status(self) -> None:
+        store_read_failed = False
+        try:
+            saved = deepgram_credentials.saved_api_key_present()
+        except deepgram_credentials.CredentialError:
+            saved = False
+            store_read_failed = True
+        self._deepgram_remove_key_button.setEnabled(saved)
+        if saved:
+            message = self.tr("Key saved in the system credential store.")
+        elif os.environ.get("DEEPGRAM_API_KEY", "").strip():
+            message = self.tr("Using the DEEPGRAM_API_KEY environment variable.")
+        elif store_read_failed:
+            message = self.tr("Could not read the system credential store.")
+        else:
+            message = self.tr("No key saved. Save a key here or set DEEPGRAM_API_KEY.")
+        self._deepgram_key_status.setText(message)
+
+    def _save_deepgram_key(self) -> None:
+        key = self.deepgram_key_edit.text().strip()
+        if key and self.provider_combo.currentData() == "deepgram":
+            self._write_deepgram_key(key)
+
+    def _remove_deepgram_key(self) -> None:
+        if self.provider_combo.currentData() == "deepgram":
+            self._write_deepgram_key("")
+
+    def _write_deepgram_key(self, key: str) -> None:
+        try:
+            deepgram_credentials.save_api_key(key)
+        except deepgram_credentials.CredentialError:
+            self._deepgram_key_status.setText(
+                self.tr("Could not save the key. Check the key and your system credential store.")
+                if key
+                else self.tr("Could not remove the key from the system credential store.")
+            )
+            return
+        self.deepgram_key_edit.clear()
+        self._refresh_deepgram_key_status()
 
     def _setup_addons_section(self) -> None:
         """Optional transcription quality pack: silence removal (VAD).
@@ -1459,7 +1584,8 @@ class SubtitlesSettingsPanel(FormPanel):
         startup-freeze fix), so the labels/buttons settle a moment after load.
         """
         # ASR
-        self.provider_combo.setCurrentIndex(self.provider_combo.findData(config.asr_provider))
+        with QSignalBlocker(self.provider_combo):
+            self.provider_combo.setCurrentIndex(self.provider_combo.findData(config.asr_provider))
         self.deepgram_model_combo.setCurrentIndex(self.deepgram_model_combo.findData(config.deepgram_model))
         self._sync_deepgram_widgets()
         self._models_root = config.asr_models_root
@@ -1511,5 +1637,13 @@ class SubtitlesSettingsPanel(FormPanel):
         return replace(updated, alass_location=Path(path) if path is not None else None)
 
     def _sync_deepgram_widgets(self) -> None:
-        for widget in self._deepgram_widgets:
-            widget.setVisible(self.provider_combo.currentData() == "deepgram")
+        use_deepgram = self.provider_combo.currentData() == "deepgram"
+        self._deepgram_group.setVisible(use_deepgram)
+        self._whisper_group.setVisible(not use_deepgram)
+        if self.isVisible():
+            self._apply_field_cap()
+        if use_deepgram:
+            self._refresh_deepgram_key_status()
+        else:
+            self.deepgram_key_edit.clear()
+        self.setting_rows_changed.emit()

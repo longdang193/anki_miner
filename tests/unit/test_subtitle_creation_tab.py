@@ -76,6 +76,10 @@ def test_generate_button_exists(qtbot, tmp_path):
 
 
 def test_deepgram_can_run_without_local_engine_or_model(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "anki_miner.services.asr.deepgram_credentials._read_saved_key",
+        lambda: "",
+    )
     monkeypatch.setenv("DEEPGRAM_API_KEY", "synthetic-key")
     config = replace(_make_config(tmp_path), asr_provider="deepgram", deepgram_model="nova-2")
     with patch(_ENGINE_AVAILABLE, return_value=False) as local_engine, patch(_IS_DOWNLOADED, return_value=False):
@@ -94,12 +98,37 @@ def test_deepgram_can_run_without_local_engine_or_model(qtbot, tmp_path, monkeyp
 
 
 def test_deepgram_without_key_keeps_generate_disabled(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "anki_miner.services.asr.deepgram_credentials._read_saved_key",
+        lambda: "",
+    )
     monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
     tab = SubtitleCreationTab(replace(_make_config(tmp_path), asr_provider="deepgram"))
     qtbot.addWidget(tab)
     qtbot.waitUntil(lambda: not tab.engine_notice_label.isHidden())
     assert not tab.generate_button.isEnabled()
-    assert "DEEPGRAM_API_KEY" in tab.engine_notice_label.text()
+    assert "add one" in tab.engine_notice_label.text()
+
+
+def test_reopening_generate_rechecks_deepgram_credentials(qtbot, tmp_path, monkeypatch):
+    available = False
+    monkeypatch.setattr("anki_miner.services.asr.deepgram.api_key_present", lambda: available)
+    tab = SubtitleCreationTab(replace(_make_config(tmp_path), asr_provider="deepgram"))
+    qtbot.addWidget(tab)
+    tab.show()
+    qtbot.waitUntil(lambda: not tab.engine_notice_label.isHidden())
+    assert not tab.generate_button.isEnabled()
+
+    tab.hide()
+    available = True
+    tab.show()
+    qtbot.waitUntil(tab.generate_button.isEnabled)
+
+    tab.hide()
+    available = False
+    tab.show()
+    qtbot.waitUntil(lambda: not tab.engine_notice_label.isHidden())
+    assert not tab.generate_button.isEnabled()
 
 
 def test_update_config_adopts_new_asr_model(qtbot, tmp_path):

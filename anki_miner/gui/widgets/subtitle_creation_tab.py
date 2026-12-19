@@ -291,6 +291,12 @@ class SubtitleCreationTab(_ToolTabBase):
             return api_key_present
         return _engine.available
 
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt override
+        super().showEvent(event)
+        # Saving/removing a credential is independent of Apply in Settings.
+        if self.config.asr_provider == "deepgram":
+            self._refresh_engine_state()
+
     def _refresh_engine_state(self) -> None:
         deepgram = self.config.asr_provider == "deepgram"
         self.deepgram_notice_label.setVisible(deepgram)
@@ -302,7 +308,7 @@ class SubtitleCreationTab(_ToolTabBase):
                 )
             )
         self.engine_notice_label.setText(
-            self.tr("Deepgram is not ready. Set DEEPGRAM_API_KEY before starting Anki Miner.")
+            self.tr("Deepgram needs an API key. Open Settings → Transcription & Alignment to add one.")
             if deepgram
             else self.tr("Transcription is not ready. Open Settings → Transcription & Alignment to finish setup.")
         )
