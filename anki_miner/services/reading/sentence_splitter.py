@@ -16,7 +16,8 @@ The module constants below are the Japanese policy and stay the behaviour of a
 contains ``.`` (Korean's) leave ``3.14`` and ``Dr.`` alone, by requiring the run
 to be followed by whitespace or end-of-text. ``abbreviations`` adds the period
 model for a language whose ``.`` is also an abbreviation dot (``Dr.``, ``z.B.``)
-and whose ``...`` is an ellipsis; an empty set keeps that model off. Under
+and whose ``...`` is normally an ellipsis; an empty set keeps that model off.
+A configured sentence restart word can end an ASCII ellipsis. Under
 ``space_aware``, a run followed by whitespace, an optional dialogue dash and a
 lowercase letter does not end the sentence either (``A 3. emeleten``,
 ``¿Vienes? —preguntó``): a cased sentence never starts lowercase, and an
@@ -228,6 +229,8 @@ def split_sentences(
                         ordinal_leads,
                         likely_restart=_looks_like_restart(text, i + 1, restart_words),
                     )
+                elif mark == _ASCII_DOT and i >= 3 and text[i - 3 : i] == "...":
+                    quote_end = _looks_like_restart(text, i + 1, restart_words)
                 elif mark != _DOT:
                     quote_end = mark in terminators and mark != _ASCII_DOT
             if depth > 0:  # unmatched closer: never goes negative
@@ -249,10 +252,22 @@ def split_sentences(
             # A lone ． between digits (３．５) is a decimal point, not a full stop.
             decimal = run == _DOT and i > 0 and text[i - 1].isdigit() and j < n and text[j].isdigit()
             straight_quote_end = bool(restart_words) and j < n and text[j] == '"' and _after_quote(text, j + 1, openers)
+            ascii_ellipsis = len(run) >= 3 and run == _ASCII_DOT * len(run)
             likely_restart = (
                 bool(restart_words)
-                and run == _ASCII_DOT
+                and (run == _ASCII_DOT or ascii_ellipsis)
                 and _looks_like_restart(text, j + int(straight_quote_end), restart_words)
+            )
+            # A configured restart can end an ASCII ellipsis, even without
+            # whitespace. Do not recover glued boundaries inside URLs.
+            ellipsis_restart = (
+                ascii_ellipsis
+                and likely_restart
+                and (
+                    straight_quote_end
+                    or text[j].isspace()
+                    or not text[token_start : token_start + 8].lower().startswith(("http://", "https://", "www."))
+                )
             )
             # Do not recover inside a URL, initialism, decimal, or an arbitrary
             # dotted word. A glued full stop needs a strong next word.
@@ -282,15 +297,18 @@ def split_sentences(
                     or has_unspaced_boundary
                 )
             )
-            if terminates and not (
-                abbreviations
-                and _period_continues(
-                    run,
-                    buf,
-                    abbreviations,
-                    openers,
-                    ordinal_leads,
-                    likely_restart=likely_restart,
+            if ellipsis_restart or (
+                terminates
+                and not (
+                    abbreviations
+                    and _period_continues(
+                        run,
+                        buf,
+                        abbreviations,
+                        openers,
+                        ordinal_leads,
+                        likely_restart=likely_restart,
+                    )
                 )
             ):
                 if straight_quote_end:

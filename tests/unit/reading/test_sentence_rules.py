@@ -173,3 +173,28 @@ def test_german_tail_abbreviation_before_a_closing_quote(opener, closer):
     quote = f"{opener}Das ist alles usw.{closer}"
     assert split_sentences(f"{quote} Danach ging er.", rules=rules) == [quote, "Danach ging er."]
     assert split_sentences(f"{quote} meinte er.", rules=rules) == [f"{quote} meinte er."]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Wir warteten ...Danach ging er.", ["Wir warteten ...", "Danach ging er."]),
+        ("Wir warteten ... Danach ging er.", ["Wir warteten ...", "Danach ging er."]),
+        ("„Wir warteten ...“ Danach ging er.", ["„Wir warteten ...“", "Danach ging er."]),
+        ('"Wir warteten ..." Danach ging er.', ['"Wir warteten ..."', "Danach ging er."]),
+        ("Wir warteten ... und gingen dann.", ["Wir warteten ... und gingen dann."]),
+        ("„Wir warteten ...“ meinte er.", ["„Wir warteten ...“ meinte er."]),
+        ('"Wir warteten ..." meinte er.', ['"Wir warteten ..." meinte er.']),
+        ("Wir warteten ... Danachmittag kam niemand.", ["Wir warteten ... Danachmittag kam niemand."]),
+        (
+            "Er verwies auf https://example.de/...Danach weiter.",
+            ["Er verwies auf https://example.de/...Danach weiter."],
+        ),
+        (
+            "Er blieb (Wir warteten ... Danach ging er) noch dort.",
+            ["Er blieb (Wir warteten ... Danach ging er) noch dort."],
+        ),
+    ],
+)
+def test_german_ascii_ellipsis_requires_a_restart_cue(text, expected):
+    assert split_sentences(text, rules=get_profile("de").sentence_rules) == expected
