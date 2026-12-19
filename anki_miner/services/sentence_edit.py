@@ -54,6 +54,43 @@ def nearest_token(tokens: Sequence[TokenizedWord], start: int) -> TokenizedWord 
     return best
 
 
+def generated_example_word(word: TokenizedWord, tokens: Sequence[TokenizedWord]) -> TokenizedWord | None:
+    """Move only the example (and its highlight) onto the original expression."""
+    for token in tokens:
+        if (
+            token.mined_form != word.mined_form
+            or token.lemma != word.lemma
+            or (word.pos and token.pos and token.pos != word.pos)
+            or token.surface_start < 0
+            or token.surface_end <= token.surface_start
+            or token.sentence[token.surface_start : token.surface_end] != token.surface
+        ):
+            continue
+        return dataclasses.replace(
+            word,
+            sentence=token.sentence,
+            surface=token.surface,
+            surface_start=token.surface_start,
+            surface_end=token.surface_end,
+            highlight_end=token.highlight_end,
+            sentence_furigana=token.sentence_furigana,
+            sentence_reading=token.sentence_reading,
+            sentence_bolded=token.sentence_bolded,
+            sentence_furigana_bolded=token.sentence_furigana_bolded,
+            sentence_translation="",
+            sentence_translation_source=None,
+            video_file=None,
+            clip_override=None,
+            screenshot_override=None,
+            line_expansion=(0, 0),
+            line_skip=(),
+            sentence_edit=None,
+            sentence_candidates=[],
+            example_is_generated=True,
+        )
+    return None
+
+
 def resolve_sentence_edit(word: TokenizedWord, parse_line: ParseLine) -> TokenizedWord:
     """Rebuild ``word`` from the token the user chose inside the edited sentence.
 
@@ -97,6 +134,7 @@ def resolve_sentence_edit(word: TokenizedWord, parse_line: ParseLine) -> Tokeniz
         sentence_translation_source=word.sentence_translation_source,
         sentence_candidates=[],
         sentence_edit=None,
+        example_is_generated=word.example_is_generated,
         # F-10: the curator stamps a dictionary pick only when it was made for
         # the edited word's card front, which is this token's.
         dictionary_pick=word.dictionary_pick,

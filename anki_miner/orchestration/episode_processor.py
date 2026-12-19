@@ -2797,6 +2797,8 @@ class EpisodeProcessor:
             # never a KeyError. ctx.unit_labels is None on the video path.
             # Same formula the curator's Position column shows, by construction.
             extra_fields["source"] = f"{ctx.source_label} @ {_position_label(word.start_time, ctx.unit_labels)}"
+            if word.example_is_generated:
+                extra_fields["source"] += " (AI-generated example)"
             if card_tags is not None:
                 extra_fields[CARD_TAGS_KEY] = card_tags
 
@@ -5152,6 +5154,9 @@ class EpisodeProcessor:
             for candidate, word in zip(native_candidates, words, strict=True):
                 page = (ctx.unit_labels or {}).get(int(word.start_time))
                 candidate.source = f"{ctx.source_label} @ {page}" if page else ctx.source_label
+                if word.example_is_generated:
+                    candidate.source = f"{candidate.source or ctx.episode_name} (AI-generated example)"
+                    candidate.review_flags.add("ai_generated_example")
                 candidate.episode = ctx.episode_name
                 candidate.cue_start = candidate.cue_end = None
                 candidate.occurrences = [
@@ -5791,7 +5796,9 @@ class EpisodeProcessor:
                 if self.cancelled:
                     break
                 media = MediaData()
-                unit = units_by_index.get(int(word.start_time))
+                # Retain original word location, not the original sentence's media
+                # or translation. Configured TTS may speak the new text below.
+                unit = None if word.example_is_generated else units_by_index.get(int(word.start_time))
                 ref = unit.image_ref if unit is not None else None
                 crop_box = unit.block_box if unit is not None and self.config.crop_manga_to_text else None
                 if picture_mapped and ref is not None and ref.source not in failed_archives and ref not in failed_refs:

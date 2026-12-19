@@ -5,11 +5,12 @@ from __future__ import annotations
 import dataclasses
 import logging
 import unicodedata
+from pathlib import Path
 
 import pytest
 
 from anki_miner.models import SentenceEdit, TokenizedWord
-from anki_miner.services.sentence_edit import nearest_token, pick_target, resolve_sentence_edit
+from anki_miner.services.sentence_edit import generated_example_word, nearest_token, pick_target, resolve_sentence_edit
 
 
 def _word(**kwargs) -> TokenizedWord:
@@ -249,3 +250,48 @@ def test_real_parser_round_trip_survives_width_and_nfc_normalisation(tmp_path):
     assert rebuilt.mined_form == target.mined_form
     assert rebuilt.sentence == stored
     assert rebuilt.sentence[rebuilt.surface_start : rebuilt.surface_end] == rebuilt.surface
+
+
+def test_generated_example_keeps_headword_and_drops_source_overrides():
+    original = _word(
+        surface="Design",
+        lemma="Design",
+        mined_form_override="Design",
+        pos="NOUN",
+        position_label="Chapter 2",
+        definition_html="A definition",
+        frequency_rank=15,
+        sentence_translation="Old translation",
+        sentence_translation_source="subtitle",
+        clip_override=(5, 7),
+        screenshot_override=5.5,
+        video_file=Path("source.mp4"),
+        line_expansion=(1, 1),
+    )
+    parsed = dataclasses.replace(
+        original,
+        sentence="Dieses Design gefällt mir.",
+        start_time=0,
+        end_time=0,
+        surface_start=7,
+        surface_end=13,
+        sentence_bolded="Dieses <b>Design</b> gefällt mir.",
+    )
+    result = generated_example_word(original, [parsed])
+    assert result is not None and result.example_is_generated
+    assert result.mined_form == original.mined_form
+    assert result.position_label == "Chapter 2"
+    assert result.definition_html == original.definition_html
+    assert result.start_time == original.start_time and result.frequency_rank == 15
+    assert result.sentence == parsed.sentence and result.sentence_bolded == parsed.sentence_bolded
+    assert result.sentence_translation == ""
+    assert result.video_file is result.clip_override is result.screenshot_override is None
+    assert result.line_expansion == (0, 0)
+    assert original.video_file == Path("source.mp4")
+
+
+def test_generated_example_rejects_target_of_a_different_word_or_bad_offset():
+    original = _word(surface="Design", lemma="Design", mined_form_override="Design", pos="NOUN")
+    related = dataclasses.replace(original, lemma="Designer", mined_form_override="Designer")
+    bad_span = dataclasses.replace(original, sentence="Ich sehe das Design.", surface_start=0, surface_end=6)
+    assert generated_example_word(original, [related, bad_span]) is None

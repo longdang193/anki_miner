@@ -60,7 +60,11 @@ from anki_miner.gui.widgets.base import (
     make_label_fit_text,
 )
 from anki_miner.gui.widgets.dialogs.post_curation_handoff_dialog import PostCurationHandoffDialog
-from anki_miner.gui.widgets.dialogs.word_curation_dialog import CurationMediaContext, WordCurationDialog
+from anki_miner.gui.widgets.dialogs.word_curation_dialog import (
+    CurationMediaContext,
+    ExamplePickerResult,
+    WordCurationDialog,
+)
 from anki_miner.gui.widgets.inline_receipt import InlineReceipt
 from anki_miner.gui.widgets.log_widget import redact_activity_error
 from anki_miner.gui.workers._queue_progress import QueueMiningProgressAdapter
@@ -2126,6 +2130,12 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             return None
         return None if proc is None else proc.parse_sentence_fn
 
+    def _curation_example_suggestion_fn(
+        self,
+    ) -> Callable[[TokenizedWord, Callable[[], bool] | None], ExamplePickerResult] | None:
+        """Opt-in hook for reading experiences with example suggestions."""
+        return None
+
     def _curation_audio_fetch_fn(
         self,
     ) -> Callable[[TokenizedWord, Callable[[], bool] | None], bool] | None:
@@ -2328,6 +2338,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         dialog: WordCurationDialog | None = None
         try:
             audio_fetch_fn = self._curation_audio_fetch_fn()
+            example_suggestion_fn = self._curation_example_suggestion_fn()
             dialog = WordCurationDialog(
                 words,
                 self,
@@ -2337,6 +2348,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 content_style=get_profile(config_language(self.config)).content_style,
                 parse_sentence_fn=self._curation_parse_fn(),
                 expression_audio_fetch_fn=audio_fetch_fn,
+                example_suggestion_fn=example_suggestion_fn,
                 key_bindings=self.config.key_bindings,
             )
             self._curation_dialog_seq += 1

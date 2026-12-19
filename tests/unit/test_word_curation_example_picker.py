@@ -1,0 +1,184 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from threading import Event, get_ident
+from unittest.mock import Mock
+
+import pytest
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtWidgets import QWidget
+
+from anki_miner.gui.widgets.dialogs.word_curation_dialog import (
+    CurationMediaContext,
+    ExamplePickerResult,
+    WordCurationDialog,
+)
+from anki_miner.models import TokenizedWord
+
+
+def _word(sentence: str, *, expression: str = "example", start: float = 1.0) -> TokenizedWord:
+    return TokenizedWord(
+        surface=expression, lemma=expression, reading="", sentence=sentence,
+        start_time=start, end_time=start + 1, duration=1,
+    )
+
+
+@dataclass
+class _GeneratedWord(TokenizedWord):
+    example_is_generated: bool = True
+
+
+def _focus(dialog: WordCurationDialog, index: int = 0) -> int:
+    row = dialog._visual_row_for_index(index)
+    assert row is not None
+    dialog.table.setCurrentCell(row, 1)
+    dialog._on_focus_timer_fired()
+    return row
+
+
+def test_recommendation_ranks_authentic_occurrence_without_changing_pick(qtbot):
+    original = _word("The original example.")
+    alternative = _word("This is a clearer example.", start=5.0)
+    original.sentence_candidates = [original, alternative, _word("A foreign word.", expression="foreign")]
+    caller_thread = get_ident()
+    calls = []
+
+    def suggest(word, cancelled):
+        calls.append((word, get_ident(), cancelled()))
+        return ExamplePickerResult(recommended=alternative)
+
+    dialog = WordCurationDialog([original], example_suggestion_fn=suggest)
+    qtbot.addWidget(dialog)
+    row = _focus(dialog)
+    check = dialog.table.item(row, 0)
+    check.setCheckState(Qt.CheckState.Unchecked)
+    assert not dialog.recommend_example_button.isEnabled()
+    check.setCheckState(Qt.CheckState.Checked)
+    assert dialog.recommend_example_button.isEnabled()
+    assert "configured AI provider" in dialog.recommend_example_button.accessibleDescription()
+    assert not calls
+
+    dialog.recommend_example_button.click()
+    qtbot.waitUntil(lambda: dialog._example_request_index is None)
+    assert calls[0][0] is original
+    assert calls[0][1] != caller_thread
+    assert calls[0][2] is False
+    assert dialog.sentence_list.count() == 2
+    assert dialog.sentence_list.item(0).text().startswith("Recommended:")
+    assert dialog.sentence_list.currentRow() == 1
+    assert dialog.get_selected_words() == [original]
+    assert not dialog.recommend_example_button.isEnabled()
+    dialog.sentence_list.setCurrentRow(0)
+    assert dialog.get_selected_words() == [alternative]
+    assert dialog.get_selected_words()[0].mined_form == original.mined_form
+
+
+def test_generated_is_explicit_and_never_uses_source_preview_or_overrides(qtbot, monkeypatch):
+    original = _word("The source example.")
+    generated = _GeneratedWord(
+        surface="example", lemma="example", reading="", sentence="An example made for practice.",
+        start_time=0, end_time=0, duration=0,
+    )
+    dialog = WordCurationDialog([original], example_suggestion_fn=lambda _word, _check: ExamplePickerResult(
+        generated=generated
+    ))
+    qtbot.addWidget(dialog)
+    _focus(dialog)
+    seek = Mock()
+    monkeypatch.setattr(dialog, "_preview_scene", seek)
+    dialog.recommend_example_button.click()
+    qtbot.waitUntil(lambda: dialog._example_request_index is None)
+    assert dialog.sentence_list.item(1).text().startswith("AI-generated:")
+    assert dialog.get_selected_words() == [original]
+    dialog._clip_overrides[0] = (1, 2)
+    dialog._screenshot_overrides[0] = 1.5
+    dialog._line_expansions[0] = (1, 1)
+    dialog.sentence_list.setCurrentRow(1)
+    dialog._on_focus_timer_fired()
+    seek.assert_not_called()
+    selected, = dialog.get_selected_words()
+    assert selected.sentence == generated.sentence
+    assert selected.mined_form == original.mined_form
+    assert selected.example_is_generated
+    assert selected.clip_override is None
+    assert selected.screenshot_override is None
+    assert selected.line_expansion == (0, 0)
+
+    dialog.sentence_list.setCurrentRow(0)
+    assert dialog.get_selected_words() == [original]
+
+
+@pytest.mark.parametrize("restore_before_tick", [False, True])
+def test_generated_pick_hides_paused_video_and_invalidates_queued_preview(
+    qtbot, monkeypatch, tmp_path, restore_before_tick
+):
+    source = tmp_path / "source.mkv"
+    source.touch()
+    player = QWidget()
+    player.seek_seconds = Mock()
+    player.pause = Mock()
+    player.set_play_from = Mock()
+    player.release = Mock()
+    monkeypatch.setattr(WordCurationDialog, "_create_player_widget", lambda _self: player)
+
+    original = _word("The source example.")
+    alternative = _word("Another source example.", start=5.0)
+    original.sentence_candidates = [original, alternative]
+    generated = _GeneratedWord(
+        surface="example", lemma="example", reading="", sentence="An example made for practice.",
+        start_time=0, end_time=0, duration=0,
+    )
+    dialog = WordCurationDialog(
+        [original],
+        media_context=CurationMediaContext(video_file=source, subtitle_entries=[], offset=0.0),
+        example_suggestion_fn=lambda _word, _check: ExamplePickerResult(generated=generated),
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+    _focus(dialog)
+    dialog._focus_timer.stop()
+    dialog.recommend_example_button.click()
+    qtbot.waitUntil(lambda: dialog._example_request_index is None)
+    assert player.isVisible()
+    (original_frame,), _ = player.seek_seconds.call_args
+    player.seek_seconds.reset_mock()
+    player.pause.reset_mock()
+
+    assert dialog.sentence_list.item(2).text().startswith("AI-generated:")
+    # Queue an authentic preview, then switch to generated before it can run.
+    dialog.sentence_list.setCurrentRow(1)
+    dialog.sentence_list.setCurrentRow(2)
+    assert not player.isVisible()
+    player.pause.assert_called_once()
+    if not restore_before_tick:
+        queued_tick = Event()
+        QTimer.singleShot(0, queued_tick.set)
+        qtbot.waitUntil(queued_tick.is_set)
+        assert not player.isVisible()
+        player.seek_seconds.assert_not_called()
+
+    dialog.sentence_list.setCurrentRow(0)
+    qtbot.waitUntil(player.isVisible)
+    player.seek_seconds.assert_called_once_with(original_frame)
+    player.set_play_from.assert_called_with(original.start_time)
+
+
+def test_dialog_close_cancels_pending_recommendation(qtbot):
+    original = _word("The original example.")
+    started, cancelled = Event(), Event()
+
+    def suggest(_word, check):
+        started.set()
+        while not check():
+            cancelled.wait(0.005)
+        cancelled.set()
+        return ExamplePickerResult()
+
+    dialog = WordCurationDialog([original], example_suggestion_fn=suggest)
+    qtbot.addWidget(dialog)
+    _focus(dialog)
+    dialog.recommend_example_button.click()
+    qtbot.waitUntil(started.is_set)
+    dialog.reject()
+    qtbot.waitUntil(cancelled.is_set)
+    assert not dialog._example_results
