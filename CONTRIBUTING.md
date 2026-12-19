@@ -63,7 +63,10 @@ pwsh -File scripts/Get-AnkiMinerWindowsPreview.ps1 -Repository YOUR-NAME/anki_mi
 Pass `-Ref <branch-or-tag> -Commit <full-sha>` to pin a different published ref.
 The command tracks the run returned by GitHub, checks its commit, and downloads
 only a successful Windows preview. It verifies the ZIP digest reported by
-GitHub and checks the extracted files without running the app. If interrupted, use the `-RunId` and
+GitHub and checks the extracted files without running the app. The download has
+a five-minute limit (separate from waiting for the build); the ZIP is limited to
+1 GiB compressed, 4 GiB extracted, 1 GiB per file, and 10,000 entries. Failed
+downloads do not leave partial ZIPs. If interrupted, use the `-RunId` and
 `-Commit` from its output to pick up the same run without starting another.
 GitHub Actions also lets you download the preview ZIP from that run.
 

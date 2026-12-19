@@ -199,7 +199,8 @@ if (-not (Test-Path -LiteralPath $destination)) {
     # or extraction cannot masquerade as an existing ready preview.
     $staging = Join-Path $OutputDirectory ".$artifact-$RunId-$([guid]::NewGuid().ToString('N')).partial"
     try {
-        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $staging)
+        $null = New-Item -ItemType Directory -Path $staging
+        Expand-PreviewArchive -ArchivePath $archive -Directory $staging
         Confirm-PreviewDirectory -ArchivePath $archive -Directory $staging
         [IO.Directory]::Move($staging, $destination)
     } finally {

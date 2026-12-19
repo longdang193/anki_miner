@@ -1,6 +1,20 @@
 # Helpers for authenticating a portable preview before any of its code is run.
+# A representative build was 317 MiB compressed, 880 MiB expanded, 683 entries,
+# with a largest file under 180 MiB. Keep several times that growth headroom.
+$script:PreviewMaxCompressedBytes = 1GB
+$script:PreviewMaxExpandedBytes = 4GB
+$script:PreviewMaxEntryBytes = 1GB
+$script:PreviewMaxEntries = 10000
 function Get-PreviewArchiveInventory {
-    param([Parameter(Mandatory)] [System.IO.Compression.ZipArchive] $Archive)
+    param(
+        [Parameter(Mandatory)] [System.IO.Compression.ZipArchive] $Archive,
+        [int] $MaxEntries = $script:PreviewMaxEntries,
+        [long] $MaxExpandedBytes = $script:PreviewMaxExpandedBytes,
+        [long] $MaxEntryBytes = $script:PreviewMaxEntryBytes
+    )
+
+    if ($Archive.Entries.Count -gt $MaxEntries) { throw "Preview ZIP has too many entries (limit $MaxEntries)." }
+    $totalBytes = 0L
 
     $files = [System.Collections.Generic.Dictionary[string, System.IO.Compression.ZipArchiveEntry]]::new(
         [StringComparer]::OrdinalIgnoreCase)
@@ -9,6 +23,13 @@ function Get-PreviewArchiveInventory {
     $hasRuntimeFile = $false
     foreach ($entry in $Archive.Entries) {
         $name = $entry.FullName
+        if ($entry.Length -lt 0 -or $entry.Length -gt $MaxEntryBytes) {
+            throw "Preview ZIP entry exceeds its size limit ($MaxEntryBytes bytes): $name"
+        }
+        $totalBytes += $entry.Length
+        if ($totalBytes -gt $MaxExpandedBytes) {
+            throw "Preview ZIP exceeds the total expanded size limit ($MaxExpandedBytes bytes)."
+        }
         $isDirectory = $name.EndsWith('/', [StringComparison]::Ordinal)
         $relative = if ($isDirectory) { $name.Substring(0, $name.Length - 1) } else { $name }
         $parts = $relative.Split('/')
@@ -68,6 +89,9 @@ function Assert-PreviewArchive {
     }
     $stream = [IO.File]::OpenRead($archiveItem.FullName)
     try {
+        if ($stream.Length -gt $script:PreviewMaxCompressedBytes) {
+            throw "Preview ZIP exceeds the compressed size limit ($script:PreviewMaxCompressedBytes bytes)."
+        }
         $actualHash = (Get-FileHash -InputStream $stream -Algorithm SHA256 -ErrorAction Stop).Hash
         if ($actualHash -ne $expectedHash) { throw 'Preview ZIP does not match the SHA-256 digest from GitHub.' }
         $stream.Position = 0
@@ -76,6 +100,64 @@ function Assert-PreviewArchive {
         try { $null = Get-PreviewArchiveInventory -Archive $archive }
         finally { $archive.Dispose() }
     } finally { $stream.Dispose() }
+}
+
+# Bound actual decompression to the lengths checked in the ZIP inventory.
+function Read-PreviewArchiveEntry {
+    param(
+        [Parameter(Mandatory)] [IO.Compression.ZipArchiveEntry] $Entry,
+        [Parameter(Mandatory)] [byte[]] $Buffer,
+        [IO.Stream] $OutputStream
+    )
+
+    $remaining = $Entry.Length
+    $inputStream = $Entry.Open()
+    $hash = $null
+    try {
+        if ($null -eq $OutputStream) {
+            $hash = [Security.Cryptography.IncrementalHash]::CreateHash(
+                [Security.Cryptography.HashAlgorithmName]::SHA256)
+        }
+        while ($true) {
+            $nextRead = [int] [Math]::Min([long] $Buffer.Length, $remaining + 1)
+            $count = $inputStream.Read($Buffer, 0, $nextRead)
+            if ($count -eq 0) { break }
+            if ($count -gt $remaining) { throw "Preview ZIP entry exceeded its declared length: $($Entry.FullName)" }
+            $remaining -= $count
+            if ($null -ne $OutputStream) { $OutputStream.Write($Buffer, 0, $count) }
+            else { $hash.AppendData($Buffer, 0, $count) }
+        }
+        if ($remaining -ne 0) { throw "Preview ZIP entry did not match its declared length: $($Entry.FullName)" }
+        if ($null -ne $hash) { return [BitConverter]::ToString($hash.GetHashAndReset()).Replace('-', '') }
+    } finally {
+        $inputStream.Dispose()
+        if ($null -ne $hash) { $hash.Dispose() }
+    }
+}
+
+# The archive must already pass Assert-PreviewArchive against trusted metadata.
+function Expand-PreviewArchive {
+    param(
+        [Parameter(Mandatory)] [string] $ArchivePath,
+        [Parameter(Mandatory)] [string] $Directory
+    )
+
+    $archive = [IO.Compression.ZipFile]::OpenRead($ArchivePath)
+    try {
+        $inventory = Get-PreviewArchiveInventory -Archive $archive
+        # The caller supplies its own freshly created staging directory.
+        $root = [IO.Path]::GetFullPath($Directory)
+        foreach ($relative in $inventory.Directories) {
+            $null = [IO.Directory]::CreateDirectory([IO.Path]::Combine($root, $relative))
+        }
+        $buffer = [byte[]]::new(65536)
+        foreach ($relative in $inventory.Files.Keys) {
+            $path = [IO.Path]::Combine($root, $relative)
+            $out = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+            try { Read-PreviewArchiveEntry -Entry $inventory.Files[$relative] -Buffer $buffer -OutputStream $out }
+            finally { $out.Dispose() }
+        }
+    } finally { $archive.Dispose() }
 }
 
 # The archive must already pass Assert-PreviewArchive against trusted metadata.
@@ -92,6 +174,7 @@ function Confirm-PreviewDirectory {
     $archive = [System.IO.Compression.ZipFile]::OpenRead($ArchivePath)
     try {
         $inventory = Get-PreviewArchiveInventory -Archive $archive
+        $buffer = [byte[]]::new(65536)
         $pending = [System.Collections.Generic.Stack[System.IO.DirectoryInfo]]::new()
         $pending.Push($root)
         while ($pending.Count -gt 0) {
@@ -114,9 +197,7 @@ function Confirm-PreviewDirectory {
                 if ($item.Length -ne $entry.Length) {
                     throw "Extracted preview file differs from GitHub ZIP: $relative"
                 }
-                $stream = $entry.Open()
-                try { $expectedHash = (Get-FileHash -InputStream $stream -Algorithm SHA256 -ErrorAction Stop).Hash }
-                finally { $stream.Dispose() }
+                $expectedHash = Read-PreviewArchiveEntry -Entry $entry -Buffer $buffer
                 $actualHash = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256 -ErrorAction Stop).Hash
                 if ($actualHash -ne $expectedHash) {
                     throw "Extracted preview file differs from GitHub ZIP: $relative"
