@@ -50,11 +50,11 @@ from anki_miner.services.asr import (
     _engine,
     asr_pack_installer,
     cuda_pack_installer,
+    deepgram_credentials,
     ggml_model_installer,
     model_manager,
     onnx_pack_installer,
 )
-from anki_miner.services.asr import deepgram_credentials
 from anki_miner.utils import alass_resolver
 from anki_miner.utils.i18n import tr_format
 from anki_miner.utils.logging_ext import suppressed
@@ -326,6 +326,7 @@ class SubtitlesSettingsPanel(FormPanel):
             self.provider_combo,
             helper=self.tr("This choice does not change alignment, Audiobook Sync, or YouTube."),
         )
+
     def _setup_deepgram_section(self) -> None:
         self.deepgram_model_combo = QComboBox()
         self.deepgram_model_combo.addItem("Nova-3", "nova-3")
@@ -529,7 +530,9 @@ class SubtitlesSettingsPanel(FormPanel):
         self.deepgram_key_edit.setAccessibleName(self.tr("Deepgram API key"))
         self.deepgram_key_edit.setPlaceholderText(self.tr("Enter a new API key"))
         self._deepgram_save_key_button = ModernButton(self.tr("Save key"), variant="secondary")
+        self._deepgram_save_key_button.setToolTip(self.tr("Save immediately to the system credential store."))
         self._deepgram_remove_key_button = ModernButton(self.tr("Remove saved key"), variant="secondary")
+        self._deepgram_remove_key_button.setToolTip(self.tr("Remove only the saved key, not the environment variable."))
         actions = QHBoxLayout()
         actions.setContentsMargins(0, 0, 0, 0)
         actions.addWidget(self._deepgram_save_key_button)
@@ -578,17 +581,19 @@ class SubtitlesSettingsPanel(FormPanel):
         self._deepgram_remove_key_button.clicked.connect(self._remove_deepgram_key)
 
     def _refresh_deepgram_key_status(self) -> None:
+        store_read_failed = False
         try:
             saved = deepgram_credentials.saved_api_key_present()
         except deepgram_credentials.CredentialError:
-            self._deepgram_remove_key_button.setEnabled(False)
-            self._deepgram_key_status.setText(self.tr("Could not read the system credential store."))
-            return
+            saved = False
+            store_read_failed = True
         self._deepgram_remove_key_button.setEnabled(saved)
         if saved:
             message = self.tr("Key saved in the system credential store.")
         elif os.environ.get("DEEPGRAM_API_KEY", "").strip():
             message = self.tr("Using the DEEPGRAM_API_KEY environment variable.")
+        elif store_read_failed:
+            message = self.tr("Could not read the system credential store.")
         else:
             message = self.tr("No key saved. Save a key here or set DEEPGRAM_API_KEY.")
         self._deepgram_key_status.setText(message)

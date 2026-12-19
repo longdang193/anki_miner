@@ -80,7 +80,7 @@ def test_only_selected_provider_controls_show_and_both_preserve_settings(qtbot, 
     assert not panel.model_combo.isVisibleTo(panel)
     assert not panel.device_combo.isVisibleTo(panel)
     assert not panel._vad_help_label.isVisibleTo(panel)
-    assert any(label.text() == 'Alignment' and label.isVisibleTo(panel) for label in panel.findChildren(QLabel))
+    assert any(label.text() == "Alignment" and label.isVisibleTo(panel) for label in panel.findChildren(QLabel))
     panel.deepgram_model_combo.setCurrentIndex(panel.deepgram_model_combo.findData("nova-2"))
     changed = panel.contribute(original)
     assert changed.asr_provider == "deepgram"
@@ -157,7 +157,6 @@ def test_deepgram_cloud_guidance_has_room_for_every_line(qtbot, monkeypatch, wid
     label = panel._deepgram_help
     assert label.height() >= label.heightForWidth(label.width())
     assert panel.width() <= scroll.viewport().width()
-
 
 
 def test_the_auto_device_item_is_translated(qtbot):
