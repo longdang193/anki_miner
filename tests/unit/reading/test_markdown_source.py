@@ -349,11 +349,29 @@ def test_standalone_contact_and_literal_bullet_lines_dont_join_adjacent_prose(tm
     document = _load(
         tmp_path,
         "Contact the organizers\nhelp@example.org\n+49 123 456 789\n"
-        "https://example.org\n\u2022 Bring water\ncontinued on a wrapped line\n\u2022 Pack a coat",
+        "https://example.org\n\u2022Bring water\ncontinued on a wrapped line\n\u25cf Pack a coat",
         rules=get_profile("en").sentence_rules,
     )
     assert [unit.text for unit in document.units] == [
         "Contact the organizers", "help@example.org", "+49 123 456 789", "https://example.org",
-        "\u2022 Bring water continued on a wrapped line", "\u2022 Pack a coat",
+        "\u2022Bring water continued on a wrapped line", "\u25cf Pack a coat",
     ]
     assert len({unit.location_label for unit in document.units}) == 1
+
+
+
+def test_german_markdown_ellipsis_distinguishes_noun_wrap_from_sentence_restart(tmp_path):
+    document = _load(
+        tmp_path,
+        "Ich suche noch ...\nB\u00fccher und Stifte.\n\n"
+        "Ich suchte weiter ...  \nDieses Mal fand ich etwas.\n\n"
+        "Wir warteten ....\nAlex kam zu sp\u00e4t.",
+        rules=get_profile("de").sentence_rules,
+    )
+    assert [unit.text for unit in document.units] == [
+        "Ich suche noch ... B\u00fccher und Stifte.",
+        "Ich suchte weiter ...", "Dieses Mal fand ich etwas.",
+        "Wir warteten ....", "Alex kam zu sp\u00e4t.",
+    ]
+    assert document.units[1].location_label == document.units[2].location_label
+    assert document.units[3].location_label == document.units[4].location_label

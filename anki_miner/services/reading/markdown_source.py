@@ -50,12 +50,18 @@ _HTML_HIDDEN_STYLE = re.compile(
 # CommonMark already isolates real list items. These patterns recognize only
 # visible record lines and copied bullet glyphs left in prose-shaped blocks.
 _FIELD_LINE = re.compile(r"^[^\W\d_]+(?:[-/][^\W\d_]+)*\s*:\s+(?P<value>\S.*)$")
-_LITERAL_BULLET = re.compile(r"^[\u2022\u2023\u25aa\u25ab\u25e6]\s+\S")
+_LITERAL_BULLET = re.compile(r"^[\u2022\u2023\u25aa\u25ab\u25cf\u25e6]\s*\S")
 _CONTACT_LINE = re.compile(
     r"(?:[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+|(?:https?://|www\.)\S+)", re.IGNORECASE,
 )
 _PHONE_LINE = re.compile(r"\+?[\d ().-]+")
 _ELLIPSIS_END = re.compile(r"(?:\.{3}|\u2026)[\u2019\u201d\u00bb\u203a\x22')\]]*$")
+_ELLIPSIS_STRONG_END = re.compile(r"\.{4,}[\u2019\u201d\u00bb\u203a\x22')\]]*$")
+_SENTENCE_RESTART = re.compile(
+    r"^(?:I|He|She|It|We|They|You|The|This|That|Then|But|Now|However|"
+    r"Ich|Du|Er|Sie|Es|Wir|Ihr|Der|Die|Das|Dieser|Diese|Dieses|"
+    r"Dann|Danach|Doch|Aber|Jetzt|Deshalb|Anschlie\u00dfend)\b"
+)
 
 
 class _VisibleHtml(HTMLParser):
@@ -161,7 +167,10 @@ def _prose_runs(visible: str, rules: SentenceRules | None) -> Iterator[str]:
             or contact
             or previous_contact
             or _LITERAL_BULLET.match(line)
-            or (opening and opening[0].isupper() and _ELLIPSIS_END.search(previous))
+            or (
+                opening and opening[0].isupper() and _ELLIPSIS_END.search(previous)
+                and (_SENTENCE_RESTART.match(opening) or _ELLIPSIS_STRONG_END.search(previous))
+            )
         ):
             yield "\n".join(join_hard_wraps(run, rules)).strip()
             run = []
