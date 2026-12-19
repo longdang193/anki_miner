@@ -2404,3 +2404,146 @@ def test_novel_mine_resume_reopens_curator_with_selected_words(qtbot, test_confi
     assert load.call_count == 1
     assert parser.parse_text_units.call_count == 1
     assert not svc.create_cards_batch.called
+
+
+@pytest.mark.parametrize(
+    "export_format,output_mode,use_original,selected_only",
+    [
+        ("json", "anki_and_export", False, False),
+        ("json", "anki_and_export", True, False),
+        ("markdown", "export_only", False, False),
+        ("json", "export_only", False, True),
+    ],
+)
+def test_book_bulk_study_correction_uses_selected_exact_units_and_keeps_source(
+    test_config,
+    tmp_path,
+    monkeypatch,
+    export_format,
+    output_mode,
+    use_original,
+    selected_only,
+):
+    from anki_miner.models import MediaData
+    from anki_miner.models.export import RichExportPolicy
+    from anki_miner.services.anki_note_builder import build_note
+
+    original = "Elegantes Design und intuitive Bedienung"
+    correction = "Es bietet elegantes Design und intuitive Bedienung."
+    stale = "Einfache Hilfe und Wartung"
+    source_translation = "Elegant design and intuitive operation"
+    entries = [(3.0, 3.0, original), (4.0, 4.0, stale), (5.0, 5.0, "Heute ist Montag.")]
+    initial_words = [
+        replace(
+            _word("Design", 3),
+            sentence=original,
+            surface_start=9,
+            surface_end=15,
+            sentence_bolded="OLD ORIGINAL BOLD",
+            sentence_translation=source_translation,
+        ),
+        replace(_word("Hilfe", 4), sentence=stale),
+    ]
+    doc = _document(
+        [
+            ReadingUnit(text, int(start), f"ch.{int(start)}", translation=source_translation if start == 3 else "")
+            for start, _, text in entries
+        ],
+        kind="book",
+    )
+    export = tmp_path / ("reading-study.md" if export_format == "markdown" else "reading-study.json")
+    config = replace(
+        test_config,
+        ai_enabled=True,
+        ai_provider="custom",
+        ai_provider_base_urls={"custom": "http://localhost:20128/v1"},
+        ai_default_model="test-model",
+        ai_cache_enabled=False,
+        language="de",
+        anki_fields={**test_config.anki_fields, "sentence_translation": "Translation"},
+    )
+    parser = MagicMock()
+    parser.reading_entries.return_value = entries
+    parser.parse_text_units.return_value = (initial_words, [], collections.Counter(w.mined_form for w in initial_words))
+    anki = _make_anki_service()
+    proc = _make_processor(config, subtitle_parser=parser, anki_service=anki)
+    calls = []
+
+    def enrich(sentences, *_args, **_kwargs):
+        calls.append("one-ai-pass")
+        assert [sentence.study_sentence_forms for sentence in sentences] == [("Design",), ("Hilfe",), ()]
+        payload = {
+            "sentences": [
+                {"sentence_id": sentence.sentence_id, "items": [], "study_sentence": suggestion}
+                for sentence, suggestion in zip(
+                    sentences, (correction, "Ganz neues Thema.", "Heute ist Freitag."), strict=True
+                )
+            ]
+        }
+        validated = validate_enrichment_response(payload, sentences, source_language="de")
+        return EnrichmentRunResult(
+            tuple(
+                SentenceEnrichment(sentence.sentence_id, result, "succeeded")
+                for sentence, result in zip(sentences, validated.sentences, strict=True)
+            )
+        )
+
+    def handoff(context):
+        calls.append(context.stage)
+        if context.stage == "post_native":
+            return PostCurationHandoffDecision(run_ai_enrichment=True, ai_sentence_scope="all", output_selected=False)
+        (study,) = context.native_study_examples
+        assert (study.unit, study.original, study.study) == (3, original, correction)
+        assert context.unresolved_native_study_units == 1
+        return PostCurationHandoffDecision(
+            output_mode,
+            export_format,
+            export,
+            native_use_original_units=(3,) if use_original else (),
+            rich_export_fields=("expression", "source_sentence") if selected_only else None,
+            rich_export_policy=RichExportPolicy(json_scope="selected_fields" if selected_only else "full_provenance"),
+        )
+
+    monkeypatch.setattr(enrichment_pipeline, "enrich_sentences", enrich)
+    monkeypatch.setattr(enrichment_pipeline.OSKeyringCredentialBackend, "get_api_key", lambda *_: "")
+    result = proc.process_reading(doc, handoff_callback=handoff)
+    assert result.success, result.errors
+    assert calls == ["post_native", "one-ai-pass", "output"]
+    assert all(word.study_sentence is None for word in initial_words)
+    if export_format == "markdown":
+        markdown = export.read_text(encoding="utf-8")
+        assert "Study sentence" in markdown and correction.replace(".", r"\.") in markdown and original in markdown
+        anki.create_cards_batch.assert_not_called()
+        return
+    if selected_only:
+        records = json.loads(export.read_text(encoding="utf-8"))["records"]
+        assert {"expression": "Design", "source_sentence": original} in records
+        assert all(set(record) == {"expression", "source_sentence"} for record in records)
+        anki.create_cards_batch.assert_not_called()
+        return
+    payload = next(card for card in anki.last_card_data if card.word.mined_form == "Design")
+    assert payload.word.sentence == original
+    assert payload.word.start_time == payload.word.end_time == 3
+    assert payload.word.study_sentence == (None if use_original else correction)
+    stored = {"source.mp3", "source.jpg"}
+    source_media = MediaData(audio_filename="source.mp3", screenshot_filename="source.jpg")
+    fields = build_note(replace(payload, media=source_media), config, stored).note["fields"]
+    assert fields["sentence"] == (original if use_original else correction)
+    assert fields["audio"] == ("[sound:source.mp3]" if use_original else "")
+    assert ("source.jpg" in fields["picture"]) == use_original
+    assert fields["Translation"] == (source_translation if use_original else "")
+    if not use_original:
+        assert original in fields["definition"] and source_translation in fields["definition"]
+    [record] = [
+        record
+        for record in json.loads(export.read_text(encoding="utf-8"))["records"]
+        if record["expression"] == "Design"
+    ]
+    assert record["source_sentence"] == original
+    assert record.get("study_sentence") == (None if use_original else correction)
+    assert record["cue_start"] is None
+    if not use_original:
+        assert record["study_sentence_source"] == "ai"
+        assert record["sentence_translation"] is None
+        assert record["source_sentence_translation"] == source_translation
+        assert record["occurrences"][0]["sentence_translation"] == source_translation

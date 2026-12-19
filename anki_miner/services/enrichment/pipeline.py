@@ -86,6 +86,7 @@ class EpisodeEnrichment:
     run_id: str = ""
     diagnostics: tuple[SentenceDiagnostic, ...] = ()
     sentence_translations: dict[str, tuple[float | None, float | None, str, str]] = field(default_factory=dict)
+    study_sentences: dict[tuple[float, float, str], str] = field(default_factory=dict)
 
 
 def _sentence_rules(source_language: str):
@@ -354,6 +355,7 @@ def enrich_subtitle_entries(
     run_id: str | None = None,
     secondary_entries: Sequence[SubtitleEntry] | None = None,
     translation_offset: float = 0.0,
+    study_sentence_forms: Mapping[tuple[float, float, str], tuple[str, ...]] | None = None,
     unit_translations: Mapping[float, str] | None = None,
     prefer_ai_study_examples: bool = False,
 ) -> EpisodeEnrichment:
@@ -395,12 +397,19 @@ def enrich_subtitle_entries(
         analysis_texts: dict[str, str] = {}
         cue_ranges_by_id: dict[str, tuple[_CueCharRange, ...] | None] = {}
         subtitle_translations: dict[str, str] = {}
+        requested_studies: dict[str, tuple[float, float, str]] = {}
         for index, (entry, cue_ranges) in enumerate(units):
             start, end, text = entry[:3]
             if not any(char.isalnum() for char in text):
                 continue
             sentence_id = f"{episode}:{source_hash}:{index}"
             sentence = make_sentence(sentence_id, text)
+            entry_key = (start, end, text)
+            if forms := (study_sentence_forms.get(entry_key) if study_sentence_forms is not None else None):
+                # The caller binds corrections to one already eligible, selected
+                # native source unit. The same existing request carries the work.
+                sentence = replace(sentence, study_sentence_forms=forms)
+                requested_studies[sentence_id] = entry_key
             subtitle_windows = (
                 [(entries[cue_index][0], entries[cue_index][1]) for cue_index, _, _ in cue_ranges]
                 if cue_ranges is not None
@@ -498,6 +507,10 @@ def enrich_subtitle_entries(
         )
         for item in run.sentences:
             unit_start, unit_end = timings.get(item.sentence_id, (None, None))
+            study_key = requested_studies.get(item.sentence_id)
+            study = getattr(item.result, "study_sentence", None)
+            if study_key is not None and study and study != study_key[2]:
+                result.study_sentences[study_key] = study
             translation = subtitle_translations.get(item.sentence_id) or item.result.sentence_translation
             if translation:
                 provenance = "subtitle" if item.sentence_id in subtitle_translations else "ai"

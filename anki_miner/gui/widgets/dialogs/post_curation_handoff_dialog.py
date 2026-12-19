@@ -7,6 +7,7 @@ from pathlib import Path
 from PyQt6.QtCore import QEvent, QSize, Qt
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -211,6 +212,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
         output_title = QLabel(self.tr("Output Destination"))
         output_title.setObjectName("heading3")
         output_layout.addWidget(output_title)
+        self._add_native_study_review(output_layout)
 
         radio_group_layout = QVBoxLayout()
         radio_group_layout.setContentsMargins(0, 0, 0, 0)
@@ -432,6 +434,50 @@ class PostCurationHandoffDialog(EnhancedDialog):
             "primary",
             self._on_confirm_output,
         )
+
+    def _add_native_study_review(self, layout: QVBoxLayout) -> None:
+        self.native_study_list: QListWidget | None = None
+        unresolved = self._context.unresolved_native_study_units
+        if unresolved:
+            label = QLabel(
+                tr_format(
+                    self.tr("%1 reading unit(s) may need a better example. The original was kept."),
+                    unresolved,
+                )
+            )
+            label.setObjectName("helper-text")
+            label.setWordWrap(True)
+            layout.addWidget(label)
+        examples = self._context.native_study_examples
+        if not examples:
+            return
+
+        toggle = QCheckBox(self.tr("Compare study and original sentences"))
+        toggle.setObjectName("native-study-compare")
+        toggle.setToolTip(self.tr("Validated study sentences are used unless you choose the originals."))
+        layout.addWidget(toggle)
+        review = QListWidget()
+        review.setWordWrap(True)
+        review.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        review.setMaximumHeight(210)
+        review.setAccessibleName(self.tr("Study sentence choices"))
+        for example in examples:
+            item = QListWidgetItem(
+                tr_format(
+                    self.tr("Use study sentence: %1\nOriginal: %2"),
+                    example.study,
+                    example.original,
+                )
+            )
+            item.setData(Qt.ItemDataRole.UserRole, example.unit)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked)
+            review.addItem(item)
+        self.native_study_list = review
+        layout.addWidget(review)
+        review.hide()
+        toggle.toggled.connect(review.setVisible)
+        toggle.toggled.connect(self._sync_ui)
 
     def _seed_from_config(self) -> None:
         mode = self._config.output_mode if self._config.output_mode in OUTPUT_MODES else "anki_only"
@@ -866,8 +912,19 @@ class PostCurationHandoffDialog(EnhancedDialog):
             if self.export_screenshot_checkbox.isChecked():
                 fields.append("screenshot")
                 media_requested = True
+        review = self.native_study_list
+        use_original = (
+            tuple(
+                int(item.data(Qt.ItemDataRole.UserRole))
+                for index in range(review.count())
+                if (item := review.item(index)) is not None and item.checkState() == Qt.CheckState.Unchecked
+            )
+            if review is not None
+            else ()
+        )
         return PostCurationHandoffDecision(
             output_mode=mode,
+            native_use_original_units=use_original,
             rich_export_format=self.selected_rich_export_format(),
             rich_export_path=self.selected_rich_export_path() if mode != "anki_only" else None,
             run_ai_enrichment=self._run_ai_enrichment,
@@ -876,8 +933,11 @@ class PostCurationHandoffDialog(EnhancedDialog):
             rich_export_fields=tuple(fields) if mode != "anki_only" and (json_selected or media_requested) else None,
             rich_export_policy=RichExportPolicy(
                 json_scope="selected_fields" if json_selected else "full_provenance",
-                media_policy="available" if media_requested and self.media_policy_combo.currentData() == "available"
-                else "require_all",
+                media_policy=(
+                    "available"
+                    if media_requested and self.media_policy_combo.currentData() == "available"
+                    else "require_all"
+                ),
             ),
         )
 

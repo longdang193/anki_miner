@@ -149,6 +149,15 @@ def resolve_handoff_ai_sentence_scope(
 
 
 @dataclass(frozen=True)
+class NativeStudyExample:
+    """One selected reading unit whose validated study text is ready to use."""
+
+    unit: int
+    original: str
+    study: str
+
+
+@dataclass(frozen=True)
 class PostCurationHandoffContext:
     """Confirmed curation state handed to the post-curation or post-AI handoff UI."""
 
@@ -164,6 +173,8 @@ class PostCurationHandoffContext:
     ai_selected_count: int = 0
     ai_unit_limit: int | None = None
     export_only_required: bool = False
+    native_study_examples: tuple[NativeStudyExample, ...] = ()
+    unresolved_native_study_units: int = 0
 
 
 @dataclass(frozen=True)
@@ -178,6 +189,7 @@ class PostCurationHandoffDecision:
     output_selected: bool = True
     rich_export_fields: tuple[str, ...] | None = None
     rich_export_policy: RichExportPolicy = RichExportPolicy()
+    native_use_original_units: tuple[int, ...] = ()
 
 
 HandoffCallback = Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None]

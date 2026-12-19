@@ -110,6 +110,8 @@ _JSON_METADATA_FIELDS = (
     "audio_ref",
     "screenshot_ref",
     "sentence_translation_source",
+    "source_sentence_translation",
+    "source_sentence_translation_source",
     "extraction_method",
     "review_flags",
     "curation_state",
@@ -482,6 +484,12 @@ def _record(candidate: ExportRecord) -> Mapping[str, Any]:
         else:
             rep_sentence_translation = candidate.sentence_translation
             rep_sentence_translation_source = candidate.sentence_translation_source
+        source_translation = source_translation_origin = None
+        if candidate.study_sentence and candidate.study_sentence != rep_source_sentence:
+            # Preserve the translation as source evidence in provenance, never
+            # as a translation of the dissimilar displayed study example.
+            source_translation, source_translation_origin = rep_sentence_translation, rep_sentence_translation_source
+            rep_sentence_translation = rep_sentence_translation_source = None
         record: dict[str, Any] = {
             "candidate_id": candidate.candidate_id,
             "kind": candidate.kind,
@@ -532,6 +540,9 @@ def _record(candidate: ExportRecord) -> Mapping[str, Any]:
                 for item in candidate.occurrences
             ],
         }
+        if source_translation is not None:
+            record["source_sentence_translation"] = source_translation
+            record["source_sentence_translation_source"] = source_translation_origin
         if rep_cue_start is not None or rep_cue_end is not None:
             record["timing_scope"] = "subtitle_cue"
         if candidate.study_sentence:

@@ -2194,3 +2194,41 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
         finally:
             qapp.setStyleSheet(orig_sheet)
             qapp.setPalette(orig_palette)
+
+
+def test_output_study_rows_default_to_study_and_allow_individual_original_override(qtbot):
+    from PyQt6.QtWidgets import QCheckBox
+
+    from anki_miner.models.curation import NativeStudyExample
+
+    dialog = PostCurationHandoffDialog(
+        PostCurationHandoffContext(
+            native_selected_count=2,
+            native_total_count=2,
+            episode_name="Novel",
+            subtitle_file=None,
+            stage="output",
+            native_study_examples=(
+                NativeStudyExample(4, "Original A", "Study A."),
+                NativeStudyExample(9, "Original B", "Study B."),
+            ),
+        ),
+        AnkiMinerConfig(),
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+    assert dialog.native_study_list is not None
+    assert dialog.native_study_list.isHidden()
+    compare = dialog.findChild(QCheckBox, "native-study-compare")
+    assert compare is not None
+    qtbot.mouseClick(compare, Qt.MouseButton.LeftButton)
+    assert dialog.native_study_list.isVisible()
+    first = dialog.native_study_list.item(0)
+    second = dialog.native_study_list.item(1)
+    assert first is not None and second is not None
+    assert "Original A" in first.text() and "Study A." in first.text()
+    assert first.checkState() == second.checkState() == Qt.CheckState.Checked
+    assert dialog._build_decision().native_use_original_units == ()
+    second.setCheckState(Qt.CheckState.Unchecked)
+    dialog.confirm_output_button.click()
+    assert dialog.decision().native_use_original_units == (9,)

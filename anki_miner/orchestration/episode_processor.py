@@ -49,6 +49,7 @@ from anki_miner.models import (
 from anki_miner.models.curation import (
     CurationDecisions,
     HandoffCallback,
+    NativeStudyExample,
     PostCurationHandoffContext,
     PostCurationHandoffDecision,
     curation_callback_owner,
@@ -6025,7 +6026,11 @@ class EpisodeProcessor:
                 media = MediaData()
                 # Retain original word location, not the original sentence's media
                 # or translation. Configured TTS may speak the new text below.
-                unit = None if word.example_is_generated else units_by_index.get(int(word.start_time))
+                unit = (
+                    None
+                    if word.example_is_generated or word.study_sentence
+                    else units_by_index.get(int(word.start_time))
+                )
                 ref = unit.image_ref if unit is not None else None
                 crop_box = unit.block_box if unit is not None and self.config.crop_manga_to_text else None
                 if picture_mapped and ref is not None and ref.source not in failed_archives and ref not in failed_refs:
@@ -6137,7 +6142,9 @@ class EpisodeProcessor:
 
         self._audio_stage.fetch_expression_audio(media_results, progress_callback)
 
-        self._audio_stage.fetch_sentence_audio(media_results, progress_callback)
+        self._audio_stage.fetch_sentence_audio(
+            [(word, media) for word, media in media_results if not word.study_sentence], progress_callback
+        )
 
         log_summary(
             logger,
@@ -6178,7 +6185,7 @@ class EpisodeProcessor:
         self,
         ctx: _EpisodeContext,
         document: ReadingDocument,
-        words: Sequence[TokenizedWord],
+        words: list[TokenizedWord],
         native_total: int,
         line_index: list[LineLemmas] | None,
         counts: Mapping[str, int],
@@ -6188,6 +6195,7 @@ class EpisodeProcessor:
     ) -> PostCurationHandoffDecision | ProcessingResult:
         entries: list[tuple[float, float, str]] = []
         selected_entries: list[tuple[float, float, str]] = []
+        unresolved_native = 0
         if self.config.ai_enabled:
             entries = [
                 entry
@@ -6221,7 +6229,7 @@ class EpisodeProcessor:
                     progress_callback, QCoreApplication.translate("EpisodeProcessor", "Running AI sentence enrichment")
                 )
                 owner = curation_callback_owner(review) or curation_callback_owner(handoff)
-                self._enrich_reading_entries(ctx, document, words, chosen, owner)
+                unresolved_native = self._enrich_reading_entries(ctx, document, words, chosen, owner)
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
                 if ctx.learning_candidates:
@@ -6246,23 +6254,38 @@ class EpisodeProcessor:
             self._announce_operation(
                 progress_callback, QCoreApplication.translate("EpisodeProcessor", "Choosing output options")
             )
-            decision = handoff(replace(
-                context, stage="output", ai_selected_count=len(ctx.learning_candidates),
-            ))
+            studies = {
+                int(word.start_time): NativeStudyExample(int(word.start_time), word.sentence, word.study_sentence)
+                for word in words
+                if word.study_sentence is not None
+            }
+            decision = handoff(
+                replace(
+                    context,
+                    stage="output",
+                    ai_selected_count=len(ctx.learning_candidates),
+                    native_study_examples=tuple(studies.values()),
+                    unresolved_native_study_units=unresolved_native,
+                )
+            )
             if decision is None or self.cancelled:
                 return self._cancelled_result_from_ctx(ctx)
             if context.export_only_required and decision.output_mode != "export_only":
                 return self._cancelled_result_from_ctx(ctx)
+            use_original = set(decision.native_use_original_units)
+            for index, word in enumerate(words):
+                if word.study_sentence and int(word.start_time) in use_original:
+                    words[index] = replace(word, study_sentence=None)
         return decision
 
     def _enrich_reading_entries(
         self,
         ctx: _EpisodeContext,
         document: ReadingDocument,
-        words: Sequence[TokenizedWord],
+        words: list[TokenizedWord],
         entries: list[tuple[float, float, str]],
         owner: Any,
-    ) -> None:
+    ) -> int:
         # Keep document positions inside the enrichment adapter; they are not audio timestamps.
         begin = getattr(owner, "on_ai_enrichment_started", None)
         progress = getattr(owner, "on_ai_enrichment_progress", None)
@@ -6275,6 +6298,20 @@ class EpisodeProcessor:
             digest.update(f"{index}:{len(text)}:".encode("ascii"))
             digest.update(text.encode("utf-8"))
         unit_translations = {float(unit.index): unit.translation for unit in document.units if unit.translation}
+        selected_native: dict[tuple[float, float, str], list[TokenizedWord]] = {}
+        if document.kind == "book":
+            eligible_units = set(entries)
+            for word in words:
+                key = (word.start_time, word.end_time, word.sentence)
+                # A curated generated/edit example, expanded context, or an
+                # unrelated occurrence cannot borrow a provider result.
+                if (
+                    not word.example_is_generated
+                    and word.start_time == word.end_time
+                    and word.surface.strip()
+                    and key in eligible_units
+                ):
+                    selected_native.setdefault(key, []).append(word)
         enrichment = enrich_subtitle_entries(
             self.config,
             source_key=f"reading:{document.kind}:{digest.hexdigest()}",
@@ -6285,6 +6322,14 @@ class EpisodeProcessor:
             cancelled=lambda: self.cancelled or (callable(cancelled) and cancelled()),
             progress_callback=progress if callable(progress) else None,
             unit_translations=unit_translations or None,
+            prefer_ai_study_examples=True,
+            study_sentence_forms={
+                key: tuple(dict.fromkeys(word.surface for word in group)) for key, group in selected_native.items()
+            }
+            or None,
+        )
+        native_studies, unresolved_native = self._collect_native_study_sentences(
+            selected_native, enrichment.study_sentences
         )
         ctx.ai_warning_codes.extend(enrichment.warning_codes)
         ctx.ai_sentence_counts = enrichment.sentence_counts
@@ -6294,15 +6339,25 @@ class EpisodeProcessor:
             for start, end, text, source in enrichment.sentence_translations.values()
             if start is not None and start == end and text
         }
-        for word in words:
+        for index, word in enumerate(words):
+            study = native_studies.get((word.start_time, word.end_time, word.sentence))
+            if study and not word.example_is_generated and word.surface.strip():
+                word = replace(word, study_sentence=study)
+                words[index] = word
             if word.sentence_translation or word.example_is_generated or word.start_time != word.end_time:
                 continue
             if word.start_time not in translations or source_texts.get(word.start_time) != word.sentence:
                 continue
             text, translation_source = translations[word.start_time]
-            word.sentence_translation = text
-            if translation_source in ("subtitle", "ai"):
-                word.sentence_translation_source = cast(TranslationSource, translation_source)
+            words[index] = replace(
+                word,
+                sentence_translation=text,
+                sentence_translation_source=(
+                    cast(TranslationSource, translation_source)
+                    if translation_source in ("subtitle", "ai")
+                    else word.sentence_translation_source
+                ),
+            )
 
         def reading_source(position: float | None) -> str:
             page = (ctx.unit_labels or {}).get(int(position)) if position is not None else None
@@ -6319,6 +6374,35 @@ class EpisodeProcessor:
         if callable(done):
             # Do not route Reading failures into the subtitle-only resume worker.
             done(enrichment=enrichment)
+        return unresolved_native
+
+    def _collect_native_study_sentences(
+        self,
+        selected: Mapping[tuple[float, float, str], list[TokenizedWord]],
+        studies: Mapping[tuple[float, float, str], str],
+    ) -> tuple[dict[tuple[float, float, str], str], int]:
+        """Return verified study text and count unresolved units with suspect source shape."""
+        if not selected:
+            return {}, 0
+        from anki_miner.services.enrichment.study_sentence import validated_study_sentence
+        from anki_miner.services.reading.example_sentence import is_usable_single_sentence
+
+        language = config_language(self.config)
+        unresolved = 0
+        verified: dict[tuple[float, float, str], str] = {}
+        for key, words in selected.items():
+            source = key[2]
+            study = validated_study_sentence(
+                studies.get(key), language, tuple(dict.fromkeys(word.surface for word in words)), source_text=source
+            )
+            if study and study != source:
+                verified[key] = study
+                continue
+            # Report only structurally suspect originals, never every model
+            # abstention. Preserve these rows unchanged without requiring review.
+            if not is_usable_single_sentence(source, language):
+                unresolved += 1
+        return verified, unresolved
 
     def process_reading(
         self,
