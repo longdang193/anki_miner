@@ -204,6 +204,7 @@ if TYPE_CHECKING:
     from anki_miner.services.pitch_accent.registry import PitchSourceRegistry
     from anki_miner.services.stats_service import StatsService
     from anki_miner.services.word_list_service import WordListService
+    from anki_miner.services.word_timing import Cue, SentenceTiming
     from anki_miner.services.wordset_service import WordsetService
     from anki_miner.services.youtube_fetcher import YouTubeFetcherService
 
@@ -1295,27 +1296,24 @@ class EpisodeProcessor:
         )
         return all_words, line_index
 
-    def _sentence_audio_preparer(
+    def _sentence_audio_timing_loader(
         self,
         subtitle: Path,
         media: Path | None,
         subtitle_offset: float | None,
         audio_track_override: int | None = None,
-    ) -> Callable[[list[TokenizedWord]], list[TokenizedWord]]:
+    ) -> Callable[[], Mapping[Cue, tuple[SentenceTiming, ...]]]:
         """Build the optional alignment once, only when finalized cards use it."""
-        from anki_miner.services.sentence_audio import apply_sentence_audio
         from anki_miner.services.word_timing import build_sentence_timings, read_word_timings, word_timing_path
 
         offset = self.config.subtitle_offset if subtitle_offset is None else subtitle_offset
         # The sidecar refers to the decoded audio's time and default track.
         if media is None or offset != 0 or audio_track_override is not None or subtitle.suffix.lower() != ".srt":
-            return lambda words: words
+            return dict
         timings = None
 
-        def prepare(words: list[TokenizedWord]) -> list[TokenizedWord]:
+        def load() -> Mapping[Cue, tuple[SentenceTiming, ...]]:
             nonlocal timings
-            if not words:
-                return words
             if timings is None:
                 language = config_language(self.config)
                 saved = read_word_timings(subtitle, media, track_language=language)
@@ -1332,7 +1330,29 @@ class EpisodeProcessor:
                     self.presenter.show_info(
                         QCoreApplication.translate("EpisodeProcessor", "Audio timing: subtitle cues")
                     )
-            result = apply_sentence_audio(words, timings, media=media, parse_sentence=self._parse_sentence)
+            return timings
+
+        return load
+
+    def _sentence_audio_preparer(
+        self,
+        subtitle: Path,
+        media: Path | None,
+        subtitle_offset: float | None,
+        audio_track_override: int | None = None,
+        *,
+        load_timings: Callable[[], Mapping[Cue, tuple[SentenceTiming, ...]]] | None = None,
+    ) -> Callable[[list[TokenizedWord]], list[TokenizedWord]]:
+        from anki_miner.services.sentence_audio import apply_sentence_audio
+
+        load = load_timings or EpisodeProcessor._sentence_audio_timing_loader(
+            self, subtitle, media, subtitle_offset, audio_track_override,
+        )
+
+        def prepare(words: list[TokenizedWord]) -> list[TokenizedWord]:
+            if not words or media is None:
+                return words
+            result = apply_sentence_audio(words, load(), media=media, parse_sentence=self._parse_sentence)
             count = sum(word.sentence_audio_window is not None for word in result)
             if count:
                 self.presenter.show_info(
@@ -1347,6 +1367,19 @@ class EpisodeProcessor:
             return result
 
         return prepare
+
+    @staticmethod
+    def _prepare_candidate_sentence_audio(
+        candidates: list[LearningCandidate],
+        subtitle: Path,
+        media: Path | None,
+        load_timings: Callable[[], Mapping[Cue, tuple[SentenceTiming, ...]]],
+    ) -> list[LearningCandidate]:
+        from anki_miner.services.sentence_audio import apply_candidate_sentence_audio
+
+        if not candidates or media is None:
+            return candidates
+        return apply_candidate_sentence_audio(candidates, load_timings(), subtitle=subtitle, media=media)
 
     def _register_op_ed_chapters(self, video_file: Path, subtitle_file: Path, subtitle_offset: float | None) -> None:
         """Tell the parser which of the video's chapters to leave out (F-08 step 2).
@@ -3026,6 +3059,9 @@ class EpisodeProcessor:
         optional extraction for candidates that Anki already has; Anki repeats
         its guarded duplicate check immediately before storage and note writes.
         """
+        from functools import lru_cache
+
+        from anki_miner.services.sentence_audio import audio_source_stamp, candidate_with_current_audio
 
         def cancellation_requested() -> bool:
             return self.cancelled or (cancelled_check is not None and cancelled_check())
@@ -3034,9 +3070,7 @@ class EpisodeProcessor:
             return None
         include_screenshot = bool(self.config.anki_fields.get("picture")) and not audio_only
         include_audio = bool(self.config.anki_fields.get("audio"))
-        if not include_screenshot and not include_audio:
-            return None
-
+        current_stamp = lru_cache(maxsize=256)(audio_source_stamp)
         expected_media = tuple(
             kind for kind, mapped in (("picture", include_screenshot), ("audio", include_audio)) if mapped
         )
@@ -3050,6 +3084,17 @@ class EpisodeProcessor:
                 or not isinstance(candidate, LearningCandidate)
                 or candidate.extraction_method not in {"ai", "both"}
             ):
+                continue
+            checked = candidate_with_current_audio(
+                candidate,
+                current_stamp,
+                allow_precise=audio_track_override is None and "ai_generated_example" not in candidate.review_flags,
+            )
+            if checked is not candidate:
+                candidate = checked
+                payload = replace(payload, word=candidate)
+                card_data[index] = payload
+            if not expected_media:
                 continue
             occurrence = representative_occurrence(candidate)
             has_video_ref = bool(ctx.video_file_str or candidate.video_file or (occurrence and occurrence.video_file))
@@ -3126,6 +3171,7 @@ class EpisodeProcessor:
                     end_time=end,
                     duration=end - start,
                     video_file=video,
+                    sentence_audio_window=occurrence.sentence_audio_window if occurrence is not None else None,
                 )
             )
             extraction_payloads.append(payload)
@@ -4559,8 +4605,14 @@ class EpisodeProcessor:
                     QCoreApplication.translate("EpisodeProcessor", output_message),
                 )
 
+            load_sentence_audio = self._sentence_audio_timing_loader(
+                subtitle_file, video_file, subtitle_offset, audio_track_override,
+            )
             prepare_sentence_audio = self._sentence_audio_preparer(
-                subtitle_file, video_file, subtitle_offset, audio_track_override
+                subtitle_file, video_file, subtitle_offset, audio_track_override, load_timings=load_sentence_audio,
+            )
+            ctx.learning_candidates = self._prepare_candidate_sentence_audio(
+                ctx.learning_candidates, subtitle_file, video_file, load_sentence_audio,
             )
             # Outside the curation branch: the merge can now be stamped with no
             # curator in the loop (Review words off, batch). Both
@@ -4631,6 +4683,9 @@ class EpisodeProcessor:
                 anki_candidates = [
                     item for item in curation_decisions.items_for_anki if isinstance(item, LearningCandidate)
                 ]
+                anki_candidates = self._prepare_candidate_sentence_audio(
+                    anki_candidates, subtitle_file, video_file, load_sentence_audio,
+                )
                 conflict_targets.update(curation_decisions.anki_conflict_targets)
 
             combined_anki_items: list[TokenizedWord | LearningCandidate] = [*anki_words, *anki_candidates]
@@ -4882,6 +4937,10 @@ class EpisodeProcessor:
                 if self.cancelled:
                     return self._discover_cancelled_result(ctx)
 
+            load_sentence_audio = self._sentence_audio_timing_loader(subtitle_file, video_file, subtitle_offset)
+            ctx.learning_candidates = self._prepare_candidate_sentence_audio(
+                ctx.learning_candidates, subtitle_file, video_file, load_sentence_audio,
+            )
             if unknown_words:
                 unknown_words = self._auto_stamp_line_expansions(
                     unknown_words,
@@ -4897,7 +4956,9 @@ class EpisodeProcessor:
                 _note_dropped(ctx.not_mined, NotMinedReason.SAME_CARD, unknown_words, collapsed)
                 unknown_words = collapsed
                 unknown_words = self._materialize_line_expansions(unknown_words, subtitle_file, subtitle_offset)
-                prepare_sentence_audio = self._sentence_audio_preparer(subtitle_file, video_file, subtitle_offset)
+                prepare_sentence_audio = self._sentence_audio_preparer(
+                    subtitle_file, video_file, subtitle_offset, load_timings=load_sentence_audio,
+                )
                 unknown_words = self._materialize_sentence_edits(prepare_sentence_audio(unknown_words))
                 if secondary_entries is not None:
                     attach_translations(unknown_words, secondary_entries, offset=translation_offset, preserve_ai=True)
@@ -4972,16 +5033,7 @@ class EpisodeProcessor:
                 export_format = self.config.rich_export_format
                 # Freeze the file destination's input video on detached candidates,
                 # not on the original Anki delivery or discovery objects.
-                ctx.prepared_export_candidates = [
-                    replace(candidate, video_file=video_file, occurrences=list(candidate.occurrences))
-                    if video_file is not None and candidate.video_file is None
-                    and (
-                        (occurrence := representative_occurrence(candidate)) is None
-                        or occurrence.video_file is None
-                    )
-                    else candidate
-                    for candidate in discovered_candidates
-                ]
+                ctx.prepared_export_candidates = self._freeze_export_candidate_sources(discovered_candidates, video_file)
                 ctx.prepared_export_format = export_format
                 ctx.prepared_export_path = str(path) if path is not None else ""
                 ctx.prepared_export_title = ctx.episode_name
@@ -5182,6 +5234,19 @@ class EpisodeProcessor:
             **kwargs,
         )
 
+    @staticmethod
+    def _freeze_export_candidate_sources(
+        candidates: Sequence[LearningCandidate], fallback_video: Path | None,
+    ) -> list[LearningCandidate]:
+        """Retain the original media path for a detached export retry."""
+        return [
+            replace(candidate, video_file=fallback_video, occurrences=list(candidate.occurrences))
+            if fallback_video is not None and candidate.video_file is None
+            and ((occurrence := representative_occurrence(candidate)) is None or occurrence.video_file is None)
+            else candidate
+            for candidate in candidates
+        ]
+
     def _write_learning_export(
         self,
         ctx: _EpisodeContext,
@@ -5227,7 +5292,9 @@ class EpisodeProcessor:
                     )
                     for occurrence in candidate.occurrences
                 ]
-        ctx.prepared_export_candidates = list(candidates)
+        ctx.prepared_export_candidates = self._freeze_export_candidate_sources(
+            candidates, Path(ctx.video_file_str) if ctx.video_file_str and ctx.kind != "reading" else None,
+        )
         ctx.prepared_export_format = export_format
         ctx.prepared_export_path = str(path) if path is not None else ""
         ctx.prepared_export_title = ctx.episode_name
@@ -5548,6 +5615,7 @@ class EpisodeProcessor:
         decisions: CurationDecisions | None = None,
         progress_callback: ProgressCallback | None = None,
         audio_track_override: int | None = None,
+        subtitle_offset: float | None = None,
         audio_only: bool = False,
         cancelled_check: Callable[[], bool] | None = None,
     ) -> ProcessingResult:
@@ -5570,6 +5638,12 @@ class EpisodeProcessor:
             learning_candidates=[c for c in candidates if c.curation_state != "rejected"],
         )
         self._reset_run_write_state()
+        load_sentence_audio = self._sentence_audio_timing_loader(
+            subtitle_file, video_file, subtitle_offset, audio_track_override,
+        )
+        ctx.learning_candidates = self._prepare_candidate_sentence_audio(
+            ctx.learning_candidates, subtitle_file, video_file, load_sentence_audio,
+        )
 
         if decision.output_mode in {"export_only", "anki_and_export"}:
             self._write_learning_export(ctx, [], [], progress_callback=progress_callback)
@@ -5580,7 +5654,10 @@ class EpisodeProcessor:
             return self._stamp_write_provenance(ctx.build_result(cards_created=0))
 
         anki_candidates = (
-            [item for item in decisions.items_for_anki if isinstance(item, LearningCandidate)]
+            self._prepare_candidate_sentence_audio(
+                [item for item in decisions.items_for_anki if isinstance(item, LearningCandidate)],
+                subtitle_file, video_file, load_sentence_audio,
+            )
             if decisions is not None and decisions.anki_accepted is not None
             else list(ctx.learning_candidates)
         )

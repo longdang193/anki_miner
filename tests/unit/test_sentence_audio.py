@@ -5,18 +5,26 @@ from unittest.mock import Mock
 import pytest
 
 from anki_miner.languages.registry import get_profile
-from anki_miner.models.learning_candidate import from_tokenized_word
+from anki_miner.models import MediaData
+from anki_miner.models.learning_candidate import CandidateOccurrence, from_tokenized_word, representative_occurrence
 from anki_miner.models.word import TokenizedWord
-from anki_miner.orchestration.episode_processor import EpisodeProcessor
+from anki_miner.orchestration import episode_processor
+from anki_miner.orchestration.episode_processor import EpisodeProcessor, PostCurationHandoffDecision
+from anki_miner.presenters import NullPresenter
+from anki_miner.services.candidate_matching import DuplicateCheck, DuplicateCheckStatus
+from anki_miner.services.enrichment.candidates import learning_candidates
+from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+from anki_miner.services.enrichment.schemas import EnrichmentItem, EvidenceRange, SentenceResult, make_sentence
 from anki_miner.services.media_extractor import resolve_audio_window
 from anki_miner.services.rich_export_media import _candidate_window
-from anki_miner.services.sentence_audio import apply_sentence_audio
+from anki_miner.services.sentence_audio import apply_candidate_sentence_audio, apply_sentence_audio
 from anki_miner.services.word_timing import (
     build_sentence_timings,
     read_word_timings,
     word_timing_path,
     write_word_timings,
 )
+from tests.conftest import build_processor
 
 _TEXT = "Guten Morgen. Heute lesen wir ein Buch."
 _WORDS = (
@@ -29,6 +37,74 @@ _WORDS = (
     ("buch", 3.04, 3.36),
 )
 _RULES = get_profile("de").sentence_rules
+
+
+def _ai_phrase(subtitle):
+    sentence = make_sentence("s1", _TEXT)
+    item = EnrichmentItem(
+        expression="ein Buch",
+        category="idiom",
+        evidence=(EvidenceRange(5, 6, 30, 38, "ein Buch."),),
+        meaning="a book",
+        grammar_pattern=None,
+        example_sentence="Das ist ein Buch von mir.",
+        cefr=None,
+        learning_reason=None,
+        flags=(),
+    )
+    (candidate,) = learning_candidates(
+        [sentence],
+        [SentenceResult("s1", "success", (item,), ())],
+        source=str(subtitle),
+        episode="lesson",
+        timings={"s1": (0.0, 4.0)},
+    )
+    return candidate
+
+
+def test_ai_phrase_clips_the_selected_occurrence_without_mixing_generated_text(tmp_path):
+    media = tmp_path / "lesson.wav"
+    media.touch()
+    subtitle = tmp_path / "lesson.srt"
+    subtitle.touch()
+    timings = build_sentence_timings([(0.0, 4.0, _TEXT)], _WORDS, _RULES)
+    candidate = _ai_phrase(subtitle)
+    alternative = CandidateOccurrence(source_sentence="Das Buch.", cue_start=9.0, cue_end=10.0)
+    candidate.occurrences.insert(0, alternative)
+    refined, = apply_candidate_sentence_audio([candidate], timings, subtitle=subtitle, media=media)
+    chosen = representative_occurrence(refined)
+    assert chosen is not None
+    assert chosen.source_sentence == "Heute lesen wir ein Buch."
+    assert chosen.source_spans == ((3, 4),)
+    assert chosen is refined.occurrences[1]
+    assert refined.occurrences[0] is alternative
+    assert refined.source_sentence == chosen.source_sentence and refined.source_spans == chosen.source_spans
+    assert refined.example == candidate.example
+    assert candidate.source_sentence == _TEXT
+    assert chosen.sentence_audio_window == pytest.approx((1.76, 3.44))
+    assert _candidate_window(refined, None, include_audio=True) == (
+        media.resolve(), 0.0, 4.0, chosen.sentence_audio_window
+    )
+
+
+def test_ai_phrase_uses_cue_when_provenance_translation_or_span_does_not_match(tmp_path):
+    media = tmp_path / "lesson.wav"
+    subtitle = tmp_path / "lesson.srt"
+    media.touch()
+    subtitle.touch()
+    timings = build_sentence_timings([(0.0, 4.0, _TEXT)], _WORDS, _RULES)
+    candidate = _ai_phrase(subtitle)
+    occurrence = candidate.occurrences[0]
+    mismatches = [
+        replace(candidate, sentence_translation="A translation for both sentences"),
+        replace(candidate, review_flags={"ai_generated_example"}),
+        replace(candidate, source_sentence="A manually edited source sentence"),
+        replace(candidate, audio_ref="already-chosen.wav"),
+        replace(candidate, occurrences=[replace(occurrence, video_file=tmp_path / "other.wav")]),
+        replace(candidate, source_spans=((0, 1), (5, 6)),
+                occurrences=[replace(occurrence, source_spans=((0, 1), (5, 6)))]),
+    ]
+    assert apply_candidate_sentence_audio(mismatches, timings, subtitle=subtitle, media=media) == mismatches
 
 
 def token(text, start=0.0, end=4.0):
@@ -182,3 +258,151 @@ def test_sidecar_is_optional_and_bound_to_both_files(tmp_path):
     assert not read_word_timings(srt, media, track_language="de")
     word_timing_path(srt).write_text("{invalid", encoding="utf-8")
     assert not read_word_timings(srt, media, track_language="de")
+
+
+@pytest.mark.parametrize("changed", [None, "media", "subtitle", "unstamped"])
+def test_anki_restores_original_phrase_after_prepared_timing_becomes_stale(
+    test_config, mock_services, tmp_path, changed,
+):
+    media = tmp_path / "lesson.wav"
+    media.write_bytes(b"synthetic audio")
+    subtitle = tmp_path / "lesson.srt"
+    subtitle.write_text(_TEXT, encoding="utf-8")
+    candidate = _ai_phrase(subtitle)
+    candidate.curation_state = "accepted"
+    timings = build_sentence_timings([(0.0, 4.0, _TEXT)], _WORDS, _RULES)
+    (prepared,) = apply_candidate_sentence_audio([candidate], timings, subtitle=subtitle, media=media)
+    occurrence = representative_occurrence(prepared)
+    assert occurrence.sentence_audio_window == pytest.approx((1.76, 3.44))
+    if changed == "media":
+        media.write_bytes(b"replacement audio")
+    elif changed == "subtitle":
+        subtitle.write_text("Replacement subtitles", encoding="utf-8")
+    elif changed == "unstamped":
+        prepared.occurrences = [replace(occurrence, sentence_audio_sources=())]
+
+    processor = build_processor(config=test_config, **mock_services, presenter=NullPresenter())
+    anki = mock_services["anki_service"]
+    anki.match_existing_candidates.return_value = [DuplicateCheck(DuplicateCheckStatus.NO_MATCH)]
+    anki.create_cards_batch.return_value = [99]
+    extracted = mock_services["media_extractor"].extract_media_batch
+    extracted.return_value = []
+    result = processor.deliver_candidates_for_handoff(
+        [prepared],
+        PostCurationHandoffDecision(output_mode="anki_only"),
+        subtitle_file=subtitle,
+        video_file=media,
+        audio_only=True,
+    )
+    assert result.card_ids == [99], result.errors
+    (extraction_word,) = extracted.call_args.args[1]
+    delivered = anki.create_cards_batch.call_args.args[0][0].word
+    assert (extraction_word.start_time, extraction_word.end_time) == (0.0, 4.0)
+    assert prepared.source_sentence == "Heute lesen wir ein Buch."
+    if changed is None:
+        assert extraction_word.sentence_audio_window == pytest.approx((1.76, 3.44))
+        assert delivered.source_sentence == "Heute lesen wir ein Buch."
+        assert delivered.source_spans == ((3, 4),)
+    else:
+        assert extraction_word.sentence_audio_window is None
+        assert extraction_word.sentence == delivered.source_sentence == _TEXT
+        assert delivered.source_spans == ((5, 6),)
+
+
+@pytest.mark.parametrize(
+    ("audio_only", "fallback"),
+    [(False, None), (True, None), (True, "invalid"), (True, "offset"), (False, "track")],
+)
+@pytest.mark.parametrize("resumed", [False, True])
+def test_ai_handoff_and_retry_use_the_same_verified_audio_as_native(
+    test_config, mock_services, tmp_path, monkeypatch, audio_only, fallback, resumed
+):
+    media = tmp_path / ("lesson.wav" if audio_only else "lesson.mkv")
+    media.write_bytes(b"synthetic audio")
+    subtitle = tmp_path / "lesson.srt"
+    subtitle.write_text(f"1\n00:00:00,000 --> 00:00:04,000\n{_TEXT}\n", encoding="utf-8")
+    write_word_timings(subtitle, media, _WORDS, track_language="de")
+    if fallback == "invalid":
+        media.write_bytes(b"changed media")
+    options = {
+        "subtitle_offset": 1.0 if fallback == "offset" else 0.0,
+        "audio_track_override": 2 if fallback == "track" else None,
+    }
+    config = replace(
+        test_config, language="de", ai_enabled=True, output_mode="anki_and_export",
+        rich_export_path=tmp_path / "lesson.md",
+    )
+    processor = build_processor(config=config, **mock_services, presenter=NullPresenter())
+    processor.subtitle_parser.parse_raw_entries.return_value = [(0.0, 4.0, _TEXT)]
+    processor._parse_sentence = lambda text: [token(text)]
+    prepared_native, = processor._sentence_audio_preparer(subtitle, media, **options)([token(_TEXT)])
+    candidate = _ai_phrase(subtitle)
+    candidate.curation_state = "accepted"
+    mock_services["anki_service"].match_existing_candidates.return_value = [
+        DuplicateCheck(DuplicateCheckStatus.NO_MATCH),
+    ]
+    mock_services["anki_service"].create_cards_batch.return_value = [99]
+    extracted = []
+    def extract(_video, words, *_args, **_kwargs):
+        extracted.extend(words)
+        audio = _kwargs["temp_folder"] / "clip.mp3"
+        audio.write_bytes(b"fake audio")
+        return [(word, MediaData(audio_path=audio, audio_filename=audio.name)) for word in words]
+
+    mock_services["media_extractor"].extract_media_batch.side_effect = extract
+    if resumed:
+        result = processor.deliver_candidates_for_handoff(
+            [candidate],
+            PostCurationHandoffDecision(output_mode="anki_and_export", rich_export_path=tmp_path / "lesson.md"),
+            subtitle_file=subtitle,
+            video_file=media,
+            audio_only=audio_only,
+            **options,
+        )
+    else:
+        processor.subtitle_parser.parse_subtitle_file.return_value = []
+        processor.subtitle_parser.parse_subtitle_file_with_index.return_value = ([], [])
+        processor.subtitle_parser.parse_raw_entries_with_source.return_value = [(0.0, 4.0, _TEXT, _TEXT)]
+        mock_services["anki_service"].get_existing_vocabulary.return_value = set()
+        monkeypatch.setattr(episode_processor, "enrich_subtitle_entries", lambda *_a, **_kw: (
+            EpisodeEnrichment(candidates=[candidate])
+        ))
+        def handoff(context):
+            if context.stage == "post_native":
+                return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+            return PostCurationHandoffDecision(output_mode="anki_and_export", rich_export_path=tmp_path / "lesson.md")
+
+        result = processor.process_episode(media, subtitle, audio_only=audio_only, handoff_callback=handoff, **options)
+    assert result.card_ids == [99], result.errors
+    anki_word, = extracted
+    assert anki_word.sentence_audio_window == prepared_native.sentence_audio_window
+    assert (anki_word.start_time, anki_word.end_time) == (0.0, 4.0)
+    assert anki_word.sentence == prepared_native.sentence
+    if fallback is None:
+        assert anki_word.sentence_audio_window == pytest.approx((1.76, 3.44))
+    else:
+        assert anki_word.sentence_audio_window is None
+
+    # A retry consumes the same frozen prepared candidates, without AI or
+    # re-reading subtitle text. Exercise the actual rich-media export funnel.
+    retry = processor.retry_rich_export(
+        result.prepared_export_candidates,
+        path=tmp_path / "retry.md",
+        format="markdown",
+        fields=("expression", "audio"),
+    )
+    assert retry.status == "succeeded", retry.error_message
+    assert extracted[-1].sentence_audio_window == anki_word.sentence_audio_window
+    if fallback is None:
+        # A retry cannot use the projected text and old timing against newly
+        # replaced media. Leave no partial export and never call extraction.
+        media.write_bytes(b"edited media")
+        stale = processor.retry_rich_export(
+            result.prepared_export_candidates,
+            path=tmp_path / "stale.md",
+            format="markdown",
+            fields=("expression", "audio"),
+        )
+        assert stale.error_code == "export_required_media_missing"
+        assert len(extracted) == 2
+        assert not (tmp_path / "stale.md").exists()
