@@ -4616,6 +4616,7 @@ class EpisodeProcessor:
 
             curation_decisions: CurationDecisions | None = None
             reviewed_native_examples: Collection[Cue] = frozenset()
+            reviewed_anki_candidates: list[LearningCandidate] | None = None
             if active_handoff is not None and fixed_subset is None:
                 confirmed_native_words = list(unknown_words)
                 ctx.new_words_found = len(confirmed_native_words)
@@ -4836,10 +4837,22 @@ class EpisodeProcessor:
                         )
                         if self.cancelled:
                             return self._cancelled_result_from_ctx(ctx)
+                    review_candidates = ctx.learning_candidates
+                    if curation_decisions is not None and curation_decisions.anki_accepted is not None:
+                        # Conflict resolution can supply separate candidate copies
+                        # for Anki. Apply the later Original choice to both sets.
+                        review_candidates = [
+                            *review_candidates,
+                            *(item for item in curation_decisions.items_for_anki if isinstance(item, LearningCandidate)),
+                        ]
                     native_studies.apply(
-                        unknown_words, output_decision.native_use_original_units, ctx.learning_candidates,
+                        unknown_words, output_decision.native_use_original_units, review_candidates,
                         subtitle_file=subtitle_file, episode=ctx.episode_name,
                     )
+                    if review_candidates is not ctx.learning_candidates:
+                        regular_count = len(ctx.learning_candidates)
+                        ctx.learning_candidates = review_candidates[:regular_count]
+                        reviewed_anki_candidates = review_candidates[regular_count:]
                     reviewed_native_examples = native_studies.suggestions.keys()
                 else:
                     output_decision = handoff_decision
@@ -4936,11 +4949,13 @@ class EpisodeProcessor:
                     anki_words = self._materialize_sentence_edits(prepare_sentence_audio(anki_words))
                     if secondary_entries is not None:
                         attach_translations(anki_words, secondary_entries, offset=translation_offset, preserve_ai=True)
-                anki_candidates = [
-                    item for item in curation_decisions.items_for_anki if isinstance(item, LearningCandidate)
-                ]
+                anki_candidates = (
+                    reviewed_anki_candidates if reviewed_anki_candidates is not None else
+                    [item for item in curation_decisions.items_for_anki if isinstance(item, LearningCandidate)]
+                )
                 anki_candidates = self._prepare_candidate_sentence_audio(
                     anki_candidates, subtitle_file, video_file, load_sentence_audio,
+                    preserve_source_cues=reviewed_native_examples,
                 )
                 conflict_targets.update(curation_decisions.anki_conflict_targets)
 

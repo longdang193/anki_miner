@@ -6,6 +6,7 @@ import pytest
 
 from anki_miner.languages.registry import get_profile
 from anki_miner.models import MediaData
+from anki_miner.models.curation import CurationDecisions
 from anki_miner.models.learning_candidate import CandidateOccurrence, from_tokenized_word, representative_occurrence
 from anki_miner.models.word import TokenizedWord
 from anki_miner.orchestration import episode_processor
@@ -498,3 +499,82 @@ def test_ai_handoff_and_retry_use_the_same_verified_audio_as_native(
         assert stale.error_code == "export_required_media_missing"
         assert len(extracted) == 2
         assert not (tmp_path / "stale.md").exists()
+
+@pytest.mark.parametrize("choose_original", [False, True])
+def test_reviewed_media_cue_survives_anki_collision_selection(
+    test_config, mock_services, tmp_path, monkeypatch, choose_original,
+):
+    media = tmp_path / "lesson.wav"
+    media.write_bytes(b"synthetic audio")
+    subtitle = tmp_path / "lesson.srt"
+    subtitle.write_text(f"1\n00:00:00,000 --> 00:00:04,000\n{_TEXT}\n", encoding="utf-8")
+    write_word_timings(subtitle, media, _WORDS, track_language="de")
+
+    config = replace(test_config, language="de", ai_enabled=True, merge_incomplete_cues=False)
+    processor = build_processor(config=config, **mock_services, presenter=NullPresenter())
+    native_word = token(_TEXT)
+    processor.subtitle_parser.parse_subtitle_file.return_value = [native_word]
+    processor.subtitle_parser.parse_subtitle_file_with_index.return_value = ([native_word], [])
+    processor.subtitle_parser.parse_raw_entries.return_value = [(0.0, 4.0, _TEXT)]
+    processor.subtitle_parser.parse_raw_entries_with_source.return_value = [(0.0, 4.0, _TEXT, _TEXT)]
+    mock_services["anki_service"].get_existing_vocabulary.return_value = set()
+    mock_services["word_filter"].filter_unknown.return_value = [native_word]
+    mock_services["anki_service"].create_cards_batch.side_effect = AssertionError("no live Anki")
+
+    study_text = "Das ist ein Buch von mir."
+    candidate = replace(_ai_phrase(subtitle), study_sentence=study_text, study_sentence_source="ai")
+    monkeypatch.setattr(
+        episode_processor, "enrich_subtitle_entries",
+        lambda *_args, **_kwargs: EpisodeEnrichment(candidates=[candidate]),
+    )
+
+    class Curator:
+        curates_learning_candidates = True
+
+        def curate(self, _words, *, candidates):
+            (item,) = candidates
+            self.accepted = replace(item, curation_state="accepted")
+            return [self.accepted]
+
+        def last_curation_decisions(self):
+            return CurationDecisions(
+                accepted=[self.accepted], rejected=[], candidates=[self.accepted],
+                anki_accepted=[replace(self.accepted)],
+            )
+
+    def handoff(context):
+        if context.stage == "post_native":
+            return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+        (reviewed,) = context.native_study_examples
+        assert reviewed.original == _TEXT
+        assert reviewed.study == "Heute lesen wir ein Buch."
+        return PostCurationHandoffDecision(
+            output_mode="anki_and_export", rich_export_path=tmp_path / "lesson.md",
+            native_use_original_units=(reviewed.unit,) if choose_original else (),
+        )
+
+    exported = []
+    delivered = []
+    monkeypatch.setattr(
+        processor, "_write_learning_export",
+        lambda ctx, *_args, **_kwargs: exported.extend(ctx.learning_candidates),
+    )
+    monkeypatch.setattr(processor, "_phase3_extract", lambda *_args, **_kwargs: [])
+
+    def create(*_args, candidates, **_kwargs):
+        delivered.extend(candidates)
+        return 1, [99], []
+
+    monkeypatch.setattr(processor, "_phase5_create", create)
+    result = processor.process_episode(
+        media, subtitle, curation_callback=lambda words: words, post_curation_callback=Curator().curate,
+        handoff_callback=handoff, audio_only=True,
+    )
+    assert result.card_ids == [99], result.errors
+    assert len(exported) == len(delivered) == 1
+    for item in (*exported, *delivered):
+        assert item.source_sentence == _TEXT
+        assert item.source_spans == candidate.source_spans
+        assert (item.cue_start, item.cue_end) == (0.0, 4.0)
+        assert item.study_sentence == (None if choose_original else study_text)
+        assert item.study_sentence_source == ("original" if choose_original else "ai")
