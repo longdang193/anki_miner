@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,6 +11,7 @@ from anki_miner.models.curation import PostCurationHandoffDecision
 from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
 from anki_miner.orchestration import episode_processor as ep
 from anki_miner.presenters import NullPresenter
+from anki_miner.services.enrichment import pipeline
 from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
 from anki_miner.services.enrichment.schemas import SentenceResult
 from anki_miner.services.enrichment.service import SentenceEnrichment
@@ -182,3 +184,120 @@ def test_media_original_switch_applies_only_to_exact_chosen_auto_occurrence(tmp_
     assert reviewed[0] == replace(candidate, study_sentence=None, study_sentence_source="original")
     assert reviewed[0].occurrences == [exact]
     assert reviewed[1:] == invalid
+
+
+@pytest.mark.parametrize("audio_only", [False, True])
+@pytest.mark.parametrize("mode", ["original", "retry", "all", "offline"])
+def test_merged_enrichment_keeps_each_original_clip_and_uses_one_unit(
+    tmp_path, test_config, mock_services, monkeypatch, audio_only, mode,
+):
+    processor = build_processor(
+        config=replace(
+            test_config, language="de", ai_enabled=True, merge_incomplete_cues=True,
+            ai_provider="openai", ai_default_model="synthetic", ai_provider_base_urls={"openai": "https://example.test/v1"},
+            ai_cache_enabled=False,
+        ),
+        **mock_services,
+        presenter=NullPresenter(),
+    )
+    native = [_word("Computer", "Wir verkaufen Computer", 1.0), _word("Preisen", "zu günstigen Preisen.", 2.2)]
+    other = _word("Ahnung", _CLEAN, 7.0)
+    native[1].clip_override = (2.1, 3.4)
+    native[0].sentence_translation = "source translation"
+    raw = [(w.start_time, w.end_time, w.sentence, w.sentence) for w in [*native, other]]
+    media = tmp_path / ("test.mp3" if audio_only else "test.mkv")
+    sub = tmp_path / "test.srt"
+    media.touch()
+    sub.touch()
+    mock_services["subtitle_parser"].parse_subtitle_file.return_value = [*native, other]
+    mock_services["subtitle_parser"].parse_subtitle_file_with_index.return_value = ([*native, other], [])
+    mock_services["subtitle_parser"].parse_raw_entries_with_source.return_value = raw
+    mock_services["anki_service"].get_existing_vocabulary.return_value = set()
+    mock_services["anki_service"].create_cards_batch.side_effect = AssertionError("not a live Anki test")
+    mock_services["word_filter"].filter_unknown.return_value = [*native, other]
+    monkeypatch.setattr(
+        pipeline, "OSKeyringCredentialBackend", lambda: SimpleNamespace(get_api_key=lambda _: "" if mode == "offline" else "test"),
+    )
+
+    merged = "Wir verkaufen Computer zu günstigen Preisen."
+    repair = "Wir verkaufen hier Computer zu günstigen Preisen."
+    if mode == "retry":
+        # Make the merged sentence require a provider repair rather than a local exact excerpt.
+        native[1].sentence = native[1].sentence[:-1]
+        raw[1] = (native[1].start_time, native[1].end_time, native[1].sentence, native[1].sentence)
+        merged = merged[:-1]
+    paid = []
+
+    def enrich(sentences, _options, _cache, **kwargs):
+        paid.append((list(sentences), kwargs))
+        outcomes = [
+            SentenceEnrichment(
+                sentence.sentence_id,
+                SentenceResult(
+                    sentence.sentence_id, "success", (), (),
+                    study_sentence=repair if kwargs.get("retry_study_sentences") else None,
+                ),
+                "uncached",
+                study_retry_available=mode == "retry" and not kwargs.get("retry_study_sentences", False),
+            )
+            for sentence in sentences
+        ]
+        return SimpleNamespace(sentences=outcomes, warning_codes=[], state="completed")
+
+    monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
+    outputs = []
+    output_contexts = []
+    monkeypatch.setattr(processor, "_write_learning_export", lambda _ctx, words, _defs, **_: outputs.extend(words))
+
+    def handoff(context):
+        if context.stage == "post_native":
+            return PostCurationHandoffDecision(
+                run_ai_enrichment=True, ai_sentence_scope="all" if mode == "all" else "with_unknown",
+                output_mode="export_only", output_selected=False,
+            )
+        output_contexts.append(context)
+        if mode == "retry" and len(output_contexts) == 1:
+            assert context.unresolved_native_study_units == 2
+            assert context.retryable_native_study_units == 1
+            return PostCurationHandoffDecision(
+                output_mode="export_only", output_selected=False, retry_native_study_sentences=True,
+            )
+        assert context.unresolved_native_study_units == context.retryable_native_study_units == 0
+        assert {example.original for example in context.native_study_examples} == {w.sentence for w in native}
+        assert {example.study for example in context.native_study_examples} == {repair if mode == "retry" else merged}
+        chose_original = tuple(
+            example.unit for example in context.native_study_examples if example.original == native[1].sentence
+        ) if mode == "original" else ()
+        return PostCurationHandoffDecision(output_mode="export_only", native_use_original_units=chose_original)
+
+    processor.process_episode(media, sub, curation_callback=lambda _words: native, handoff_callback=handoff, audio_only=audio_only)
+
+    assert len(paid) == {"offline": 0, "retry": 2}.get(mode, 1)
+    if paid:
+        assert [sentence.text for sentence in paid[0][0]] == [merged, *([_CLEAN] if mode == "all" else [])]
+        assert paid[0][0][0].study_sentence_forms == (("Computer", "Preisen") if mode == "retry" else ())
+    if mode == "retry":
+        assert paid[1][1]["retry_study_sentences"] is True
+        assert paid[1][0][0].study_sentence_forms == ("Computer", "Preisen")
+    assert len(outputs) == 2
+    for i, (result, original) in enumerate(zip(outputs, native, strict=True)):
+        assert replace(result, study_sentence=None, study_sentence_source=None) == original
+        if mode == "original" and i == 1:
+            assert result.study_sentence is None and result.study_sentence_source == "original"
+        else:
+            assert result.study_sentence == (repair if mode == "retry" else merged)
+            assert result.study_sentence_source == ("ai" if mode == "retry" else "source_excerpt")
+
+
+def test_merged_study_binding_does_not_assign_overlapping_or_duplicate_source_cues():
+    entries = [(1.0, 2.0, "Alpha"), (2.1, 3.0, "Beta"), (3.1, 4.0, "Gamma")]
+    left = (1.0, 3.0, "Alpha Beta")
+    right = (2.1, 4.0, "Beta Gamma")
+    bindings = pipeline._exact_study_cue_bindings(
+        entries,
+        [(left, ((0, 0, 5), (1, 6, 10))), (right, ((1, 0, 4), (2, 5, 10)))],
+    )
+    assert bindings == {entries[0]: (left, 0), entries[2]: (right, 5)}
+    assert not pipeline._exact_study_cue_bindings(
+        [entries[0], entries[0]], [((1.0, 2.0, "Alpha Alpha"), ((0, 0, 5), (1, 6, 11)))],
+    )

@@ -45,6 +45,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 SubtitleEntry = tuple[float, float, str]
 SourceSubtitleEntry = tuple[float, float, str, str]
+StudyCueBindings = Mapping[SubtitleEntry, tuple[SubtitleEntry, int]]
 _CueCharRange = tuple[int, int, int]  # (cue_index, char_start, char_end_exclusive)
 _CueEvidenceSpan = tuple[int, int, int]  # (cue_index, cue_char_start, cue_char_end_inclusive)
 _UNRESTRICTED_CEFR_TARGET = "any level"
@@ -153,6 +154,26 @@ def _build_dialogue_units(
             merged_entry = (cleaned_window.start, cleaned_window.end, cleaned_window.text)
         units.append((merged_entry, tuple(cue_ranges)))
     return units
+
+
+def _exact_study_cue_bindings(
+    entries: Sequence[SubtitleEntry | SourceSubtitleEntry],
+    units: Sequence[tuple[SubtitleEntry | SourceSubtitleEntry, tuple[_CueCharRange, ...] | None]],
+) -> StudyCueBindings:
+    """Map unique original cues to the exact unit and clean-text offset sent to AI."""
+    bindings: dict[SubtitleEntry, tuple[SubtitleEntry, int]] = {}
+    ambiguous: set[SubtitleEntry] = set()
+    for entry, ranges in units:
+        unit = (entry[0], entry[1], entry[2])
+        for index, start, end in ranges or ():
+            cue = entries[index][:3]
+            if unit[2][start:end] != cue[2]:
+                continue
+            if cue in bindings:
+                ambiguous.add(cue)
+            else:
+                bindings[cue] = (unit, start)
+    return {cue: binding for cue, binding in bindings.items() if cue not in ambiguous}
 
 
 def merge_dialogue_entries(
@@ -356,7 +377,8 @@ def enrich_subtitle_entries(
     run_id: str | None = None,
     secondary_entries: Sequence[SubtitleEntry] | None = None,
     translation_offset: float = 0.0,
-    study_sentence_forms: Mapping[tuple[float, float, str], tuple[str, ...]] | None = None,
+    study_sentence_forms: Mapping[SubtitleEntry, tuple[str, ...]] | None = None,
+    plan_merged_study_forms: Callable[[StudyCueBindings], Mapping[SubtitleEntry, tuple[str, ...]]] | None = None,
     retry_study_sentences: bool = False,
     unit_translations: Mapping[float, str] | None = None,
     prefer_ai_study_examples: bool = False,
@@ -371,11 +393,26 @@ def enrich_subtitle_entries(
     provider_name = config.ai_provider
     model = config.ai_batch_model or config.ai_default_model or config.ai_provider_models.get(provider_name, "")
     base_url = config.ai_provider_base_urls.get(provider_name, "").strip()
-    if not model or not base_url:
-        result.warning_codes.append("ai_not_configured")
-        result.state = "failed"
-        return result
+
+    def build_units() -> list[tuple[SubtitleEntry | SourceSubtitleEntry, tuple[_CueCharRange, ...] | None]]:
+        return _build_dialogue_units(
+            entries,
+            merge_incomplete_cues=merge_cues and config.merge_incomplete_cues,
+            source_language=source_language,
+            audio_padding=config.audio_padding,
+        )
+
     try:
+        # Exact local excerpts can still be useful even if the configured
+        # provider is unavailable. Reuse these same planned units for AI.
+        planned_units = None
+        if plan_merged_study_forms is not None:
+            planned_units = build_units()
+            study_sentence_forms = plan_merged_study_forms(_exact_study_cue_bindings(entries, planned_units))
+        if not model or not base_url:
+            result.warning_codes.append("ai_not_configured")
+            result.state = "failed"
+            return result
         provider = Provider(provider_name)
         backend = credential_backend or OSKeyringCredentialBackend()
         api_key = backend.get_api_key(provider_name) or ""
@@ -383,12 +420,7 @@ def enrich_subtitle_entries(
             result.warning_codes.append("ai_credential_unavailable")
             result.state = "failed"
             return result
-        units = _build_dialogue_units(
-            entries,
-            merge_incomplete_cues=merge_cues and config.merge_incomplete_cues,
-            source_language=source_language,
-            audio_padding=config.audio_padding,
-        )
+        units = planned_units if planned_units is not None else build_units()
         # Document offsets are not timestamps; only the selected subtitle units
         # may supply neighboring German dialogue (never reread the source).
         use_dialogue_context = subtitle_file is not None and source_language == "de"

@@ -84,6 +84,7 @@ from anki_miner.services.definition_service import preferred_dictionaries
 from anki_miner.services.dictionary.card_style_block import attach_card_style_block
 from anki_miner.services.enrichment.pipeline import (
     EpisodeEnrichment,
+    StudyCueBindings,
     enrich_subtitle_entries,
     merge_dialogue_entries,
     select_sentence_entries,
@@ -502,6 +503,7 @@ class _MediaNativeStudies:
     words: dict[_MediaStudyKey, list[int]] = field(default_factory=dict)
     suspect_units: set[_MediaStudyKey] = field(default_factory=set)
     forms: dict[_MediaStudyKey, tuple[str, ...]] = field(default_factory=dict)
+    requested_units: dict[_MediaStudyKey, _MediaStudyKey] = field(default_factory=dict)
     suggestions: dict[_MediaStudyKey, str] = field(default_factory=dict)
     origins: dict[_MediaStudyKey, StudyExampleSource] = field(default_factory=dict)
 
@@ -510,51 +512,88 @@ class _MediaNativeStudies:
         start, end, source = key
         return "cue:" + hashlib.sha256(f"{start!r}:{end!r}:{source}".encode()).hexdigest()
 
-    def select(self, words: Sequence[TokenizedWord], eligible: set[_MediaStudyKey], language: str) -> None:
+    def select(
+        self,
+        words: Sequence[TokenizedWord],
+        eligible: set[_MediaStudyKey],
+        language: str,
+        bindings: StudyCueBindings | None = None,
+    ) -> Mapping[_MediaStudyKey, tuple[str, ...]]:
         from anki_miner.services.enrichment.study_sentence import study_request_forms, validated_study_sentence
         from anki_miner.services.reading.example_sentence import is_usable_single_sentence, usable_source_sentence_span
 
         anchors: dict[_MediaStudyKey, list[TokenizedWord]] = {}
         for index, word in enumerate(words):
             key = (word.start_time, word.end_time, word.sentence)
+            binding = bindings.get(key) if bindings is not None else (key, 0)
             if (
-                key not in eligible or word.example_is_generated or word.sentence_edit is not None
-                or word.line_expansion != (0, 0) or word.line_skip or word.study_sentence
-                or not word.surface.strip()
+                binding is None or binding[0] not in eligible or word.example_is_generated or word.sentence_edit is not None
+                or word.line_expansion != (0, 0) or word.line_skip or word.study_sentence or not word.surface.strip()
             ):
                 continue
             self.words.setdefault(key, []).append(index)
             anchors.setdefault(key, []).append(word)
+        form_groups: dict[_MediaStudyKey, list[str]] = {}
         for key, group in anchors.items():
             source = key[2]
             clean = is_usable_single_sentence(source, language)
+            provider, offset = bindings[key] if bindings is not None else (key, 0)
             if not clean:
                 self.suspect_units.add(key)
             forms = study_request_forms(source, tuple(dict.fromkeys(word.surface for word in group)), language)
             if not forms:
                 continue
-            spans = set() if clean else {
-                usable_source_sentence_span(source, word.surface_start, word.surface_end, language)
-                if source[word.surface_start:word.surface_end] == word.surface else None
+            merged_text = provider[2]
+            spans = set() if clean and provider == key else {
+                usable_source_sentence_span(
+                    merged_text, offset + word.surface_start, offset + word.surface_end, language,
+                )
+                if 0 <= word.surface_start < word.surface_end <= len(source)
+                and source[word.surface_start:word.surface_end] == word.surface else None
                 for word in group
             }
             if len(spans) == 1 and None not in spans:
                 span = next(iter(spans))
-                if span is not None and (excerpt := validated_study_sentence(
-                    source[span[0]:span[1]], language, forms, source_text=source
-                )):
-                    self.suggestions[key] = excerpt
-                    self.origins[key] = "source_excerpt"
-                    continue
-            self.forms[key] = forms
+                if span is not None:
+                    # An exact, complete merged continuation can be a better
+                    # study option without rewriting either original cue.
+                    excerpt = validated_study_sentence(
+                        merged_text[span[0]:span[1]], language, forms, source_text=source if provider == key else None,
+                    )
+                    if excerpt and excerpt != source:
+                        self.suggestions[key] = excerpt
+                        self.origins[key] = "source_excerpt"
+                        continue
+            if clean and provider != key:
+                # Only a verified exact continuation may augment an already
+                # usable individual cue; don't ask AI to blend other text in.
+                continue
+            form_groups.setdefault(provider, []).extend(forms)
+            self.requested_units[key] = provider
+        for provider, forms_in_unit in form_groups.items():
+            if forms := study_request_forms(provider[2], tuple(dict.fromkeys(forms_in_unit)), language):
+                self.forms[provider] = forms
+        return self.forms
+
+    def retry_keys(self, enrichment: EpisodeEnrichment) -> set[_MediaStudyKey]:
+        return {
+            self.requested_units[key]
+            for key in self.suspect_units - self.suggestions.keys()
+            if key in self.requested_units and self.requested_units[key] in enrichment.study_retryable_entries
+        }
 
     def accept(self, returned: Mapping[_MediaStudyKey, str], language: str) -> None:
         from anki_miner.services.enrichment.study_sentence import validated_study_sentence
 
-        for key, forms in self.forms.items():
-            if study := validated_study_sentence(returned.get(key), language, forms, source_text=key[2]):
-                self.suggestions.setdefault(key, study)
-                self.origins.setdefault(key, "ai")
+        verified = {
+            key: study
+            for key, forms in self.forms.items()
+            if (study := validated_study_sentence(returned.get(key), language, forms, source_text=key[2]))
+        }
+        for original, provider in self.requested_units.items():
+            if (study := verified.get(provider)) and study != original[2]:
+                self.suggestions.setdefault(original, study)
+                self.origins.setdefault(original, "ai")
 
     def apply(
         self,
@@ -4788,7 +4827,7 @@ class EpisodeProcessor:
                 if handoff_decision.run_ai_enrichment or not handoff_decision.output_selected:
                     prior_output = None
                     retryable = (
-                        len(first_pass.study_retryable_entries & native_studies.suspect_units)
+                        len(native_studies.retry_keys(first_pass))
                         if first_pass is not None else 0
                     )
                     source_media_available = video_file.is_file()
@@ -5662,6 +5701,7 @@ class EpisodeProcessor:
         """Run the optional AI branch on cleaned source cues, independently of mined words."""
         selected_entries: list[tuple[float, float, str] | tuple[float, float, str, str]] = []
         try:
+            enrich_kwargs: dict[str, Any] = {}
             if study_retry is not None:
                 first_pass, selected_entries = study_retry
                 prior_sentences, run_id = first_pass.sentences, first_pass.run_id
@@ -5693,16 +5733,21 @@ class EpisodeProcessor:
                     ]
                 else:
                     selected_entries = selected_dialogue_entries
-                if native_studies is not None:
-                    native_studies.select(
-                        unknown_words, {(entry[0], entry[1], entry[2]) for entry in selected_dialogue_entries},
-                        config_language(self.config),
-                    )
-            enrich_kwargs: dict[str, Any] = {}
+                if native_studies is not None and unknown_words:
+                    eligible = {(entry[0], entry[1], entry[2]) for entry in selected_dialogue_entries}
+                    language = config_language(self.config)
+                    planner = native_studies
+                    if self.config.merge_incomplete_cues:
+                        def plan_merged_study_forms(bindings: StudyCueBindings) -> Mapping[_MediaStudyKey, tuple[str, ...]]:
+                            return planner.select(unknown_words, eligible, language, bindings)
+
+                        enrich_kwargs["plan_merged_study_forms"] = plan_merged_study_forms
+                    else:
+                        native_studies.select(unknown_words, eligible, language)
             if native_studies is not None and native_studies.forms:
                 forms = native_studies.forms
                 if study_retry is not None:
-                    retry_keys = study_retry[0].study_retryable_entries & native_studies.suspect_units
+                    retry_keys = native_studies.retry_keys(study_retry[0])
                     forms = {key: forms[key] for key in retry_keys}
                 enrich_kwargs["study_sentence_forms"] = forms
             if study_retry is not None:
