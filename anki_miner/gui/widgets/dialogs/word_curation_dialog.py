@@ -2564,7 +2564,20 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             )
             self.study_choice_combo.setCurrentIndex(max(0, self.study_choice_combo.findData(selected)))
         self.study_choice_combo.setVisible(self.study_choice_combo.count() > 1)
-        self.study_review_label.setVisible("study_example_needs_review" in effective.review_flags)
+        if "study_example_needs_review" in effective.review_flags:
+            if effective.study_sentence:
+                self.study_review_label.setText(self.tr("Needs review: verify this study example against the source."))
+            elif suggestion:
+                self.study_review_label.setText(self.tr("Needs review: verify the original source sentence."))
+            else:
+                self.study_review_label.setText(self.tr("Needs review: no safe study example was found. Original kept."))
+            self.study_review_label.show()
+        elif suggestion is None and not effective.study_sentence and (
+            word.study_sentence_source in {"ai", "source_excerpt"}
+            or any(option.study_example for occ in word.occurrences for option in occ.learning_options())
+        ):
+            self.study_review_label.setText(self.tr("This occurrence has no compatible study example. Original kept."))
+            self.study_review_label.show()
 
     def _select_candidate_study(self, position: int) -> None:
         word, idx = self._focused_word()

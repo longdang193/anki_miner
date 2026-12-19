@@ -19,6 +19,7 @@ from anki_miner.models.learning_candidate import (
     CurationStatus,
     ExtractionMethod,
     LearningCandidate,
+    OccurrenceLearning,
     StudySentenceSource,
     TranslationSource,
     from_tokenized_word,
@@ -35,6 +36,33 @@ StudySentenceChoice = Literal["original", "suggested", "manual"]
 _STUDY_NEEDS_REVIEW = "study_example_needs_review"
 
 
+def _source_matches(candidate: LearningCandidate, occurrence: CandidateOccurrence) -> bool:
+    # representative_occurrence() has a first-row fallback for legacy records;
+    # that heuristic must not confer provenance on a flat study value.
+    return (
+        candidate.source == occurrence.source
+        and candidate.episode == occurrence.episode
+        and candidate.sentence_id == occurrence.sentence_id
+        and bool((candidate.source_sentence or '').strip())
+        and candidate.source_sentence == occurrence.source_sentence
+        and candidate.source_spans == occurrence.source_spans
+        and candidate.cue_start == occurrence.cue_start
+        and candidate.cue_end == occurrence.cue_end
+    )
+
+
+def _learning_matches(candidate: LearningCandidate, learning: OccurrenceLearning) -> bool:
+    return (
+        candidate.surface == learning.surface
+        and candidate.category == learning.category
+        and candidate.definition == learning.definition
+        and candidate.grammar_pattern == learning.grammar_pattern
+        and candidate.example == learning.example
+        and candidate.cefr == learning.cefr
+        and candidate.reason == learning.reason
+    )
+
+
 def study_suggestion(
     candidate: LearningCandidate, occurrence_index: OccurrenceChoice | None = None,
 ) -> tuple[str | None, StudySentenceSource | None, bool]:
@@ -45,12 +73,41 @@ def study_suggestion(
         if source_index is None else resolve_candidate_occurrence(candidate, source_index)
     )
     options = occurrence.learning_options() if occurrence is not None else ()
-    if options:
-        learning = options[variant] if 0 <= variant < len(options) else options[0]
+    exact_source = occurrence is not None and _source_matches(candidate, occurrence)
+    if occurrence is not None and occurrence_index is None and not exact_source:
+        # The candidate still displays its projected source when there is no
+        # explicit selection. Do not borrow the fallback occurrence's text.
+        return None, None, False
+    matches = (
+        [index for index, option in enumerate(options) if _learning_matches(candidate, option)]
+        if exact_source else []
+    )
+    # A resolved candidate may already represent an explicitly selected
+    # alternate interpretation. A new review must not reset it to option 0.
+    if occurrence_index is None and len(matches) == 1:
+        variant = matches[0]
+    active_index = variant if 0 <= variant < len(options) else 0
+    learning = options[active_index] if options else None
+    if learning is not None and learning.study_example is not None:
         return learning.study_example, learning.study_example_source, learning.study_example_needs_review
-    if not candidate.occurrences and candidate.study_sentence_source in {"ai", "source_excerpt"}:
-        return candidate.study_sentence, candidate.study_sentence_source, False
-    return None, None, _STUDY_NEEDS_REVIEW in candidate.review_flags
+
+    # Legacy data can carry only the projected study sentence. Reuse it for
+    # the exact source and its uniquely matching interpretation, never when
+    # selecting a different use. With no occurrences the projection is all
+    # the available evidence, and there is no alternate to cross into.
+    same_flat_origin = (
+        not candidate.occurrences
+        or (
+            exact_source
+            and ((not options and variant == 0) or matches == [active_index])
+        )
+    )
+    source_needs_review = _STUDY_NEEDS_REVIEW in candidate.review_flags if same_flat_origin else False
+    if learning is not None:
+        source_needs_review = learning.study_example_needs_review or source_needs_review
+    if same_flat_origin and candidate.study_sentence_source in {"ai", "source_excerpt"}:
+        return candidate.study_sentence, candidate.study_sentence_source, source_needs_review
+    return None, None, source_needs_review
 
 
 def _resolve_study_sentence(
@@ -514,7 +571,7 @@ def resolve_candidate(
     )
     flags = set(candidate.review_flags)
     flags.discard(_STUDY_NEEDS_REVIEW)
-    if suggestion[2] and not study_sentence:
+    if suggestion[2] and study_source != "manual":
         flags.add(_STUDY_NEEDS_REVIEW)
     if example or study_sentence:
         flags.discard("missing_example_sentence")
