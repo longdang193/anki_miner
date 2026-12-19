@@ -378,3 +378,25 @@ def test_german_phrase_without_gloss_is_not_exportable():
     (validated,) = result.sentences
     assert not validated.items
     assert [flag.code for flag in validated.flags] == ["missing_meaning"]
+
+
+def test_neighbor_words_do_not_extend_the_target_evidence_index_space():
+    from dataclasses import replace
+
+    target = replace(make_sentence("target", "So war das nicht gemeint."), dialogue_context=(
+        "Ich habe mich sehr darueber geaergert.", "Dann lass uns neu anfangen.",
+    ))
+    result = validate_enrichment_response({
+        "sentences": [{
+            "sentence_id": "target",
+            "items": [
+                {"expression": "So war das nicht gemeint", "category": "conversational_chunk",
+                 "evidence_ranges": [{"start": 0, "end": 4}], "meaning": "Repairs a misunderstanding."},
+                {"expression": "neu anfangen", "category": "collocation",
+                 "evidence_ranges": [{"start": 8, "end": 9}], "meaning": "To make a fresh start."},
+            ],
+        }],
+    }, [target]).sentences[0]
+    assert [item.expression for item in result.items] == ["So war das nicht gemeint"]
+    assert result.items[0].evidence[0].surface_text == target.text
+    assert any(flag.code == "invalid_item" for flag in result.flags)
