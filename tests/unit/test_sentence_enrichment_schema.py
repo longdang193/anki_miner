@@ -191,7 +191,9 @@ def test_prompt_is_versioned_and_declares_placeholders_and_source_safety() -> No
     from pathlib import Path
 
     prompt = Path("anki_miner/services/enrichment/prompts/sentence_enrichment.md").read_text(encoding="utf-8")
-    assert "sentence-enrichment/v3" in prompt
+    from anki_miner.services.enrichment.service import PROMPT_VERSION
+
+    assert PROMPT_VERSION in prompt.splitlines()[0]
     assert all(
         value in prompt
         for value in ("{target_cefr}", "{explanation_language}", "{max_items_per_sentence}", "{allowed_categories}")
@@ -208,22 +210,10 @@ def test_suppresses_standalone_single_word_items_while_keeping_multiword_and_suc
             {
                 "sentence_id": "de-1",
                 "items": [
-                    {
-                        "expression": "dreimal",
-                        "category": "fixed_expression",
-                        "evidence_ranges": [{"start": 2, "end": 2}],
-                    },
+                    {"expression": "dreimal", "category": "fixed_expression", "evidence_ranges": [{"start": 2, "end": 2}]},
                     {"expression": "liebend", "category": "collocation", "evidence_ranges": [{"start": 3, "end": 3}]},
-                    {
-                        "expression": "besteigen",
-                        "category": "verb_preposition",
-                        "evidence_ranges": [{"start": 6, "end": 6}],
-                    },
-                    {
-                        "expression": "etwas besteigen",
-                        "category": "verb_preposition",
-                        "evidence_ranges": [{"start": 6, "end": 6}],
-                    },
+                    {"expression": "besteigen", "category": "verb_preposition", "evidence_ranges": [{"start": 6, "end": 6}]},
+                    {"expression": "etwas besteigen", "category": "verb_preposition", "evidence_ranges": [{"start": 6, "end": 6}]},
                     {
                         "expression": "nicht in Frage kommen",
                         "category": "idiom",
@@ -339,7 +329,8 @@ def test_diagnostics_are_bounded_in_count_and_message_length() -> None:
     assert all(len(flag.message) == MAX_DIAGNOSTIC_MESSAGE_LENGTH for flag in bounded_flags)
 
     raw_diags = [
-        SentenceDiagnostic("s1", f"code_{i}", long_msg, item_index=i) for i in range(MAX_DIAGNOSTICS_PER_SENTENCE + 5)
+        SentenceDiagnostic("s1", f"code_{i}", long_msg, item_index=i)
+        for i in range(MAX_DIAGNOSTICS_PER_SENTENCE + 5)
     ]
     bounded_diags = bound_sentence_diagnostics([*raw_diags, *raw_diags])
     assert len(bounded_diags) == MAX_DIAGNOSTICS_PER_SENTENCE

@@ -380,7 +380,7 @@ def test_changed_sentence_does_not_reuse_prior_success(fake_client, cache):
 
 
 def test_standalone_single_words_are_suppressed_and_prompt_schema_versions_bumped(fake_client, cache):
-    assert PROMPT_VERSION == "sentence-enrichment/v3"
+    assert PROMPT_VERSION == "sentence-enrichment/v4"
     assert SCHEMA_VERSION == "sentence-enrichment-schema/v3"
     fake_client.handler = lambda _c, messages, _cancel: reply(
         messages,
@@ -408,6 +408,43 @@ def test_standalone_single_words_are_suppressed_and_prompt_schema_versions_bumpe
     assert result.state == "completed"
     assert result.sentences[0].cache_state == "succeeded"
     assert [item.expression for item in result.sentences[0].result.items] == ["nicht in Frage kommen"]
+
+
+def test_conversational_intent_prompt_preserves_original_dialogue_tokens(fake_client, cache):
+    sentence = make_sentence("hedge", "Da bin ich mir nicht so sicher.")
+
+    def handler(_connection, messages, _cancel):
+        prompt = messages[0]["content"]
+        assert PROMPT_VERSION in prompt
+        assert "Do not reduce a whole formula" in prompt
+        assert "a negative into a positive" in prompt
+        record = json.loads(messages[1]["content"])["sentences"][0]
+        assert "local_hints" not in record
+        assert record["text"] == sentence.text
+        assert [token["text"] for token in record["tokens"]] == [token.text for token in sentence.tokens]
+        return json.dumps(
+            {
+                "sentences": [
+                    {
+                        "sentence_id": "hedge",
+                        "items": [
+                            {
+                                "expression": "Da bin ich mir nicht so sicher",
+                                "category": "conversational_chunk",
+                                "meaning": "Expresses a reservation politely.",
+                                "evidence_ranges": [{"start": 0, "end": 6}],
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+
+    fake_client.handler = handler
+    result = enrich_sentences([sentence], options(source_language="de"), cache)
+    (item,) = result.sentences[0].result.items
+    assert item.category == "conversational_chunk"
+    assert item.evidence[0].surface_text == sentence.text
 
 
 def test_translation_fallback_is_shared_cached_and_independent_of_empty_items(fake_client, cache):

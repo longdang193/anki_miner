@@ -35,7 +35,7 @@ from anki_miner.services.enrichment.schemas import (
     validate_enrichment_response,
 )
 
-PROMPT_VERSION = "sentence-enrichment/v3"
+PROMPT_VERSION = "sentence-enrichment/v4"
 _TRANSLATION_CACHE_VERSION = "sentence-ai-translation/v2"
 SCHEMA_VERSION = "sentence-enrichment-schema/v3"
 TOKENIZER_VERSION = "whitespace/v1"
