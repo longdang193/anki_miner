@@ -48,6 +48,7 @@ from anki_miner.models import (
 )
 from anki_miner.models.curation import (
     CurationDecisions,
+    HandoffCallback,
     PostCurationHandoffContext,
     PostCurationHandoffDecision,
     curation_callback_owner,
@@ -4391,19 +4392,17 @@ class EpisodeProcessor:
                     progress_callback,
                     QCoreApplication.translate("EpisodeProcessor", initial_handoff_stage),
                 )
-                handoff_decision = active_handoff(
-                    PostCurationHandoffContext(
-                        native_selected_count=len(confirmed_native_words),
-                        native_total_count=native_offered_count,
-                        episode_name=ctx.episode_name,
-                        subtitle_file=subtitle_file,
-                        video_file=video_file,
-                        anki_available=False if ctx.anki_destination_error is not None else None,
-                        ai_eligible_sentences=all_eligible_count,
-                        ai_selected_word_sentences=selected_eligible_count,
-                        stage="post_native",
-                    )
+                handoff_context = PostCurationHandoffContext(
+                    native_selected_count=len(confirmed_native_words),
+                    native_total_count=native_offered_count,
+                    episode_name=ctx.episode_name,
+                    subtitle_file=subtitle_file,
+                    video_file=video_file,
+                    anki_available=False if ctx.anki_destination_error is not None else None,
+                    ai_eligible_sentences=all_eligible_count,
+                    ai_selected_word_sentences=selected_eligible_count,
                 )
+                handoff_decision, handoff_context = self._confirm_paid_enrichment(active_handoff, handoff_context)
                 if handoff_decision is None or self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
 
@@ -4531,21 +4530,18 @@ class EpisodeProcessor:
                         progress_callback,
                         QCoreApplication.translate("EpisodeProcessor", "Choosing output options"),
                     )
-                    output_decision = active_handoff(
-                        PostCurationHandoffContext(
-                            native_selected_count=len(unknown_words),
-                            native_total_count=native_offered_count,
-                            episode_name=ctx.episode_name,
-                            subtitle_file=subtitle_file,
-                            video_file=video_file,
-                            anki_available=False if ctx.anki_destination_error is not None else None,
-                            ai_eligible_sentences=all_eligible_count,
-                            ai_selected_word_sentences=selected_eligible_count,
-                            stage="output",
-                            ai_selected_count=len(accepted_ai_candidates),
-                        )
-                    )
+                    output_decision = active_handoff(replace(
+                        handoff_context,
+                        native_selected_count=len(unknown_words),
+                        anki_available=(
+                            False if ctx.anki_destination_error is not None else handoff_context.anki_available
+                        ),
+                        stage="output",
+                        ai_selected_count=len(accepted_ai_candidates),
+                    ))
                     if output_decision is None or self.cancelled:
+                        return self._cancelled_result_from_ctx(ctx)
+                    if handoff_context.export_only_required and output_decision.output_mode != "export_only":
                         return self._cancelled_result_from_ctx(ctx)
                 else:
                     output_decision = handoff_decision
@@ -5987,6 +5983,26 @@ class EpisodeProcessor:
         )
         return media_results
 
+    def _confirm_paid_enrichment(
+        self,
+        handoff: HandoffCallback,
+        context: PostCurationHandoffContext,
+    ) -> tuple[PostCurationHandoffDecision | None, PostCurationHandoffContext]:
+        """Check the target only on opt-in; a failed check requires explicit AI-for-export consent."""
+        decision = handoff(context)
+        if decision is None or not decision.run_ai_enrichment or not self.config.ai_enabled or self.cancelled:
+            return decision, context
+        try:
+            self._preflight_card_target()
+        except (AnkiConnectionError, SetupError):
+            context = replace(context, anki_available=False, export_only_required=True)
+            if self.cancelled:
+                return None, context
+            decision = handoff(context)
+            if decision is not None and decision.output_mode != "export_only":
+                return None, context
+        return decision, context
+
     _READING_AI_UNIT_LIMIT = 300
 
     def _reading_handoff(
@@ -6024,7 +6040,7 @@ class EpisodeProcessor:
             ai_selected_word_sentences=len(selected_entries),
             ai_unit_limit=self._READING_AI_UNIT_LIMIT,
         )
-        decision = handoff(context)
+        decision, context = self._confirm_paid_enrichment(handoff, context)
         if decision is None or self.cancelled:
             return self._cancelled_result_from_ctx(ctx)
 
@@ -6032,6 +6048,9 @@ class EpisodeProcessor:
             scope = resolve_handoff_ai_sentence_scope(decision.ai_sentence_scope, has_selected_native_words=bool(words))
             chosen = selected_entries if scope == "with_unknown" else entries
             if 0 < len(chosen) <= self._READING_AI_UNIT_LIMIT:
+                self._announce_operation(
+                    progress_callback, QCoreApplication.translate("EpisodeProcessor", "Running AI sentence enrichment")
+                )
                 owner = curation_callback_owner(review) or curation_callback_owner(handoff)
                 self._enrich_reading_entries(ctx, document, words, chosen, owner)
                 if self.cancelled:
@@ -6062,6 +6081,8 @@ class EpisodeProcessor:
                 context, stage="output", ai_selected_count=len(ctx.learning_candidates),
             ))
             if decision is None or self.cancelled:
+                return self._cancelled_result_from_ctx(ctx)
+            if context.export_only_required and decision.output_mode != "export_only":
                 return self._cancelled_result_from_ctx(ctx)
         return decision
 

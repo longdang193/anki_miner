@@ -111,6 +111,36 @@ def _sample_candidate(expression: str = "Wie bitte") -> LearningCandidate:
 
 
 class TestPostCurationHandoffDialog:
+    def test_export_only_guard_disables_anki_destinations_and_labels_paid_action(self, qtbot) -> None:
+        context = PostCurationHandoffContext(
+            native_selected_count=1,
+            native_total_count=1,
+            episode_name="Ch. 1",
+            subtitle_file=None,
+            anki_available=False,
+            export_only_required=True,
+        )
+        config = AnkiMinerConfig(
+            ai_enabled=True,
+            ai_default_model="test-model",
+            ai_provider="openai",
+            ai_provider_base_urls={"openai": "https://api.openai.com/v1"},
+        )
+        dialog = PostCurationHandoffDialog(context, config)
+        qtbot.addWidget(dialog)
+        dialog.show()
+        assert "File Export" in dialog.start_ai_button.text()
+        dialog.start_ai_button.click()
+        assert dialog.decision().run_ai_enrichment
+        assert dialog.decision().output_mode == "export_only"
+        assert not dialog.decision().output_selected
+
+        output = PostCurationHandoffDialog(replace(context, stage="output"), config)
+        qtbot.addWidget(output)
+        assert not output.anki_only_radio.isEnabled()
+        assert not output.anki_and_export_radio.isEnabled()
+        assert output.selected_output_mode() == "export_only"
+
     def test_reading_scope_limit_can_switch_back_to_selected_words(self, qtbot) -> None:
         context = PostCurationHandoffContext(
             subtitle_file=None,
@@ -470,6 +500,55 @@ class TestHandoffOrchestrationWorkflow:
         mock_services["anki_service"].verify_card_target.assert_not_called()
         mock_services["anki_service"].check_card_exists.assert_not_called()
         mock_services["anki_service"].create_cards_batch.assert_not_called()
+
+    @pytest.mark.parametrize("confirm_file_export", [False, True])
+    @pytest.mark.parametrize("target_error", [SetupError, AnkiConnectionError])
+    def test_paid_enrichment_requires_export_only_confirmation_if_anki_check_fails(
+        self, processor, mock_services, tmp_path, monkeypatch, confirm_file_export, target_error,
+    ):
+        sub = tmp_path / "episode.srt"
+        vid = tmp_path / "episode.mkv"
+        sub.touch()
+        vid.touch()
+        output = tmp_path / "approved.json"
+        processor.config = replace(processor.config, ai_enabled=True)
+        parser = mock_services["subtitle_parser"]
+        parser.parse_subtitle_file.return_value = []
+        parser.parse_subtitle_file_with_index.return_value = ([], [])
+        anki = mock_services["anki_service"]
+        anki.get_existing_vocabulary.return_value = set()
+        events = []
+
+        def check_target():
+            events.append("check")
+            raise target_error("Anki destination invalid")
+
+        def fake_enrich(*_args, **_kwargs):
+            events.append("provider")
+            return EpisodeEnrichment(candidates=[_sample_candidate()])
+
+        def handoff(context):
+            if context.stage == "output":
+                assert context.export_only_required
+                assert not output.exists()
+                events.append("output")
+                return PostCurationHandoffDecision("export_only", "json", output)
+            if not context.export_only_required:
+                events.append("start")
+                return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+            events.append("warn")
+            assert context.anki_available is False
+            if confirm_file_export:
+                return PostCurationHandoffDecision("export_only", run_ai_enrichment=True, output_selected=False)
+            return None
+
+        anki.verify_card_target.side_effect = check_target
+        monkeypatch.setattr(ep_mod, "enrich_subtitle_entries", fake_enrich)
+        result = processor.process_episode(vid, sub, handoff_callback=handoff)
+        assert events == ["start", "check", "warn"] + (["provider", "output"] if confirm_file_export else [])
+        assert result.exported_count == int(confirm_file_export)
+        assert output.exists() == confirm_file_export
+        anki.create_cards_batch.assert_not_called()
 
     def test_verify_card_target_setup_error_skipped_until_anki_destination_selected(
         self, processor, mock_services, tmp_path: Path, monkeypatch

@@ -228,7 +228,9 @@ class PostCurationHandoffDialog(EnhancedDialog):
 
         if self._context.anki_available is False:
             self.anki_status_note = QLabel(
-                self.tr("AnkiConnect is currently unreachable. Export-only works offline.")
+                self.tr("The Anki destination could not be validated. File export is still available.")
+                if self._context.export_only_required
+                else self.tr("AnkiConnect is currently unreachable. Export-only works offline.")
             )
             self.anki_offline_note = self.anki_status_note
             self.anki_status_note.setObjectName("helper-text")
@@ -237,6 +239,11 @@ class PostCurationHandoffDialog(EnhancedDialog):
         elif self._context.anki_available is None:
             self.anki_status_note = QLabel(
                 self.tr(
+                    "Anki is checked before starting AI or when selecting an Anki output mode. "
+                    "Export-only without AI works without Anki."
+                )
+                if self._step == "ai_choice"
+                else self.tr(
                     "Anki destination availability and note-type validation are checked only if you "
                     "select an Anki output mode. Export-only works without Anki."
                 )
@@ -310,6 +317,15 @@ class PostCurationHandoffDialog(EnhancedDialog):
         ai_title = QLabel(self.tr("Optional AI Sentence Enrichment"))
         ai_title.setObjectName("heading3")
         ai_layout.addWidget(ai_title)
+        if self._context.export_only_required:
+            warning = QLabel(self.tr(
+                "The Anki destination could not be validated. No text has been sent in this attempt. "
+                "Check the deck, note type, and field mappings in Settings → Cards & Anki. "
+                "Or continue with file export only. Sending text to your AI provider may incur charges."
+            ))
+            warning.setObjectName("helper-text")
+            warning.setWordWrap(True)
+            ai_layout.addWidget(warning)
 
         self.ai_description_label = QLabel("")
         self.ai_description_label.setObjectName("helper-text")
@@ -372,6 +388,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
             self._on_continue_without_ai,
         )
         start_label = self.tr("Resume AI Enrichment") if self._retained_ai_summary else self.tr("Start AI Enrichment")
+        if self._context.export_only_required:
+            start_label = self.tr("Run AI for File Export")
         self.start_ai_button = self.add_button(start_label, "primary", self._on_start_ai)
         self.confirm_output_button = self.add_button(
             self.tr("Confirm Output"),
@@ -381,6 +399,10 @@ class PostCurationHandoffDialog(EnhancedDialog):
 
     def _seed_from_config(self) -> None:
         mode = self._config.output_mode if self._config.output_mode in OUTPUT_MODES else "anki_only"
+        if self._context.export_only_required:
+            mode = "export_only"
+            self.anki_only_radio.setEnabled(False)
+            self.anki_and_export_radio.setEnabled(False)
         for radio in (self.anki_only_radio, self.export_only_radio, self.anki_and_export_radio):
             if radio.property("output_mode") == mode:
                 radio.setChecked(True)
@@ -401,6 +423,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
             self.all_sentences_scope_radio.setChecked(True)
 
     def selected_output_mode(self) -> str:
+        if self._context.export_only_required:
+            return "export_only"
         for radio in (self.anki_only_radio, self.export_only_radio, self.anki_and_export_radio):
             if radio.isChecked():
                 mode = radio.property("output_mode")
@@ -765,7 +789,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
             return
         self._run_ai_enrichment = True
         self._decision = PostCurationHandoffDecision(
-            output_mode="anki_only",
+            output_mode="export_only" if self._context.export_only_required else "anki_only",
             rich_export_format=self.selected_rich_export_format(),
             rich_export_path=None,
             run_ai_enrichment=True,

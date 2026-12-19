@@ -2200,7 +2200,7 @@ def test_reading_ai_only_reviews_then_delivers_source_backed_candidate(
             assert context.ai_eligible_sentences == 1
             return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
         assert context.ai_selected_count == 1
-        assert not anki.verify_card_target.called
+        anki.verify_card_target.assert_called_once()
         return PostCurationHandoffDecision(output_mode, "json", exported)
 
     def review(words, *, candidates):
@@ -2225,7 +2225,7 @@ def test_reading_ai_only_reviews_then_delivers_source_backed_candidate(
         assert record["source"] == "vol01 @ ch.1"
         assert record["cue_start"] is None and record["cue_end"] is None
     if output_mode == "export_only":
-        anki.verify_card_target.assert_not_called()
+        anki.verify_card_target.assert_called_once()
         anki.create_cards_batch.assert_not_called()
     else:
         (payload,) = anki.last_card_data
@@ -2282,3 +2282,26 @@ def test_reading_selected_scope_and_cancel_before_delivery(test_config):
     assert not result.success
     assert enrich.call_args.args[3] == [(4.0, 4.0, "Hallo.")]
     proc.anki_service.create_cards_batch.assert_not_called()
+
+
+def test_reading_does_not_send_text_when_anki_check_fails_and_warning_is_declined(test_config):
+    parser = MagicMock()
+    parser.parse_text_units.return_value = ([], [], {})
+    parser.reading_entries.return_value = [(4.0, 4.0, "Hallo Welt.")]
+    anki = _make_anki_service()
+    anki.verify_card_target.side_effect = SetupError("Invalid note type")
+    proc = _make_processor(replace(test_config, ai_enabled=True), subtitle_parser=parser, anki_service=anki)
+    warned = []
+
+    def choose(context):
+        warned.append(context.export_only_required)
+        if context.export_only_required:
+            return None
+        return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+
+    with patch.object(proc, "_enrich_reading_entries") as enrich:
+        result = proc.process_reading(_document([_unit(4)], kind="book"), handoff_callback=choose)
+    assert warned == [False, True]
+    assert not result.success
+    enrich.assert_not_called()
+    anki.create_cards_batch.assert_not_called()

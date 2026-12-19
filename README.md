@@ -160,6 +160,9 @@ then choose **Anki only**, **Export only** (Markdown, CSV, or JSON), or
 **Anki + Export**. AI enrichment uses the provider configured in **Settings → AI**,
 and can find expressions even when there are no new native words. **Recommend
 example** in Novels is separate: it helps choose an example for an existing word.
+Before starting AI, Anki Miner checks the configured Anki destination without
+writing to it. If the check fails, you can cancel or explicitly run AI for file
+export only. Skipping AI and choosing Export only does not require that check.
 Unattended Video Batch uses the AI and output defaults in Settings.
 
 In Reading, enrichment defaults to text units containing the selected native words

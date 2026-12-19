@@ -112,6 +112,7 @@ class PostCurationHandoffContext:
     stage: HandoffStage = "post_native"
     ai_selected_count: int = 0
     ai_unit_limit: int | None = None
+    export_only_required: bool = False
 
 
 @dataclass(frozen=True)
