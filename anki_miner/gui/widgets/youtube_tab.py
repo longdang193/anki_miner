@@ -119,6 +119,7 @@ class YouTubeTab(YtdlpAvailabilityMixin, _ListQueueMiningTabBase):
     _mine_pending: bool = False
 
     TASK_ID = "queue.youtube"
+    TIMED_SOURCE_PREVIEW = True
     TASK_OWNER = CapabilityTarget("video", "youtube")
 
     #: Stable filename for this queue's recovery snapshot (D16-C).

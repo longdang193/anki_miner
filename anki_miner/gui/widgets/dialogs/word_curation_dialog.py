@@ -583,6 +583,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         key_bindings: Mapping[str, str] | None = None,
         example_suggestion_fn: Callable[[TokenizedWord, Callable[[], bool] | None], ExamplePickerResult] | None = None,
         word_family_index_path: Callable[[], Path] | None = None,
+        timed_source_language: str | None = None,
     ):
         super().__init__(parent)
         items: list[CurationItem] = list(words)
@@ -628,6 +629,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._known_commit_worker: SingleCallWorker | None = None
         self._media_context = media_context
         self._lookup_fn = lookup_fn
+        self._timed_source_language = timed_source_language
 
         # Determine whether each optional pane should be shown.
         ctx = media_context
@@ -884,6 +886,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             or self._show_image
             or self._show_dict
             or self._has_candidates
+            or self._timed_source_language is not None
             or self._has_learning_candidates
         )
         if has_right_pane:
@@ -2432,6 +2435,14 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.chosen_sentence_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         apply_content_font(self.chosen_sentence_label, self._content_style, role=JAPANESE_BODY)
         vbox.addWidget(self.chosen_sentence_label)
+        if self._timed_source_language is not None:
+            self.timed_source_context_label = QLabel()
+            self.timed_source_context_label.setTextFormat(Qt.TextFormat.PlainText)
+            self.timed_source_context_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.timed_source_context_label.setWordWrap(True)
+            self.timed_source_context_label.setToolTip(self.tr("Showing an exact excerpt does not change clip timing."))
+            self.timed_source_context_label.hide()
+            vbox.addWidget(self.timed_source_context_label)
 
         self.sentence_list = QListWidget()
         self.sentence_list.setWordWrap(True)
@@ -2475,8 +2486,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
     def _refresh_chosen_sentence(self) -> None:
         """Show the focused word's sentence in full at the top of the Sentences pane.
 
-        What the card will carry: the edit when there is one, else the pick
-        widened by any line expansion (:meth:`_shown_line`). Called from every
+        Ordinarily what the card will carry: the edit, else the pick widened
+        by any line expansion (:meth:`_shown_line`). An interactive media
+        preview may display a complete excerpt and its unchanged source cue.
+        Called from every
         place that text changes -- row focus, :meth:`_apply_pick_to_row` (a
         candidate pick, a line expansion or its reset, an edit or its reset)
         and :meth:`_repaint_expanded_rows` -- and always paints the FOCUSED
@@ -2485,6 +2498,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if not hasattr(self, "chosen_sentence_label"):
             return
         idx = self._pending_index
+        context_label = getattr(self, "timed_source_context_label", None)
+        if context_label is not None:
+            context_label.hide()
         if idx is None or not (0 <= idx < len(self._words)):
             self.chosen_sentence_label.clear()
             return
@@ -2495,7 +2511,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         else:
             edit = self._sentence_edits.get(idx)
             shown = edit if edit is not None else self._shown_line(idx)
-            sentence = shown.sentence
+            preview = self._timed_example_preview(shown, idx)
+            sentence = self.tr("No complete example yet") if preview is None else preview
+            if context_label is not None and preview != shown.sentence:
+                context_label.setText(tr_format(self.tr("Source context (original cue): %1"), shown.sentence))
+                context_label.show()
         self.chosen_sentence_label.setText(content_phrase_wrap(sentence, self._content_style))
 
     def _effective_candidate(self, idx: int) -> LearningCandidate:
@@ -3058,7 +3078,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
     def _populate_word_row(self, row: int, idx: int, word: TokenizedWord) -> None:
         """Populate one table row for a native ``TokenizedWord``."""
         shown = self._shown_line(idx)
-        for column, text, tooltip, copy_text in self._pick_cell_values(word, shown):
+        for column, text, tooltip, copy_text in self._pick_cell_values(word, shown, idx):
             self.table.setItem(
                 row,
                 column,
@@ -3450,7 +3470,25 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         text = match_secondary_line(active.secondary_entries, start, end, offset=active.secondary_offset)
         return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)
 
-    def _pick_cell_values(self, word: TokenizedWord, chosen: TokenizedWord) -> tuple[tuple[int, str, str, str], ...]:
+    def _timed_example_preview(self, word: TokenizedWord, idx: int) -> str | None:
+        language = self._timed_source_language
+        if (
+            language is None
+            or word.example_is_generated
+            or word.sentence_edit is not None
+            or idx in self._sentence_edits
+            or self._line_expansions.get(idx, (0, 0)) != (0, 0)
+        ):
+            # Never reinterpret explicit edits/merged cue windows. They stay
+            # under the user's control on the original curator path.
+            return word.sentence
+        from anki_miner.services.enrichment.example_selection import timed_source_preview
+
+        return timed_source_preview(word, language)
+
+    def _pick_cell_values(
+        self, word: TokenizedWord, chosen: TokenizedWord, idx: int
+    ) -> tuple[tuple[int, str, str, str], ...]:
         """``(column, text, tooltip, copy_text)`` for every cell the pick decides.
 
         The single source of the row's display formulas: :meth:`_populate_table`
@@ -3470,6 +3508,16 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         """
         shown_reading = chosen.expression_reading or chosen.reading
         n_candidates = len(word.sentence_candidates)
+        preview = self._timed_example_preview(chosen, idx)
+        if preview is None:
+            display = self.tr("No complete example yet")
+        else:
+            display = self._sentence_display(preview, n_candidates)
+        tooltip = (
+            self._sentence_tooltip(chosen.sentence, n_candidates)
+            if preview == chosen.sentence
+            else tr_format(self.tr("Source context (original cue): %1"), chosen.sentence)
+        )
         return (
             # Word (mined) — what becomes the Anki Expression (source-orthography
             # dictionary form for verbs/adjectives, surface for nouns).
@@ -3485,8 +3533,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             # A trailing "(N)" flags words with N alternative example sentences.
             (
                 4,
-                self._sentence_display(chosen.sentence, n_candidates),
-                self._sentence_tooltip(chosen.sentence, n_candidates),
+                display,
+                tooltip,
                 chosen.sentence,
             ),
         )
@@ -4518,7 +4566,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         return False
 
     def _candidate_item_text(
-        self, candidate: TokenizedWord | CandidateOccurrence, word: CurationItem, recommendation: ExamplePickerResult
+        self,
+        candidate: TokenizedWord | CandidateOccurrence,
+        word: CurationItem,
+        recommendation: ExamplePickerResult,
+        idx: int,
     ) -> tuple[str, str]:
         """Display and copy strings for a single option."""
         if isinstance(candidate, CandidateOccurrence):
@@ -4537,7 +4589,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if self._candidate_multi_episode and candidate.video_file is not None:
             text = f"[{candidate.video_file.stem}] {text}"
         copy_text = text
-        if self._is_generated_example(candidate):
+        preview = self._timed_example_preview(candidate, idx)
+        if preview is None:
+            text = tr_format(self.tr("Source context only: %1"), text)
+        elif preview != candidate.sentence:
+            text = tr_format(self.tr("Exact cue excerpt: %1"), preview)
+        elif self._is_generated_example(candidate):
             text = tr_format(self.tr("AI-generated: %1"), text)
         elif self._example_suggestion_fn is not None and isinstance(word, TokenizedWord):
             if candidate.position_label and not self._candidate_multi_episode:
@@ -4577,7 +4634,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 recommendation = self._example_result(idx) or ExamplePickerResult()
                 font = content_cell_font(self._content_style)
                 for candidate in candidates[start:end]:
-                    text, copy_text = self._candidate_item_text(candidate, word, recommendation)
+                    text, copy_text = self._candidate_item_text(candidate, word, recommendation, idx)
                     list_item = QListWidgetItem(content_phrase_wrap(text, self._content_style))
                     list_item.setToolTip(text)
                     # COPY_ROLE excludes the decoration and phrase wrap marks.
@@ -4736,7 +4793,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         word = self._words[idx]
         if not isinstance(word, TokenizedWord):
             return
-        for column, text, tooltip, copy_text in self._pick_cell_values(word, chosen):
+        for column, text, tooltip, copy_text in self._pick_cell_values(word, chosen, idx):
             item = self.table.item(row, column)
             if item is not None:
                 update_table_item(item, text, tooltip=tooltip, copy_text=copy_text)

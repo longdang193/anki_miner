@@ -91,6 +91,7 @@ class SingleEpisodeTab(MiningTabBase):
     #: Published so this screen's Cancel gets a live wait clock and the pinned
     #: bar gets a stage and a progress bar (D17, D22).
     TASK_ID = "run.single"
+    TIMED_SOURCE_PREVIEW = True
     TASK_OWNER = CapabilityTarget("video", "single")
 
     # Test-only seam: emitted synchronously (same-thread DIRECT connection) with
