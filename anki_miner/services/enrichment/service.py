@@ -24,7 +24,6 @@ from anki_miner.services.enrichment.schemas import (
     ALLOWED_CATEGORIES,
     MAX_DIAGNOSTIC_MESSAGE_LENGTH,
     EnrichmentItem,
-    EnrichmentResult,
     SentenceDiagnostic,
     SentenceInput,
     SentenceResult,
@@ -37,7 +36,9 @@ from anki_miner.services.enrichment.schemas import (
 
 PROMPT_VERSION = "sentence-enrichment/v4"
 _TRANSLATION_CACHE_VERSION = "sentence-ai-translation/v2"
-SCHEMA_VERSION = "sentence-enrichment-schema/v3"
+# Extraction validator changes do not change the translation contract.
+_TRANSLATION_SCHEMA_VERSION = "sentence-enrichment-schema/v3"
+SCHEMA_VERSION = "sentence-enrichment-schema/v4"
 TOKENIZER_VERSION = "whitespace/v1"
 _MAX_BATCH_CHARS = 24_000
 _CORRECTION_TRIGGER_CODES = frozenset(
@@ -60,6 +61,8 @@ _UNRESOLVED_WARNING_CODES = frozenset(
         "duplicate_sentence_id",
         "disallowed_category",
         "excess_items",
+        "ungrounded_expression",
+        "missing_meaning",
         "invalid_json",
         "invalid_response",
         "missing_response",
@@ -81,6 +84,7 @@ _SAFE_DIAGNOSTIC_MESSAGES: dict[str, str] = {
     "connection_error": "Provider connection or configuration error",
     "provider_error": "Provider request failed",
     "cancelled": "Enrichment was cancelled",
+    "sentence_payload_too_large": "Sentence is too long to enrich safely; select a shorter excerpt",
     "sentence_in_progress": "Sentence is currently being processed by another run",
     "cache_unavailable": "Enrichment cache could not be accessed",
     "partial_result": "Sentence validation was incomplete",
@@ -463,7 +467,11 @@ def enrich_sentences(
                 continue
         pending.append(sentence)
 
-    batches = _batches(pending, options.batch_size)
+    batches, oversized = _batches(pending, options.batch_size, translation_by_id)
+    for sentence in oversized:
+        outcomes[sentence.sentence_id] = _failure(
+            sentence, "failed", "sentence_payload_too_large", logical_run_id=logical_run_ids[sentence.sentence_id]
+        )
     client = AIClient(
         cancelled=cancelled,
         timeout=options.timeout_seconds,
@@ -494,9 +502,12 @@ def enrich_sentences(
         partial = sum(1 for res in results_by_id.values() if res.state == "partial")
         cancelled_n = sum(1 for code in errors.values() if code == "cancelled")
         failed_n = sum(1 for code in errors.values() if code not in (None, "cancelled"))
+        failed_n += len(oversized)
         completed_n = succeeded + partial + failed_n + cancelled_n
         pending_n = max(0, len(inputs) - completed_n)
-        codes = tuple(sorted({c for c in errors.values() if c}))
+        codes = tuple(sorted(
+            {c for c in errors.values() if c} | ({"sentence_payload_too_large"} if oversized else set())
+        ))
         live_diags = bound_sentence_diagnostics(
             [
                 *[d for item in outcomes.values() for d in getattr(item, "diagnostics", ())],
@@ -548,36 +559,41 @@ def enrich_sentences(
             options.connection,
             [
                 {"role": "system", "content": _provider_system_prompt(records)},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))},
+                {"role": "user", "content": _encode_payload(payload)},
             ],
         ).text
 
-    def correction_request(sentence: SentenceInput, diag_flags: Sequence[ValidationFlag]) -> str:
-        bounded_flags = bound_validation_flags(diag_flags)
-        records = [_provider_sentence(sentence)]
+    def _correction_content(
+        record: Mapping[str, object], diag_flags: Sequence[ValidationFlag],
+    ) -> str | None:
+        errors = [
+            {"code": flag.code, "item_index": flag.item_index, "reason": flag.message}
+            for flag in bound_validation_flags(diag_flags)
+        ]
         payload = {
-            "sentences": records,
+            "sentences": [record],
             "correction_request": {
                 "instruction": (
                     "The previous response for this sentence had validation errors. "
                     "Return a complete, valid regenerated result for this sentence only, "
                     "or an empty items array if no valid reusable items exist."
                 ),
-                "validation_errors": [
-                    {
-                        "code": flag.code,
-                        "item_index": flag.item_index,
-                        "reason": flag.message,
-                    }
-                    for flag in bounded_flags
-                ],
+                "validation_errors": errors,
             },
         }
+        while errors:
+            content = _encode_payload(payload)
+            if len(content) <= _MAX_BATCH_CHARS:
+                return content
+            errors.pop()
+        return None
+
+    def correction_request(record: Mapping[str, object], content: str) -> str:
         return client.complete(
             options.connection,
             [
-                {"role": "system", "content": _provider_system_prompt(records)},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))},
+                {"role": "system", "content": _provider_system_prompt([record])},
+                {"role": "user", "content": content},
             ],
         ).text
 
@@ -638,6 +654,13 @@ def enrich_sentences(
                     sid = corr_sentence.sentence_id
                     if sid in correction_attempted_ids:
                         continue
+                    record = _provider_sentence(corr_sentence)
+                    content = _correction_content(record, corr_flags)
+                    if content is None:
+                        # Keep valid siblings and diagnostics without spending
+                        # the budget on a request that does not fit.
+                        warning_by_id[sid].add("correction_payload_too_large")
+                        continue
                     if use_cache and sid in claimed_ids:
                         assert cache is not None
                         try:
@@ -657,7 +680,7 @@ def enrich_sentences(
                             continue
                     correction_attempted_ids.add(sid)
                     persisted_final_ids.discard(sid)
-                    active[executor.submit(correction_request, corr_sentence, corr_flags)] = (
+                    active[executor.submit(correction_request, record, content)] = (
                         "correction",
                         (corr_sentence,),
                     )
@@ -771,9 +794,9 @@ def enrich_sentences(
                 try:
                     response = future.result()
                     validated = validate_enrichment_response(
-                        response, batch, max_items=options.max_items, source_language=options.source_language
+                        response, batch, max_items=options.max_items, source_language=options.source_language,
+                        categories=options.categories,
                     )
-                    validated = _restrict_categories(validated, options.categories)
                     for validated_sentence in validated.sentences:
                         translation = validated_sentence.sentence_translation
                         if not translation:
@@ -1160,24 +1183,33 @@ def _provider_sentence_payload(sentence: SentenceInput, *, request_translation: 
     return payload
 
 
-def _batches(sentences: Sequence[SentenceInput], batch_size: int) -> list[tuple[SentenceInput, ...]]:
+def _encode_payload(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _batches(
+    sentences: Sequence[SentenceInput], batch_size: int, translations: Mapping[str, str],
+) -> tuple[list[tuple[SentenceInput, ...]], list[SentenceInput]]:
     batches: list[tuple[SentenceInput, ...]] = []
+    oversized: list[SentenceInput] = []
     current: list[SentenceInput] = []
-    size = 0
+    envelope = len(_encode_payload({"sentences": []}))
+    size = envelope
     for sentence in sentences:
-        encoded_size = len(json.dumps(
-            _provider_sentence_payload(sentence, request_translation=sentence.translation_requested),
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ))
-        if current and (len(current) >= batch_size or size + encoded_size > _MAX_BATCH_CHARS):
+        encoded_size = len(_encode_payload(_provider_sentence_payload(
+            sentence, request_translation=sentence.translation_requested and sentence.sentence_id not in translations,
+        )))
+        if envelope + encoded_size > _MAX_BATCH_CHARS:
+            oversized.append(sentence)
+            continue
+        if current and (len(current) >= batch_size or size + 1 + encoded_size > _MAX_BATCH_CHARS):
             batches.append(tuple(current))
-            current, size = [], 0
+            current, size = [], envelope
+        size += encoded_size + bool(current)
         current.append(sentence)
-        size += encoded_size
     if current:
         batches.append(tuple(current))
-    return batches
+    return batches, oversized
 
 
 def _cache_key(sentence: SentenceInput, options: EnrichmentRunOptions, endpoint: str) -> str:
@@ -1202,7 +1234,7 @@ def _cache_key(sentence: SentenceInput, options: EnrichmentRunOptions, endpoint:
 def _translation_cache_key(sentence: SentenceInput, options: EnrichmentRunOptions, endpoint: str) -> str:
     payload = json.dumps(
         [
-            _TRANSLATION_CACHE_VERSION, PROMPT_VERSION, SCHEMA_VERSION, options.connection.provider, endpoint,
+            _TRANSLATION_CACHE_VERSION, PROMPT_VERSION, _TRANSLATION_SCHEMA_VERSION, options.connection.provider, endpoint,
             options.connection.model, options.source_language, options.explanation_language,
             sentence.text, sentence.translation_context,
         ],
@@ -1229,26 +1261,6 @@ def _source_fingerprint(sentence: SentenceInput) -> str:
 
 def _token_texts(sentence: SentenceInput) -> tuple[str, ...]:
     return tuple(token.text for token in sentence.tokens)
-
-
-def _restrict_categories(result: EnrichmentResult, categories: tuple[str, ...]) -> EnrichmentResult:
-    allowed = set(categories)
-    sentences = []
-    for sentence in result.sentences:
-        excluded = tuple(item for item in sentence.items if item.category not in allowed)
-        if excluded:
-            flag = ValidationFlag("disallowed_category", "Response used a category outside this run's selection")
-            sentences.append(
-                SentenceResult(
-                    sentence.sentence_id,
-                    "partial",
-                    tuple(item for item in sentence.items if item.category in allowed),
-                    (*sentence.flags, flag),
-                )
-            )
-        else:
-            sentences.append(sentence)
-    return EnrichmentResult(tuple(sentences), result.flags)
 
 
 def _item_payload(item: EnrichmentItem) -> dict[str, object]:

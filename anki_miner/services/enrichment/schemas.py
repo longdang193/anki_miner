@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -141,10 +142,13 @@ def validate_enrichment_response(
     *,
     max_items: int = 3,
     source_language: str | None = None,
+    categories: Sequence[str] = ALLOWED_CATEGORIES,
 ) -> EnrichmentResult:
     """Parse and validate model candidates, binding token ranges to supplied source text."""
     if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 0:
         raise ValueError("max_items must be a non-negative integer")
+    allowed = frozenset(categories)
+    german = source_language is not None and source_language.strip().lower().replace('_', '-').split('-')[0] == 'de'
     by_id = {sentence.sentence_id: sentence for sentence in sentences}
     if len(by_id) != len(sentences):
         raise ValueError("sentence input IDs must be unique")
@@ -201,7 +205,22 @@ def validate_enrichment_response(
             item = _parse_item(raw_item, sentence, item_index)
             if isinstance(item, ValidationFlag):
                 flags.append(item)
+            elif item.category not in allowed:
+                flags.append(ValidationFlag(
+                    "disallowed_category", "Response used a category outside this run's selection", item_index
+                ))
             elif not _is_low_value_standalone_item(item, sentence, source_language=source_language):
+                if german and item.category in _GERMAN_LEXICAL_CATEGORIES:
+                    if not _has_german_lexical_anchor(item):
+                        flags.append(ValidationFlag(
+                            "ungrounded_expression", "Cited German words do not support this expression", item_index
+                        ))
+                        continue
+                    if not item.meaning:
+                        flags.append(ValidationFlag(
+                            "missing_meaning", "German expression needs a meaning in this use", item_index
+                        ))
+                        continue
                 valid.append(item)
         if len(valid) > max_items:
             flags.append(ValidationFlag("excess_items", f"Only the first {max_items} valid items are retained"))
@@ -301,6 +320,48 @@ def _parse_item(raw: object, sentence: SentenceInput, item_index: int) -> Enrich
         tuple(flags),
     )
 
+
+
+_GERMAN_LEXICAL_CATEGORIES = frozenset({
+    "collocation", "idiom", "fixed_expression", "conversational_chunk", "verb_preposition",
+})
+_GERMAN_FUNCTION_WORDS = frozenset({
+    "aber", "alle", "alles", "auch", "dann", "dass", "dein", "deine", "denn", "deren", "dich", "doch",
+    "einem", "einen", "einer", "eine", "eines", "etwas", "haben", "ihnen", "ihren", "ihrem", "ihre",
+    "ihres", "immer", "jedem", "jeden", "jeder", "jenes", "kann", "kein", "keine", "keinen", "mich",
+    "mein", "meine", "meinen", "nicht", "noch", "oder", "ohne", "sehr", "sein", "seine", "sich",
+    "sind", "soll", "schon", "unser", "viel", "wann", "weil", "weit", "wenn", "wird", "wurde",
+    "euer", "eure", "eurem", "euren", "etwa", "hier", "dort", "diese", "dieser", "dieses",
+})
+_GERMAN_LETTERS = re.compile(r"[^\W\d_]+")
+_GERMAN_UMLAUTS = str.maketrans("äöü", "aou")
+
+
+def _german_anchors(text: str) -> set[str]:
+    words = _GERMAN_LETTERS.findall(unicodedata.normalize("NFC", text).casefold())
+    return {word.translate(_GERMAN_UMLAUTS) for word in words if len(word) >= 4 and word not in _GERMAN_FUNCTION_WORDS}
+
+
+def _has_german_lexical_anchor(item: EnrichmentItem) -> bool:
+    # Negative check only. Short/fixed formulas and a single lexical anchor
+    # are not enough to rule out irregular inflection or separable verbs.
+    expected = _german_anchors(item.expression)
+    if len(expected) < 2:
+        return True
+    quoted = _german_anchors(" ".join(span.surface_text for span in item.evidence))
+    if expected & quoted:
+        return True
+    # Tolerate inflection and a leading participle ge-. This intentionally
+    # does not certify meaning or word order; the user still reviews the use.
+    def prefixes(words: set[str]) -> set[str]:
+        return {
+            form[:4]
+            for word in words
+            for form in (word, word.removeprefix("ge"))
+            if len(form) >= 4
+        }
+
+    return bool(prefixes(expected) & prefixes(quoted))
 
 def _uses_unspaced_script(text: str) -> bool:
     for ch in text:

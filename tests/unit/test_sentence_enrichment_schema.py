@@ -217,6 +217,7 @@ def test_suppresses_standalone_single_word_items_while_keeping_multiword_and_suc
                     {
                         "expression": "nicht in Frage kommen",
                         "category": "idiom",
+                        "meaning": "be out of the question",
                         "evidence_ranges": [{"start": 8, "end": 11}],
                     },
                 ],
@@ -335,3 +336,45 @@ def test_diagnostics_are_bounded_in_count_and_message_length() -> None:
     bounded_diags = bound_sentence_diagnostics([*raw_diags, *raw_diags])
     assert len(bounded_diags) == MAX_DIAGNOSTICS_PER_SENTENCE
     assert all(len(diag.message) == MAX_DIAGNOSTIC_MESSAGE_LENGTH for diag in bounded_diags)
+
+
+def test_german_phrase_grounding_rejects_unrelated_bounds_but_accepts_inflected_discontinuous_evidence():
+    sentence = make_sentence("a", "Wir haben eine Entscheidung sehr schnell getroffen.")
+    record = {
+        "sentence_id": "a",
+        "items": [
+            {
+                "expression": "ins Gras bei\u00dfen",
+                "category": "idiom",
+                "meaning": "die",
+                "evidence_ranges": [{"start": 2, "end": 3}],
+            },
+            {
+                "expression": "eine Entscheidung treffen",
+                "category": "collocation",
+                "meaning": "make a decision",
+                "evidence_ranges": [{"start": 2, "end": 3}, {"start": 6, "end": 6}],
+            },
+        ],
+    }
+    result = validate_enrichment_response(_response(record), [sentence], source_language="de", max_items=1)
+    (validated,) = result.sentences
+    assert [item.expression for item in validated.items] == ["eine Entscheidung treffen"]
+    assert [(span.start, span.end) for span in validated.items[0].evidence] == [(2, 3), (6, 6)]
+    assert [flag.code for flag in validated.flags] == ["ungrounded_expression"]
+
+
+def test_german_phrase_without_gloss_is_not_exportable():
+    sentence = make_sentence("a", "Wir treffen eine Entscheidung.")
+    record = {
+        "sentence_id": "a",
+        "items": [{
+            "expression": "eine Entscheidung treffen",
+            "category": "collocation",
+            "evidence_ranges": [{"start": 1, "end": 3}],
+        }],
+    }
+    result = validate_enrichment_response(_response(record), [sentence], source_language="de")
+    (validated,) = result.sentences
+    assert not validated.items
+    assert [flag.code for flag in validated.flags] == ["missing_meaning"]
