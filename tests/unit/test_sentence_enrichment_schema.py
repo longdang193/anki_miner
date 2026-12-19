@@ -58,6 +58,40 @@ def test_discontinuous_evidence_uses_exact_source_slices_and_allows_overlapping_
     assert result.sentences[0].items[1].expression == "normalized expression"
 
 
+def test_evidence_ranges_follow_source_order_without_filling_gaps() -> None:
+    sentence = make_sentence("s1", "Dagegen werden wir Widerstand mit allen Kräften leisten.")
+    ranges = [{"start": i, "end": i} for i in (3, 7, 0)]
+    result = validate_enrichment_response(
+        _response({"sentence_id": "s1", "items": [_item(expression="Widerstand leisten", evidence_ranges=ranges)]}),
+        [sentence],
+    )
+    (record,) = result.sentences
+    assert record.state == "success"
+    (item,) = record.items
+    assert [(span.start, span.end, span.surface_text) for span in item.evidence] == [
+        (0, 0, "Dagegen"),
+        (3, 3, "Widerstand"),
+        (7, 7, "leisten."),
+    ]
+
+
+def test_overlaps_merge_but_adjacent_ranges_and_unicode_source_slices_are_preserved() -> None:
+    sentence = make_sentence("s1", "  Viele Menschen dürfen Kritik\tüben  und danach Ideen sammeln.")
+    ranges = [{"start": start, "end": end} for start, end in [(7, 8), (2, 3), (3, 4), (3, 3), (6, 6), (7, 8)]]
+    result = validate_enrichment_response(
+        _response({"sentence_id": "s1", "items": [_item(expression="Kritik üben", evidence_ranges=ranges)]}),
+        [sentence],
+    )
+    assert result.sentences[0].state == "success"
+    (item,) = result.sentences[0].items
+    assert [(span.start, span.end, span.surface_text) for span in item.evidence] == [
+        (2, 4, "dürfen Kritik\tüben"),
+        (6, 6, "danach"),
+        (7, 8, "Ideen sammeln."),
+    ]
+    assert {i for span in item.evidence for i in range(span.start, span.end + 1)} == {2, 3, 4, 6, 7, 8}
+
+
 @pytest.mark.parametrize(
     "ranges",
     [
@@ -66,11 +100,16 @@ def test_discontinuous_evidence_uses_exact_source_slices_and_allows_overlapping_
         [{"start": True, "end": 0}],
         [{"start": 1, "end": 0}],
         [{"start": 1.0, "end": 1}],
-        [{"start": 1, "end": 1}, {"start": 0, "end": 0}],
+        [{"start": 0, "end": True}],
+        [{"start": 0, "end": 1}, {"start": 1, "end": 2}],
+        [{"start": 0, "end": 1}, {"start": 1, "end": 0}],
+        [{"start": 0, "end": 1}, {"start": "1", "end": 1}],
+        [{"start": 0, "end": 1}, {"start": 0}],
+        [{"start": 0, "end": 1}, [0, 1]],
         [],
     ],
 )
-def test_invalid_bounds_and_types_reject_only_malformed_item(ranges: list[dict[str, object]]) -> None:
+def test_invalid_bounds_and_types_reject_only_malformed_item(ranges: list[object]) -> None:
     sentence = make_sentence("s1", "one two")
     result = validate_enrichment_response(
         _response({"sentence_id": "s1", "items": [_item(evidence_ranges=ranges)]}), [sentence]
@@ -169,10 +208,22 @@ def test_suppresses_standalone_single_word_items_while_keeping_multiword_and_suc
             {
                 "sentence_id": "de-1",
                 "items": [
-                    {"expression": "dreimal", "category": "fixed_expression", "evidence_ranges": [{"start": 2, "end": 2}]},
+                    {
+                        "expression": "dreimal",
+                        "category": "fixed_expression",
+                        "evidence_ranges": [{"start": 2, "end": 2}],
+                    },
                     {"expression": "liebend", "category": "collocation", "evidence_ranges": [{"start": 3, "end": 3}]},
-                    {"expression": "besteigen", "category": "verb_preposition", "evidence_ranges": [{"start": 6, "end": 6}]},
-                    {"expression": "etwas besteigen", "category": "verb_preposition", "evidence_ranges": [{"start": 6, "end": 6}]},
+                    {
+                        "expression": "besteigen",
+                        "category": "verb_preposition",
+                        "evidence_ranges": [{"start": 6, "end": 6}],
+                    },
+                    {
+                        "expression": "etwas besteigen",
+                        "category": "verb_preposition",
+                        "evidence_ranges": [{"start": 6, "end": 6}],
+                    },
                     {
                         "expression": "nicht in Frage kommen",
                         "category": "idiom",
@@ -288,8 +339,7 @@ def test_diagnostics_are_bounded_in_count_and_message_length() -> None:
     assert all(len(flag.message) == MAX_DIAGNOSTIC_MESSAGE_LENGTH for flag in bounded_flags)
 
     raw_diags = [
-        SentenceDiagnostic("s1", f"code_{i}", long_msg, item_index=i)
-        for i in range(MAX_DIAGNOSTICS_PER_SENTENCE + 5)
+        SentenceDiagnostic("s1", f"code_{i}", long_msg, item_index=i) for i in range(MAX_DIAGNOSTICS_PER_SENTENCE + 5)
     ]
     bounded_diags = bound_sentence_diagnostics([*raw_diags, *raw_diags])
     assert len(bounded_diags) == MAX_DIAGNOSTICS_PER_SENTENCE
