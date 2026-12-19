@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from anki_miner.config import AnkiMinerConfig
@@ -53,7 +54,9 @@ from anki_miner.models.mining_queue import ReadyItemStatus
 from anki_miner.models.reading import ReadingDocument, ReadingSourceRef
 from anki_miner.models.reading_queue import ReadingQueueItem
 from anki_miner.orchestration import EpisodeProcessor
+from anki_miner.services.mining_sessions import MiningSessionStore
 from anki_miner.services.reading import detector
+from anki_miner.services.reading.novel_session import NovelSession, novel_parse_policy
 from anki_miner.services.resource_staleness import stale_resource_reimport_error
 from anki_miner.utils.subtitle_encoding import script_check_kwarg
 
@@ -146,6 +149,37 @@ class ReadingQueueWorker(SequentialQueueWorker[ReadingQueueItem]):
         # parked in the curation Event wait, so the parked worker cannot
         # overwrite it mid-dialog and no lock is needed.
         self.curation_document: ReadingDocument | None = None
+        self._novel_sessions_enabled = False
+        self._fresh_novel_sessions = False
+        self._novel_identities: dict[Path, tuple[tuple[int, int, int, int, int], dict[str, object]]] = {}
+        self._novel_parse_policy: dict[str, object] | None = None
+        self._cleared_novel_sessions: set[str] = set()
+        self.curation_session_store: MiningSessionStore | None = None
+        self.curation_session_key: str | None = None
+        self.curation_session_item: str = ""
+        self.curation_session_resuming = False
+
+    def configure_novel_sessions(self, *, start_fresh: bool) -> None:
+        """Opt in from Novels only. Other Reading workflows keep their behavior."""
+        self._novel_sessions_enabled = True
+        self._fresh_novel_sessions = start_fresh
+
+    def _open_novel_session(self, item: ReadingQueueItem) -> NovelSession | None:
+        if not self._novel_sessions_enabled:
+            return None
+        try:
+            if self._novel_parse_policy is None:
+                self._novel_parse_policy = novel_parse_policy(self._config, config_language(self._config))
+            session = NovelSession(self._config, item.source, self._novel_identities, self._novel_parse_policy)
+            if self._fresh_novel_sessions and session.key not in self._cleared_novel_sessions:
+                session.start_fresh()
+                if session.warning:
+                    return None  # Start fresh never reads a checkpoint it could not clear.
+                self._cleared_novel_sessions.add(session.key)
+            return session
+        except (OSError, ValueError, ImportError):
+            logger.warning("Saved novel session unavailable; continuing without it")
+            return None
 
     def _stale_reimport_message(self) -> str | None:
         return stale_resource_reimport_error(self._config)
@@ -236,7 +270,22 @@ class ReadingQueueWorker(SequentialQueueWorker[ReadingQueueItem]):
         ``_run_item``.
         """
         assert self._processor is not None  # built at run() start
-        document = load_reading_source(self._processor, self._config, item.source, cancel_check=self.check_cancelled)
+        session = self._open_novel_session(item)
+        if self._novel_sessions_enabled and session is None:
+            self.item_warning.emit(idx, item.title, self.tr("Saved progress is unavailable for this book."))
+        self.curation_session_store = None if session is None else session.store
+        self.curation_session_key = None if session is None else session.key
+        self.curation_session_item = "" if session is None else f"{session.path}:{item.source.byte_range}"
+        document = session.load_document() if session is not None else None
+        self.curation_session_resuming = document is not None
+        if document is None:
+            document = load_reading_source(
+                self._processor, self._config, item.source, cancel_check=self.check_cancelled
+            )
+            if session is not None and not self.check_cancelled():
+                session.save_document(document)
+        else:
+            self.item_progress.emit(idx, self.tr("Opening saved novel progress"))
         # Published for the manga tab's curation context (page images). Set
         # before process_reading so it is always the in-flight item's document
         # by the time the curation callback parks this thread.
@@ -251,13 +300,23 @@ class ReadingQueueWorker(SequentialQueueWorker[ReadingQueueItem]):
                 handoff_callback=resolve_curation_handoff(post_curation),
                 ai_review_callback=post_curation,
             )
-        return self._processor.process_reading(
+        if session is not None:
+            handoff_options["novel_session"] = session
+        curation = self._active_curation_callback
+        if curation is None and self.curation_session_resuming:
+            # A resumed session always gives the user a local review before AI
+            # or delivery, even if they changed the general review preference.
+            curation = post_curation
+        result = self._processor.process_reading(
             document,
             progress_callback=mining_cb,
-            curation_callback=self._active_curation_callback,
+            curation_callback=curation,
             # Bridge Stop mid-mine into the processor's phase checkpoints.
             # Must be the event, NOT processor.cancel(): the sticky
             # _cancelled flag poisons the shared processor across runs.
             cancel_event=self._cancel_event,
             **handoff_options,
         )
+        if session is not None and session.warning:
+            self.item_warning.emit(idx, item.title, self.tr("Some novel progress could not be saved or restored."))
+        return result

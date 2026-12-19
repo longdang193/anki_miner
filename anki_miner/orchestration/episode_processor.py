@@ -203,6 +203,7 @@ if TYPE_CHECKING:
     from anki_miner.services.known_word_db import KnownWordDB
     from anki_miner.services.pitch_accent.multi_pitch_service import MultiPitchAccentService
     from anki_miner.services.pitch_accent.registry import PitchSourceRegistry
+    from anki_miner.services.reading.novel_session import NovelSession
     from anki_miner.services.stats_service import StatsService
     from anki_miner.services.word_list_service import WordListService
     from anki_miner.services.word_timing import Cue, SentenceTiming
@@ -1225,9 +1226,10 @@ class EpisodeProcessor:
         rejects = getattr(self.subtitle_parser, "last_parse_rejects", None)
         return dict(rejects) if isinstance(rejects, dict) else {}
 
-    def _report_ambiguous_readings(self) -> None:
+    def _report_ambiguous_readings(self, count: int | None = None) -> None:
         """Emit one per-parse receipt for real-token reading mismatches."""
-        count = getattr(self.subtitle_parser, "ambiguous_reading_count", 0)
+        if count is None:
+            count = getattr(self.subtitle_parser, "ambiguous_reading_count", 0)
         if type(count) is not int or count <= 0:
             return
         self.presenter.show_warning(
@@ -6257,6 +6259,7 @@ class EpisodeProcessor:
         source_label_override: str | None = None,
         series_name_override: str | None = None,
         episode_name_override: str | None = None,
+        novel_session: NovelSession | None = None,
     ) -> ProcessingResult:
         """Mine a loaded reading document (manga volume / novel) into Anki cards.
 
@@ -6285,6 +6288,7 @@ class EpisodeProcessor:
             series_name_override, episode_name_override: The document's series
                 and episode for the Source label, tags and stats (``None`` keeps
                 the loader's; an explicit empty string is honoured).
+            novel_session: Optional GUI checkpoint for local Novel parsing only.
 
         Returns:
             ProcessingResult with statistics.
@@ -6382,9 +6386,22 @@ class EpisodeProcessor:
                 # Only the per-cue kinds (subtitle files, an Anki deck's lines)
                 # get the video path's annotation strip + regex filter;
                 # manga/OCR and book text pass it through.
-                all_words, line_index, counts = self.subtitle_parser.parse_text_units(
-                    document.units, want_line_index, subtitle_cleanup=reading_cleanup(document)
-                )
+                saved = novel_session.load_parse(want_line_index) if novel_session is not None else None
+                if saved is not None:
+                    (all_words, line_index, counts), (rejects, ambiguous) = saved
+                    self.presenter.show_info(
+                        QCoreApplication.translate(
+                            "EpisodeProcessor", "Reused saved novel tokens; checking current filters."
+                        )
+                    )
+                else:
+                    all_words, line_index, counts = self.subtitle_parser.parse_text_units(
+                        document.units, want_line_index, subtitle_cleanup=reading_cleanup(document)
+                    )
+                    rejects = self._parse_rejects()
+                    ambiguous = getattr(self.subtitle_parser, "ambiguous_reading_count", 0)
+                    if novel_session is not None and not self.cancelled:
+                        novel_session.save_parse(want_line_index, (all_words, line_index, counts), (rejects, ambiguous))
                 log_summary(
                     logger,
                     "Phase 1 parse",
@@ -6392,8 +6409,8 @@ class EpisodeProcessor:
                     tokens=sum(counts.values()),
                     unique=len(all_words),
                 )
-            ctx.not_mined.update(self._parse_rejects())
-            self._report_ambiguous_readings()
+            ctx.not_mined.update(rejects)
+            self._report_ambiguous_readings(ambiguous)
             self.presenter.show_success(
                 QCoreApplication.translate("EpisodeProcessor", "Found %n unique word(s)", "", len(all_words))
             )

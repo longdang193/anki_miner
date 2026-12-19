@@ -28,13 +28,14 @@ from __future__ import annotations
 import contextlib
 import stat
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from PyQt6.QtCore import QT_TRANSLATE_NOOP
 from PyQt6.QtGui import QDragEnterEvent, QDropEvent
 from PyQt6.QtWidgets import (
     QCheckBox,
     QFrame,
+    QLabel,
     QScrollArea,
     QSizePolicy,
     QVBoxLayout,
@@ -62,9 +63,12 @@ from anki_miner.utils.i18n import tr_format
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from typing import Any
 
     from anki_miner.config import AnkiMinerConfig
     from anki_miner.gui.widgets.dialogs.word_curation_dialog import ExamplePickerResult
+    from anki_miner.gui.workers._queue_worker_base import SequentialQueueWorker
+    from anki_miner.gui.workers.reading_queue_worker import ReadingQueueWorker
     from anki_miner.interfaces.presenter import PresenterProtocol
     from anki_miner.models.reading import ReadingSourceRef
     from anki_miner.models.word import TokenizedWord
@@ -211,6 +215,7 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         super().__init__(config, processor, presenter, parent, stats_service)
 
         self._run_book_positions: dict[Path | None, int] = {}
+        self._start_fresh_session = False
         self._setup_ui()
         self._setup_drag_drop()
         # Route ALL drops through this tab's handler: the FileSelector sets any
@@ -241,6 +246,9 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         self._bind_review_words_checkbox()
         self.review_words_checkbox.setToolTip(self.tr("Show the word-selection popup before creating cards."))
         layout.addWidget(self.review_words_checkbox)
+        self._novel_ai_status = QLabel()
+        self._refresh_ai_status()
+        layout.addWidget(self._novel_ai_status)
 
         # D1: the pinned bar is the one progress surface; this widget is the
         # run's hidden state holder and the receipt's anchor.
@@ -263,7 +271,7 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
             container,
             self.PAGE_WIDTH,
             primary=self.mine_button,
-            secondary=(self.cancel_button,),
+            secondary=(self.start_fresh_button, self.cancel_button),
             log=self.log_widget,
         )
         self.setLayout(main_layout)
@@ -293,9 +301,12 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
 
         # Mine is this screen's one run action, so it lives in the pinned bar
         # rather than in the card (D6). It mines a book or a whole folder (D7-B).
-        self.mine_button = ModernButton(self.tr("Mine"), variant="primary")
-        self.mine_button.setToolTip(self.tr("Mine the chosen book, or every book in the chosen folder."))
+        self.mine_button = ModernButton(self.tr("Mine / Resume"), variant="primary")
+        self.mine_button.setToolTip(self.tr("Open saved novel progress or mine a new book or folder."))
         self.mine_button.clicked.connect(self._on_mine_clicked)
+        self.start_fresh_button = ModernButton(self.tr("Start fresh"), variant="secondary")
+        self.start_fresh_button.setToolTip(self.tr("Re-mine each book instead of opening its saved progress."))
+        self.start_fresh_button.clicked.connect(self._on_start_fresh_clicked)
 
         card.setLayout(card_layout)
         card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
@@ -309,7 +320,7 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         belongs.
         """
         self.cancel_button = ModernButton(self.tr("Cancel"), variant="secondary")
-        self.cancel_button.setToolTip(self.tr("Cancel the active run."))
+        self.cancel_button.setToolTip(self.tr("Stop after saving the completed local checkpoints."))
         self.cancel_button.clicked.connect(self._on_cancel_clicked)
         self.cancel_button.hide()
 
@@ -379,7 +390,31 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         """Mine — classify the field (a book or a folder), then mine it."""
         self._start_run()
 
-    def _start_run(self) -> None:
+    def _on_start_fresh_clicked(self) -> None:
+        self._start_run(start_fresh=True)
+
+    def update_config(self, config: AnkiMinerConfig) -> None:
+        super().update_config(config)
+        self._refresh_ai_status()
+
+    def _refresh_ai_status(self) -> None:
+        self._novel_ai_status.setText(
+            self.tr("AI enrichment: available, starts only on request.")
+            if self.config.ai_enabled
+            else self.tr("AI enrichment: off.")
+        )
+
+    def _make_worker(
+        self,
+        items: list[Any],
+        curation_callback: Callable[[list], list | None] | None,
+        processor_factory: Callable[[], EpisodeProcessor] | None,
+    ) -> SequentialQueueWorker[Any]:
+        worker = cast("ReadingQueueWorker", super()._make_worker(items, curation_callback, processor_factory))
+        worker.configure_novel_sessions(start_fresh=self._start_fresh_session)
+        return worker
+
+    def _start_run(self, *, start_fresh: bool = False) -> None:
         """Mine whatever the field holds: one book, or every book in a folder (D7-B).
 
         A book is classified by ``detector.detect``; a folder by
@@ -424,6 +459,7 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         self._run_book_positions = {
             book: number for number, book in enumerate(dict.fromkeys(item.source.path for item in items), start=1)
         }
+        self._start_fresh_session = start_fresh
         if self._launch_run(items):
             self._begin_run()
 
@@ -587,3 +623,4 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         self.mine_button.setVisible(not run_active)
         self.mine_button.setEnabled(not run_active)
         self.cancel_button.setVisible(run_active)
+        self.start_fresh_button.setVisible(not run_active)
