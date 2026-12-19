@@ -308,9 +308,10 @@ class TokenizedWord:
     # Stamped by the curator via get_selected_words; read only by
     # services.definition_service.preferred_dictionaries.
     dictionary_pick: str = ""
-    # Validated optional AI rewrite; sentence/timing/translation stay anchored
-    # to the actual mined occurrence and are never overwritten by the rewrite.
+    # Optional learning text leaves the actual sentence, timing and translation
+    # unchanged. Record an explicit Original even when no replacement is stored.
     study_sentence: str | None = None
+    study_sentence_source: Literal["ai", "source_excerpt", "original"] | None = None
 
     @property
     def bold_end(self) -> int:

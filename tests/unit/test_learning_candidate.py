@@ -56,6 +56,31 @@ def test_tokenized_word_conversion_preserves_native_evidence_and_frequency() -> 
     ]
 
 
+@pytest.mark.parametrize(
+    ("origin", "study_text", "expected_origin", "ai_study"),
+    [
+        ("source_excerpt", "Er ging nach Hause.", "source_excerpt", False),
+        ("original", None, "original", False),
+        (None, "Er ging nach Hause.", "ai", True),
+        (None, None, None, False),
+    ],
+)
+def test_tokenized_word_conversion_keeps_study_origin_separate_from_evidence(
+    origin, study_text, expected_origin, ai_study,
+) -> None:
+    word = TokenizedWord(
+        surface="ging", lemma="gehen", reading="", sentence="Werbung Er ging nach Hause.",
+        start_time=1.5, end_time=2.25, duration=0.75,
+        study_sentence=study_text, study_sentence_source=origin,
+    )
+    result = from_tokenized_word(word)
+    assert result.study_sentence == study_text
+    assert result.study_sentence_source == expected_origin
+    assert ("ai_study_sentence" in result.review_flags) == ai_study
+    assert result.source_sentence == word.sentence
+    assert (result.cue_start, result.cue_end) == (1.5, 2.25)
+
+
 def test_identity_keeps_word_and_phrase_separate() -> None:
     assert candidate_identity("word", "take care") != candidate_identity("phrase", "take care")
 
