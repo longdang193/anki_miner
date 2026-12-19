@@ -89,6 +89,7 @@ from anki_miner.services.enrichment.service import EnrichmentProgress, SentenceE
 from anki_miner.services.frequency.multi_frequency_service import harmonic_rank, min_rank
 from anki_miner.services.frequency.render import render_frequency_html
 from anki_miner.services.known_word_db import collect_knowledge_forms, collect_known_forms
+from anki_miner.services.media_mining_sessions import MediaMiningSession, MediaParseCheckpoint, saved_session_kwargs
 from anki_miner.services.pitch_accent.render import (
     render_pitch_graph_field,
     render_pitch_text_field,
@@ -531,6 +532,8 @@ class _EpisodeContext:
     # Accumulator fields populated as phases progress.
     errors: list[str] = field(default_factory=list)
     total_words_found: int = 0
+    saved_front_counts: Mapping[str, int] | None = None
+    reused_media_parse: bool = False
     new_words_found: int = 0
     # Words that survived the known-vocabulary filter (the "%n new word(s) to
     # mine" count), snapshotted before the optional filters shrink the set. Lets
@@ -1259,6 +1262,8 @@ class EpisodeProcessor:
         progress_callback: ProgressCallback | None = None,
         want_line_index: bool = False,
         subtitle_offset: float | None = None,
+        saved_session: MediaMiningSession | None = None,
+        chapter_ranges: object = (),
     ) -> tuple[list[TokenizedWord], list[LineLemmas] | None]:
         """Phase 1: parse subtitles into tokenized words (and optionally a line index).
 
@@ -1279,11 +1284,29 @@ class EpisodeProcessor:
             tr_format(QCoreApplication.translate("EpisodeProcessor", "Subtitles: %1"), subtitle_file.name)
         )
         line_index: list[LineLemmas] | None = None
-        if self._wants_line_index() or want_line_index:
+        need_index = self._wants_line_index() or want_line_index
+        offset = self.config.subtitle_offset if subtitle_offset is None else subtitle_offset
+        key = (
+            saved_session.parse_key(subtitle_file, offset=offset, ranges=chapter_ranges, line_index=need_index)
+            if saved_session is not None else None
+        )
+        if saved_session is not None and key is not None:
+            saved = saved_session.load_parse(key)
+            if saved is not None:
+                ctx.not_mined.update(saved.rejects)
+                ctx.total_words_found = len(saved.words)
+                ctx.saved_front_counts = saved.front_counts
+                ctx.reused_media_parse = True
+                self.presenter.show_info(
+                    QCoreApplication.translate("EpisodeProcessor", "Reused saved subtitle mining results")
+                )
+                return saved.words, saved.lines
+        if need_index:
             all_words, line_index = self.subtitle_parser.parse_subtitle_file_with_index(subtitle_file, subtitle_offset)
         else:
             all_words = self.subtitle_parser.parse_subtitle_file(subtitle_file, subtitle_offset)
-        ctx.not_mined.update(self._parse_rejects())
+        rejects = self._parse_rejects()
+        ctx.not_mined.update(rejects)
         self._report_ambiguous_readings()
         self.presenter.show_success(
             QCoreApplication.translate("EpisodeProcessor", "Found %n unique word(s)", "", len(all_words))
@@ -1291,6 +1314,12 @@ class EpisodeProcessor:
         ctx.total_words_found = len(all_words)
         represented_lines = len(self.subtitle_parser.parse_raw_entries(subtitle_file, subtitle_offset))
         produced_tokens = sum(self.subtitle_parser.count_lemmas(subtitle_file).values())
+        if saved_session is not None and key is not None and not self.cancelled:
+            front_counts = self.subtitle_parser.count_fronts(subtitle_file)
+            ctx.saved_front_counts = front_counts
+            # Do not publish a result when the source was replaced during parse.
+            if key == saved_session.parse_key(subtitle_file, offset=offset, ranges=chapter_ranges, line_index=need_index):
+                saved_session.save_parse(key, MediaParseCheckpoint(all_words, line_index, front_counts, rejects))
         log_summary(
             logger,
             "Phase 1 parse",
@@ -1385,7 +1414,9 @@ class EpisodeProcessor:
             return candidates
         return apply_candidate_sentence_audio(candidates, load_timings(), subtitle=subtitle, media=media)
 
-    def _register_op_ed_chapters(self, video_file: Path, subtitle_file: Path, subtitle_offset: float | None) -> None:
+    def _register_op_ed_chapters(
+        self, video_file: Path, subtitle_file: Path, subtitle_offset: float | None
+    ) -> tuple[tuple[float, float], ...]:
         """Tell the parser which of the video's chapters to leave out (F-08 step 2).
 
         Runs before phase 1 so the parse, the line index and line expansion
@@ -1398,7 +1429,7 @@ class EpisodeProcessor:
         the audio file, which has no moving picture, so its chapters skip nothing.
         """
         if self.config.skip_opening_ending is not True:
-            return
+            return ()
         ranges = op_ed_skip_ranges(video_file, resolve_ffprobe(self.config))
         offset = self.config.subtitle_offset if subtitle_offset is None else subtitle_offset
         self.subtitle_parser.set_skip_ranges(subtitle_file, ranges, offset=offset)
@@ -1408,6 +1439,7 @@ class EpisodeProcessor:
                     "EpisodeProcessor", "Skipping lines in %n opening, ending or preview chapter(s)", "", len(ranges)
                 )
             )
+        return ranges
 
     def _active_whitelist(self) -> WordListService | None:
         """The whitelist service when force-include is in effect for this run.
@@ -4126,6 +4158,9 @@ class EpisodeProcessor:
         _outer_kind: str | None = None,
         handoff_callback: Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None] | None = None,
         post_curation_callback: Callable[[list], list | None] | None = None,
+        saved_session: MediaMiningSession | None = None,
+        allow_automatic_ai: bool = True,
+        _reused_online_subtitle: bool = False,
     ) -> ProcessingResult:
         """Process a single episode and create Anki cards.
 
@@ -4185,6 +4220,11 @@ class EpisodeProcessor:
             secondary_subtitle_offset: Seconds to shift that track by, applied
                 at match time so the curator, which holds the same zero-offset
                 cues, can move the offset without a re-parse.
+            saved_session: Optional local, phase-level mining checkpoints.
+            allow_automatic_ai: Whether a fresh unattended episode may start enrichment.
+                A restored stage never qualifies; interactive opt-in still works.
+            _reused_online_subtitle: The online wrapper restored its transcription
+                or alignment result, even if this episode needs a fresh parse.
             _outer_kind: Private seam for ``process_youtube_url``: the run's
                 ``Pipeline start``/``Pipeline end`` receipt was already stamped
                 by that outer entry point (which owns the fetch stage this call
@@ -4247,12 +4287,14 @@ class EpisodeProcessor:
             # (the 2e0cc13 perf win). Video-only — omitted on the reading path.
             self.media_extractor.invalidate_audio_stream_cache(video_file)
             # F-08 step 2: the video's opening/ending chapters, before anything parses.
-            self._register_op_ed_chapters(video_file, subtitle_file, subtitle_offset)
+            chapter_ranges = self._register_op_ed_chapters(video_file, subtitle_file, subtitle_offset)
 
             # Interactive curation offers a per-word sentence picker, which needs
             # the line index (all lines each lemma appears on). Build it for that
             # path too — not just the i+1 filter.
-            want_line_index = curation_callback is not None
+            want_line_index = curation_callback is not None or (
+                saved_session is not None and post_curation_callback is not None
+            )
             with timed_phase("parse", logger):
                 all_words, line_index = self._phase1_parse(
                     ctx,
@@ -4260,6 +4302,8 @@ class EpisodeProcessor:
                     progress_callback,
                     want_line_index=want_line_index,
                     subtitle_offset=subtitle_offset,
+                    saved_session=saved_session,
+                    chapter_ranges=chapter_ranges,
                 )
             if self.cancelled:
                 return self._cancelled_result_from_ctx(ctx)
@@ -4301,7 +4345,17 @@ class EpisodeProcessor:
                     unknown_words = self._phase2_filter(ctx, all_words, line_index, progress_callback, collapse=False)
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
-            if self.config.ai_enabled and fixed_subset is None and active_handoff is None:
+            # Restoring a completed stage is local work, not new consent to
+            # send subtitle text. The online stage can hit even when the
+            # parser misses (e.g. after changing tokenization settings).
+            resumed_saved_work = ctx.reused_media_parse or _reused_online_subtitle
+            if (
+                self.config.ai_enabled
+                and fixed_subset is None
+                and active_handoff is None
+                and allow_automatic_ai
+                and not resumed_saved_work
+            ):
                 self._announce_operation(
                     progress_callback,
                     QCoreApplication.translate("EpisodeProcessor", "Running AI sentence enrichment"),
@@ -4395,7 +4449,11 @@ class EpisodeProcessor:
                 ctx.new_words_found = len(unknown_words)
 
             native_offered_count = len(unknown_words)
-            if curation_callback is not None and fixed_subset is None and (
+            # A matching saved episode should open the native review even if
+            # the optional review toggle is now off. The queue's post-curation
+            # callback supplies that same review and the explicit output gate.
+            native_review = curation_callback or (post_curation_callback if resumed_saved_work else None)
+            if native_review is not None and fixed_subset is None and (
                 unknown_words or ctx.learning_candidates or makes_words
             ):
                 # count_fronts reuses the phase-1 parse cache, so no second MeCab pass.
@@ -4403,8 +4461,9 @@ class EpisodeProcessor:
                     ctx,
                     unknown_words,
                     line_index,
-                    self.subtitle_parser.count_fronts(subtitle_file),
-                    curation_callback,
+                    ctx.saved_front_counts if ctx.saved_front_counts is not None
+                    else self.subtitle_parser.count_fronts(subtitle_file),
+                    native_review,
                     candidates=() if active_handoff is not None else ctx.learning_candidates,
                     allow_empty_selection=active_handoff is not None,
                 )
@@ -4545,7 +4604,8 @@ class EpisodeProcessor:
                                     ctx,
                                     [],
                                     line_index,
-                                    self.subtitle_parser.count_fronts(subtitle_file),
+                                    ctx.saved_front_counts if ctx.saved_front_counts is not None
+                                    else self.subtitle_parser.count_fronts(subtitle_file),
                                     ai_curation_callback,
                                     candidates=ctx.learning_candidates,
                                     allow_empty_selection=True,
@@ -6694,6 +6754,7 @@ class EpisodeProcessor:
         fallback_allowed: bool = False,
         align_captions: bool = False,
         site: str = "YouTube",
+        saved_session: MediaMiningSession | None = None,
     ) -> ProcessingResult:
         """Fetch a YouTube video + subs then run the standard mining pipeline.
 
@@ -6839,6 +6900,7 @@ class EpisodeProcessor:
                     fallback_allowed=fallback_allowed,
                 )
 
+            reused_online_subtitle = False
             # Transcribe mode fetched no captions: fill the hole from local ASR
             # before anything downstream (the curator preview included) sees the
             # media. This is the stage that collapses the user's old three-step
@@ -6847,7 +6909,18 @@ class EpisodeProcessor:
                 if cancel_event.is_set():
                     return self._make_cancelled_result(start_time)
                 with timed_phase("youtube-transcribe", logger):
-                    fetched = self._transcribe_fetched(fetched, workspace, cancel_event, fetch_progress_cb)
+                    key = saved_session.online_subtitle_key(fetched, stage="transcribe", sub_mode=sub_mode) if saved_session else None
+                    cached = saved_session.load_online_subtitle(key, fetched, workspace) if saved_session and key else None
+                    if cached is not None:
+                        reused_online_subtitle = True
+                        fetched = cached
+                        self.presenter.show_info(
+                            QCoreApplication.translate("EpisodeProcessor", "Reused saved transcription")
+                        )
+                    elif not cancel_event.is_set():
+                        fetched = self._transcribe_fetched(fetched, workspace, cancel_event, fetch_progress_cb)
+                        if saved_session and key and fetched.subtitle_file and not cancel_event.is_set():
+                            saved_session.save_online_subtitle(key, fetched.subtitle_file)
                 if fetched.subtitle_file is None:
                     # Cancelled mid-transcription. A result, not a raise: the queue
                     # worker's post-fetch contract expects item_finished to fire.
@@ -6858,7 +6931,24 @@ class EpisodeProcessor:
                 if cancel_event.is_set():
                     return self._make_cancelled_result(start_time)
                 with timed_phase("youtube-align", logger):
-                    aligned = self._align_fetched(fetched, workspace, cancel_event, fetch_progress_cb, sub_mode)
+                    original_subtitle = fetched.subtitle_file
+                    key = saved_session.online_subtitle_key(fetched, stage="align", sub_mode=sub_mode) if saved_session else None
+                    cached = saved_session.load_online_subtitle(key, fetched, workspace) if saved_session and key else None
+                    if cached is not None:
+                        reused_online_subtitle = True
+                        aligned = cached
+                        self.presenter.show_info(
+                            QCoreApplication.translate("EpisodeProcessor", "Reused saved subtitle alignment")
+                        )
+                    elif cancel_event.is_set():
+                        aligned = None
+                    else:
+                        aligned = self._align_fetched(fetched, workspace, cancel_event, fetch_progress_cb, sub_mode)
+                        if (
+                            saved_session and key and aligned and aligned.subtitle_file
+                            and aligned.subtitle_file != original_subtitle and not cancel_event.is_set()
+                        ):
+                            saved_session.save_online_subtitle(key, aligned.subtitle_file)
                 if aligned is None:
                     return self._make_cancelled_result(start_time)
                 fetched = aligned
@@ -6887,6 +6977,8 @@ class EpisodeProcessor:
                 source_label_override=source_label,
                 cancel_event=cancel_event,
                 _outer_kind="youtube",
+                _reused_online_subtitle=reused_online_subtitle,
+                **saved_session_kwargs(saved_session),
             )
 
         log_summary(logger, "Pipeline start", **receipt)

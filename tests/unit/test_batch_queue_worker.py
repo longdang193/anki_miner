@@ -1,5 +1,6 @@
 """BatchQueueWorkerThread curation wiring (Issue #60) and error routing (Issue #51)."""
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -14,6 +15,7 @@ from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.processing import NotMinedReason, NotMinedReport, ProcessingResult, WhitelistCoverage
 from anki_miner.services.anki_service import AnkiService
 from anki_miner.services.definition_service import DefinitionService
+from anki_miner.services.media_mining_sessions import MediaMiningSession
 
 
 @pytest.fixture(autouse=True)
@@ -137,6 +139,40 @@ def test_season_mode_passes_the_item_offset_on_every_call(tmp_path):
         worker.run()
 
     assert offsets == [3.0, 3.0], offsets
+
+
+def test_saved_series_requires_review_before_mining_even_if_toggle_is_off(tmp_path):
+    pair = SimpleNamespace(video=tmp_path / "ep1.mkv", subtitle=tmp_path / "ep1.ass", secondary=None)
+    pair.video.touch()
+    pair.subtitle.touch()
+    item = QueueItem(video_folder=tmp_path / "video", subtitle_folder=tmp_path / "subs", display_name="Show", id="i1")
+    config = replace(AnkiMinerConfig(), known_words_db_path=tmp_path / "known.sqlite3", ai_enabled=True)
+    first = MediaMiningSession(config)
+    assert not first.begin_series(item.video_folder, item.subtitle_folder, 0.0, None, 0.0)
+    queue = MagicMock()
+    queue.get_all_items.return_value = [item]
+    review = MagicMock(return_value=None)  # Pause the curator, not an output confirmation.
+    worker = BatchQueueWorkerThread(queue, config, MagicMock(), curation_callback=None)
+    worker.saved_session = MediaMiningSession(config)
+    worker.resume_curation_callback = review
+    proc = MagicMock()
+
+    def capture_only(_video, _subtitle, *, curation_callback, allow_automatic_ai, **_kwargs):
+        assert curation_callback is not None
+        assert allow_automatic_ai is False
+        curation_callback([_make_curation_word()])
+        return ProcessingResult(total_words_found=1, new_words_found=1, cards_created=0)
+
+    proc.process_episode.side_effect = capture_only
+    with (
+        patch("anki_miner.gui.workers.batch_queue_worker.create_episode_processor", return_value=proc),
+        patch("anki_miner.utils.file_pairing.FilePairMatcher.find_pairs_by_episode_number", return_value=[pair]),
+    ):
+        worker.run()
+
+    review.assert_called_once()
+    proc.process_episode.assert_called_once()  # No delivery/mine pass.
+    assert item.status is QueueItemStatus.PENDING
 
 
 def _make_curation_word():

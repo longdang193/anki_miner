@@ -52,6 +52,7 @@ from anki_miner.gui.widgets.dialogs.word_curation_dialog import (
     with_auto_translation,
 )
 from anki_miner.gui.widgets.log_widget import LogWidget
+from anki_miner.gui.widgets.media_session_options import MediaSessionOptions
 from anki_miner.gui.widgets.progress_widget import ProgressWidget
 from anki_miner.gui.workers.episode_worker import EpisodeWorkerThread
 from anki_miner.languages.registry import audio_title_language, config_language, get_profile, subtitle_language
@@ -190,6 +191,8 @@ class SingleEpisodeTab(MiningTabBase):
         # File selection section with card styling
         file_group = self._create_file_selection_group()
         layout.addWidget(file_group)
+        self.session_options = MediaSessionOptions(self.config)
+        layout.addWidget(self.session_options)
 
         # Reset audio-track override when the video file changes
         self.video_selector.path_changed.connect(self._on_video_path_changed)
@@ -824,6 +827,7 @@ class SingleEpisodeTab(MiningTabBase):
             secondary_subtitle_offset=secondary_offset,
         )
 
+        self.worker_thread.saved_session = self.session_options.new_job(config_with_offset)
         self.worker_thread.result_ready.connect(self._on_processing_finished)
         self.worker_thread.error.connect(self._on_processing_error)
         self.worker_thread.finished.connect(self._restore_buttons)
@@ -1081,6 +1085,7 @@ class SingleEpisodeTab(MiningTabBase):
         Args:
             config: New configuration
         """
+        self.session_options.update_status(config)
         self._adopt_offset_config(config)
         self._apply_secondary_gate()
 

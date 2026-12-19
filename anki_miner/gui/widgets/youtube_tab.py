@@ -72,6 +72,7 @@ from anki_miner.gui.widgets.base import (
 )
 from anki_miner.gui.widgets.base.ytdlp_availability import YtdlpAvailabilityMixin, YtdlpStrings
 from anki_miner.gui.widgets.current_job_strip import CurrentJobStrip
+from anki_miner.gui.widgets.media_session_options import MediaSessionOptions
 from anki_miner.gui.widgets.queue_controls_bar import QueueControlsBar
 from anki_miner.gui.widgets.youtube_playlist_flow import (
     PlaylistAddCallbacks,
@@ -334,6 +335,8 @@ class YouTubeTab(YtdlpAvailabilityMixin, _ListQueueMiningTabBase):
         layout.addWidget(queue_card)
         # A09: under the last input card, outside it.
         layout.addWidget(self.review_words_checkbox)
+        self.session_options = MediaSessionOptions(self.config, transcribes=True)
+        layout.addWidget(self.session_options)
 
         # --- Progress card, the Activity log and the page filler.
         self._build_progress_card(layout)
@@ -673,6 +676,7 @@ class YouTubeTab(YtdlpAvailabilityMixin, _ListQueueMiningTabBase):
             processor_factory=processor_factory,
             align_captions=self.config.youtube_align_captions,
         )
+        worker.saved_session = self.session_options.new_job(self.config)
         worker.configure_post_curation(self._curation_bridge)
         return worker
 
@@ -830,6 +834,7 @@ class YouTubeTab(YtdlpAvailabilityMixin, _ListQueueMiningTabBase):
         self._fetcher = create_youtube_fetcher(config)
         self._add_flow.update_config(config, self._fetcher)
         super().update_config(config)
+        self.session_options.update_status(config)
         self._queue_ytdlp_probe()
         self._seed_caption_controls()
 

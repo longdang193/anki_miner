@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from PyQt6.QtCore import Qt
+
+from anki_miner.config import create_default_config
+from anki_miner.gui.widgets._mining_tab_base import MiningTabBase
+from anki_miner.gui.widgets.dialogs.word_curation_dialog import WordCurationDialog
+from anki_miner.models.word import SentenceEdit, TokenizedWord
+from anki_miner.services.mining_sessions import (
+    MiningSessionStore,
+    decode_draft_word,
+    encode_draft_word,
+    file_identity,
+    native_curation_stage,
+    session_key,
+)
+
+
+def test_matching_content_and_policy_only(tmp_path):
+    source = tmp_path / "chapter.md"
+    copied = tmp_path / "copy.md"
+    source.write_bytes(b"one")
+    copied.write_bytes(b"one")
+    first = file_identity(source)
+    assert first == file_identity(copied)
+
+    def key(identity, policy, mode="novels"):
+        return session_key(mode, {"source": identity}, policy)
+
+    assert key(first, {"language": "de", "parser": 1}) == key(file_identity(copied), {"parser": 1, "language": "de"})
+    assert key(first, {"language": "de"}) != key(first, {"language": "en"})
+    assert key(first, {"language": "de"}) != key(first, {"language": "de"}, mode="audiobooks")
+    source.write_bytes(b"two")
+    assert key(first, {}) != key(file_identity(source), {})
+
+
+def test_atomic_checkpoint_and_scoped_delete(tmp_path):
+    path = tmp_path / "cache #1"
+    store = MiningSessionStore(path)
+    assert store.load("novel", "parsed") is None
+    assert not path.exists()
+    store.save("novel", "parsed", {"source": "Überraschung"})
+    store.save("novel", "curation", {"selected": [2]})
+    store.save("video", "chapter-1", {"done": True})
+    with pytest.raises(ValueError):
+        store.save("novel", "parsed", {"bad": float("nan")})
+    reopened = MiningSessionStore(path)
+    assert reopened.load("novel", "parsed") == {"source": "Überraschung"}
+    assert reopened.load("novel", "curation") == {"selected": [2]}
+    reopened.delete("novel")
+    assert reopened.load("novel", "parsed") is None
+    assert reopened.load("novel", "curation") is None
+    assert reopened.load("video", "chapter-1") == {"done": True}
+
+
+def test_parallel_item_checkpoints_do_not_overwrite_each_other(tmp_path):
+    store = MiningSessionStore(tmp_path)
+
+    def save(n):
+        store.save("batch", f"track-{n}", {"index": n})
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        list(executor.map(save, range(16)))
+    assert [store.load("batch", f"track-{i}") for i in range(16)] == [{"index": i} for i in range(16)]
+
+
+def _word(text, sentence):
+    return TokenizedWord(text, text, "", sentence, 2.5, 3.5, 1.0, surface_start=0, surface_end=len(text))
+
+
+def test_review_draft_keys_detect_reordered_rows_changed_examples_and_distinct_sources():
+    one, two = _word("Hallo", "Hallo zusammen."), _word("Guten", "Guten Morgen.")
+    baseline = native_curation_stage([one, two], "ch1")
+    assert baseline != native_curation_stage([two, one], "ch1")
+    assert baseline != native_curation_stage([one, two], "ch2")
+    assert baseline != native_curation_stage([replace(one, sentence_candidates=[two]), two], "ch1")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"expression_audio_available": True},
+        {"occurrence_count": 3},
+        {"line_unknown_count": 4},
+        {"sentence_translation": "Hello."},
+        {"clip_override": (2.1, 3.2)},
+        {"line_expansion": (1, 0)},
+    ],
+)
+def test_review_draft_keys_detect_changed_offered_row_state(change):
+    original = _word("Hallo", "Hallo zusammen.")
+    alternate = _word("Hallo", "Hallo Alex.")
+    assert native_curation_stage([original], "ch1") != native_curation_stage([replace(original, **change)], "ch1")
+    assert native_curation_stage(
+        [replace(original, sentence_candidates=[alternate])], "ch1"
+    ) != native_curation_stage([replace(original, sentence_candidates=[replace(alternate, **change)])], "ch1")
+
+
+def test_review_without_fingerprintable_row_can_still_open():
+    original = _word("Hallo", "Hallo zusammen.")
+    assert native_curation_stage([replace(original, duration=float("nan"))], "ch1") is None
+
+
+def test_draft_token_roundtrip_keeps_edit_and_media_intent(tmp_path):
+    word = replace(
+        _word("Hallo", "Hallo zusammen."),
+        video_file=tmp_path / "video.mkv",
+        clip_override=(2.0, 3.5),
+        frequency_sources=[("freq", 1, None)],
+        sentence_edit=SentenceEdit("Hallo Welt.", 0, 5),
+    )
+    assert decode_draft_word(json.loads(json.dumps(encode_draft_word(word)))) == word
+    assert decode_draft_word({"surface": "Hallo"}) is None
+
+
+class _MiningTab(MiningTabBase):
+    def _commit_known_words(self, forms):
+        raise AssertionError("Pause/reopen must not write known words")
+
+
+def test_pausing_actual_curator_restores_inclusions_and_edits_without_prefetch(qtbot, tmp_path):
+    words = [_word("Hallo", "Hallo zusammen."), _word("Guten", "Guten Morgen.")]
+    picked = _word("Hallo", "Hallo Leute.")
+    edited = _word("Guten", "Guten Abend.")
+
+    def tab():
+        screen = _MiningTab()
+        screen.config = create_default_config()
+        screen._init_curation_bridge()
+        screen.worker_thread = SimpleNamespace(
+            curation_session_store=MiningSessionStore(tmp_path),
+            curation_session_key="novel-1",
+            curation_session_item="chapter.md",
+            curation_session_resuming=True,
+            cancel=Mock(),
+        )
+        screen._curation_audio_fetch_fn = Mock(side_effect=AssertionError("Must not start audio prefetch"))
+        qtbot.addWidget(screen)
+        return screen
+
+    first = tab()
+    first._show_curation_dialog(words, None, None)
+    dialog = first._active_curation_dialog
+    assert isinstance(dialog, WordCurationDialog)
+    assert dialog.cancel_button.text() == "Pause session"
+    row = dialog._visual_row_for_index(0)
+    assert row is not None
+    # Keep the first checkbox's pre-Known state, but do not save the pending
+    # Known Words operation itself.
+    dialog._set_check_state([row], Qt.CheckState.Unchecked)
+    dialog._stage_rows_known([row])
+    dialog._chosen[0] = picked
+    dialog._apply_sentence_edit(1, edited)
+    assert dialog.close()
+    assert first._curation_event.is_set()
+    first.worker_thread.cancel.assert_called_once()
+
+    reopened = tab()
+    reopened._show_curation_dialog(words, None, None)
+    dialog = reopened._active_curation_dialog
+    assert dialog is not None
+    assert dialog.pending_known_forms() == set()
+    assert dialog._resolved_word(0).sentence == picked.sentence
+    selected = dialog.get_selected_words()
+    assert len(selected) == 1
+    assert selected[0].sentence_edit == SentenceEdit(edited.sentence, 0, 5)
+    reopened._curation_audio_fetch_fn.assert_not_called()
+    dialog.close()
+
+    # Same visible words, changed audio metadata: don't load stale checkboxes
+    # or sentence/media edits over the newly offered review.
+    changed = tab()
+    current_words = [replace(words[0], expression_audio_available=True), words[1]]
+    changed._show_curation_dialog(current_words, None, None)
+    dialog = changed._active_curation_dialog
+    assert dialog is not None
+    assert dialog.get_selected_words() == current_words
+    dialog.close()
+

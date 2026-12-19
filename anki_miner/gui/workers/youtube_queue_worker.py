@@ -75,6 +75,7 @@ from anki_miner.models.youtube import FetchedMedia
 from anki_miner.models.youtube_queue import YouTubeItemStatus, YouTubeQueueItem
 from anki_miner.orchestration import EpisodeProcessor
 from anki_miner.services.asr.model_availability import usable_model_installed
+from anki_miner.services.media_mining_sessions import MediaMiningSession, saved_session_kwargs
 from anki_miner.services.resource_staleness import stale_resource_reimport_error
 from anki_miner.utils.i18n import tr_format
 from anki_miner.utils.logging_ext import log_summary
@@ -108,6 +109,8 @@ class YouTubeQueueWorker(SequentialQueueWorker[YouTubeQueueItem]):
     The queue continues on to the next item regardless of per-item outcome,
     except on mid-fetch cancellation, which returns from ``run()`` early.
     """
+
+    saved_session: MediaMiningSession | None = None
 
     def __init__(
         self,
@@ -248,8 +251,18 @@ class YouTubeQueueWorker(SequentialQueueWorker[YouTubeQueueItem]):
             )
 
         mining_cb = _QueueMiningProgressAdapter(idx, self.item_progress.emit)
+        online_identity = f"{item.video_info.site}:{item.video_id}"
 
         assert self._processor is not None  # built at run() start
+        def on_fetched(fetched: FetchedMedia) -> None:
+            self._capture_curation_media(fetched)
+            if self.saved_session is not None and fetched.subtitle_file is not None:
+                self.saved_session.configure_curator(
+                    self, fetched.video_file, fetched.subtitle_file, kind="video-online",
+                    offset=self._config.subtitle_offset,
+                    online_identity=online_identity,
+                )
+
         return self._processor.process_youtube_url(
             url=item.url,
             video_id=item.video_id,
@@ -260,7 +273,7 @@ class YouTubeQueueWorker(SequentialQueueWorker[YouTubeQueueItem]):
             fetch_progress_cb=lambda label, frac: self._emit_fetch_progress(idx, label, frac),
             curation_callback=self._active_curation_callback,
             post_curation_callback=self._active_post_curation_callback,
-            on_fetched=self._capture_curation_media,
+            on_fetched=on_fetched if self.saved_session is not None else self._capture_curation_media,
             source_label=item.video_info.title,
             # Names the run in stats and receipts: "YouTube" keeps YT:<id>,
             # another site ("Bilibili") files under its own name.
@@ -273,6 +286,7 @@ class YouTubeQueueWorker(SequentialQueueWorker[YouTubeQueueItem]):
             # Meaningless in transcribe mode (the fetcher only honours it for
             # manual_only), harmless to pass.
             fallback_allowed=item.video_info.has_auto_ja_subs,
+            **saved_session_kwargs(self.saved_session),
         )
 
     def _capture_curation_media(self, fetched: FetchedMedia) -> None:
