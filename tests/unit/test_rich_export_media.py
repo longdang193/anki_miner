@@ -10,6 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from anki_miner.models.export import RichExportPolicy
 from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
 from anki_miner.models.media import MediaData
 from anki_miner.services.rich_export_media import export_with_selected_media
@@ -137,6 +138,80 @@ def test_text_only_export_does_not_require_or_fabricate_media(tmp_path):
     assert json.loads(target.read_text())["records"][0]["audio_ref"] is None
     extractor.extract_media_batch.assert_not_called()
     assert not list(tmp_path.glob("anki-media-*"))
+
+
+def test_json_selected_fields_does_not_export_nested_occurrence_text(tmp_path):
+    extractor = Mock()
+    candidate = _candidate("example", None, None)
+    target = tmp_path / "selected.json"
+    result = export_with_selected_media(
+        target, [candidate], format="json", fields=("expression",), extractor=extractor,
+        policy=RichExportPolicy(json_scope="selected_fields"),
+    )
+    assert result.status == "succeeded"
+    document = json.loads(target.read_text())
+    assert document == {"schema_version": 2, "records": [{"expression": "example"}]}
+    extractor.extract_media_batch.assert_not_called()
+    full = tmp_path / "legacy.json"
+    export_with_selected_media(full, [candidate], format="json", fields=("expression",), extractor=extractor)
+    assert json.loads(full.read_text())["records"][0]["occurrences"][0]["source_sentence"] == "Other subtitle."
+
+
+@pytest.mark.parametrize("filename", ["mixed.json", "mixed.csv", "mixed.md"])
+def test_available_media_marks_missing_assets_and_keeps_all_candidates(tmp_path, filename):
+    video = tmp_path / "synthetic.mp4"
+    video.touch()
+    candidates = [_candidate("first", video), _candidate("no source", None, None)]
+    path = tmp_path / filename
+
+    def extract(*args, **kwargs):
+        results = _extract(*args, **kwargs)
+        results[0][1].screenshot_path.write_bytes(b"")
+        # Container stops earlier than the requested end (e.g. EOF).
+        results[0][1].audio_source_range = (0.75, 4.25)
+        return results
+
+    extractor = Mock(extract_media_batch=Mock(side_effect=extract), probe_exported_audio_duration=Mock(return_value=2.0))
+    result = export_with_selected_media(
+        path, candidates, format={".md": "markdown", ".csv": "csv", ".json": "json"}[path.suffix],
+        fields=("expression", "start_time", "end_time", "audio", "screenshot", "audio_clip_start", "audio_clip_end"),
+        extractor=extractor, policy=RichExportPolicy(json_scope="selected_fields", media_policy="available"),
+    )
+    assert result.status == "succeeded"
+    assert result.published_count == result.missing_media_count == 2
+    (asset,) = list(tmp_path.glob("anki-media-*/*"))
+    assert asset.suffix == ".mp3"
+    extractor.probe_exported_audio_duration.assert_called_once_with(asset.resolve())
+    raw = path.read_text(encoding="utf-8-sig")
+    if path.suffix == ".json":
+        first, second = json.loads(raw)["records"]
+        assert first["start_time"] == 1.0 and first["end_time"] == 3.0
+        assert first["audio_clip_start"] == 0.75 and first["audio_clip_end"] == 2.75
+        assert first["audio_status"] == "available" and first["screenshot_status"] == "missing"
+        assert first["screenshot"] is None
+        assert second["audio"] is None and second["audio_clip_end"] is None and second["audio_status"] == "missing"
+        assert "occurrences" not in first
+    elif path.suffix == ".csv":
+        first, second = csv.DictReader(raw.splitlines())
+        assert first["audio_status"] == "available" and first["screenshot_status"] == "missing"
+        assert second["audio_status"] == "missing" and not second["audio"]
+    else:
+        assert "[Audio](" in raw
+        assert "**Screenshot status:** missing" in raw
+        assert "**Audio status:** missing" in raw
+
+
+def test_available_media_report_can_be_all_missing_without_empty_sidecar_folder(tmp_path):
+    target = tmp_path / "available.json"
+    extractor = Mock()
+    result = export_with_selected_media(
+        target, [_candidate("no source", None)], format="json", fields=("expression", "audio"),
+        extractor=extractor, policy=RichExportPolicy(media_policy="available"),
+    )
+    assert result.status == "succeeded" and result.missing_media_count == 1
+    assert json.loads(target.read_text())["records"][0]["audio_status"] == "missing"
+    assert not list(tmp_path.glob("anki-media-*"))
+    extractor.extract_media_batch.assert_not_called()
 
 
 @pytest.mark.parametrize("start,end", [(None, None), (float("nan"), 3.0), (2.0, 1.0)])

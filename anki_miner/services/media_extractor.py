@@ -29,7 +29,7 @@ from anki_miner.utils import (
     list_audio_streams,
     safe_filename,
 )
-from anki_miner.utils.audio_track_detector import TitleLanguage, pick_audio_stream
+from anki_miner.utils.audio_track_detector import TitleLanguage, get_media_duration_seconds, pick_audio_stream
 from anki_miner.utils.ffmpeg_resolver import resolve_ffmpeg, resolve_ffprobe
 from anki_miner.utils.i18n import tr_format
 from anki_miner.utils.logging_ext import log_summary
@@ -217,6 +217,7 @@ def _copy_window_media(source: MediaData, word: TokenizedWord, seq: int) -> Medi
         audio_path=audio,
         screenshot_filename=screenshot.name if screenshot is not None else None,
         audio_filename=audio.name if audio is not None else None,
+        audio_source_range=source.audio_source_range if audio is not None else None,
     )
 
 
@@ -539,7 +540,12 @@ class MediaExtractorService:
             audio_path=audio_path if audio_success else None,
             screenshot_filename=screenshot_file if screenshot_success else None,
             audio_filename=audio_file if audio_success else None,
+            audio_source_range=(audio_start, audio_start + audio_duration) if audio_success else None,
         )
+
+    def probe_exported_audio_duration(self, audio_file: Path) -> float | None:
+        """Bound the exported source range with measured encoded duration."""
+        return get_media_duration_seconds(audio_file, resolve_ffprobe(self.config))
 
     def extract_media_batch(
         self,

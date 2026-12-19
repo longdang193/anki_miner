@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from anki_miner.gui.utils.progress_telemetry import ActiveDuration, active_duration
+from anki_miner.models.export import RichExportPolicy
 from anki_miner.models.processing import (
     MiningOutcome,
     NotMinedReport,
@@ -119,6 +120,9 @@ class RunReceipt:
             prepared_export_path=self.results[-1].prepared_export_path if len(self.results) == 1 else "",
             prepared_export_title=self.results[-1].prepared_export_title if len(self.results) == 1 else "",
             prepared_export_fields=self.results[-1].prepared_export_fields if len(self.results) == 1 else None,
+            prepared_export_policy=(
+                self.results[-1].prepared_export_policy if len(self.results) == 1 else RichExportPolicy()
+            ),
             prepared_export_metadata=self.results[-1].prepared_export_metadata if len(self.results) == 1 else None,
             ai_warning_codes=ai_warning_codes,
             ai_sentence_counts=ai_sentence_counts,

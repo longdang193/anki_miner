@@ -166,6 +166,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Rich export fields to include (comma- or space-separated).",
     )
     disc.add_argument(
+        "--json-scope",
+        choices=("full_provenance", "selected_fields"),
+        default="full_provenance",
+        help="JSON provenance behavior. selected_fields writes only selected record fields.",
+    )
+    disc.add_argument(
+        "--media-policy",
+        choices=("require_all", "available"),
+        default="require_all",
+        help="Require every requested asset, or export available media and mark missing assets.",
+    )
+    disc.add_argument(
         "--accept-all",
         action="store_true",
         help="Explicitly accept all discovered candidates for Anki output.",
