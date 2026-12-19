@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
-
-import requests
 
 from anki_miner.services.asr.long_audio import LongAudioResult, LongAudioStatus
 
@@ -20,6 +19,8 @@ if TYPE_CHECKING:
 
 _ENDPOINT = "https://api.deepgram.com/v1/listen"
 _MAX_AUDIO_BYTES = 2_000_000_000
+_REQUEST_DEADLINE_MS = 610_000
+_CANCEL_POLL_MS = 50
 _MODELS = frozenset({"nova-3", "nova-2"})
 # Current Nova-2 monolingual options for Anki Miner's supported language profiles.
 _NOVA_2_LANGUAGES = frozenset(
@@ -137,41 +138,109 @@ def _read_result(payload: object, language: str) -> LongAudioResult:
     return LongAudioResult(LongAudioStatus.OK, segments, words=words)
 
 
-def _upload(wav: Path, *, key: str, model: str, language: str) -> LongAudioResult:
-    if wav.stat().st_size > _MAX_AUDIO_BYTES:
+def _post_audio(wav: Path, *, key: str, params: dict[str, str], cancel_event: Event | None) -> tuple[int, bytes] | None:
+    """Run a bounded request in the existing Qt worker; None means Cancel."""
+    from PyQt6.QtCore import QCoreApplication, QEventLoop, QFile, QIODevice, Qt, QTimer, QUrl, QUrlQuery
+    from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
+
+    size = wav.stat().st_size
+    if size > _MAX_AUDIO_BYTES:
         raise DeepgramError("The WAV exceeds Deepgram's 2 GB upload limit. Use local Whisper or a shorter file.")
+    if QCoreApplication.instance() is None:
+        raise DeepgramError("Deepgram transcription must be started from the Anki Miner desktop app.")
+
+    query = QUrlQuery()
+    for name, value in params.items():
+        query.addQueryItem(name, value)
+    url = QUrl(_ENDPOINT)
+    url.setQuery(query)
+    request = QNetworkRequest(url)
+    request.setRawHeader(b"Authorization", f"Token {key}".encode("ascii"))
+    request.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "audio/wav")
+    request.setHeader(QNetworkRequest.KnownHeaders.ContentLengthHeader, size)
+    request.setAttribute(QNetworkRequest.Attribute.DoNotBufferUploadDataAttribute, True)
+    request.setAttribute(
+        QNetworkRequest.Attribute.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.ManualRedirectPolicy
+    )
+    audio = QFile(str(wav))
+    if not audio.open(QIODevice.OpenModeFlag.ReadOnly):
+        raise DeepgramError("Cannot open the local WAV for Deepgram transcription.")
+
+    manager = QNetworkAccessManager()
+    loop = QEventLoop()
+    reply = manager.post(request, audio)
+    if reply is None:
+        audio.close()
+        raise DeepgramError("Could not start the Deepgram request.")
+    reply.finished.connect(loop.quit)
+    timed_out = False
+
+    def on_deadline() -> None:
+        nonlocal timed_out
+        timed_out = True
+        reply.abort()
+
+    def poll_cancel() -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            reply.abort()
+
+    deadline = QTimer()
+    deadline.setSingleShot(True)
+    deadline.setTimerType(Qt.TimerType.PreciseTimer)
+    deadline.timeout.connect(on_deadline)
+    poll = QTimer()
+    poll.timeout.connect(poll_cancel)
+    deadline.start(_REQUEST_DEADLINE_MS)
+    if cancel_event is not None:
+        poll.start(_CANCEL_POLL_MS)
+        poll_cancel()
     try:
-        with (
-            wav.open("rb") as audio,
-            requests.post(
-                _ENDPOINT,
-                params={
-                    "model": model,
-                    "language": language,
-                    "smart_format": "true",
-                    "utterances": "true",
-                    "mip_opt_out": "true",
-                },
-                headers={"Authorization": f"Token {key}", "Content-Type": "audio/wav"},
-                data=audio,
-                timeout=(10, 610),
-                allow_redirects=False,
-            ) as response,
-        ):
-            status = response.status_code
-            if status in {401, 403}:
-                raise DeepgramError("Deepgram denied the request. Check the API key and project permissions.")
-            if status in {402, 429}:
-                raise DeepgramError(f"Deepgram refused the request (HTTP {status}). Check quota and rate limits.")
-            if not 200 <= status < 300:
-                raise DeepgramError(f"Deepgram transcription failed (HTTP {status}). Nothing was retried.")
-            payload = response.json()
-    except requests.exceptions.JSONDecodeError:
+        if not reply.isFinished():
+            loop.exec()
+        if cancel_event is not None and cancel_event.is_set():
+            return None
+        if timed_out:
+            raise DeepgramError("The Deepgram request reached its time limit. Nothing was retried.")
+        status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
+        if isinstance(status, int) and not 200 <= status < 300:
+            return status, b""
+        if not isinstance(status, int) or reply.error() != QNetworkReply.NetworkError.NoError:
+            raise DeepgramError("Could not reach Deepgram. Check your connection and try again.")
+        return status, reply.readAll().data()
+    finally:
+        poll.stop()
+        deadline.stop()
+        if not reply.isFinished():
+            reply.abort()
+        audio.close()
+
+
+def _upload(wav: Path, *, key: str, model: str, language: str, cancel_event: Event | None) -> LongAudioResult:
+    response = _post_audio(
+        wav,
+        key=key,
+        params={
+            "model": model,
+            "language": language,
+            "smart_format": "true",
+            "utterances": "true",
+            "mip_opt_out": "true",
+        },
+        cancel_event=cancel_event,
+    )
+    if response is None:
+        return LongAudioResult(LongAudioStatus.CANCELLED, [])
+    status, body = response
+    if status in {401, 403}:
+        raise DeepgramError("Deepgram denied the request. Check the API key and project permissions.")
+    if status in {402, 429}:
+        raise DeepgramError(f"Deepgram refused the request (HTTP {status}). Check quota and rate limits.")
+    if not 200 <= status < 300:
+        raise DeepgramError(f"Deepgram transcription failed (HTTP {status}). Nothing was retried.")
+    try:
+        payload = json.loads(body)
+    except (UnicodeDecodeError, json.JSONDecodeError):
         raise DeepgramError("Deepgram returned unreadable transcription data.") from None
-    except requests.Timeout:
-        raise DeepgramError("The Deepgram request timed out. Nothing was retried.") from None
-    except requests.RequestException:
-        raise DeepgramError("Could not reach Deepgram. Check your connection and try again.") from None
     return _read_result(payload, language)
 
 
@@ -208,9 +277,7 @@ def transcribe_media(
             on_transcribe_start()
         if cancelled and cancelled():
             return LongAudioResult(LongAudioStatus.CANCELLED, [])
-        # A request already delivered to Deepgram cannot be undone. Cancel
-        # stops subsequent files and discards this reply rather than publishing.
-        result = _upload(wav, key=key, model=model, language=language)
+        result = _upload(wav, key=key, model=model, language=language, cancel_event=cancel_event)
         if cancelled and cancelled():
             return LongAudioResult(LongAudioStatus.CANCELLED, [])
         return result

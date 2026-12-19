@@ -301,7 +301,7 @@ class SubtitlesSettingsPanel(FormPanel):
         self._deepgram_help = self._add_help(
             self.tr(
                 "Deepgram sends the audio track of files you choose to Deepgram and may incur charges. "
-                "Cancel does not undo an upload already in progress. "
+                "Cancel closes the connection but cannot undo audio already sent or reverse billing. "
                 "Set DEEPGRAM_API_KEY in Anki Miner's environment before launching. The key is not saved in Settings."
             )
         )

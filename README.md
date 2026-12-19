@@ -161,8 +161,9 @@ or Nova-2. Set `DEEPGRAM_API_KEY` in the environment that launches Anki Miner.
 The key is never saved in app settings. Starting **Generate Subtitles** uploads
 the selected audio track to Deepgram and may incur charges. The request opts
 out of Deepgram's model-improvement program. Smart Format and Utterances are
-on by default, using Deepgram's 0.8-second utterance split. Cancel does not undo an upload
-already sent, but its result is not saved and the next file is not sent.
+on by default, using Deepgram's 0.8-second utterance split. Cancel closes the
+local connection promptly and sends no other file. It cannot undo bytes already
+sent, stop server-side work, or reverse billing. A request also has a total time limit.
 Alignment, Audiobook Sync, YouTube, and the CLI keep using their existing
 local transcription behavior. See [Deepgram's supported languages and models](https://developers.deepgram.com/docs/models-languages-overview/).
 
