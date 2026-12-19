@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Iterable, Sequence
 
+from anki_miner.models.curation import study_suggestion
 from anki_miner.models.learning_candidate import (
     CandidateOccurrence,
     ExtractionMethod,
@@ -87,7 +88,7 @@ def _merge_occurrence_pair(
                 retained,
                 study_example=item.study_example,
                 study_example_source=item.study_example_source,
-                study_example_needs_review=False,
+                study_example_needs_review=item.study_example_needs_review,
             )
     options = tuple(interpretations.values())
     return replace(
@@ -145,18 +146,13 @@ def merge_occurrence_group(
     )
     rep_occ = representative_occurrence(merged)
     if rep_occ is not None:
-        learning = rep_occ.learning
         if (
-            learning is not None
-            and first.manual_study_sentence is None
+            first.manual_study_sentence is None
             and first.study_sentence_source not in {"manual", "original"}
             and (first.study_sentence is None or first.study_sentence_source in {"ai", "source_excerpt"})
         ):
-            merged = replace(
-                merged,
-                study_sentence=learning.study_example,
-                study_sentence_source=learning.study_example_source,
-            )
+            study, study_source, _ = study_suggestion(merged)
+            merged = replace(merged, study_sentence=study, study_sentence_source=study_source)
         return replace(
             merged,
             sentence_translation=rep_occ.sentence_translation,
