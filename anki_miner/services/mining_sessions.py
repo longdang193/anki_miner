@@ -69,19 +69,23 @@ def file_identity(path: Path) -> dict[str, object]:
 
 
 def native_curation_stage(words: list[Any], source: str) -> str | None:
-    """Bind row indices to the current source, exact order and offered examples."""
-    if not all(isinstance(word, TokenizedWord) for word in words):
+    """Bind a draft to all state offered to the curator, in the same row order.
+
+    The shared word codec includes all token fields and alternate occurrences.
+    Feed one row at a time into the digest to avoid copying a large review
+    wholesale. Unserializable input may still be reviewed, just not restored.
+    """
+    digest = hashlib.sha256(b"native-review-v2\n")
+    encoder = json.JSONEncoder(ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+    try:
+        digest.update(encoder.encode(source).encode("ascii") + b"\n")
+        for word in words:
+            if not isinstance(word, TokenizedWord):
+                return None
+            digest.update(encoder.encode(encode_session_word(word)).encode("ascii") + b"\n")
+    except (TypeError, ValueError, RecursionError):
         return None
-
-    def identity(word: TokenizedWord) -> list[object]:
-        return [
-            word.mined_form, word.lemma, word.reading, word.sentence, word.position_label,
-            word.start_time, word.end_time, word.surface_start, word.surface_end,
-            str(word.video_file) if word.video_file is not None else None,
-        ]
-
-    rows = [[identity(word), [identity(candidate) for candidate in word.sentence_candidates]] for word in words]
-    return "curation-" + session_key("native-review", {"source": source, "rows": rows}, {"draft": 1})
+    return "curation-" + digest.hexdigest()
 
 
 def encode_session_word(word: TokenizedWord, *, include_examples: bool = True) -> dict[str, Any]:
