@@ -356,6 +356,7 @@ def enrich_subtitle_entries(
     secondary_entries: Sequence[SubtitleEntry] | None = None,
     translation_offset: float = 0.0,
     study_sentence_forms: Mapping[tuple[float, float, str], tuple[str, ...]] | None = None,
+    retry_study_sentences: bool = False,
     unit_translations: Mapping[float, str] | None = None,
     prefer_ai_study_examples: bool = False,
 ) -> EpisodeEnrichment:
@@ -470,6 +471,8 @@ def enrich_subtitle_entries(
             run_kwargs["progress_callback"] = progress_callback
         if prior_sentences:
             run_kwargs["prior_results"] = {item.sentence_id: item for item in prior_sentences}
+        if retry_study_sentences:
+            run_kwargs["retry_study_sentences"] = True
         run = enrich_sentences(sentences, options, cache, **run_kwargs)
         result.sentences = tuple(run.sentences)
         run_state = getattr(run, "state", None)
