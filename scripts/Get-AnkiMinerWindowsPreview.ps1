@@ -26,6 +26,28 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $null = Get-Command gh -ErrorAction Stop
+. (Join-Path $PSScriptRoot 'WindowsPreviewArtifact.ps1')
+. (Join-Path $PSScriptRoot 'WindowsPreviewTransfer.ps1')
+
+function Remove-OwnPreviewStagingDirectory([string] $Parent, [string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
+        return
+    }
+    $resolvedParent = (Resolve-Path -LiteralPath $Parent).ProviderPath
+    $resolvedStage = (Resolve-Path -LiteralPath $Path).ProviderPath
+    $stage = Get-Item -LiteralPath $resolvedStage -Force
+    if ([IO.Path]::GetDirectoryName($resolvedStage) -ine $resolvedParent -or
+        $stage.Name -notlike '.AnkiMiner-Windows-preview-*.partial' -or
+        ($stage.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Write-Warning "Refusing to clean unexpected preview path: $Path"
+        return
+    }
+    try {
+        Remove-Item -LiteralPath $resolvedStage -Recurse -Force -ErrorAction Stop
+    } catch {
+        Write-Warning "Could not remove incomplete preview staging: $Path"
+    }
+}
 
 function Invoke-Gh {
     param([string[]] $Arguments, [string] $RequestBody)
@@ -139,26 +161,56 @@ while ($true) {
 }
 
 $artifact = "AnkiMiner-Windows-preview-$($Commit.Substring(0, 12))"
+$artifactList = Invoke-Gh -Arguments (@('api') + $headers + @(
+    "$endpoint/actions/runs/$($RunId)/artifacts?name=$artifact"
+)) | ConvertFrom-Json
+$matchingArtifacts = @($artifactList.artifacts | Where-Object { $_.name -ceq $artifact -and -not $_.expired })
+if ($matchingArtifacts.Count -ne 1 -or $matchingArtifacts[0].digest -notmatch '^sha256:[0-9a-f]{64}$') {
+    throw "Expected one unexpired preview ZIP with a GitHub SHA-256 digest: $runUrl"
+}
+$artifactId = [long] $matchingArtifacts[0].id
+if ($artifactId -le 0) {
+    throw "GitHub returned an invalid preview artifact ID: $runUrl"
+}
+$digest = $matchingArtifacts[0].digest
+$null = New-Item -ItemType Directory -Path $OutputDirectory -Force
+$OutputDirectory = (Resolve-Path -LiteralPath $OutputDirectory).ProviderPath
+$archive = Join-Path $OutputDirectory ".$artifact-$RunId-$artifactId.zip"
+if (-not (Test-Path -LiteralPath $archive)) {
+    $partial = Join-Path $OutputDirectory ".$artifact-$RunId-$([guid]::NewGuid().ToString('N')).zip.partial"
+    Write-Host "Downloading and verifying $artifact"
+    try {
+        Save-PreviewArchive -Repository $Repository -ArtifactId $artifactId -Destination $partial
+        Assert-PreviewArchive -ArchivePath $partial -ExpectedDigest $digest
+        [IO.File]::Move($partial, $archive)
+    } finally {
+        if (Test-Path -LiteralPath $partial -PathType Leaf) {
+            Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
+        }
+    }
+} else {
+    # Never use an altered archive as a local authority.
+    Assert-PreviewArchive -ArchivePath $archive -ExpectedDigest $digest
+}
+
 $destination = Join-Path $OutputDirectory "$artifact-$RunId"
 if (-not (Test-Path -LiteralPath $destination)) {
-    $null = New-Item -ItemType Directory -Path $OutputDirectory -Force
-    # Download into a new sibling. A partial download cannot masquerade as
-    # a ready preview, and a previous intact preview is never overwritten.
+    # Extract only after checking the exact GitHub archive. A failed transfer
+    # or extraction cannot masquerade as an existing ready preview.
     $staging = Join-Path $OutputDirectory ".$artifact-$RunId-$([guid]::NewGuid().ToString('N')).partial"
-    Write-Host "Downloading $artifact into $staging"
-    $null = Invoke-Gh -Arguments @('run', 'download', [string] $RunId, '--repo', $Repository, '--name', $artifact,
-        '--dir', $staging)
-    if (-not (Test-Path -LiteralPath (Join-Path $staging 'AnkiMiner.exe') -PathType Leaf) -or
-        -not (Test-Path -LiteralPath (Join-Path $staging 'Launch-AnkiMinerPreview.ps1') -PathType Leaf)) {
-        throw "The downloaded artifact is missing the executable or launcher: $staging"
+    try {
+        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $staging)
+        Confirm-PreviewDirectory -ArchivePath $archive -Directory $staging
+        [IO.Directory]::Move($staging, $destination)
+    } finally {
+        Remove-OwnPreviewStagingDirectory -Parent $OutputDirectory -Path $staging
     }
-    [IO.Directory]::Move([IO.Path]::GetFullPath($staging), [IO.Path]::GetFullPath($destination))
+} else {
+    # Don't execute a launcher from a previously extracted, user-modifiable
+    # directory unless it and its runtime still match the trusted archive.
+    Confirm-PreviewDirectory -ArchivePath $archive -Directory $destination
 }
 $launcher = Join-Path $destination 'Launch-AnkiMinerPreview.ps1'
-if (-not (Test-Path -LiteralPath $launcher -PathType Leaf) -or
-    -not (Test-Path -LiteralPath (Join-Path $destination 'AnkiMiner.exe') -PathType Leaf)) {
-    throw "Preview directory is incomplete. Use a new -OutputDirectory; nothing was overwritten: $destination"
-}
 Write-Host "Preview ready: $launcher"
 if ($Launch) {
     & $launcher -ExpectedCommit $Commit
