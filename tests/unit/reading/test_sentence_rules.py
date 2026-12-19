@@ -139,3 +139,88 @@ def test_no_symmetric_ascii_quote_is_both_opener_and_closer():
     for code in ("he", "ar", "fa", "th"):
         rules = get_profile(code).sentence_rules
         assert not (rules.openers & rules.closers & {"'", '"'}), code
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Er sagte: „Los!“ Dann ging er.", ["Er sagte: „Los!“", "Dann ging er."]),
+        ("„Kommst du?“ Niemand antwortete.", ["„Kommst du?“", "Niemand antwortete."]),
+        ("„Kommst du?“, fragte er.", ["„Kommst du?“, fragte er."]),
+        ("„Kommst du?“ fragte er.", ["„Kommst du?“ fragte er."]),
+        ('Er sagte: "Das reicht." Dann ging er.', ['Er sagte: "Das reicht."', "Dann ging er."]),
+        ('"Kommst du?" fragte er.', ['"Kommst du?" fragte er.']),
+        ("Man braucht Papier usw. Danach räumen wir auf.", ["Man braucht Papier usw.", "Danach räumen wir auf."]),
+        ("Man braucht Papier usw. für den Kurs.", ["Man braucht Papier usw. für den Kurs."]),
+        ("Ich komme am 3. Danach bin ich frei.", ["Ich komme am 3.", "Danach bin ich frei."]),
+        ("Der Kurs beginnt am 3. Mai.", ["Der Kurs beginnt am 3. Mai."]),
+        ("Er bestand sein Examen.Sie gratulierte ihm.", ["Er bestand sein Examen.", "Sie gratulierte ihm."]),
+        ("Halt!Niemand bewegte sich.", ["Halt!", "Niemand bewegte sich."]),
+        ("Besuchen Sie https://beispiel.de/?Quelle=Test.", ["Besuchen Sie https://beispiel.de/?Quelle=Test."]),
+        ("Der Wert ist 3.14. Danach gilt Beispiel.de.", ["Der Wert ist 3.14.", "Danach gilt Beispiel.de."]),
+        ("Er las Dr. Meyer vor. Dann ging er.", ["Er las Dr. Meyer vor.", "Dann ging er."]),
+        ("Er blieb (warum auch immer?) und wartete.", ["Er blieb (warum auch immer?) und wartete."]),
+        ("Er zögerte ... und ging.", ["Er zögerte ... und ging."]),
+    ],
+)
+def test_german_recovers_clear_sentence_boundaries(text, expected):
+    assert split_sentences(text, rules=get_profile("de").sentence_rules) == expected
+
+
+@pytest.mark.parametrize(("opener", "closer"), [("„", "“"), ('"', '"')])
+def test_german_tail_abbreviation_before_a_closing_quote(opener, closer):
+    rules = get_profile("de").sentence_rules
+    quote = f"{opener}Das ist alles usw.{closer}"
+    assert split_sentences(f"{quote} Danach ging er.", rules=rules) == [quote, "Danach ging er."]
+    assert split_sentences(f"{quote} meinte er.", rules=rules) == [f"{quote} meinte er."]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Wir warteten ...Danach ging er.", ["Wir warteten ...", "Danach ging er."]),
+        ("Wir warteten ... Danach ging er.", ["Wir warteten ...", "Danach ging er."]),
+        ("„Wir warteten ...“ Danach ging er.", ["„Wir warteten ...“", "Danach ging er."]),
+        ('"Wir warteten ..." Danach ging er.', ['"Wir warteten ..."', "Danach ging er."]),
+        ("Wir warteten ... und gingen dann.", ["Wir warteten ... und gingen dann."]),
+        ("„Wir warteten ...“ meinte er.", ["„Wir warteten ...“ meinte er."]),
+        ('"Wir warteten ..." meinte er.', ['"Wir warteten ..." meinte er.']),
+        ("Wir warteten ... Danachmittag kam niemand.", ["Wir warteten ... Danachmittag kam niemand."]),
+        (
+            "Er verwies auf https://example.de/...Danach weiter.",
+            ["Er verwies auf https://example.de/...Danach weiter."],
+        ),
+        (
+            "Er blieb (Wir warteten ... Danach ging er) noch dort.",
+            ["Er blieb (Wir warteten ... Danach ging er) noch dort."],
+        ),
+    ],
+)
+def test_german_ascii_ellipsis_requires_a_restart_cue(text, expected):
+    assert split_sentences(text, rules=get_profile("de").sentence_rules) == expected
+
+
+@pytest.mark.parametrize(("opener", "closer"), [("„", "“"), ('"', '"')])
+def test_german_und_zwar_continues_after_a_quoted_question(opener, closer):
+    rules = get_profile("de").sentence_rules
+    quote = f"{opener}Was?!{closer}"
+    continuation = f"{quote} Und zwar genau das."
+    assert split_sentences(continuation, rules=rules) == [continuation]
+    assert split_sentences(f"{quote} Danach ging er.", rules=rules) == [quote, "Danach ging er."]
+    assert split_sentences(f"{quote} Und dann ging er.", rules=rules) == [quote, "Und dann ging er."]
+
+
+@pytest.mark.parametrize("opener", ["(", "[", '("', "„"])
+@pytest.mark.parametrize("path", ["...Danach", "?Danach"])
+def test_german_does_not_split_inside_a_wrapped_url(opener, path):
+    rules = get_profile("de").sentence_rules
+    text = f"Der Link ist {opener}https://example.com/path{path} weiter."
+    assert split_sentences(text, rules=rules) == [text]
+
+
+def test_german_can_split_after_a_wrapped_url_and_whitespace():
+    rules = get_profile("de").sentence_rules
+    assert split_sentences("Der Link ist (https://example.com/path... Danach ging er.", rules=rules) == [
+        "Der Link ist (https://example.com/path...",
+        "Danach ging er.",
+    ]
