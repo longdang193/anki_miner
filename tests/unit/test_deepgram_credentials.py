@@ -83,11 +83,12 @@ def test_locked_delete_is_not_reported_as_success(backend):
 
 def test_vault_write_failure_is_sanitized(backend):
     backend.set_api_key.side_effect = RuntimeError("private-key-from-backend")
+    key = "synthetic-secret"
     with pytest.raises(deepgram_credentials.CredentialError, match="Could not save") as caught:
-        deepgram_credentials.save_api_key("synthetic-secret")
+        deepgram_credentials.save_api_key(key)
     rendered = "".join(traceback.format_exception(caught.value))
     assert "private-key-from-backend" not in rendered
-    assert "synthetic-secret" not in rendered
+    assert key not in rendered
 
 
 def test_saved_credential_reaches_transcribe_without_exposing_it(monkeypatch, tmp_path, backend):
