@@ -463,7 +463,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
             )
             retry.clicked.connect(self._on_retry_native_study_sentences)
             layout.addWidget(retry)
-            note = QLabel(self.tr("This calls AI once more. It does not create cards or export files."))
+            note = QLabel(self.tr("This runs one AI retry pass. It does not create cards or export files."))
             note.setObjectName("helper-text")
             note.setWordWrap(True)
             layout.addWidget(note)
