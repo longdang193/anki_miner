@@ -152,6 +152,9 @@ class EnrichmentCache:
                         study_key TEXT PRIMARY KEY,
                         study_sentence TEXT NOT NULL
                     );
+                    CREATE TABLE IF NOT EXISTS ai_study_retry_budget (
+                        study_key TEXT PRIMARY KEY
+                    );
                     CREATE TABLE IF NOT EXISTS correction_budgets (
                         cache_key TEXT NOT NULL,
                         sentence_id TEXT NOT NULL,
@@ -499,8 +502,39 @@ class EnrichmentCache:
         except (OSError, sqlite3.Error) as exc:
             raise EnrichmentCacheError("could not read study sentence cache") from exc
 
-    def put_study_sentences(self, study_sentences: Mapping[str, str]) -> None:
-        """Store validated values independently of native extraction items."""
+    def get_study_retry_attempts(self, study_keys: Sequence[str]) -> set[str]:
+        if not study_keys:
+            return set()
+        found: set[str] = set()
+        try:
+            with closing(sqlite3.connect(self.path, timeout=5)) as db:
+                for start in range(0, len(study_keys), 500):
+                    chunk = study_keys[start : start + 500]
+                    placeholders = ",".join("?" for _ in chunk)
+                    found.update(key for (key,) in db.execute(
+                        f"SELECT study_key FROM ai_study_retry_budget WHERE study_key IN ({placeholders})",
+                        chunk,
+                    ))
+            return found
+        except (OSError, sqlite3.Error) as exc:
+            raise EnrichmentCacheError("could not read study sentence retry budget") from exc
+
+    def try_consume_study_retries(self, study_keys: Sequence[str]) -> set[str]:
+        """Reserve one explicit retry per key in a single transaction."""
+        claimed: set[str] = set()
+        if not study_keys:
+            return claimed
+        with self._write() as db:
+            for key in dict.fromkeys(study_keys):
+                cursor = db.execute("INSERT OR IGNORE INTO ai_study_retry_budget VALUES (?)", (key,))
+                if cursor.rowcount == 1:
+                    claimed.add(key)
+        return claimed
+
+    def put_study_sentences(
+        self, study_sentences: Mapping[str, str], *, replacing: Mapping[str, str] | None = None,
+    ) -> None:
+        """Store validated values, optionally replacing an exact previously read unsafe value."""
         if any(not value.strip() for value in study_sentences.values()):
             raise ValueError("study sentences must be non-empty")
         if not study_sentences:
@@ -510,6 +544,11 @@ class EnrichmentCache:
                 "INSERT OR IGNORE INTO ai_study_sentences (study_key, study_sentence) VALUES (?, ?)",
                 ((key, value.strip()) for key, value in study_sentences.items()),
             )
+            if replacing:
+                db.executemany(
+                    "UPDATE ai_study_sentences SET study_sentence=? WHERE study_key=? AND study_sentence=?",
+                    ((value.strip(), key, replacing[key]) for key, value in study_sentences.items() if key in replacing),
+                )
 
 
 def _tokens(values: Sequence[str]) -> tuple[str, ...]:

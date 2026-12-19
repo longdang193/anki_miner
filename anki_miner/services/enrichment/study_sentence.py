@@ -117,10 +117,18 @@ def validated_study_sentence(
         verbatim = contains_study_form(normalized_source, normalized_text.rstrip(".!?\u3002\uff01\uff1f"), source_language)
         words = _WORDS.findall(normalized_text)
         original = _WORDS.findall(normalized_source)
-        if not verbatim:
-            negative = _NEGATION.get((source_language or "").partition("-")[0], frozenset())
-            if numbers != source_numbers or negative.intersection(words) != negative.intersection(original):
+        negation = _NEGATION.get((source_language or "").lower().partition("-")[0])
+        if negation is None:
+            # An apparent substring can remove a qualifying clause or change
+            # question punctuation. Without a local polarity guard, trust only
+            # a complete, unchanged sentence as cut by the source splitter.
+            verbatim = any(_normalize(part) == _normalize(text) for part in split_sentences(source_text, rules=rules))
+            if not verbatim:
                 return None
+        elif not verbatim and (
+            numbers != source_numbers or negation.intersection(words) != negation.intersection(original)
+        ):
+            return None
         if not words:
             return None
         aligned = sum(match.size for match in SequenceMatcher(None, original, words, autojunk=False).get_matching_blocks())
