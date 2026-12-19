@@ -175,6 +175,8 @@ class PostCurationHandoffContext:
     export_only_required: bool = False
     native_study_examples: tuple[NativeStudyExample, ...] = ()
     unresolved_native_study_units: int = 0
+    retryable_native_study_units: int = 0
+    prior_output_decision: PostCurationHandoffDecision | None = None
 
 
 @dataclass(frozen=True)
@@ -190,6 +192,7 @@ class PostCurationHandoffDecision:
     rich_export_fields: tuple[str, ...] | None = None
     rich_export_policy: RichExportPolicy = RichExportPolicy()
     native_use_original_units: tuple[int, ...] = ()
+    retry_native_study_sentences: bool = False
 
 
 HandoffCallback = Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None]

@@ -6196,6 +6196,9 @@ class EpisodeProcessor:
         entries: list[tuple[float, float, str]] = []
         selected_entries: list[tuple[float, float, str]] = []
         unresolved_native = 0
+        chosen: list[tuple[float, float, str]] = []
+        owner = None
+        first_pass: EpisodeEnrichment | None = None
         if self.config.ai_enabled:
             entries = [
                 entry
@@ -6229,7 +6232,7 @@ class EpisodeProcessor:
                     progress_callback, QCoreApplication.translate("EpisodeProcessor", "Running AI sentence enrichment")
                 )
                 owner = curation_callback_owner(review) or curation_callback_owner(handoff)
-                unresolved_native = self._enrich_reading_entries(ctx, document, words, chosen, owner)
+                unresolved_native, first_pass = self._enrich_reading_entries(ctx, document, words, chosen, owner)
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
                 if ctx.learning_candidates:
@@ -6251,27 +6254,60 @@ class EpisodeProcessor:
         if not words and not ctx.learning_candidates:
             return ctx.build_result(new_words_found=0, cards_created=0)
         if decision.run_ai_enrichment or not decision.output_selected:
-            self._announce_operation(
-                progress_callback, QCoreApplication.translate("EpisodeProcessor", "Choosing output options")
+            prior_output = None
+            retryable = (
+                sum(item.study_retry_available for item in first_pass.sentences)
+                if first_pass is not None and document.kind == "book"
+                else 0
             )
-            studies = {
-                int(word.start_time): NativeStudyExample(int(word.start_time), word.sentence, word.study_sentence)
-                for word in words
-                if word.study_sentence is not None
-            }
-            decision = handoff(
-                replace(
-                    context,
-                    stage="output",
-                    ai_selected_count=len(ctx.learning_candidates),
-                    native_study_examples=tuple(studies.values()),
-                    unresolved_native_study_units=unresolved_native,
+            while True:
+                self._announce_operation(
+                    progress_callback, QCoreApplication.translate("EpisodeProcessor", "Choosing output options")
                 )
-            )
-            if decision is None or self.cancelled:
-                return self._cancelled_result_from_ctx(ctx)
-            if context.export_only_required and decision.output_mode != "export_only":
-                return self._cancelled_result_from_ctx(ctx)
+                studies = {
+                    int(word.start_time): NativeStudyExample(int(word.start_time), word.sentence, word.study_sentence)
+                    for word in words
+                    if word.study_sentence is not None
+                }
+                decision = handoff(
+                    replace(
+                        context,
+                        stage="output",
+                        ai_selected_count=len(ctx.learning_candidates),
+                        native_study_examples=tuple(studies.values()),
+                        unresolved_native_study_units=unresolved_native,
+                        retryable_native_study_units=retryable,
+                        prior_output_decision=prior_output,
+                    )
+                )
+                if decision is None or self.cancelled:
+                    return self._cancelled_result_from_ctx(ctx)
+                if context.export_only_required and decision.output_mode != "export_only":
+                    return self._cancelled_result_from_ctx(ctx)
+                if not decision.retry_native_study_sentences:
+                    if not decision.output_selected:
+                        return self._cancelled_result_from_ctx(ctx)
+                    break
+                if not retryable or first_pass is None:
+                    return self._cancelled_result_from_ctx(ctx)
+                # Same authorized source scope and policy. Keep reviewed AI
+                # candidates and output draft intact; output is not approved.
+                prior_output = decision
+                retryable = 0
+                self._announce_operation(
+                    progress_callback,
+                    QCoreApplication.translate("EpisodeProcessor", "Retrying missing study sentences"),
+                )
+                unresolved_native, _ = self._enrich_reading_entries(
+                    ctx,
+                    document,
+                    words,
+                    chosen,
+                    owner,
+                    retry_of=first_pass,
+                )
+                if self.cancelled:
+                    return self._cancelled_result_from_ctx(ctx)
             use_original = set(decision.native_use_original_units)
             for index, word in enumerate(words):
                 if word.study_sentence and int(word.start_time) in use_original:
@@ -6285,7 +6321,9 @@ class EpisodeProcessor:
         words: list[TokenizedWord],
         entries: list[tuple[float, float, str]],
         owner: Any,
-    ) -> int:
+        *,
+        retry_of: EpisodeEnrichment | None = None,
+    ) -> tuple[int, EpisodeEnrichment]:
         # Keep document positions inside the enrichment adapter; they are not audio timestamps.
         begin = getattr(owner, "on_ai_enrichment_started", None)
         progress = getattr(owner, "on_ai_enrichment_progress", None)
@@ -6323,16 +6361,24 @@ class EpisodeProcessor:
             progress_callback=progress if callable(progress) else None,
             unit_translations=unit_translations or None,
             prefer_ai_study_examples=True,
+            prior_sentences=retry_of.sentences if retry_of is not None else None,
+            retry_study_sentences=retry_of is not None,
             study_sentence_forms={
                 key: tuple(dict.fromkeys(word.surface for word in group)) for key, group in selected_native.items()
             }
             or None,
         )
+        retained_studies = {
+            (word.start_time, word.end_time, word.sentence): word.study_sentence
+            for word in words
+            if word.study_sentence is not None
+        }
         native_studies, unresolved_native = self._collect_native_study_sentences(
-            selected_native, enrichment.study_sentences
+            selected_native, {**retained_studies, **enrichment.study_sentences}
         )
         ctx.ai_warning_codes.extend(enrichment.warning_codes)
-        ctx.ai_sentence_counts = enrichment.sentence_counts
+        if retry_of is None:
+            ctx.ai_sentence_counts = enrichment.sentence_counts
         source_texts = {start: text for start, _, text in entries}
         translations = {
             start: (text, source)
@@ -6344,7 +6390,12 @@ class EpisodeProcessor:
             if study and not word.example_is_generated and word.surface.strip():
                 word = replace(word, study_sentence=study)
                 words[index] = word
-            if word.sentence_translation or word.example_is_generated or word.start_time != word.end_time:
+            if (
+                retry_of is not None
+                or word.sentence_translation
+                or word.example_is_generated
+                or word.start_time != word.end_time
+            ):
                 continue
             if word.start_time not in translations or source_texts.get(word.start_time) != word.sentence:
                 continue
@@ -6363,18 +6414,19 @@ class EpisodeProcessor:
             page = (ctx.unit_labels or {}).get(int(position)) if position is not None else None
             return f"{ctx.source_label} @ {page}" if page else ctx.source_label
 
-        for candidate in enrichment.candidates:
-            candidate.source = reading_source(candidate.cue_start)
-            candidate.cue_start = candidate.cue_end = None
-            candidate.occurrences = [
-                replace(occ, source=reading_source(occ.cue_start), cue_start=None, cue_end=None)
-                for occ in candidate.occurrences
-            ]
-        ctx.learning_candidates = enrichment.candidates
+        if retry_of is None:
+            for candidate in enrichment.candidates:
+                candidate.source = reading_source(candidate.cue_start)
+                candidate.cue_start = candidate.cue_end = None
+                candidate.occurrences = [
+                    replace(occ, source=reading_source(occ.cue_start), cue_start=None, cue_end=None)
+                    for occ in candidate.occurrences
+                ]
+            ctx.learning_candidates = enrichment.candidates
         if callable(done):
             # Do not route Reading failures into the subtitle-only resume worker.
             done(enrichment=enrichment)
-        return unresolved_native
+        return unresolved_native, enrichment
 
     def _collect_native_study_sentences(
         self,

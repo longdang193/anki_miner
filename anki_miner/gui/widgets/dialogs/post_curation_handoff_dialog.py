@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QSize, Qt
@@ -448,6 +449,24 @@ class PostCurationHandoffDialog(EnhancedDialog):
             label.setObjectName("helper-text")
             label.setWordWrap(True)
             layout.addWidget(label)
+        retry_count = self._context.retryable_native_study_units
+        if retry_count > 0 and self._context.stage == "output" and self._config.ai_enabled:
+            retry = ModernButton(self.tr("Retry missing study sentences"), variant="secondary")
+            retry.setObjectName("retry-native-study")
+            retry.setToolTip(
+                tr_format(
+                    self.tr(
+                        "Send up to %1 selected reading unit(s) back to the AI provider once. No cards or files yet."
+                    ),
+                    retry_count,
+                )
+            )
+            retry.clicked.connect(self._on_retry_native_study_sentences)
+            layout.addWidget(retry)
+            note = QLabel(self.tr("This calls AI once more. It does not create cards or export files."))
+            note.setObjectName("helper-text")
+            note.setWordWrap(True)
+            layout.addWidget(note)
         examples = self._context.native_study_examples
         if not examples:
             return
@@ -461,6 +480,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
         review.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         review.setMaximumHeight(210)
         review.setAccessibleName(self.tr("Study sentence choices"))
+        prior = self._context.prior_output_decision
+        use_original = set(prior.native_use_original_units) if prior is not None else set()
         for example in examples:
             item = QListWidgetItem(
                 tr_format(
@@ -471,7 +492,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
             )
             item.setData(Qt.ItemDataRole.UserRole, example.unit)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked)
+            item.setCheckState(Qt.CheckState.Unchecked if example.unit in use_original else Qt.CheckState.Checked)
             review.addItem(item)
         self.native_study_list = review
         layout.addWidget(review)
@@ -480,7 +501,9 @@ class PostCurationHandoffDialog(EnhancedDialog):
         toggle.toggled.connect(self._sync_ui)
 
     def _seed_from_config(self) -> None:
-        mode = self._config.output_mode if self._config.output_mode in OUTPUT_MODES else "anki_only"
+        prior = self._context.prior_output_decision
+        configured_mode = prior.output_mode if prior is not None else self._config.output_mode
+        mode = configured_mode if configured_mode in OUTPUT_MODES else "anki_only"
         if self._context.export_only_required:
             mode = "export_only"
             self.anki_only_radio.setEnabled(False)
@@ -492,12 +515,24 @@ class PostCurationHandoffDialog(EnhancedDialog):
         else:
             self.anki_only_radio.setChecked(True)
 
-        fmt = self._config.rich_export_format if self._config.rich_export_format in RICH_EXPORT_FORMATS else "markdown"
+        configured_format = prior.rich_export_format if prior is not None else self._config.rich_export_format
+        fmt = configured_format if configured_format in RICH_EXPORT_FORMATS else "markdown"
         idx = self.rich_export_format_combo.findData(fmt)
         self.rich_export_format_combo.setCurrentIndex(idx if idx >= 0 else 0)
 
-        if self._config.rich_export_path is not None:
-            self.rich_export_path_edit.setText(str(self._config.rich_export_path))
+        path = prior.rich_export_path if prior is not None else self._config.rich_export_path
+        if path is not None:
+            self.rich_export_path_edit.setText(str(path))
+        if prior is not None and prior.rich_export_policy.json_scope == "selected_fields":
+            self.json_scope_combo.setCurrentIndex(self.json_scope_combo.findData("selected_fields"))
+            fields = set(prior.rich_export_fields or ())
+            for index in range(self.export_field_list.count()):
+                if (item := self.export_field_list.item(index)) is not None:
+                    item.setCheckState(
+                        Qt.CheckState.Checked
+                        if item.data(Qt.ItemDataRole.UserRole) in fields
+                        else Qt.CheckState.Unchecked
+                    )
 
         if self._context.native_selected_count > 0:
             self.selected_words_scope_radio.setChecked(True)
@@ -867,6 +902,16 @@ class PostCurationHandoffDialog(EnhancedDialog):
         self._step = "ai_choice"
         self._apply_header_for_step()
         self._sync_ui()
+
+    def _on_retry_native_study_sentences(self) -> None:
+        if self._step != "output" or self._context.retryable_native_study_units <= 0 or not self._config.ai_enabled:
+            return
+        self._decision = replace(
+            self._build_decision(output_selected=False),
+            run_ai_enrichment=False,
+            retry_native_study_sentences=True,
+        )
+        self.accept()
 
     def _on_confirm_output(self) -> None:
         if self._validate_export_destination():

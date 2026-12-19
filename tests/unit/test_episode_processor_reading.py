@@ -2277,7 +2277,9 @@ def test_reading_selected_scope_and_cancel_before_delivery(test_config):
             return PostCurationHandoffDecision(run_ai_enrichment=True)
         return None
 
-    with patch.object(proc, "_enrich_reading_entries") as enrich:
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+    with patch.object(proc, "_enrich_reading_entries", return_value=(0, EpisodeEnrichment())) as enrich:
         result = proc.process_reading(doc, handoff_callback=choose)
     assert not result.success
     assert enrich.call_args.args[3] == [(4.0, 4.0, "Hallo.")]
@@ -2547,3 +2549,112 @@ def test_book_bulk_study_correction_uses_selected_exact_units_and_keeps_source(
         assert record["sentence_translation"] is None
         assert record["source_sentence_translation"] == source_translation
         assert record["occurrences"][0]["sentence_translation"] == source_translation
+
+
+@pytest.mark.parametrize("explicit_retry", [False, True])
+def test_novel_missing_study_retry_is_explicit_study_only_and_waits_for_output(
+    test_config,
+    tmp_path,
+    monkeypatch,
+    explicit_retry,
+):
+    from anki_miner.models.export import RichExportPolicy
+    from anki_miner.models.learning_candidate import LearningCandidate
+    from anki_miner.orchestration import episode_processor as processor_module
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+    from anki_miner.services.enrichment.schemas import SentenceResult
+
+    source1 = "Elegantes Design und intuitive Bedienung"
+    study1 = "Es bietet elegantes Design und intuitive Bedienung."
+    source2 = "Einfache Hilfe und Wartung"
+    study2 = "Es gibt einfache Hilfe und Wartung."
+    positions = [(3.0, 3.0, source1), (4.0, 4.0, source2)]
+    initial = [replace(_word("Design", 3), sentence=source1), replace(_word("Hilfe", 4), sentence=source2)]
+    doc = _document(
+        [ReadingUnit(source, int(start), f"ch.{int(start)}") for start, _, source in positions],
+        kind="book",
+    )
+    export = tmp_path / "reading-study-retry.json"
+    config = replace(test_config, ai_enabled=True, language="de")
+    parser = MagicMock()
+    parser.reading_entries.return_value = positions
+    parser.parse_text_units.return_value = (initial, [], collections.Counter(w.mined_form for w in initial))
+    anki = _make_anki_service()
+    processor = _make_processor(config, subtitle_parser=parser, anki_service=anki)
+    calls = []
+    first = (
+        SentenceEnrichment("s1", SentenceResult("s1", "success", (), ()), "succeeded"),
+        SentenceEnrichment("s2", SentenceResult("s2", "success", (), ()), "succeeded", study_retry_available=True),
+    )
+    phrase = LearningCandidate(
+        kind="phrase",
+        canonical_expression="intuitive Bedienung",
+        surface="intuitive Bedienung",
+        category="collocation",
+        source_sentence=source1,
+        extraction_method="ai",
+    )
+    reviewed = replace(phrase, definition="Reviewed by user", curation_state="accepted")
+    reviewed_count = 0
+
+    def enrich(_config, **kwargs):
+        retrying = kwargs["retry_study_sentences"]
+        calls.append("study-only" if retrying else "initial")
+        assert not export.exists()
+        assert kwargs["entries"] == positions
+        assert kwargs["study_sentence_forms"] == {positions[0]: ("Design",), positions[1]: ("Hilfe",)}
+        if retrying:
+            assert kwargs["prior_sentences"] == first
+            # Do not let a retry overwrite the already reviewed AI choices.
+            return EpisodeEnrichment(candidates=[phrase], study_sentences={positions[1]: study2})
+        assert kwargs["prior_sentences"] is None
+        return EpisodeEnrichment(candidates=[phrase], sentences=first, study_sentences={positions[0]: study1})
+
+    def review(words, *, candidates):
+        nonlocal reviewed_count
+        reviewed_count += 1
+        assert not words and candidates == [phrase]
+        return [reviewed]
+
+    review.curates_learning_candidates = True
+    output = PostCurationHandoffDecision(
+        output_mode="export_only",
+        rich_export_format="json",
+        rich_export_path=export,
+        rich_export_fields=("expression", "definition", "source_sentence", "study_sentence"),
+        rich_export_policy=RichExportPolicy(json_scope="selected_fields"),
+        native_use_original_units=(3,),
+    )
+
+    def handoff(context):
+        calls.append(context.stage)
+        assert not export.exists()
+        if context.stage == "post_native":
+            return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+        if context.prior_output_decision is None:
+            assert context.retryable_native_study_units == 1
+            assert context.unresolved_native_study_units == 1
+            assert [entry.unit for entry in context.native_study_examples] == [3]
+            if explicit_retry:
+                return replace(output, output_selected=False, retry_native_study_sentences=True)
+            return output
+        assert context.prior_output_decision == replace(
+            output, output_selected=False, retry_native_study_sentences=True
+        )
+        assert context.retryable_native_study_units == 0
+        assert context.unresolved_native_study_units == 0
+        assert [entry.unit for entry in context.native_study_examples] == [3, 4]
+        return output
+
+    monkeypatch.setattr(processor_module, "enrich_subtitle_entries", enrich)
+    with patch.object(processor, "_write_learning_export", wraps=processor._write_learning_export) as publish:
+        result = processor.process_reading(doc, handoff_callback=handoff, ai_review_callback=review)
+        publish.assert_called_once()
+    assert result.success, result.errors
+    assert calls == ["post_native", "initial", "output"] + (["study-only", "output"] if explicit_retry else [])
+    assert reviewed_count == 1
+    records = {record["expression"]: record for record in json.loads(export.read_text(encoding="utf-8"))["records"]}
+    assert records["intuitive Bedienung"]["definition"] == "Reviewed by user"
+    assert records["Design"].get("study_sentence") in (None, "")
+    assert records["Hilfe"].get("study_sentence") == (study2 if explicit_retry else None)
+    anki.create_cards_batch.assert_not_called()

@@ -2232,3 +2232,57 @@ def test_output_study_rows_default_to_study_and_allow_individual_original_overri
     second.setCheckState(Qt.CheckState.Unchecked)
     dialog.confirm_output_button.click()
     assert dialog.decision().native_use_original_units == (9,)
+
+
+def test_output_native_study_retry_keeps_draft_options_and_original_choices(qtbot, tmp_path):
+    from anki_miner.gui.widgets.enhanced import ModernButton
+    from anki_miner.models.curation import NativeStudyExample
+
+    context = PostCurationHandoffContext(
+        native_selected_count=2,
+        native_total_count=2,
+        episode_name="Novel",
+        subtitle_file=None,
+        stage="output",
+        native_study_examples=(NativeStudyExample(4, "Source A", "Study A."),),
+        retryable_native_study_units=1,
+    )
+    config = AnkiMinerConfig(ai_enabled=True)
+    before = PostCurationHandoffDialog(context, config)
+    qtbot.addWidget(before)
+    before.set_output_mode("export_only")
+    before.rich_export_format_combo.setCurrentIndex(before.rich_export_format_combo.findData("json"))
+    path = tmp_path / "selected.json"
+    before.rich_export_path_edit.setText(str(path))
+    before.json_scope_combo.setCurrentIndex(before.json_scope_combo.findData("selected_fields"))
+    want = {"expression", "study_sentence"}
+    for index in range(before.export_field_list.count()):
+        item = before.export_field_list.item(index)
+        item.setCheckState(
+            Qt.CheckState.Checked if item.data(Qt.ItemDataRole.UserRole) in want else Qt.CheckState.Unchecked
+        )
+    before.native_study_list.item(0).setCheckState(Qt.CheckState.Unchecked)
+    retry = before.findChild(ModernButton, "retry-native-study")
+    assert retry is not None
+    retry.click()
+    draft = before.decision()
+    assert draft is not None and draft.retry_native_study_sentences and not draft.output_selected
+
+    refreshed = PostCurationHandoffDialog(
+        replace(
+            context,
+            retryable_native_study_units=0,
+            prior_output_decision=draft,
+            native_study_examples=(*context.native_study_examples, NativeStudyExample(9, "Source B", "Study B.")),
+        ),
+        config,
+    )
+    qtbot.addWidget(refreshed)
+    assert refreshed.findChild(ModernButton, "retry-native-study") is None
+    refreshed.confirm_output_button.click()
+    final = refreshed.decision()
+    assert final is not None and final.output_selected and not final.retry_native_study_sentences
+    assert final.output_mode == "export_only" and final.rich_export_format == "json" and final.rich_export_path == path
+    assert set(final.rich_export_fields or ()) == want
+    assert final.native_use_original_units == (4,)
+    assert refreshed.native_study_list.item(1).checkState() == Qt.CheckState.Checked
