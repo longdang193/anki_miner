@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -115,3 +116,135 @@ def test_multiple_normalized_anki_rows_are_ambiguous_and_kept_for_review() -> No
 def test_merge_rejects_different_candidate_identity() -> None:
     with pytest.raises(ValueError):
         merge_occurrences(candidate(), candidate(expression="take off"))
+
+
+def test_selected_ai_occurrence_carries_its_own_learning_fields() -> None:
+    from anki_miner.models.curation import CandidateEdit, resolve_candidate
+    from anki_miner.services.enrichment.candidates import learning_candidates
+    from anki_miner.services.enrichment.pipeline import _merge_candidate_evidence
+    from anki_miner.services.enrichment.schemas import (
+        EnrichmentItem,
+        EvidenceRange,
+        SentenceResult,
+        make_sentence,
+    )
+
+    first = make_sentence("s1", "Das wird uns abschrecken.")
+    second = make_sentence("s2", "Die Eier kalt abschrecken.")
+    first_item = EnrichmentItem(
+        "abschrecken",
+        "collocation",
+        (EvidenceRange(2, 3, 9, 24, "uns abschrecken."),),
+        "deter someone",
+        "jemanden abschrecken",
+        "Das schreckt mich ab.",
+        "B1",
+        "figurative use",
+        (),
+    )
+    second_item = replace(
+        first_item,
+        evidence=(EvidenceRange(1, 3, 4, 25, "Eier kalt abschrecken."),),
+        meaning="cool rapidly in cold water",
+        grammar_pattern=None,
+        example_sentence=None,
+        cefr=None,
+        learning_reason="cooking instruction",
+    )
+    candidates = learning_candidates(
+        [first, second],
+        [
+            SentenceResult("s1", "success", (first_item,), ()),
+            SentenceResult("s2", "success", (second_item,), ()),
+        ],
+        source="lesson.srt",
+        episode="lesson",
+        timings={"s1": (0.0, 1.0), "s2": (5.0, 6.0)},
+    )
+    first_candidate, second_candidate = candidates
+    merged = _merge_candidate_evidence(candidates, {id(item): None for item in candidates})
+    assert merged.candidate_id == first_candidate.candidate_id == second_candidate.candidate_id
+    assert merged.definition == "deter someone"
+    assert len(merged.occurrences) == 2
+
+    chosen = resolve_candidate(merged, occurrence_index=1)
+    assert (chosen.surface, chosen.definition) == ("Eier kalt abschrecken.", "cool rapidly in cold water")
+    assert chosen.source_sentence == second.text
+    assert chosen.source_spans == ((1, 3),)
+    assert (chosen.grammar_pattern, chosen.example, chosen.cefr) == (None, None, None)
+    assert chosen.reason == "cooking instruction"
+
+    edited = resolve_candidate(merged, occurrence_index=1, edit=CandidateEdit(definition="manual gloss"))
+    assert edited.definition == "manual gloss"
+    assert merged.occurrences[1].learning is not None
+    assert merged.occurrences[1].learning.definition == chosen.definition
+
+
+def test_indexed_occurrence_merge_preserves_first_selection_not_time_order() -> None:
+    from anki_miner.services.enrichment.pipeline import _merge_candidate_evidence
+
+    def occurrence_item(sentence_id: str, interval: tuple[float, float]) -> LearningCandidate:
+        start, end = interval
+        occ = CandidateOccurrence(
+            source="lesson.srt",
+            sentence_id=sentence_id,
+            source_sentence="take care",
+            source_spans=((0, 1),),
+            cue_start=start,
+            cue_end=end,
+        )
+        return replace(
+            candidate(),
+            source=occ.source,
+            sentence_id=sentence_id,
+            source_sentence=occ.source_sentence,
+            source_spans=occ.source_spans,
+            cue_start=occ.cue_start,
+            cue_end=occ.cue_end,
+            occurrences=[occ],
+        )
+
+    late = occurrence_item("late", (12.0, 15.0))
+    early = occurrence_item("early", (1.0, 3.0))
+    same_cue = occurrence_item("same", (10.0, 13.0))
+    separate_cue = occurrence_item("other", (13.5, 16.0))
+    choices = [late, early, same_cue, separate_cue]
+    result = _merge_candidate_evidence(
+        choices,
+        {
+            id(late): ((7, 0, 8),),
+            id(early): ((1, 0, 8),),
+            id(same_cue): ((7, 1, 7),),
+            id(separate_cue): ((8, 0, 8),),
+        },
+    )
+
+    assert [occ.sentence_id for occ in result.occurrences] == ["late", "early", "other"]
+    assert result.sentence_id == "late"
+    assert result.cue_start == 12.0
+
+
+def test_indexed_merge_skips_pairwise_overlap_checks_for_disjoint_windows() -> None:
+    from unittest.mock import patch
+
+    from anki_miner.services.enrichment.pipeline import _merge_candidate_evidence
+
+    items = [
+        replace(
+            candidate(),
+            occurrences=[
+                CandidateOccurrence(
+                    sentence_id=str(i),
+                    source_sentence="take care",
+                    source_spans=((0, 1),),
+                    cue_start=float(i * 2),
+                    cue_end=float(i * 2 + 1),
+                )
+            ],
+        )
+        for i in range(500)
+    ]
+    with patch("anki_miner.services.enrichment.pipeline._occurrences_overlap_same_evidence") as comparison:
+        merged = _merge_candidate_evidence(items, {id(item): None for item in items})
+    comparison.assert_not_called()
+    assert len(merged.occurrences) == 500

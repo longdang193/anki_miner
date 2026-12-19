@@ -18,7 +18,7 @@ from pathlib import Path
 from anki_miner.models.curation import CurationItem
 from anki_miner.models.learning_candidate import LearningCandidate, candidate_identity
 from anki_miner.models.word import TokenizedWord
-from anki_miner.services.candidate_matching import merge_occurrences
+from anki_miner.services.candidate_matching import merge_occurrence_group
 from anki_miner.services.stats_service import StatsService
 from anki_miner.services.word_filter import _normalize_sentence
 
@@ -163,19 +163,23 @@ def merge_pools(
 
 def merge_candidate_pools(pools: Sequence[Sequence[LearningCandidate]]) -> list[LearningCandidate]:
     """Fold per-episode ``LearningCandidate`` lists into one kind-aware pool."""
-    merged: dict[str, LearningCandidate] = {}
+    groups: dict[str, list[LearningCandidate]] = {}
     for pool in pools:
         for candidate in pool:
             key = candidate.candidate_id or candidate_identity(candidate.kind, candidate.canonical_expression)
-            if key not in merged:
-                merged[key] = dataclasses.replace(
-                    candidate,
-                    review_flags=set(candidate.review_flags),
-                    occurrences=list(candidate.occurrences),
-                )
-            else:
-                merged[key] = merge_occurrences(merged[key], candidate)
-    return list(merged.values())
+            groups.setdefault(key, []).append(candidate)
+    return [
+        (
+            merge_occurrence_group(items)
+            if len(items) > 1
+            else dataclasses.replace(
+                items[0],
+                review_flags=set(items[0].review_flags),
+                occurrences=list(items[0].occurrences),
+            )
+        )
+        for items in groups.values()
+    ]
 
 
 def split_selection(

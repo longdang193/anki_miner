@@ -106,6 +106,19 @@ def representative_occurrence(candidate: LearningCandidate) -> CandidateOccurren
 
 
 @dataclass(frozen=True)
+class OccurrenceLearning:
+    """Learning fields explained for this particular use."""
+
+    surface: str
+    category: str
+    definition: str | None = None
+    grammar_pattern: str | None = None
+    example: str | None = None
+    cefr: str | None = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
 class CandidateOccurrence:
     source: str | None = None
     episode: str | None = None
@@ -124,6 +137,15 @@ class CandidateOccurrence:
     sentence_audio_original: tuple[str, tuple[tuple[int, int], ...]] | None = field(
         default=None, repr=False, compare=False,
     )
+
+    learning: OccurrenceLearning | None = field(default=None, compare=False)
+    learning_alternatives: tuple[OccurrenceLearning, ...] = field(default=(), compare=False)
+
+    def learning_options(self) -> tuple[OccurrenceLearning, ...]:
+        """Interpretations of this one source occurrence, in first-seen order."""
+        if self.learning is None:
+            return self.learning_alternatives
+        return (self.learning, *self.learning_alternatives)
 
 
 @dataclass

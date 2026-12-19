@@ -27,6 +27,7 @@ from anki_miner.models.learning_candidate import (
 from anki_miner.models.word import TokenizedWord
 
 CurationItem = TokenizedWord | LearningCandidate
+OccurrenceChoice = int | tuple[int, int]  # source index, or (source index, interpretation index)
 
 
 def _clean_optional_text(value: str | None) -> str | None:
@@ -380,7 +381,7 @@ def resolve_candidate(
     candidate: LearningCandidate,
     *,
     edit: CandidateEdit | None = None,
-    occurrence_index: int | None = None,
+    occurrence_index: OccurrenceChoice | None = None,
     curation_state: CurationStatus | None = None,
 ) -> LearningCandidate:
     """Return a copy of ``candidate`` with staged edits/occurrence/state applied.
@@ -390,7 +391,10 @@ def resolve_candidate(
     when learning fields (expression, definition, pattern, example, cefr, reason)
     are edited.
     """
-    occ = resolve_candidate_occurrence(candidate, occurrence_index) if occurrence_index is not None else None
+    source_index, interpretation_index = (
+        occurrence_index if isinstance(occurrence_index, tuple) else (occurrence_index, 0)
+    )
+    occ = resolve_candidate_occurrence(candidate, source_index) if source_index is not None else None
 
     source = occ.source if occ is not None else candidate.source
     episode = occ.episode if occ is not None else candidate.episode
@@ -407,33 +411,40 @@ def resolve_candidate(
     )
     video_file = occ.video_file if occ is not None and occ.video_file is not None else candidate.video_file
 
+    options = occ.learning_options() if occ is not None else ()
+    learning = (
+        options[interpretation_index] if 0 <= interpretation_index < len(options)
+        else options[0] if options
+        else candidate
+    )
     canonical_expression = (
         _clean_required_text(edit.canonical_expression, candidate.canonical_expression)
         if edit is not None and edit.canonical_expression is not None
         else candidate.canonical_expression
     )
     category = (
-        _clean_required_text(edit.category, candidate.category)
+        _clean_required_text(edit.category, learning.category)
         if edit is not None and edit.category is not None
-        else candidate.category
+        else learning.category
     )
     definition = (
         _clean_optional_text(edit.definition)
         if edit is not None and edit.definition is not None
-        else candidate.definition
+        else learning.definition
     )
     grammar_pattern = (
         _clean_optional_text(edit.grammar_pattern)
         if edit is not None and edit.grammar_pattern is not None
-        else candidate.grammar_pattern
+        else learning.grammar_pattern
     )
-    example = _clean_optional_text(edit.example) if edit is not None and edit.example is not None else candidate.example
-    cefr = _clean_optional_text(edit.cefr) if edit is not None and edit.cefr is not None else candidate.cefr
-    reason = _clean_optional_text(edit.reason) if edit is not None and edit.reason is not None else candidate.reason
+    example = _clean_optional_text(edit.example) if edit is not None and edit.example is not None else learning.example
+    cefr = _clean_optional_text(edit.cefr) if edit is not None and edit.cefr is not None else learning.cefr
+    reason = _clean_optional_text(edit.reason) if edit is not None and edit.reason is not None else learning.reason
 
     return replace(
         candidate,
         canonical_expression=canonical_expression,
+        surface=learning.surface,
         category=category,
         definition=definition,
         grammar_pattern=grammar_pattern,
@@ -462,7 +473,7 @@ def build_curation_decisions(
     items: Sequence[tuple[int, CurationItem, bool]],
     *,
     candidate_edits: Mapping[int, CandidateEdit] | None = None,
-    chosen_occurrences: Mapping[int, int] | None = None,
+    chosen_occurrences: Mapping[int, OccurrenceChoice] | None = None,
     pending_known_forms: set[str] | frozenset[str] = frozenset(),
     include_native_words_in_candidates: bool = False,
     collision_resolutions: Mapping[str, CollisionResolution] | None = None,
