@@ -36,6 +36,7 @@ from anki_miner.gui.widgets.enhanced import ModernButton
 from anki_miner.models.curation import (
     HANDOFF_AI_SENTENCE_SCOPES,
     HandoffAISentenceScope,
+    NativeStudyUnit,
     PostCurationHandoffContext,
     PostCurationHandoffDecision,
 )
@@ -307,6 +308,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
         media_layout.setContentsMargins(0, 0, 0, 0)
         self.export_audio_checkbox = QCheckBox(self.tr("Audio"))
         self.export_screenshot_checkbox = QCheckBox(self.tr("Screenshot"))
+        self.export_screenshot_checkbox.setVisible(not self._context.audio_only)
         for checkbox in (self.export_audio_checkbox, self.export_screenshot_checkbox):
             media_layout.addWidget(checkbox)
             checkbox.toggled.connect(self._on_output_mode_changed)
@@ -442,7 +444,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
         if unresolved:
             label = QLabel(
                 tr_format(
-                    self.tr("%1 reading unit(s) may need a better example. The original was kept."),
+                    self.tr("%1 source unit(s) may need a better example. The original was kept."),
                     unresolved,
                 )
             )
@@ -456,7 +458,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
             retry.setToolTip(
                 tr_format(
                     self.tr(
-                        "Send up to %1 selected reading unit(s) back to the AI provider once. No cards or files yet."
+                        "Send up to %1 selected source unit(s) back to the AI provider once. No cards or files yet."
                     ),
                     retry_count,
                 )
@@ -488,13 +490,13 @@ class PostCurationHandoffDialog(EnhancedDialog):
         prior = self._context.prior_output_decision
         use_original = set(prior.native_use_original_units) if prior is not None else set()
         for example in examples:
-            item = QListWidgetItem(
-                tr_format(
-                    self.tr("Use study sentence: %1\nOriginal: %2"),
-                    example.study,
-                    example.original,
-                )
-            )
+            if example.source_media_available and self._context.audio_only:
+                template = self.tr("Use study sentence: %1\nOriginal (source audio belongs here): %2")
+            elif example.source_media_available:
+                template = self.tr("Use study sentence: %1\nOriginal (source media belongs here): %2")
+            else:
+                template = self.tr("Use study sentence: %1\nOriginal: %2")
+            item = QListWidgetItem(tr_format(template, example.study, example.original))
             item.setData(Qt.ItemDataRole.UserRole, example.unit)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Unchecked if example.unit in use_original else Qt.CheckState.Checked)
@@ -528,16 +530,23 @@ class PostCurationHandoffDialog(EnhancedDialog):
         path = prior.rich_export_path if prior is not None else self._config.rich_export_path
         if path is not None:
             self.rich_export_path_edit.setText(str(path))
-        if prior is not None and prior.rich_export_policy.json_scope == "selected_fields":
-            self.json_scope_combo.setCurrentIndex(self.json_scope_combo.findData("selected_fields"))
+        if prior is not None:
             fields = set(prior.rich_export_fields or ())
-            for index in range(self.export_field_list.count()):
-                if (item := self.export_field_list.item(index)) is not None:
-                    item.setCheckState(
-                        Qt.CheckState.Checked
-                        if item.data(Qt.ItemDataRole.UserRole) in fields
-                        else Qt.CheckState.Unchecked
-                    )
+            if prior.rich_export_policy.json_scope == "selected_fields":
+                self.json_scope_combo.setCurrentIndex(self.json_scope_combo.findData("selected_fields"))
+                for index in range(self.export_field_list.count()):
+                    if (item := self.export_field_list.item(index)) is not None:
+                        item.setCheckState(
+                            Qt.CheckState.Checked
+                            if item.data(Qt.ItemDataRole.UserRole) in fields
+                            else Qt.CheckState.Unchecked
+                        )
+            if self._context.subtitle_file is not None:
+                self.export_audio_checkbox.setChecked("audio" in fields)
+                self.export_screenshot_checkbox.setChecked("screenshot" in fields and not self._context.audio_only)
+                self.media_policy_combo.setCurrentIndex(
+                    self.media_policy_combo.findData(prior.rich_export_policy.media_policy)
+                )
 
         if self._context.native_selected_count > 0:
             self.selected_words_scope_radio.setChecked(True)
@@ -731,8 +740,11 @@ class PostCurationHandoffDialog(EnhancedDialog):
         has_source_media = self._context.subtitle_file is not None
         self._export_form.setRowVisible(self.export_media_widget, has_source_media)
         self._export_form.setRowVisible(
-            self.media_policy_combo, has_source_media and (
-                self.export_audio_checkbox.isChecked() or self.export_screenshot_checkbox.isChecked()
+            self.media_policy_combo,
+            has_source_media
+            and (
+                self.export_audio_checkbox.isChecked()
+                or (not self._context.audio_only and self.export_screenshot_checkbox.isChecked())
             ),
         )
 
@@ -959,22 +971,21 @@ class PostCurationHandoffDialog(EnhancedDialog):
             if self.export_audio_checkbox.isChecked():
                 fields.extend(("audio", "audio_clip_start", "audio_clip_end"))
                 media_requested = True
-            if self.export_screenshot_checkbox.isChecked():
+            if not self._context.audio_only and self.export_screenshot_checkbox.isChecked():
                 fields.append("screenshot")
                 media_requested = True
         review = self.native_study_list
-        use_original = (
-            tuple(
-                int(item.data(Qt.ItemDataRole.UserRole))
-                for index in range(review.count())
-                if (item := review.item(index)) is not None and item.checkState() == Qt.CheckState.Unchecked
-            )
-            if review is not None
-            else ()
-        )
+        use_original: list[NativeStudyUnit] = []
+        if review is not None:
+            for index in range(review.count()):
+                item = review.item(index)
+                if item is not None and item.checkState() == Qt.CheckState.Unchecked:
+                    unit = item.data(Qt.ItemDataRole.UserRole)
+                    if isinstance(unit, str) or type(unit) is int:
+                        use_original.append(unit)
         return PostCurationHandoffDecision(
             output_mode=mode,
-            native_use_original_units=use_original,
+            native_use_original_units=tuple(use_original),
             rich_export_format=self.selected_rich_export_format(),
             rich_export_path=self.selected_rich_export_path() if mode != "anki_only" else None,
             run_ai_enrichment=self._run_ai_enrichment,

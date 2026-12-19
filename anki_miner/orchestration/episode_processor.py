@@ -50,6 +50,7 @@ from anki_miner.models.curation import (
     CurationDecisions,
     HandoffCallback,
     NativeStudyExample,
+    NativeStudyUnit,
     PostCurationHandoffContext,
     PostCurationHandoffDecision,
     curation_callback_owner,
@@ -6318,7 +6319,7 @@ class EpisodeProcessor:
     def _apply_reading_original_choices(
         ctx: _EpisodeContext,
         words: list[TokenizedWord],
-        unit_choices: tuple[int, ...],
+        unit_choices: tuple[NativeStudyUnit, ...],
     ) -> None:
         if not unit_choices:
             return
