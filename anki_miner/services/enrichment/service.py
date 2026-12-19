@@ -1301,7 +1301,7 @@ def enrich_sentences(
             if not eligible:
                 continue
             try:
-                claimed = (
+                claimed_study_keys = (
                     cache.try_consume_study_retries(tuple(eligible))
                     if use_cache and cache is not None else set(eligible)
                 )
@@ -1310,7 +1310,7 @@ def enrich_sentences(
                 study_cache_unavailable = True
                 break  # Fail closed when we cannot durably spend the budget.
             spent_study_retries.update(eligible)
-            requested = [sentence for key, sentence in eligible.items() if key in claimed]
+            requested = [sentence for key, sentence in eligible.items() if key in claimed_study_keys]
             if not requested:
                 continue
             records = [_provider_sentence_payload(sentence, request_translation=False) for sentence in requested]
