@@ -2268,6 +2268,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         vbox.addWidget(self.sentence_pane_label)
         if self._example_suggestion_fn is not None:
             self.recommend_example_button = ModernButton(self.tr("Recommend example"), variant="secondary")
+            example_help = self.tr(
+                "Send the selected word and its example sentences to your configured AI provider. "
+                "Nothing is replaced unless you choose a sentence."
+            )
+            self.recommend_example_button.setToolTip(example_help)
+            self.recommend_example_button.setAccessibleDescription(example_help)
             self.recommend_example_button.setEnabled(False)
             self.recommend_example_button.clicked.connect(self._recommend_example)
             vbox.addWidget(self.recommend_example_button)

@@ -49,6 +49,8 @@ def test_recommendation_ranks_authentic_occurrence_without_changing_pick(qtbot):
     assert not dialog.recommend_example_button.isEnabled()
     check.setCheckState(Qt.CheckState.Checked)
     assert dialog.recommend_example_button.isEnabled()
+    assert "configured AI provider" in dialog.recommend_example_button.accessibleDescription()
+    assert not calls
 
     dialog.recommend_example_button.click()
     qtbot.waitUntil(lambda: dialog._example_request_index is None)
