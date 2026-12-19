@@ -424,14 +424,19 @@ class _CandidateEditDialog(QDialog):
         self.example_edit = QLineEdit()
         self.example_edit.setPlaceholderText(self.tr("Example sentence (optional)"))
         form.addRow(self.tr("Example:"), self.example_edit)
-        self.use_example_checkbox = QCheckBox(self.tr("Use this example in the card's Sentence field"))
+        self.study_sentence_edit = QLineEdit(self)
+        self.use_example_checkbox = QCheckBox(self.tr("Use this study example in the card's Sentence field"))
         if self._offer_study_sentence:
+            self.study_sentence_edit.setPlaceholderText(self.tr("Choose or enter a study sentence"))
+            form.addRow(self.tr("Study sentence:"), self.study_sentence_edit)
             self.use_example_checkbox.setToolTip(self.tr(
                 "Keep the original sentence as evidence. Original sentence audio, image, and translation "
                 "will not be attached to a different study sentence on the card."
             ))
             form.addRow("", self.use_example_checkbox)
-            self.example_edit.textChanged.connect(self._example_text_changed)
+            self.study_sentence_edit.textChanged.connect(self._study_sentence_changed)
+        else:
+            self.study_sentence_edit.hide()
 
         self.cefr_edit = QLineEdit()
         self.cefr_edit.setPlaceholderText(self.tr("CEFR (optional)"))
@@ -465,21 +470,22 @@ class _CandidateEditDialog(QDialog):
         self.expression_edit.setText(candidate.canonical_expression)
         self.meaning_edit.setPlainText(candidate.definition or "")
         self.pattern_edit.setText(candidate.grammar_pattern or "")
-        self.example_edit.setText(candidate.study_sentence or candidate.example or "")
-        self._example_text_changed(self.example_edit.text())
+        self.example_edit.setText(candidate.example or "")
+        self.study_sentence_edit.setText(candidate.study_sentence or candidate.example or "")
+        self._study_sentence_changed(self.study_sentence_edit.text())
         self.use_example_checkbox.setChecked(self._offer_study_sentence and bool(candidate.study_sentence))
         self.cefr_edit.setText(candidate.cefr or "")
         self.reason_edit.setText(candidate.reason or "")
 
-    def _example_text_changed(self, text: str) -> None:
+    def _study_sentence_changed(self, text: str) -> None:
         has_example = bool(text.strip())
         self.use_example_checkbox.setEnabled(has_example)
         if not has_example:
             self.use_example_checkbox.setChecked(False)
 
     def focus_example(self) -> None:
-        self.example_edit.setFocus()
-        self.example_edit.selectAll()
+        self.study_sentence_edit.setFocus()
+        self.study_sentence_edit.selectAll()
 
     def _reset_to_base(self) -> None:
         self._populate_from(self._base)
@@ -490,9 +496,11 @@ class _CandidateEditDialog(QDialog):
             canonical_expression=self.expression_edit.text(),
             definition=self.meaning_edit.toPlainText(),
             grammar_pattern=self.pattern_edit.text(),
-            example=self.example_edit.text(),
+            example=(
+                self.example_edit.text() if self.example_edit.text() != (self._base.example or "") else None
+            ),
             study_sentence=(
-                (self.example_edit.text() if self.use_example_checkbox.isChecked() else "")
+                (self.study_sentence_edit.text() if self.use_example_checkbox.isChecked() else "")
                 if self._offer_study_sentence else None
             ),
             cefr=self.cefr_edit.text(),
@@ -3755,7 +3763,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if self._candidate_editor is not None:
                 return
             editor = _CandidateEditDialog(
-                item,
+                resolve_candidate(item, occurrence_index=self._chosen_occurrences.get(idx)),
                 self._effective_candidate(idx),
                 content_style=self._content_style,
                 parent=self,

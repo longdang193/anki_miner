@@ -66,12 +66,13 @@ def test_select_or_enter_a_study_example_in_actual_curator(qtbot, already_sugges
 
     if not already_suggested:
         assert not editor.use_example_checkbox.isEnabled()
-        editor.example_edit.setText(_EXAMPLE)
+        editor.study_sentence_edit.setText(_EXAMPLE)
     editor.use_example_checkbox.setChecked(True)
     editor.accept()
 
     accepted = review.get_curation_decisions().accepted[0]
     assert accepted.study_sentence == _EXAMPLE
+    assert accepted.example == (_EXAMPLE if already_suggested else None)
     assert accepted.source_sentence == _SOURCE
     assert accepted.occurrences == phrase.occurrences
     assert accepted.audio_ref == phrase.audio_ref
@@ -96,6 +97,63 @@ def test_select_or_enter_a_study_example_in_actual_curator(qtbot, already_sugges
     # The source translation and media are still valid for an identical quote.
     review._apply_candidate_edit(0, CandidateEdit(study_sentence=_SOURCE))
     assert review.table.item(0, TRANSLATION_COLUMN).text() == "Computers at low prices."
+
+
+def test_reopening_existing_distinct_study_sentence_preserves_example(qtbot):
+    study = "Wir kaufen Bücher zu günstigen Preisen."
+    phrase = replace(_phrase(example=_EXAMPLE), study_sentence=study)
+    review = WordCurationDialog([phrase], content_style=get_profile("de").content_style)
+    qtbot.addWidget(review)
+
+    review._edit_word(0)
+    assert review._candidate_editor is not None
+    review._candidate_editor.accept()
+
+    item = review.get_curation_decisions().accepted[0]
+    assert isinstance(item, LearningCandidate)
+    assert (item.example, item.study_sentence) == (_EXAMPLE, study)
+
+
+def test_edit_study_sentence_without_replacing_provider_example(qtbot):
+    phrase = _phrase(example=_EXAMPLE)
+    own = "Auf dem Markt gibt es frisches Obst zu günstigen Preisen."
+    updated = "Wir kaufen Bücher zu günstigen Preisen."
+    review = WordCurationDialog([phrase], content_style=get_profile("de").content_style)
+    qtbot.addWidget(review)
+
+    def open_editor():
+        review._edit_word(0, focus_example=True)
+        assert review._candidate_editor is not None
+        return review._candidate_editor
+
+    def accepted():
+        item = review.get_curation_decisions().accepted[0]
+        assert isinstance(item, LearningCandidate)
+        return item
+
+    editor = open_editor()
+    assert editor.study_sentence_edit.text() == editor.example_edit.text() == _EXAMPLE
+    editor.study_sentence_edit.setText(own)
+    editor.use_example_checkbox.setChecked(True)
+    editor.accept()
+    assert (accepted().example, accepted().study_sentence) == (_EXAMPLE, own)
+
+    editor = open_editor()
+    assert editor.example_edit.text() == _EXAMPLE
+    assert editor.study_sentence_edit.text() == own
+    editor.accept()  # Unchanged dialog round trip.
+    assert (accepted().example, accepted().study_sentence) == (_EXAMPLE, own)
+
+    editor = open_editor()
+    editor.study_sentence_edit.setText(updated)
+    editor.accept()
+    assert (accepted().example, accepted().study_sentence) == (_EXAMPLE, updated)
+
+    editor = open_editor()
+    editor.use_example_checkbox.setChecked(False)
+    editor.accept()
+    assert (accepted().example, accepted().study_sentence) == (_EXAMPLE, None)
+    assert accepted().source_sentence == _SOURCE
 
 
 def test_explicit_study_sentence_is_used_for_anki_without_source_media_mismatch():
