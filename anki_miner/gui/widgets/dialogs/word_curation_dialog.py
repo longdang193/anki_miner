@@ -4176,11 +4176,21 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         """
         if self._closing:
             return
+        # A previous pick may have queued a seek (or started a source resolve)
+        # before the generated example replaced it. Never revive that preview.
+        word, idx = self._pending_word, self._pending_index
+        if (
+            isinstance(word, TokenizedWord)
+            and idx is not None
+            and self._is_generated_example(self._chosen.get(idx, word))
+        ):
+            return
         if self._show_player and hasattr(self, "player_widget") and self._ensure_player_source(video_file):
             self.player_widget.seek_seconds(start_time if frame_time is None else frame_time)
             self.player_widget.pause()
             # Parked on the card's frame, but Play hears the line from its start.
             self.player_widget.set_play_from(start_time)
+            self.player_widget.show()
         if self._show_image:
             self._focused_unit_index = int(start_time)
             if self._clip_audio is not None:
@@ -4192,6 +4202,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
     def _clear_generated_example_preview(self) -> None:
         """A fabricated sentence has no reading-unit audio or video scene."""
+        if self._show_player and hasattr(self, "player_widget"):
+            self.player_widget.pause()
+            self.player_widget.hide()
         self._focused_unit_index = None
         if self._clip_audio is not None:
             self._clip_audio.stop()

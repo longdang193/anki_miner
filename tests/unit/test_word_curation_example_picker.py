@@ -4,9 +4,14 @@ from dataclasses import dataclass
 from threading import Event, get_ident
 from unittest.mock import Mock
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtWidgets import QWidget
 
-from anki_miner.gui.widgets.dialogs.word_curation_dialog import ExamplePickerResult, WordCurationDialog
+from anki_miner.gui.widgets.dialogs.word_curation_dialog import (
+    CurationMediaContext,
+    ExamplePickerResult,
+    WordCurationDialog,
+)
 from anki_miner.models import TokenizedWord
 
 
@@ -100,6 +105,58 @@ def test_generated_is_explicit_and_never_uses_source_preview_or_overrides(qtbot,
 
     dialog.sentence_list.setCurrentRow(0)
     assert dialog.get_selected_words() == [original]
+
+
+def test_generated_pick_hides_paused_video_and_invalidates_queued_preview(qtbot, monkeypatch, tmp_path):
+    source = tmp_path / "source.mkv"
+    source.touch()
+    player = QWidget()
+    player.seek_seconds = Mock()
+    player.pause = Mock()
+    player.set_play_from = Mock()
+    player.release = Mock()
+    monkeypatch.setattr(WordCurationDialog, "_create_player_widget", lambda _self: player)
+
+    original = _word("The source example.")
+    alternative = _word("Another source example.", start=5.0)
+    original.sentence_candidates = [original, alternative]
+    generated = _GeneratedWord(
+        surface="example", lemma="example", reading="", sentence="An example made for practice.",
+        start_time=0, end_time=0, duration=0,
+    )
+    dialog = WordCurationDialog(
+        [original],
+        media_context=CurationMediaContext(video_file=source, subtitle_entries=[], offset=0.0),
+        example_suggestion_fn=lambda _word, _check: ExamplePickerResult(generated=generated),
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+    _focus(dialog)
+    dialog._focus_timer.stop()
+    dialog.recommend_example_button.click()
+    qtbot.waitUntil(lambda: dialog._example_request_index is None)
+    assert player.isVisible()
+    (original_frame,), _ = player.seek_seconds.call_args
+    player.seek_seconds.reset_mock()
+    player.pause.reset_mock()
+
+    assert dialog.sentence_list.item(2).text().startswith("AI-generated:")
+    # Queue an authentic preview, then switch to generated before it can run.
+    dialog.sentence_list.setCurrentRow(1)
+    dialog.sentence_list.setCurrentRow(2)
+    assert not player.isVisible()
+    player.pause.assert_called_once()
+    queued_tick = Event()
+    QTimer.singleShot(0, queued_tick.set)
+    qtbot.waitUntil(queued_tick.is_set)
+    assert not player.isVisible()
+    player.seek_seconds.assert_not_called()
+
+    dialog.sentence_list.setCurrentRow(0)
+    qtbot.waitUntil(player.isVisible)
+    player.seek_seconds.assert_called_once_with(original_frame)
+    player.set_play_from.assert_called_with(original.start_time)
+
 
 def test_dialog_close_cancels_pending_recommendation(qtbot):
     original = _word("The original example.")
