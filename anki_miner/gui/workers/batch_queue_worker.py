@@ -31,6 +31,7 @@ from anki_miner.models.processing import NotMinedReport, ProcessingResult, White
 from anki_miner.models.word import TokenizedWord
 from anki_miner.orchestration.episode_processor import EpisodeProcessor, require_usable_offline_provider
 from anki_miner.services.anki_service import AnkiService
+from anki_miner.services.media_mining_sessions import MediaMiningSession
 from anki_miner.services.resource_staleness import stale_resource_reimport_error
 from anki_miner.services.word_filter import best_sentence_key
 from anki_miner.services.word_pool import (
@@ -116,6 +117,7 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
         self.batch_queue = batch_queue
         self._requested_items = items
         self.config = config
+        self.saved_session: MediaMiningSession | None = None
         self.presenter = presenter
         self.progress_callback = progress_callback
         self.stats_service = stats_service
@@ -306,6 +308,9 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
                 self.error.emit(str(e))
         return total_cards
 
+    def _saved_session_options(self) -> dict[str, MediaMiningSession]:
+        return {"saved_session": self.saved_session} if self.saved_session is not None else {}
+
     def _mine_pair(
         self,
         item: QueueItem,
@@ -343,6 +348,7 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
                 subtitle_offset=item.subtitle_offset,
                 secondary_subtitle_file=pair.secondary,
                 secondary_subtitle_offset=item.secondary_offset,
+                **self._saved_session_options(),
             )
         except Exception as e:  # noqa: BLE001 — preflight (Issue #52) can raise
             # process_episode now runs the card-target preflight (Issue #52)
@@ -620,6 +626,7 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
                     subtitle_offset=item.subtitle_offset,
                     secondary_subtitle_file=pair.secondary,
                     secondary_subtitle_offset=item.secondary_offset,
+                    **self._saved_session_options(),
                 )
             except Exception as e:  # noqa: BLE001 — preflight (Issue #52) can raise
                 logger.exception("BatchQueueWorker season pre-pass pair %s failed", pair.video.name)
@@ -679,6 +686,11 @@ class BatchQueueWorkerThread(RunBoundaryControls, ProcessorOwningWorker):
         self._curation_offset = item.subtitle_offset
         self._curation_secondary = first_pair.secondary
         self._curation_secondary_offset = item.secondary_offset
+        if self.saved_session is not None:
+            self.saved_session.configure_curator(
+                self, first_pair.video, first_pair.subtitle, kind="video-series", offset=item.subtitle_offset,
+                secondary=first_pair.secondary, secondary_offset=item.secondary_offset,
+            )
         self._curation_media_map = {
             pair.video: CurationEpisode(pair.subtitle, item.subtitle_offset, pair.secondary, item.secondary_offset)
             for pair, _key in prepass_ok

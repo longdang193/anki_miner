@@ -39,6 +39,7 @@ from anki_miner.gui.workers._queue_worker_base import AttemptOutcome, Sequential
 from anki_miner.models.audiobook_queue import AudiobookQueueItem
 from anki_miner.models.mining_queue import ReadyItemStatus
 from anki_miner.orchestration import EpisodeProcessor
+from anki_miner.services.media_mining_sessions import MediaMiningSession
 from anki_miner.services.resource_staleness import stale_resource_reimport_error
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,7 @@ class AudiobookQueueWorker(SequentialQueueWorker[AudiobookQueueItem]):
         self._curation_video: Path | None = None
         self._curation_subtitle: Path | None = None
         self._curation_offset: float = config.subtitle_offset
+        self.saved_session: MediaMiningSession | None = None
 
     def _stale_reimport_message(self) -> str | None:
         return stale_resource_reimport_error(self._config)
@@ -122,6 +124,12 @@ class AudiobookQueueWorker(SequentialQueueWorker[AudiobookQueueItem]):
         mining_cb = QueueMiningProgressAdapter(idx, self.item_progress.emit)
 
         assert self._processor is not None  # built at run() start
+        session_options = {}
+        if self.saved_session is not None:
+            self.saved_session.configure_curator(
+                self, item.audio_file, item.subtitle_file, kind="audiobook", offset=self._curation_offset,
+            )
+            session_options["saved_session"] = self.saved_session
         return self._processor.process_episode(
             item.audio_file,
             item.subtitle_file,
@@ -135,4 +143,5 @@ class AudiobookQueueWorker(SequentialQueueWorker[AudiobookQueueItem]):
             # Must be the event, NOT processor.cancel(): the sticky
             # _cancelled flag poisons the shared processor across runs.
             cancel_event=self._cancel_event,
+            **session_options,
         )

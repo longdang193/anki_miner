@@ -34,6 +34,7 @@ from anki_miner.gui.widgets.base import (
 )
 from anki_miner.gui.widgets.enhanced import FileSelector, ModernButton, SectionHeader
 from anki_miner.gui.widgets.log_widget import LogWidget
+from anki_miner.gui.widgets.media_session_options import MediaSessionOptions
 from anki_miner.gui.widgets.panels import QueuePanel
 from anki_miner.gui.widgets.progress_widget import ProgressWidget
 from anki_miner.models.batch_queue import QueueItem, QueueItemStatus
@@ -156,6 +157,8 @@ class BatchProcessingTab(FolderSeriesScreenBase):
         self._bind_review_words_checkbox()
         self.review_words_checkbox.setToolTip(self.tr("Pick which words get cards, once per series."))
         layout.addWidget(self.review_words_checkbox)
+        self.session_options = MediaSessionOptions(self.config, interactive=False)
+        layout.addWidget(self.session_options)
 
         # D1: progress is shown once, in the pinned bar. The widget stays,
         # hidden, as the run's state holder and the receipt's anchor.
@@ -558,6 +561,7 @@ class BatchProcessingTab(FolderSeriesScreenBase):
                 curation_callback=curation_cb,
                 items=items,
             )
+            worker.saved_session = self.session_options.new_job(self.config)
             self.worker_thread = worker
 
             worker.queue_started.connect(self._on_queue_started)
@@ -1036,3 +1040,4 @@ class BatchProcessingTab(FolderSeriesScreenBase):
         # Not a _QueueMiningTabBase, so the shared re-seed in its update_config
         # never reaches here — the curation checkbox has to be re-seeded itself.
         self._seed_review_words_checkbox()
+        self.session_options.update_status(config)

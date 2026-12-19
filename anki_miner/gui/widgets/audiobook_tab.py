@@ -69,6 +69,7 @@ from anki_miner.gui.widgets.base import (
 )
 from anki_miner.gui.widgets.current_job_strip import CurrentJobStrip
 from anki_miner.gui.widgets.enhanced import FileSelector, ModernButton, accepts_suffixes
+from anki_miner.gui.widgets.media_session_options import MediaSessionOptions
 from anki_miner.gui.widgets.queue_controls_bar import QueueControlsBar
 from anki_miner.gui.workers.audiobook_queue_worker import AudiobookQueueWorker
 from anki_miner.interfaces.presenter import PresenterProtocol
@@ -282,6 +283,8 @@ class AudiobookTab(_ListQueueMiningTabBase):
         layout.addWidget(queue_card)
         # A09: under the last input card, outside it.
         layout.addWidget(self.review_words_checkbox)
+        self.session_options = MediaSessionOptions(self.config, interactive=True)
+        layout.addWidget(self.session_options)
 
         # --- Progress card, the Activity log and the page filler.
         self._build_progress_card(layout)
@@ -489,8 +492,13 @@ class AudiobookTab(_ListQueueMiningTabBase):
             curation_callback=curation_callback,
             processor_factory=processor_factory,
         )
+        worker.saved_session = self.session_options.new_job(self.config)
         worker.configure_post_curation(self._curation_bridge)
         return worker
+
+    def update_config(self, config: AnkiMinerConfig) -> None:
+        super().update_config(config)
+        self.session_options.update_status(config)
 
     def _create_processor(self, presenter: PresenterProtocol) -> EpisodeProcessor:
         """Build a fresh processor (``create_episode_processor`` resolves here for tests)."""

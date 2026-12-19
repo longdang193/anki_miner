@@ -12,6 +12,7 @@ from anki_miner.gui.workers.base_worker import ProcessorOwningWorker
 from anki_miner.interfaces.progress import ProgressCallback
 from anki_miner.models import AnkiWriteState
 from anki_miner.orchestration import EpisodeProcessor
+from anki_miner.services.media_mining_sessions import MediaMiningSession
 from anki_miner.utils.logging_ext import log_summary
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ class EpisodeWorkerThread(ProcessorOwningWorker):
     """
 
     result_ready = pyqtSignal(object)  # ProcessingResult
+    saved_session: MediaMiningSession | None = None
 
     def __init__(
         self,
@@ -124,6 +126,15 @@ class EpisodeWorkerThread(ProcessorOwningWorker):
                 assert self._processor_factory is not None  # validated in __init__
                 self.processor = self._processor_factory()
 
+            session_options = {}
+            if self.saved_session is not None:
+                self.saved_session.configure_curator(
+                    self, self.video_file, self.subtitle_file, kind="video-single",
+                    offset=self.processor.config.subtitle_offset,
+                    secondary=self.secondary_subtitle_file, secondary_offset=self.secondary_subtitle_offset,
+                    audio_track=self.audio_track_override,
+                )
+                session_options["saved_session"] = self.saved_session
             result = self.processor.process_episode(
                 self.video_file,
                 self.subtitle_file,
@@ -134,6 +145,7 @@ class EpisodeWorkerThread(ProcessorOwningWorker):
                 secondary_subtitle_file=self.secondary_subtitle_file,
                 secondary_subtitle_offset=self.secondary_subtitle_offset,
                 cancel_event=self._cancel_event,
+                **session_options,
             )
 
             # A late Cancel may have no confirmed IDs while an addNotes request
