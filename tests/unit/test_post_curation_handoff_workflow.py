@@ -38,8 +38,6 @@ from anki_miner.services.ai.client import ConnectionData, Provider
 from anki_miner.services.enrichment import service as enrich_svc
 from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
 from anki_miner.services.enrichment.schemas import (
-    EnrichmentItem,
-    EvidenceRange,
     SentenceResult,
     make_sentence,
 )
@@ -113,6 +111,97 @@ def _sample_candidate(expression: str = "Wie bitte") -> LearningCandidate:
 
 
 class TestPostCurationHandoffDialog:
+    def test_export_only_guard_disables_anki_destinations_and_labels_paid_action(self, qtbot) -> None:
+        context = PostCurationHandoffContext(
+            native_selected_count=1,
+            native_total_count=1,
+            episode_name="Ch. 1",
+            subtitle_file=None,
+            anki_available=False,
+            export_only_required=True,
+        )
+        config = AnkiMinerConfig(
+            ai_enabled=True,
+            ai_default_model="test-model",
+            ai_provider="openai",
+            ai_provider_base_urls={"openai": "https://api.openai.com/v1"},
+        )
+        dialog = PostCurationHandoffDialog(context, config)
+        qtbot.addWidget(dialog)
+        dialog.show()
+        assert "File Export" in dialog.start_ai_button.text()
+        dialog.start_ai_button.click()
+        assert dialog.decision().run_ai_enrichment
+        assert dialog.decision().output_mode == "export_only"
+        assert not dialog.decision().output_selected
+
+        output = PostCurationHandoffDialog(replace(context, stage="output"), config)
+        qtbot.addWidget(output)
+        assert not output.anki_only_radio.isEnabled()
+        assert not output.anki_and_export_radio.isEnabled()
+        assert output.selected_output_mode() == "export_only"
+
+    @pytest.mark.parametrize("native_total", [0, 4])
+    def test_export_only_guard_can_finish_without_ai_or_output(self, qtbot, native_total) -> None:
+        context = PostCurationHandoffContext(
+            native_selected_count=0,
+            native_total_count=native_total,
+            episode_name="Episode",
+            subtitle_file=None,
+            anki_available=False,
+            export_only_required=True,
+        )
+        config = AnkiMinerConfig(
+            ai_enabled=True,
+            ai_default_model="test-model",
+            ai_provider="openai",
+            ai_provider_base_urls={"openai": "https://api.openai.com/v1"},
+        )
+        dialog = PostCurationHandoffDialog(context, config)
+        qtbot.addWidget(dialog)
+        dialog.show()
+        assert dialog.continue_without_ai_button.text() == "Finish (no output)"
+
+        dialog.continue_without_ai_button.click()
+
+        assert dialog.result() == QDialog.DialogCode.Accepted
+        decision = dialog.decision()
+        assert decision is not None
+        assert decision.output_mode == "export_only"
+        assert not decision.run_ai_enrichment
+        assert decision.rich_export_path is None
+
+    def test_reading_scope_limit_can_switch_back_to_selected_words(self, qtbot) -> None:
+        context = PostCurationHandoffContext(
+            subtitle_file=None,
+            episode_name="Ch. 1",
+            native_selected_count=1,
+            native_total_count=3,
+            ai_selected_word_sentences=1,
+            ai_eligible_sentences=301,
+            ai_unit_limit=300,
+        )
+        config = AnkiMinerConfig(
+            ai_enabled=True,
+            ai_default_model="test-model",
+            ai_provider="openai",
+            ai_provider_base_urls={"openai": "https://api.openai.com/v1"},
+        )
+        dialog = PostCurationHandoffDialog(context, config)
+        qtbot.addWidget(dialog)
+        dialog.show()
+
+        assert dialog.start_ai_button.isEnabled()
+        assert "your AI provider" in dialog.ai_description_label.text()
+        dialog.all_sentences_scope_radio.click()
+        assert not dialog.start_ai_button.isEnabled()
+        assert "limit: 300" in dialog.ai_status_label.text()
+        dialog.selected_words_scope_radio.click()
+        assert dialog.start_ai_button.isEnabled()
+        dialog.continue_without_ai_button.click()
+        assert dialog.output_card.isVisible()
+        assert dialog.export_only_radio.isVisible()
+
     def test_defaults_validation_and_zero_native_state(self, tmp_path: Path, qtbot) -> None:
         sub = tmp_path / "ep01.srt"
         sub.write_text("", encoding="utf-8")
@@ -442,6 +531,70 @@ class TestHandoffOrchestrationWorkflow:
         mock_services["anki_service"].check_card_exists.assert_not_called()
         mock_services["anki_service"].create_cards_batch.assert_not_called()
 
+    @pytest.mark.parametrize("action", ["cancel", "finish", "enrich"])
+    @pytest.mark.parametrize("target_error", [SetupError, AnkiConnectionError])
+    def test_paid_enrichment_requires_export_only_confirmation_if_anki_check_fails(
+        self, processor, mock_services, tmp_path, monkeypatch, qtbot, action, target_error,
+    ):
+        sub = tmp_path / "episode.srt"
+        vid = tmp_path / "episode.mkv"
+        sub.touch()
+        vid.touch()
+        output = tmp_path / "approved.json"
+        processor.config = replace(processor.config, ai_enabled=True)
+        parser = mock_services["subtitle_parser"]
+        parser.parse_subtitle_file.return_value = []
+        parser.parse_subtitle_file_with_index.return_value = ([], [])
+        anki = mock_services["anki_service"]
+        anki.get_existing_vocabulary.return_value = set()
+        events = []
+
+        def check_target():
+            events.append("check")
+            raise target_error("Anki destination invalid")
+
+        def fake_enrich(*_args, **_kwargs):
+            events.append("provider")
+            return EpisodeEnrichment(candidates=[_sample_candidate()])
+
+        def handoff(context):
+            if context.stage == "output":
+                assert context.export_only_required
+                assert not output.exists()
+                events.append("output")
+                return PostCurationHandoffDecision("export_only", "json", output)
+            if not context.export_only_required:
+                events.append("start")
+                return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+            events.append("warn")
+            assert context.anki_available is False
+            if action == "enrich":
+                return PostCurationHandoffDecision("export_only", run_ai_enrichment=True, output_selected=False)
+            if action == "finish":
+                dialog = PostCurationHandoffDialog(
+                    context,
+                    replace(
+                        processor.config,
+                        ai_default_model="test-model",
+                        ai_provider="openai",
+                        ai_provider_base_urls={"openai": "https://api.openai.com/v1"},
+                    ),
+                )
+                qtbot.addWidget(dialog)
+                dialog.show()
+                dialog.continue_without_ai_button.click()
+                return dialog.decision()
+            return None
+
+        anki.verify_card_target.side_effect = check_target
+        monkeypatch.setattr(ep_mod, "enrich_subtitle_entries", fake_enrich)
+        result = processor.process_episode(vid, sub, handoff_callback=handoff)
+        assert events == ["start", "check", "warn"] + (["provider", "output"] if action == "enrich" else [])
+        assert result.success == (action != "cancel")
+        assert result.exported_count == int(action == "enrich")
+        assert output.exists() == (action == "enrich")
+        anki.create_cards_batch.assert_not_called()
+
     def test_verify_card_target_setup_error_skipped_until_anki_destination_selected(
         self, processor, mock_services, tmp_path: Path, monkeypatch
     ) -> None:
@@ -525,8 +678,9 @@ class TestHandoffOrchestrationWorkflow:
         assert mock_services["anki_service"].verify_card_target.call_count == 2
         mock_services["anki_service"].create_cards_batch.assert_not_called()
 
+    @pytest.mark.parametrize("review_native", [False, True])
     def test_zero_native_words_still_opens_handoff_and_can_run_ai_into_ai_only_curation(
-        self, processor, mock_services, tmp_path: Path, monkeypatch
+        self, processor, mock_services, tmp_path: Path, monkeypatch, review_native,
     ) -> None:
         sub = tmp_path / "ep01.srt"
         vid = tmp_path / "ep01.mkv"
@@ -585,8 +739,10 @@ class TestHandoffOrchestrationWorkflow:
         result = processor.process_episode(
             vid,
             sub,
-            curation_callback=curate,
+            curation_callback=curate if review_native else None,
             handoff_callback=handoff,
+            post_curation_callback=None if review_native else curate,
+            audio_only=not review_native,
         )
 
         assert seen_phases == ["handoff:post_native:0:0", "curate:0:1", "handoff:output:0:1"]
@@ -981,10 +1137,10 @@ class TestActivityResumeAndPartialRecovery:
                                 "sentence_id": sid,
                                 "items": [
                                     {
-                                        "expression": "Wie geht es dir?",
-                                        "category": "conversational_chunk",
-                                        "evidence_ranges": [{"start": 0, "end": 3}],
-                                        "meaning": "How are you?",
+                                        "expression": "Hallo Welt" if sid == "s1" else "Wie geht es dir?",
+                                        "category": "collocation" if sid == "s1" else "conversational_chunk",
+                                        "evidence_ranges": [{"start": 0, "end": 1 if sid == "s1" else 3}],
+                                        "meaning": "Hello world" if sid == "s1" else "How are you?",
                                     }
                                 ],
                             }
@@ -1005,28 +1161,15 @@ class TestActivityResumeAndPartialRecovery:
             source_language="de",
             target_cefr="B1",
             explanation_language="en",
-            categories=("conversational_chunk",),
+            categories=("collocation", "conversational_chunk"),
             cache_enabled=False,
             batch_size=4,
         )
-        prior_item = EnrichmentItem(
-            expression="Hallo Welt",
-            category="collocation",
-            evidence=(EvidenceRange(0, 1, 0, 9, "Hallo Welt"),),
-            meaning="Hello world",
-            grammar_pattern=None,
-            example_sentence=None,
-            cefr=None,
-            learning_reason=None,
-            flags=(),
-        )
+        first = enrich_sentences([s1], opts, cache=None)
+        assert first.sentences[0].result.state == "success"
+        requests_seen.clear()
         prior = {
-            "s1": SentenceEnrichment(
-                "s1",
-                SentenceResult("s1", "success", (prior_item,), ()),
-                "succeeded",
-                source_fingerprint=enrich_svc._source_fingerprint(s1),
-            ),
+            "s1": first.sentences[0],
             "s2": SentenceEnrichment(
                 "s2",
                 SentenceResult("s2", "missing", (), ()),

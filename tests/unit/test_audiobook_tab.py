@@ -358,6 +358,14 @@ class TestRunStartup:
         tab._on_mine_clicked()
         # Bound methods compare by ``==`` (fresh wrapper per attribute access).
         assert queue_cls.call_args.kwargs["curation_callback"] == tab._curation_bridge
+        tab.worker_thread.configure_post_curation.assert_called_once_with(tab._curation_bridge)
+
+    def test_output_handoff_available_with_native_review_off(self, tab, tmp_path):
+        _add_pair(tab, tmp_path, "audio")
+        tab.review_words_checkbox.setChecked(False)
+        tab._on_mine_clicked()
+        assert tab._queue_worker_cls.call_args.kwargs["curation_callback"] is None
+        tab.worker_thread.configure_post_curation.assert_called_once_with(tab._curation_bridge)
 
 
 class TestDeferredProcessor:

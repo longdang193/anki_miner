@@ -52,10 +52,10 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Generic, TypeVar
+from typing import TYPE_CHECKING, Generic, TypeVar, cast
 
 from PyQt6.QtCore import Qt, pyqtSignal
 
@@ -73,11 +73,14 @@ from anki_miner.exceptions.youtube import (
 )
 from anki_miner.gui.workers.base_worker import ProcessorOwningWorker
 from anki_miner.models import AnkiWriteState, MiningOutcome, classify_result
+from anki_miner.models.curation import curation_callback_owner, resolve_curation_handoff
 from anki_miner.services.anki_service import is_transient_anki_transport_error
 from anki_miner.utils.logging_ext import capped, log_summary
 
 if TYPE_CHECKING:
     from anki_miner.config import AnkiMinerConfig
+    from anki_miner.models.curation import PostCurationHandoffContext, PostCurationHandoffDecision
+    from anki_miner.models.learning_candidate import LearningCandidate
     from anki_miner.orchestration import EpisodeProcessor
 
 logger = logging.getLogger(__name__)
@@ -270,7 +273,7 @@ class AttemptOutcome:
 
 
 class _MemoizedCuration:
-    """One curation decision per item, reused by that item's later attempts.
+    """Keep distinct native and AI candidate reviews for a queue item.
 
     An automatic retry re-runs the whole pipeline, so without this the curator
     would reopen for every attempt: the user would be asked the same question
@@ -279,22 +282,41 @@ class _MemoizedCuration:
     is no reading of "I stopped this" that means "so try it twice more".
     """
 
-    def __init__(self, callback: Callable[[list], list | None]) -> None:
+    def __init__(
+        self,
+        callback: Callable[[list], list | None],
+        post_callback: Callable[[list], list | None] | None = None,
+    ) -> None:
         self._callback = callback
-        self._called = False
-        self._value: list | None = None
+        self._post_callback = post_callback or callback
+        self.curation_owner = curation_callback_owner(self._post_callback)
+        self.fixed_subset = getattr(callback, "fixed_subset", None)
+        self.suppress_curation_messages = getattr(callback, "suppress_curation_messages", False)
+        self.curates_learning_candidates = getattr(self._post_callback, "curates_learning_candidates", False)
+        self._handoff = resolve_curation_handoff(self._post_callback)
+        self.handoff_started = False
+        self._selections: dict[bool, list | None] = {}
 
     @property
     def is_terminal(self) -> bool:
         """True once the user cancelled curation for this item."""
-        return self._called and self._value is None
+        return any(selection is None for selection in self._selections.values())
 
-    def __call__(self, words: list) -> list | None:
-        """Ask once; every later attempt gets the identical answer back."""
-        if not self._called:
-            self._value = self._callback(words)
-            self._called = True
-        return self._value
+    def __call__(self, words: list, *, candidates: Sequence[LearningCandidate] = ()) -> list | None:
+        """Ask once per kind of review; a native answer cannot stand in for AI candidates."""
+        candidate_review = bool(candidates)
+        if candidate_review not in self._selections:
+            answer = (
+                cast(Callable[..., list | None], self._post_callback)(words, candidates=candidates)
+                if candidate_review else self._callback(words)
+            )
+            self._selections[candidate_review] = answer
+        return self._selections[candidate_review]
+
+    def curation_handoff(self, context: PostCurationHandoffContext) -> PostCurationHandoffDecision | None:
+        assert self._handoff is not None
+        self.handoff_started = True
+        return self._handoff(context)
 
 
 class RunBoundaryControls:
@@ -458,6 +480,7 @@ class SequentialQueueWorker(RunBoundaryControls, ProcessorOwningWorker, Generic[
         self._config = config
         self._items = items
         self._curation_callback = curation_callback
+        self._post_curation_callback: Callable[[list], list | None] | None = None
         # Skip channel: items the user removed mid-run (Clear / row [x]).
         # The run loop iterates the frozen constructor snapshot, so a GUI-side
         # removal alone would still mine the item — cards for rows that no
@@ -616,9 +639,10 @@ class SequentialQueueWorker(RunBoundaryControls, ProcessorOwningWorker, Generic[
         if self.is_cancelled:
             self.queue_finished.emit()
             return
-        card_target_check = card_target_preflight(
-            self._config.output_mode,
-            self._processor._preflight_card_target,
+        card_target_check = (
+            (lambda: None)
+            if resolve_curation_handoff(self._post_curation_callback or self._curation_callback) is not None
+            else card_target_preflight(self._config.output_mode, self._processor._preflight_card_target)
         )
         preflight_error = queue_preflight_error(
             card_target_check,
@@ -705,6 +729,16 @@ class SequentialQueueWorker(RunBoundaryControls, ProcessorOwningWorker, Generic[
     # Bounded automatic retry (D30-B)
     # ------------------------------------------------------------------
 
+    def configure_post_curation(self, callback: Callable[[list], list | None]) -> None:
+        """Attach the GUI handoff and AI candidate curator before starting the worker."""
+        self._post_curation_callback = callback
+
+    @property
+    def _active_post_curation_callback(self) -> Callable[[list], list | None] | None:
+        if self._post_curation_callback is None:
+            return None
+        return self._item_curation or self._post_curation_callback
+
     @property
     def _active_curation_callback(self) -> Callable[[list], list | None] | None:
         """The curation callback this attempt must use.
@@ -731,7 +765,8 @@ class SequentialQueueWorker(RunBoundaryControls, ProcessorOwningWorker, Generic[
         Returns:
             The last outcome and how many attempts were actually made.
         """
-        memo = _MemoizedCuration(self._curation_callback) if self._curation_callback is not None else None
+        callback = self._curation_callback or self._post_curation_callback
+        memo = _MemoizedCuration(callback, self._post_curation_callback) if callback is not None else None
         self._item_curation = memo
         try:
             outcome = AttemptOutcome()
@@ -754,10 +789,9 @@ class SequentialQueueWorker(RunBoundaryControls, ProcessorOwningWorker, Generic[
                     return outcome, attempt
                 if attempt == MAX_ATTEMPTS or self.is_cancelled:
                     return outcome, attempt
-                if memo is not None and memo.is_terminal:
-                    # The user cancelled the curator for this item. Repeating it
-                    # would either re-ask a question already answered "no" or
-                    # mine words nobody approved.
+                if memo is not None and (memo.is_terminal or memo.handoff_started):
+                    # Do not retry a cancelled review, reopen an output
+                    # confirmation, or repeat a paid enrichment request.
                     return outcome, attempt
                 if not self._wait_before_retry(idx, attempt + 1):
                     return outcome, attempt

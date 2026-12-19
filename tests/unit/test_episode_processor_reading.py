@@ -22,10 +22,14 @@ from PIL import Image, UnidentifiedImageError
 
 from anki_miner.exceptions import AnkiConnectionError, AnkiMinerException, SetupError
 from anki_miner.models import AnkiWriteState, LineLemmas, NotMinedReason, SentenceEdit, TokenizedWord
+from anki_miner.models.curation import PostCurationHandoffDecision
 from anki_miner.models.reading import ImageRef, ReadingDocument, ReadingUnit
 from anki_miner.orchestration.episode_processor import EpisodeProcessor, _EpisodeContext, _format_timestamp
 from anki_miner.presenters import NullPresenter
 from anki_miner.services.anki_media_store import AnkiMediaStore
+from anki_miner.services.enrichment import pipeline as enrichment_pipeline
+from anki_miner.services.enrichment.schemas import validate_enrichment_response
+from anki_miner.services.enrichment.service import EnrichmentRunResult, SentenceEnrichment
 from anki_miner.services.word_filter import WordFilterService
 from anki_miner.services.word_list_service import WordListService
 
@@ -2146,3 +2150,158 @@ def test_generated_reading_example_is_exported_without_original_sentence_media(t
     assert item["source_sentence"] == text
     assert "Chapter 2 (AI-generated example)" in item["source"]
     assert item["sentence_translation"] is None
+
+
+@pytest.mark.parametrize("output_mode", ["anki_only", "export_only", "anki_and_export"])
+def test_reading_ai_only_reviews_then_delivers_source_backed_candidate(
+    test_config, tmp_path, monkeypatch, output_mode
+):
+    exported = tmp_path / "reading-ai.json"
+    config = replace(
+        test_config,
+        ai_enabled=True,
+        ai_provider="custom",
+        ai_provider_base_urls={"custom": "http://localhost:20128/v1"},
+        ai_default_model="test-model",
+        ai_cache_enabled=False,
+        ai_sentence_translation_enabled=True,
+        merge_incomplete_cues=True,
+    )
+    unit = ReadingUnit("Das kommt darauf an.", 9, "ch.1", translation="It depends.")
+    doc = _document([unit], kind="book")
+    parser = MagicMock()
+    parser.parse_text_units.return_value = ([], [], {})
+    parser.reading_entries.return_value = [(9.0, 9.0, unit.text)]
+    anki = _make_anki_service()
+    proc = _make_processor(config, subtitle_parser=parser, anki_service=anki)
+    calls = []
+
+    def enrich(sentences, *_args, **_kwargs):
+        calls.append("ai")
+        assert len(sentences) == 1
+        sentence = sentences[0]
+        assert sentence.text == unit.text
+        assert not sentence.translation_requested
+        result = validate_enrichment_response(
+            {"sentences": [{"sentence_id": sentence.sentence_id, "items": [{
+                "expression": "Das kommt darauf an",
+                "category": "conversational_chunk",
+                "evidence_ranges": [{"start": 0, "end": 3}],
+                "meaning": "It depends.",
+            }]}]}, sentences,
+        ).sentences[0]
+        return EnrichmentRunResult((SentenceEnrichment(sentence.sentence_id, result, "succeeded"),))
+
+    def handoff(context):
+        calls.append(context.stage)
+        assert context.subtitle_file is None
+        if context.stage == "post_native":
+            assert context.native_selected_count == 0
+            assert context.ai_eligible_sentences == 1
+            return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+        assert context.ai_selected_count == 1
+        anki.verify_card_target.assert_called_once()
+        return PostCurationHandoffDecision(output_mode, "json", exported)
+
+    def review(words, *, candidates):
+        calls.append("review")
+        assert words == []
+        (candidate,) = candidates
+        assert candidate.source == "vol01 @ ch.1"
+        assert candidate.sentence_translation == "It depends."
+        assert candidate.occurrences[0].cue_start is None
+        return [replace(candidate, curation_state="accepted")]
+
+    review.curates_learning_candidates = True
+    monkeypatch.setattr(enrichment_pipeline, "enrich_sentences", enrich)
+    monkeypatch.setattr(enrichment_pipeline.OSKeyringCredentialBackend, "get_api_key", lambda *_: "")
+    result = proc.process_reading(doc, handoff_callback=handoff, ai_review_callback=review)
+
+    assert calls == ["post_native", "ai", "review", "output"]
+    assert result.success, result.errors
+    if output_mode != "anki_only":
+        (record,) = json.loads(exported.read_text(encoding="utf-8"))["records"]
+        assert record["expression"] == "Das kommt darauf an"
+        assert record["source"] == "vol01 @ ch.1"
+        assert record["cue_start"] is None and record["cue_end"] is None
+    if output_mode == "export_only":
+        anki.verify_card_target.assert_called_once()
+        anki.create_cards_batch.assert_not_called()
+    else:
+        (payload,) = anki.last_card_data
+        assert payload.extra_fields["source"] == "vol01 @ ch.1"
+
+
+def test_reading_enrichment_scope_is_opt_in_and_limited(test_config, tmp_path):
+    native = _word("Hallo", 4)
+    doc = _document([_unit(4), _unit(5)], kind="book")
+    parser = MagicMock()
+    parser.parse_text_units.side_effect = _parse_returning([native], None, collections.Counter({"Hallo": 1}))
+    parser.reading_entries.return_value = [(4.0, 4.0, "Hallo."), (5.0, 5.0, "Nicht senden.")]
+    proc = _make_processor(replace(test_config, ai_enabled=True), subtitle_parser=parser)
+    proc._READING_AI_UNIT_LIMIT = 1
+
+    def choose(context):
+        assert context.ai_eligible_sentences == 2
+        assert context.ai_selected_word_sentences == 1
+        if context.stage == "post_native":
+            return PostCurationHandoffDecision(run_ai_enrichment=True, ai_sentence_scope="all")
+        return PostCurationHandoffDecision("export_only", "json", tmp_path / "native.json")
+
+    with patch.object(proc, "_enrich_reading_entries") as enrich:
+        result = proc.process_reading(doc, handoff_callback=choose)
+        assert result.success, result.errors
+        assert result.exported_count == 1
+        enrich.assert_not_called()
+
+    def skip(_context):
+        return PostCurationHandoffDecision("export_only", "json", tmp_path / "skip.json")
+
+    with patch.object(proc, "_enrich_reading_entries") as enrich:
+        result = proc.process_reading(doc, handoff_callback=skip)
+        assert result.success, result.errors
+        assert result.exported_count == 1
+        enrich.assert_not_called()
+
+
+def test_reading_selected_scope_and_cancel_before_delivery(test_config):
+    native = _word("Hallo", 4)
+    doc = _document([_unit(4), _unit(5)], kind="book")
+    parser = MagicMock()
+    parser.parse_text_units.side_effect = _parse_returning([native], None, collections.Counter({"Hallo": 1}))
+    parser.reading_entries.return_value = [(4.0, 4.0, "Hallo."), (5.0, 5.0, "Not selected.")]
+    proc = _make_processor(replace(test_config, ai_enabled=True), subtitle_parser=parser)
+
+    def choose(context):
+        if context.stage == "post_native":
+            return PostCurationHandoffDecision(run_ai_enrichment=True)
+        return None
+
+    with patch.object(proc, "_enrich_reading_entries") as enrich:
+        result = proc.process_reading(doc, handoff_callback=choose)
+    assert not result.success
+    assert enrich.call_args.args[3] == [(4.0, 4.0, "Hallo.")]
+    proc.anki_service.create_cards_batch.assert_not_called()
+
+
+def test_reading_does_not_send_text_when_anki_check_fails_and_warning_is_declined(test_config):
+    parser = MagicMock()
+    parser.parse_text_units.return_value = ([], [], {})
+    parser.reading_entries.return_value = [(4.0, 4.0, "Hallo Welt.")]
+    anki = _make_anki_service()
+    anki.verify_card_target.side_effect = SetupError("Invalid note type")
+    proc = _make_processor(replace(test_config, ai_enabled=True), subtitle_parser=parser, anki_service=anki)
+    warned = []
+
+    def choose(context):
+        warned.append(context.export_only_required)
+        if context.export_only_required:
+            return None
+        return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+
+    with patch.object(proc, "_enrich_reading_entries") as enrich:
+        result = proc.process_reading(_document([_unit(4)], kind="book"), handoff_callback=choose)
+    assert warned == [False, True]
+    assert not result.success
+    enrich.assert_not_called()
+    anki.create_cards_batch.assert_not_called()

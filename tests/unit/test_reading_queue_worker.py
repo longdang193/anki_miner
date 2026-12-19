@@ -722,6 +722,34 @@ def test_none_curation_callback_passed_through(make_worker, mock_processor, fake
     assert kwargs["curation_callback"] is None
 
 
+def test_reading_worker_offers_handoff_even_with_native_review_off(qapp, mock_processor, test_config, fake_load):
+    class Curator:
+        post_curation_handoff_callback = MagicMock()
+
+        def review(self, words, **_kwargs):
+            return words
+
+    curator = Curator()
+    item = _make_item()
+    worker = ReadingQueueWorker(mock_processor, test_config, [item], None)
+    worker.configure_post_curation(curator.review)
+
+    def verify_route(_document, **kwargs):
+        assert kwargs["curation_callback"] is None
+        context = object()
+        kwargs["handoff_callback"](context)
+        curator.post_curation_handoff_callback.assert_called_once_with(context)
+        assert kwargs["ai_review_callback"]([]) == []
+        return _result(0)
+
+    mock_processor.process_reading.side_effect = verify_route
+    worker.run()
+
+    mock_processor.process_reading.assert_called_once()
+    mock_processor._preflight_card_target.assert_not_called()
+    assert item.status is ReadyItemStatus.COMPLETED
+
+
 # ---------------------------------------------------------------------------
 # Progress adapter wiring
 # ---------------------------------------------------------------------------

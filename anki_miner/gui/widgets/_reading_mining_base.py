@@ -153,13 +153,15 @@ class _ReadingMiningTabBase(_QueueMiningTabBase):
         processor_factory: Callable[[], EpisodeProcessor] | None,
     ) -> SequentialQueueWorker[Any]:
         """Construct the reading queue worker (name resolves in this module for tests)."""
-        return ReadingQueueWorker(
+        worker = ReadingQueueWorker(
             processor=self._processor,
             config=self.config,
             items=items,
             curation_callback=curation_callback,
             processor_factory=processor_factory,
         )
+        worker.configure_post_curation(self._curation_bridge)
+        return worker
 
     def _create_processor(self, presenter: PresenterProtocol) -> EpisodeProcessor:
         """Build a fresh processor (``create_episode_processor`` resolves here for tests)."""

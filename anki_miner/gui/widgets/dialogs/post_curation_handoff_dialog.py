@@ -112,7 +112,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
         self._fit_dialog_to_content()
 
     def _apply_header_for_step(self) -> None:
-        ep_label = self._context.episode_name or self._context.subtitle_file.name
+        path = self._context.subtitle_file
+        ep_label = self._context.episode_name or (path.name if path else self.tr("Reading"))
         native_count = self._context.native_selected_count
         ai_count = self._context.ai_selected_count
         if self._step == "output":
@@ -175,12 +176,12 @@ class PostCurationHandoffDialog(EnhancedDialog):
             if self._context.native_total_count > 0:
                 subtitle = self.tr(
                     "All native word candidates were excluded. You can still run AI enrichment "
-                    "on the subtitle dialogue or finish without creating cards."
+                    "on the source text or finish without creating cards."
                 )
             else:
                 subtitle = self.tr(
                     "No unknown native words were found. You can still run AI enrichment "
-                    "on the subtitle dialogue or finish without creating cards."
+                    "on the source text or finish without creating cards."
                 )
             self.set_header("info", self.tr("No Native Words Selected"), subtitle)
 
@@ -227,7 +228,9 @@ class PostCurationHandoffDialog(EnhancedDialog):
 
         if self._context.anki_available is False:
             self.anki_status_note = QLabel(
-                self.tr("AnkiConnect is currently unreachable. Export-only works offline.")
+                self.tr("The Anki destination could not be validated. File export is still available.")
+                if self._context.export_only_required
+                else self.tr("AnkiConnect is currently unreachable. Export-only works offline.")
             )
             self.anki_offline_note = self.anki_status_note
             self.anki_status_note.setObjectName("helper-text")
@@ -236,6 +239,11 @@ class PostCurationHandoffDialog(EnhancedDialog):
         elif self._context.anki_available is None:
             self.anki_status_note = QLabel(
                 self.tr(
+                    "Anki is checked before starting AI or when selecting an Anki output mode. "
+                    "Export-only without AI works without Anki."
+                )
+                if self._step == "ai_choice"
+                else self.tr(
                     "Anki destination availability and note-type validation are checked only if you "
                     "select an Anki output mode. Export-only works without Anki."
                 )
@@ -309,6 +317,15 @@ class PostCurationHandoffDialog(EnhancedDialog):
         ai_title = QLabel(self.tr("Optional AI Sentence Enrichment"))
         ai_title.setObjectName("heading3")
         ai_layout.addWidget(ai_title)
+        if self._context.export_only_required:
+            warning = QLabel(self.tr(
+                "The Anki destination could not be validated. No text has been sent in this attempt. "
+                "Check the deck, note type, and field mappings in Settings → Cards & Anki. "
+                "Or continue with file export only. Sending text to your AI provider may incur charges."
+            ))
+            warning.setObjectName("helper-text")
+            warning.setWordWrap(True)
+            ai_layout.addWidget(warning)
 
         self.ai_description_label = QLabel("")
         self.ai_description_label.setObjectName("helper-text")
@@ -326,11 +343,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
             if has_native_selected
             else self.tr("Sentences with selected native words (none selected)")
         )
-        self.all_sentences_scope_radio = QRadioButton(
-            self.tr("All eligible subtitle dialogue (broad pass)")
-            if has_native_selected
-            else self.tr("All eligible subtitle dialogue (broad AI-only pass)")
-        )
+        self.all_sentences_scope_radio = QRadioButton(self.tr("All eligible source text (broad pass)"))
         for radio, scope in (
             (self.selected_words_scope_radio, "with_unknown"),
             (self.all_sentences_scope_radio, "all"),
@@ -375,6 +388,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
             self._on_continue_without_ai,
         )
         start_label = self.tr("Resume AI Enrichment") if self._retained_ai_summary else self.tr("Start AI Enrichment")
+        if self._context.export_only_required:
+            start_label = self.tr("Run AI for File Export")
         self.start_ai_button = self.add_button(start_label, "primary", self._on_start_ai)
         self.confirm_output_button = self.add_button(
             self.tr("Confirm Output"),
@@ -384,6 +399,10 @@ class PostCurationHandoffDialog(EnhancedDialog):
 
     def _seed_from_config(self) -> None:
         mode = self._config.output_mode if self._config.output_mode in OUTPUT_MODES else "anki_only"
+        if self._context.export_only_required:
+            mode = "export_only"
+            self.anki_only_radio.setEnabled(False)
+            self.anki_and_export_radio.setEnabled(False)
         for radio in (self.anki_only_radio, self.export_only_radio, self.anki_and_export_radio):
             if radio.property("output_mode") == mode:
                 radio.setChecked(True)
@@ -404,6 +423,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
             self.all_sentences_scope_radio.setChecked(True)
 
     def selected_output_mode(self) -> str:
+        if self._context.export_only_required:
+            return "export_only"
         for radio in (self.anki_only_radio, self.export_only_radio, self.anki_and_export_radio):
             if radio.isChecked():
                 mode = radio.property("output_mode")
@@ -446,6 +467,12 @@ class PostCurationHandoffDialog(EnhancedDialog):
                 return
 
     def _ai_description_text(self, scope: HandoffAISentenceScope) -> str:
+        if self._context.ai_unit_limit is not None:
+            return (
+                self.tr("Send only text units containing confirmed words to your AI provider.")
+                if scope == "with_unknown"
+                else self.tr("Send all eligible text units in this reading item to your AI provider.")
+            )
         if scope == "with_unknown":
             return self.tr(
                 "Analyze full subtitle sentences overlapping your confirmed selected native word occurrences "
@@ -483,6 +510,21 @@ class PostCurationHandoffDialog(EnhancedDialog):
             return False, summary
         parts = [summary]
         scope = self.selected_ai_sentence_scope()
+        limit = self._context.ai_unit_limit
+        if limit is not None:
+            count = (
+                (self._context.ai_selected_word_sentences or 0)
+                if scope == "with_unknown"
+                else self._context.ai_eligible_sentences
+            )
+            if count == 0:
+                return False, self.tr("There is no eligible text in this scope.")
+            if count > limit:
+                return False, tr_format(
+                    self.tr("This scope has %1 text units (limit: %2). Select fewer words or mine a shorter excerpt."),
+                    count,
+                    limit,
+                )
         if scope == "with_unknown":
             selected_count = self._context.ai_selected_word_sentences
             if selected_count is not None and (selected_count > 0 or self._context.ai_eligible_sentences > 0):
@@ -500,7 +542,12 @@ class PostCurationHandoffDialog(EnhancedDialog):
                     )
         elif self._context.ai_eligible_sentences > 0:
             parts.append(
-                tr_format(self.tr("%1 eligible unit(s) (all dialogue)"), self._context.ai_eligible_sentences)
+                tr_format(
+                    self.tr("%1 eligible unit(s) (all source text)")
+                    if limit is not None
+                    else self.tr("%1 eligible unit(s) (all dialogue)"),
+                    self._context.ai_eligible_sentences,
+                )
             )
         if self._retained_ai_summary:
             parts.append(self._retained_ai_summary)
@@ -569,8 +616,9 @@ class PostCurationHandoffDialog(EnhancedDialog):
 
         ai_ok, ai_msg = self._ai_ready_reason()
         scope = self.selected_ai_sentence_scope()
-        self.selected_words_scope_radio.setEnabled(ai_ok and self._context.native_selected_count > 0)
-        self.all_sentences_scope_radio.setEnabled(ai_ok)
+        settings_ok, _ = self._is_ai_ready()
+        self.selected_words_scope_radio.setEnabled(settings_ok and self._context.native_selected_count > 0)
+        self.all_sentences_scope_radio.setEnabled(settings_ok)
         self.ai_description_label.setText(self._ai_description_text(scope))
         self.ai_status_label.setText(ai_msg)
         ai_status = "success" if ai_ok else "info"
@@ -662,7 +710,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
             return
         fmt = self.selected_rich_export_format()
         ext = _FORMAT_EXTENSIONS.get(fmt, ".md")
-        stem = self._context.episode_name or self._context.subtitle_file.stem or "candidates"
+        path = self._context.subtitle_file
+        stem = self._context.episode_name or (path.stem if path else "") or "candidates"
         current = self.selected_rich_export_path()
         if current is not None:
             start_path = str(current)
@@ -702,7 +751,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
                 return
             self._run_ai_enrichment = False
             self._decision = PostCurationHandoffDecision(
-                output_mode="anki_only",
+                output_mode=self.selected_output_mode(),
                 rich_export_format=self.selected_rich_export_format(),
                 rich_export_path=None,
                 run_ai_enrichment=False,
@@ -740,7 +789,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
             return
         self._run_ai_enrichment = True
         self._decision = PostCurationHandoffDecision(
-            output_mode="anki_only",
+            output_mode="export_only" if self._context.export_only_required else "anki_only",
             rich_export_format=self.selected_rich_export_format(),
             rich_export_path=None,
             run_ai_enrichment=True,

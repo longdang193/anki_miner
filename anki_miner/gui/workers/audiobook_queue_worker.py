@@ -128,6 +128,7 @@ class AudiobookQueueWorker(SequentialQueueWorker[AudiobookQueueItem]):
             audio_only=True,
             progress_callback=mining_cb,
             curation_callback=self._active_curation_callback,
+            post_curation_callback=self._active_post_curation_callback,
             episode_name_override=item.audio_file.stem,
             series_name_override="Audio",
             # Bridge Stop mid-mine into the processor's phase checkpoints.

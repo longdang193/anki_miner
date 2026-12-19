@@ -48,6 +48,7 @@ from anki_miner.gui.workers._queue_progress import QueueMiningProgressAdapter
 from anki_miner.gui.workers._queue_worker_base import AttemptOutcome, SequentialQueueWorker
 from anki_miner.languages.registry import config_language, get_profile
 from anki_miner.models import CANCELLED_ERROR, MiningOutcome, ProcessingResult, classify_result, result_error_text
+from anki_miner.models.curation import resolve_curation_handoff
 from anki_miner.models.mining_queue import ReadyItemStatus
 from anki_miner.models.reading import ReadingDocument, ReadingSourceRef
 from anki_miner.models.reading_queue import ReadingQueueItem
@@ -243,6 +244,13 @@ class ReadingQueueWorker(SequentialQueueWorker[ReadingQueueItem]):
 
         mining_cb = QueueMiningProgressAdapter(idx, self.item_progress.emit)
 
+        post_curation = self._active_post_curation_callback
+        handoff_options: dict[str, Any] = {}
+        if post_curation is not None:
+            handoff_options.update(
+                handoff_callback=resolve_curation_handoff(post_curation),
+                ai_review_callback=post_curation,
+            )
         return self._processor.process_reading(
             document,
             progress_callback=mining_cb,
@@ -251,4 +259,5 @@ class ReadingQueueWorker(SequentialQueueWorker[ReadingQueueItem]):
             # Must be the event, NOT processor.cancel(): the sticky
             # _cancelled flag poisons the shared processor across runs.
             cancel_event=self._cancel_event,
+            **handoff_options,
         )

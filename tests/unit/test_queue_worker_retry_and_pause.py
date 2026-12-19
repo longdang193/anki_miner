@@ -37,6 +37,12 @@ from anki_miner.gui.workers._queue_worker_base import MAX_ATTEMPTS, result_retry
 from anki_miner.gui.workers.audiobook_queue_worker import AudiobookQueueWorker
 from anki_miner.models import AnkiWriteState, ProcessingResult
 from anki_miner.models.audiobook_queue import AudiobookQueueItem
+from anki_miner.models.curation import (
+    PostCurationHandoffContext,
+    PostCurationHandoffDecision,
+    curation_callback_owner,
+    resolve_curation_handoff,
+)
 from anki_miner.models.mining_queue import ReadyItemStatus
 from tests.unit._queue_worker_harness import connect_all, make_mock_processor
 
@@ -336,6 +342,53 @@ def test_cancelled_curation_is_terminal(make_worker, processor):
     worker.run()
 
     assert processor.process_episode.call_count == 1
+
+
+@pytest.mark.parametrize("review_native", [False, True])
+def test_audio_queue_exposes_handoff_without_anki_preflight_and_does_not_repeat_it(
+    make_worker, processor, review_native,
+):
+    class Owner:
+        curates_learning_candidates = True
+
+        def __init__(self):
+            self.events = []
+
+        def curate(self, words, *, candidates=()):
+            self.events.append(("review", tuple(words), tuple(candidates)))
+            return list(candidates or words)
+
+        def post_curation_handoff_callback(self, context):
+            self.events.append(("handoff", context.stage))
+            return PostCurationHandoffDecision(output_mode="export_only")
+
+    owner = Owner()
+    worker = make_worker(curation_callback=owner.curate if review_native else None)
+    worker.configure_post_curation(owner.curate)
+    processor._preflight_card_target.side_effect = AssertionError("defer Anki until destination is chosen")
+
+    def mine(_audio, subtitle, **kwargs):
+        callback = kwargs["curation_callback"]
+        if review_native:
+            assert callback(["native"]) == ["native"]
+        else:
+            assert callback is None
+        post = kwargs["post_curation_callback"]
+        assert curation_callback_owner(post) is owner
+        handoff = resolve_curation_handoff(post)
+        assert handoff is not None
+        assert handoff(PostCurationHandoffContext(1, 1, "book", subtitle)).output_mode == "export_only"
+        assert post([], candidates=["ai candidate"]) == ["ai candidate"]
+        return _failed_result(transient=True, state=AnkiWriteState.NO_NOTE_WRITE)
+
+    processor.process_episode.side_effect = mine
+    worker.run()
+    processor.process_episode.assert_called_once()
+    processor._preflight_card_target.assert_not_called()
+    assert owner.events == (
+        ([("review", ("native",), ())] if review_native else [])
+        + [("handoff", "post_native"), ("review", (), ("ai candidate",))]
+    )
 
 
 def test_memo_does_not_leak_between_items(make_worker, processor):

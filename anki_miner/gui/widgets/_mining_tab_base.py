@@ -1265,7 +1265,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             return
         self._bind_ai_console_signals()
         retained_summary = ""
-        if context.stage == "post_native":
+        if context.stage == "post_native" and context.subtitle_file is not None:
             retained = self.retained_ai_run_for_subtitle(context.subtitle_file)
             if retained is not None:
                 retained_summary = tr_format(
@@ -1337,13 +1337,16 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 with contextlib.suppress(RuntimeError):
                     worker.cancel()
         else:
-            next_stage = (
-                QCoreApplication.translate("MiningTabBase", "Running AI sentence enrichment")
-                if decision.run_ai_enrichment
-                else QCoreApplication.translate("MiningTabBase", "Preparing export")
-                if decision.output_mode == "export_only"
-                else QCoreApplication.translate("MiningTabBase", "Preparing Anki cards")
-            )
+            if decision.run_ai_enrichment:
+                next_stage = (
+                    QCoreApplication.translate("MiningTabBase", "Running AI sentence enrichment")
+                    if decision.output_mode == "export_only"
+                    else QCoreApplication.translate("MiningTabBase", "Checking Anki destination")
+                )
+            elif decision.output_mode == "export_only":
+                next_stage = QCoreApplication.translate("MiningTabBase", "Preparing export")
+            else:
+                next_stage = QCoreApplication.translate("MiningTabBase", "Preparing Anki cards")
             if hasattr(self, "progress_widget"):
                 self._stage_line.on_stage(0, 0, next_stage)
             if handle is not None:
@@ -1364,7 +1367,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
     def is_ai_enrichment_cancelled(self) -> bool:
         return bool(getattr(self, "_ai_cancel_requested", False))
 
-    def on_ai_enrichment_started(self, subtitle_file: Path, episode_name: str) -> None:
+    def on_ai_enrichment_started(self, subtitle_file: Path | None, episode_name: str) -> None:
         """Called on worker thread when AI enrichment starts."""
         self._ai_cancel_requested = False
         self._ai_started_signal.emit(subtitle_file, episode_name)
@@ -1468,9 +1471,14 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         if self._ai_cancel_requested and state not in ("completed",):
             state = "cancelled"
 
-        can_resume = pending_or_retryable > 0 and state in {"partial", "failed", "cancelled"}
         subtitle_file = payload.get("subtitle_file")
         handoff_decision = payload.get("handoff_decision")
+        can_resume = (
+            pending_or_retryable > 0
+            and state in {"partial", "failed", "cancelled"}
+            and isinstance(subtitle_file, Path)
+            and isinstance(handoff_decision, PostCurationHandoffDecision)
+        )
         if can_resume and isinstance(subtitle_file, Path) and isinstance(handoff_decision, PostCurationHandoffDecision):
             raw_sub_offset = payload.get("subtitle_offset")
             sub_offset = float(raw_sub_offset) if isinstance(raw_sub_offset, int | float) else None
@@ -1717,15 +1725,17 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 if retained.handoff_decision.output_selected:
                     self._deliver_resumed_ai_candidates(accepted, decisions, retained)
                     return
+                export_only = retained.handoff_decision.output_mode == "export_only"
                 output_ctx = PostCurationHandoffContext(
                     native_selected_count=0,
                     native_total_count=0,
                     episode_name=retained.episode_name,
                     subtitle_file=retained.subtitle_file,
                     video_file=retained.video_file,
-                    anki_available=None,
+                    anki_available=False if export_only else None,
                     stage="output",
                     ai_selected_count=len(accepted),
+                    export_only_required=export_only,
                 )
                 output_dialog = PostCurationHandoffDialog(output_ctx, retained.config, self)
                 self._ai_resume_output_dialog = output_dialog

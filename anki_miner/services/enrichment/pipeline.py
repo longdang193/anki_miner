@@ -6,7 +6,7 @@ import hashlib
 import ipaddress
 import logging
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -256,7 +256,8 @@ def example_enrichment_connection(config: AnkiMinerConfig) -> ConnectionData:
 def enrich_subtitle_entries(
     config: AnkiMinerConfig,
     *,
-    subtitle_file: Path,
+    subtitle_file: Path | None = None,
+    source_key: str | None = None,
     episode: str,
     source_language: str,
     entries: Sequence[SubtitleEntry | SourceSubtitleEntry],
@@ -268,8 +269,13 @@ def enrich_subtitle_entries(
     run_id: str | None = None,
     secondary_entries: Sequence[SubtitleEntry] | None = None,
     translation_offset: float = 0.0,
+    unit_translations: Mapping[float, str] | None = None,
 ) -> EpisodeEnrichment:
-    """Enrich cleaned subtitle cues while preserving source identity and timing."""
+    """Enrich source text with caller-supplied windows (times or document positions)."""
+    if source_key is None:
+        if subtitle_file is None:
+            raise ValueError("Enrichment requires a source identity")
+        source_key = str(subtitle_file.resolve()).casefold()
     active_run_id = run_id or str(uuid.uuid4())
     result = EpisodeEnrichment(run_id=active_run_id)
     provider_name = config.ai_provider
@@ -293,7 +299,7 @@ def enrich_subtitle_entries(
             source_language=source_language,
             audio_padding=config.audio_padding,
         )
-        source_hash = hashlib.sha256(str(subtitle_file.resolve()).casefold().encode("utf-8")).hexdigest()[:16]
+        source_hash = hashlib.sha256(source_key.encode("utf-8")).hexdigest()[:16]
         sentences = []
         timings: dict[str, tuple[float | None, float | None]] = {}
         source_texts: dict[str, str] = {}
@@ -313,7 +319,11 @@ def enrich_subtitle_entries(
             )
             matched_translations: list[str] = []
             for window_start, window_end in subtitle_windows:
-                if secondary_entries:
+                known_translation = unit_translations.get(window_start) if unit_translations is not None else None
+                if known_translation:
+                    if known_translation not in matched_translations:
+                        matched_translations.append(known_translation)
+                elif secondary_entries:
                     matched = match_secondary_line(
                         secondary_entries, window_start, window_end, offset=translation_offset
                     )
@@ -390,7 +400,7 @@ def enrich_subtitle_entries(
         additions = learning_candidates(
             sentences,
             [item.result for item in run.sentences],
-            source=str(subtitle_file),
+            source=str(subtitle_file) if subtitle_file is not None else episode,
             episode=episode,
             timings=timings,
         )

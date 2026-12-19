@@ -756,7 +756,7 @@ class TestDragDrop:
         event = MagicMock()
         with patch(_URLS, return_value=[_url("/src/vol.cbz")]):
             tab.dropEvent(event)
-        assert tab.volume_file_selector.get_path() == "/src/vol.cbz"
+        assert Path(tab.volume_file_selector.get_path()) == Path("/src/vol.cbz")
 
     def test_the_first_manga_file_or_folder_fills_the_one_field(self, tmp_path, tab):
         folder = tmp_path / "series"
@@ -768,7 +768,7 @@ class TestDragDrop:
 
         with patch(_URLS, return_value=[_url("/src/other.cbz"), _url(str(folder))]):
             tab.dropEvent(MagicMock())
-        assert tab.volume_file_selector.get_path() == "/src/other.cbz"
+        assert Path(tab.volume_file_selector.get_path()) == Path("/src/other.cbz")
 
     def test_drop_first_wins(self, tmp_path, tab):
         d1 = tmp_path / "a"

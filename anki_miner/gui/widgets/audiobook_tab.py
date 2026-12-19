@@ -482,13 +482,15 @@ class AudiobookTab(_ListQueueMiningTabBase):
         processor_factory: Callable[[], EpisodeProcessor] | None,
     ) -> SequentialQueueWorker[Any]:
         """Construct the audiobook queue worker (name resolves here for tests)."""
-        return AudiobookQueueWorker(
+        worker = AudiobookQueueWorker(
             processor=self._processor,
             config=self.config,
             items=items,
             curation_callback=curation_callback,
             processor_factory=processor_factory,
         )
+        worker.configure_post_curation(self._curation_bridge)
+        return worker
 
     def _create_processor(self, presenter: PresenterProtocol) -> EpisodeProcessor:
         """Build a fresh processor (``create_episode_processor`` resolves here for tests)."""
