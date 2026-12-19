@@ -74,10 +74,11 @@ def _merge_occurrence_pair(
         translation = None
         source = None
 
-    interpretations: dict[tuple[str, str], OccurrenceLearning] = {}
+    interpretations: dict[tuple[str, str, str], OccurrenceLearning] = {}
     for item in (*existing.learning_options(), *incoming.learning_options()):
-        gloss = " ".join((item.definition or item.grammar_pattern or "").split()).lower()
-        interpretations.setdefault((item.category, gloss), item)
+        gloss = " ".join((item.definition or "").split()).lower()
+        pattern = " ".join((item.grammar_pattern or "").split()).lower()
+        interpretations.setdefault((item.category, gloss, pattern), item)
     options = tuple(interpretations.values())
     return replace(
         existing,

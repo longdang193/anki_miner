@@ -4313,8 +4313,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             copy_text = text
             learning = candidate.learning
             if candidate.learning_alternatives and learning is not None:
-                gloss = learning.definition or learning.grammar_pattern
-                meaning = f"{gloss} ({learning.category})" if gloss else learning.category
+                details = " / ".join(part for part in (learning.definition, learning.grammar_pattern) if part)
+                meaning = f"{details} ({learning.category})" if details else learning.category
                 text = f"{text} | {meaning}"
             return text, copy_text
 

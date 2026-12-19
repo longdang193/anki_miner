@@ -579,6 +579,36 @@ def test_alternate_meaning_of_same_source_is_selectable_in_curator(qtbot) -> Non
         dialog.close()
 
 
+def test_same_definition_with_distinct_patterns_is_selectable_in_curator(qtbot) -> None:
+    phrase = _phrase()
+    source = phrase.occurrences[0]
+    primary = replace(phrase, occurrences=[replace(
+        source, learning=OccurrenceLearning(
+            "aufpassen", "collocation", "pay attention", grammar_pattern="auf + Akk."
+        ),
+    )])
+    alternate = replace(phrase, occurrences=[replace(
+        source, learning=OccurrenceLearning(
+            "aufpassen", "collocation", "pay attention", grammar_pattern="dass + Nebensatz"
+        ),
+    )])
+
+    merged = merge_occurrences(primary, alternate)
+    assert len(merged.occurrences) == 1
+    assert occurrence_identity(merged.occurrences[0]) == occurrence_identity(source)
+    dialog = WordCurationDialog([merged])
+    qtbot.addWidget(dialog)
+    _focus_row(dialog, 0)
+    assert dialog.sentence_list.count() == 2
+    assert "auf + Akk." in dialog.sentence_list.item(0).text()
+    assert "dass + Nebensatz" in dialog.sentence_list.item(1).text()
+    dialog.sentence_list.setCurrentRow(1)
+    chosen, = dialog.get_curation_decisions().candidates
+    assert chosen.definition == "pay attention"
+    assert chosen.grammar_pattern == "dass + Nebensatz"
+    assert chosen.candidate_id == phrase.candidate_id
+
+
 def test_repeated_same_gloss_does_not_create_an_interpretation() -> None:
     phrase = _phrase()
     source = phrase.occurrences[0]
