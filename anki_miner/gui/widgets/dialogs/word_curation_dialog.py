@@ -11,13 +11,14 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from PyQt6.QtGui import QPainter
 
     from anki_miner.gui.widgets.subtitle_player_widget import SubtitlePlayerWidget
     from anki_miner.models.reading import ImageRef, ReadingUnit
+    from anki_miner.services.reading.word_families import WordFamilyIndex, WordFamilyRow
 
 from PyQt6.QtCore import QByteArray, QItemSelectionModel, QModelIndex, QPoint, QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import (
@@ -35,6 +36,7 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QBoxLayout,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -76,6 +78,7 @@ from anki_miner.gui.utils.keyboard_shortcuts import (
 )
 from anki_miner.gui.utils.qt_helpers import (
     COPY_ROLE,
+    SORT_ROLE,
     CellRole,
     add_min_max_buttons,
     configure_data_view,
@@ -510,6 +513,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         expression_audio_fetch_fn: Callable[[TokenizedWord, Callable[[], bool] | None], bool] | None = None,
         key_bindings: Mapping[str, str] | None = None,
         example_suggestion_fn: Callable[[TokenizedWord, Callable[[], bool] | None], ExamplePickerResult] | None = None,
+        word_family_index_path: Callable[[], Path] | None = None,
     ):
         super().__init__(parent)
         items: list[CurationItem] = list(words)
@@ -517,6 +521,13 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             items.extend(candidates)
         self._words: list[CurationItem] = items
         self._has_learning_candidates = any(isinstance(item, LearningCandidate) for item in items)
+        self._word_family_index_path = word_family_index_path if not self._has_learning_candidates else None
+        self._word_family_column: int | None = None
+        self._word_family_sort: tuple[int, Qt.SortOrder] | None = None
+        self._word_family_export_order: dict[int, int] = {}
+        self._word_family_input_order: tuple[int, ...] = ()
+        self._word_family_index: WordFamilyIndex | None = None
+        self._word_family_rows: tuple[WordFamilyRow, ...] | None = None
         # Expressions, readings and sentences are mined content: face and
         # soft-wrap both come from the mining language's profile. None keeps
         # today's Japanese face and BudouX phrase wrapping.
@@ -1170,6 +1181,20 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # right-click → Copy sentence, and the Sentences pane.
         vbox.addWidget(self.table, 1)
         vbox.addWidget(self._build_key_hints())
+        if self._word_family_index_path is not None:
+            self.word_family_toggle = QCheckBox(self.tr("Group by word family"))
+            self.word_family_toggle.setAccessibleDescription(
+                self.tr("Group the review using a local German lexicon. Card order and selection stay unchanged.")
+            )
+            self.word_family_toggle.toggled.connect(self._toggle_word_families)
+            self.word_family_status = QLabel()
+            self.word_family_status.setTextFormat(Qt.TextFormat.PlainText)
+            self.word_family_status.setWordWrap(True)
+            self.word_family_status.hide()
+            controls = QHBoxLayout()
+            controls.addWidget(self.word_family_toggle)
+            controls.addWidget(self.word_family_status, 1)
+            vbox.insertLayout(0, controls)
         return container
 
     def _build_key_hints(self) -> QLabel:
@@ -1427,6 +1452,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             main = getattr(self, "_main_splitter", None)
             side = getattr(self, "_side_splitter", None)
             with contextlib.suppress(Exception):
+                self._leave_word_family_view()
                 session_state.save_curator_layout(
                     self.saveGeometry(),
                     main.saveState() if main is not None else None,
@@ -1529,6 +1555,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         """
         actions: dict[int, QAction] = {}
         for column in range(1, self.table.columnCount()):
+            if column == self._word_family_column:
+                continue
             if column == TRANSLATION_COLUMN and not self._has_translations:
                 continue
             if column == AUDIO_COLUMN and not self._has_expression_audio:
@@ -3244,6 +3272,186 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         pass over the table instead of one per character.
         """
         self._search_debounce_timer.start()
+
+    def _toggle_word_families(self, checked: bool) -> None:
+        if not checked:
+            self._leave_word_family_view()
+            self.word_family_status.hide()
+            return
+        rows = self._word_family_input_rows()
+        order = tuple(index for index, _ in rows)
+        if self._word_family_rows is not None and order == self._word_family_input_order:
+            self._apply_word_family_view(self._word_family_rows)
+            return
+        index_path = self._word_family_index_path
+        if index_path is None:
+            return
+        self.word_family_toggle.setEnabled(False)
+        self._show_word_family_status(self.tr("Loading local German word families…"))
+        loaded_index = self._word_family_index
+
+        def load_and_group() -> tuple[WordFamilyIndex, tuple[WordFamilyRow, ...]] | None:
+            from anki_miner.services.reading.word_families import group_word_families, load_word_family_index
+
+            try:
+                index = loaded_index if loaded_index is not None else load_word_family_index(index_path())
+            except FileNotFoundError:
+                return None
+            return index, group_word_families(rows, index)
+
+        def on_done(result: object) -> None:
+            if self._closing:
+                return
+            self.word_family_toggle.setEnabled(True)
+            if result is None:
+                self._word_families_unavailable(
+                    self.tr("No local German word-family index found. See the Wortfamilien setup guide.")
+                )
+                return
+            index, ordered = cast("tuple[WordFamilyIndex, tuple[WordFamilyRow, ...]]", result)
+            # The normal header can still be sorted while the worker runs.
+            # Use that final order for both families and unanchored rows.
+            if order != tuple(idx for idx, _ in self._word_family_input_rows()):
+                self._word_family_index = index
+                self._toggle_word_families(True)
+                return
+            if any(row.kind != "ungrouped" for row in ordered):
+                self._word_family_index = index
+                self._word_family_input_order = order
+                self._word_family_rows = ordered
+            else:
+                self._word_family_index = None
+            self._apply_word_family_view(ordered)
+
+        def on_error(message: str) -> None:
+            if self._closing:
+                return
+            logger.warning("Cannot load German word families: %s", message)
+            self.word_family_toggle.setEnabled(True)
+            self._word_families_unavailable(
+                self.tr("The local word-family index could not be read. Check the Wortfamilien setup guide.")
+            )
+
+        run_off_thread(self, load_and_group, on_done, on_error)
+
+    def _word_family_input_rows(self) -> tuple[tuple[int, TokenizedWord], ...]:
+        # Iterate all table rows, not just the rows visible under Search.
+        rows: list[tuple[int, TokenizedWord]] = []
+        for row in range(self.table.rowCount()):
+            index = self._index_for_row(row)
+            if index is not None and isinstance(word := self._words[index], TokenizedWord):
+                rows.append((index, word))
+        return tuple(rows)
+
+    def _show_word_family_status(self, message: str) -> None:
+        self.word_family_status.setText(message)
+        self.word_family_status.show()
+
+    def _word_families_unavailable(self, message: str) -> None:
+        self.word_family_toggle.setChecked(False)
+        self._show_word_family_status(message)
+
+    def _apply_word_family_view(self, ordered: tuple[WordFamilyRow, ...]) -> None:
+        if not any(result.kind != "ungrouped" for result in ordered):
+            self._word_families_unavailable(self.tr("No supported word families in this review."))
+            return
+        header = self.table.horizontalHeader()
+        assert header is not None
+        self._word_family_sort = (header.sortIndicatorSection(), header.sortIndicatorOrder())
+        self._word_family_column = column = self.table.columnCount()
+        ranks = {result.row_index: (rank, result) for rank, result in enumerate(ordered)}
+        focus_index = self._index_for_row(self.table.currentRow())
+        self.table.blockSignals(True)
+        self.table.setSortingEnabled(False)
+        try:
+            self.table.insertColumn(column)
+            self.table.setHorizontalHeaderItem(column, QTableWidgetItem(self.tr("Word family")))
+            for row in range(self.table.rowCount()):
+                index = self._index_for_row(row)
+                if index is None:
+                    continue
+                self._word_family_export_order[index] = row
+                rank, result = ranks.get(index, (len(ranks) + row, None))
+                text, tooltip = self._word_family_cell(result)
+                self.table.setItem(row, column, self._make_readonly_item(text, tooltip=tooltip, sort_value=rank))
+            header.moveSection(header.visualIndex(column), header.visualIndex(1) + 1)
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Interactive)
+            header.resizeSection(column, self.fontMetrics().horizontalAdvance(self.tr("Form-related only")) * 2)
+            # Keep ordinary sorting one click away (uncheck the option).
+            # While grouped, only the backend's stable row order applies.
+            header.setSectionsClickable(False)
+            self.table.sortItems(column, Qt.SortOrder.AscendingOrder)
+        finally:
+            self.table.setSortingEnabled(True)
+            self.table.blockSignals(False)
+        self._apply_data_surface()
+        self._apply_search()
+        self._scroll_to_word_family_focus(focus_index)
+        self._show_word_family_status(
+            self.tr("Based on originally mined words. Selection and card order are unchanged.")
+        )
+
+    def _word_family_cell(self, result: WordFamilyRow | None) -> tuple[str, str]:
+        if result is None or result.kind == "ungrouped":
+            text = self.tr("Ungrouped")
+        else:
+            kind = {
+                "base": self.tr("Base"),
+                "relative": self.tr("Related word"),
+                "compound": self.tr("Compound"),
+                "form_related": self.tr("Form-related only"),
+            }[result.kind]
+            text = tr_format(self.tr("%1 — %2"), result.family_label, kind) if result.family_label else kind
+        tooltip = [text]
+        if result is not None:
+            if result.explanation:
+                tooltip.append(result.explanation)
+            tooltip.extend(result.sources)
+        return text, "<br>".join(html.escape(line) for line in tooltip)
+
+    def _leave_word_family_view(self) -> None:
+        column, sort = self._word_family_column, self._word_family_sort
+        if column is None or sort is None:
+            return
+        focus_index = self._index_for_row(self.table.currentRow())
+        from_family_column = self.table.currentColumn() == column
+        header = self.table.horizontalHeader()
+        assert header is not None
+        self.table.blockSignals(True)
+        self.table.setSortingEnabled(False)
+        try:
+            # Restore the previous row sequence before applying the normal sort:
+            # equal keys otherwise inherit the temporary grouped order.
+            for row in range(self.table.rowCount()):
+                item, index = self.table.item(row, column), self._index_for_row(row)
+                if item is not None and index is not None:
+                    item.setData(SORT_ROLE, self._word_family_export_order[index])
+            self.table.sortItems(column, Qt.SortOrder.AscendingOrder)
+            self.table.removeColumn(column)
+            self.table.sortItems(*sort)
+            header.setSectionsClickable(True)
+            if from_family_column and focus_index is not None:
+                focus_row = self._visual_row_for_index(focus_index)
+                if focus_row is not None:
+                    self.table.setCurrentCell(focus_row, 1, QItemSelectionModel.SelectionFlag.NoUpdate)
+        finally:
+            self.table.setSortingEnabled(True)
+            self.table.blockSignals(False)
+        self._word_family_column = None
+        self._word_family_sort = None
+        self._word_family_export_order.clear()
+        self._apply_data_surface()
+        self._apply_search()
+        self._scroll_to_word_family_focus(focus_index)
+
+    def _scroll_to_word_family_focus(self, index: int | None) -> None:
+        if index is None:
+            return
+        row = self._visual_row_for_index(index)
+        if row is not None and not self.table.isRowHidden(row):
+            anchor = self.table.item(row, 1)
+            if anchor is not None:
+                self.table.scrollToItem(anchor, QAbstractItemView.ScrollHint.EnsureVisible)
 
     def _apply_search(self) -> None:
         """Filter visible rows based on the current search input text.
@@ -5143,6 +5351,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 entry if isinstance(entry, LearningCandidate) else self._resolved_word(original_index)
             )
             ordered_items.append((original_index, resolved, is_accepted))
+        if self._word_family_export_order:
+            ordered_items.sort(key=lambda item: self._word_family_export_order[item[0]])
         return build_curation_decisions(
             ordered_items,
             candidate_edits=self._candidate_edits,

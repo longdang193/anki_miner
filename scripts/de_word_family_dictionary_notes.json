@@ -1,0 +1,122 @@
+[
+  {
+    "lemma": "arbeiten",
+    "pos": "VERB",
+    "base": "Arbeit",
+    "base_pos": "NOUN",
+    "kind": "relative",
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Arbeiter",
+    "pos": "NOUN",
+    "base": "Arbeit",
+    "base_pos": "NOUN",
+    "kind": "relative",
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "stapelbar",
+    "pos": "ADJ",
+    "base": "stapeln",
+    "base_pos": "VERB",
+    "kind": "relative",
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Arbeitsamt",
+    "pos": "NOUN",
+    "base": "Arbeit",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Arbeit",
+      "-s-",
+      "Amt"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Arbeitskraft",
+    "pos": "NOUN",
+    "base": "Arbeit",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Arbeit",
+      "-s-",
+      "Kraft"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Arbeitsplatz",
+    "pos": "NOUN",
+    "base": "Arbeit",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Arbeit",
+      "-s-",
+      "Platz"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Arbeitsvertrag",
+    "pos": "NOUN",
+    "base": "Arbeit",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Arbeit",
+      "-s-",
+      "Vertrag"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Arbeitsverhältnis",
+    "pos": "NOUN",
+    "base": "Arbeit",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Arbeit",
+      "-s-",
+      "Verhältnis"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  },
+  {
+    "lemma": "Arbeitszeit",
+    "pos": "NOUN",
+    "base": "Arbeit",
+    "base_pos": "NOUN",
+    "kind": "compound",
+    "parts": [
+      "Arbeit",
+      "-s-",
+      "Zeit"
+    ],
+    "sources": [
+      "german_dictionary"
+    ]
+  }
+]

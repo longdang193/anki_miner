@@ -54,6 +54,7 @@ from anki_miner.gui.widgets.enhanced import FileSelector, ModernButton
 from anki_miner.gui.widgets.log_widget import LogWidget
 from anki_miner.gui.widgets.progress_widget import ProgressWidget
 from anki_miner.gui.widgets.reading_subtitles_tab import _SUBTITLE_EXTS
+from anki_miner.languages.registry import config_language
 from anki_miner.models import MiningOutcome, result_error_text
 from anki_miner.models.reading_queue import ReadingQueueItem
 from anki_miner.services.reading import aozora_source, detector
@@ -112,6 +113,20 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
     #: Name this run carries away from this screen.
     TASK_TITLE = QT_TRANSLATE_NOOP("ReadingTab", "Novel mining")
 
+    def _curation_word_family_index_path(self) -> Callable[[], Path] | None:
+        worker = getattr(self, "worker_thread", None)
+        processor = getattr(worker, "curation_processor", None)
+        config = self.config if processor is None else processor.config
+        if config_language(config) != "de":
+            return None
+
+        def index_path() -> Path:
+            from anki_miner.services.reading.word_family_resource import german_word_family_index_path
+
+            return german_word_family_index_path()
+
+        return index_path
+
     def _curation_example_suggestion_fn(
         self,
     ) -> Callable[[TokenizedWord, Callable[[], bool] | None], ExamplePickerResult] | None:
@@ -126,7 +141,6 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
             # The dialog dispatches this off the GUI thread only on request.
             # Do not resolve credentials or contact a provider on dialog open.
             from anki_miner.gui.widgets.dialogs.word_curation_dialog import ExamplePickerResult
-            from anki_miner.languages.registry import config_language
             from anki_miner.services.ai.client import AIError, CancelledError
             from anki_miner.services.enrichment.example_selection import suggest_example
             from anki_miner.services.enrichment.pipeline import example_enrichment_connection

@@ -165,6 +165,7 @@ For full development setup, see [CONTRIBUTING.md](CONTRIBUTING.md).
 - Multiple frequency lists chained by priority.
 - Word audio on cards from local audio packs, JapanesePod101, Google TTS, or Microsoft Edge TTS.
 - Sentence audio on Reading cards from Google Translate TTS, or Naver Papago for Japanese and Korean (off by default).
+- German Novels curation has an optional [Wortfamilien order](RESOURCES.md#german-word-families-in-reading--novels) that uses a local index without changing exports.
 - Per-dictionary glossary styling, Yomitan-style.
 - Embedded libmpv video preview - play a word's scene while curating, or nudge subtitle timing with live playback.
 - Animated screenshots (see example cards above).

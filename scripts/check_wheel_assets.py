@@ -63,6 +63,8 @@ REQUIRED_ASSETS = [
     # verb mines as two separate words.
     "anki_miner/languages/fa/data/compound_verbs.tsv",
     "anki_miner/languages/fa/data/colloquial.tsv",
+    "anki_miner/resources/word_families/de-v1.json",
+    "anki_miner/resources/word_families/NOTICE.md",
 ]
 # Notices that a pyproject ``license-files`` entry promises and nothing else
 # verifies. A pruned or reordered glob drops one silently and the wheel still
