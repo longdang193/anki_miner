@@ -511,14 +511,33 @@ def build_note(
         expression_reading = word.expression_reading
         card_expression = word.mined_form
         definition_field = definition or ""
-    if native_word is not None and config.bold_target_in_sentence and native_word.sentence_bolded:
+    # Native reading examples keep the source on the token, but the study
+    # text is the primary card sentence. Never reuse offsets or sidecars from
+    # the source as if they were synchronized to this different text.
+    native_study = native_word.study_sentence if native_word is not None else None
+    if native_study and native_study != sentence:
+        source_details = [f"<b>Source sentence:</b> {html.escape(sentence)}"]
+        if sentence_translation:
+            source_details.append(f"<b>Source translation:</b> {html.escape(sentence_translation)}")
+        if not config.anki_fields.get("sentence"):
+            source_details.insert(0, f"<b>Study sentence:</b> {html.escape(native_study)}")
+        definition_field = "<br>".join(part for part in (definition_field, *source_details) if part)
+        sentence = native_study
+        sentence_furigana = sentence_reading = sentence_translation = ""
+        audio_ref = picture_html = ""
+    if native_word is not None and not native_study and config.bold_target_in_sentence and native_word.sentence_bolded:
         sentence_field = native_word.sentence_bolded
         used_precomputed_bold = True
     else:
         sentence_field = html.escape(sentence)
         if native_word is not None and config.bold_target_in_sentence:
             used_bold_fallback = True
-    if native_word is not None and config.bold_target_in_sentence and native_word.sentence_furigana_bolded:
+    if (
+        native_word is not None
+        and not native_study
+        and config.bold_target_in_sentence
+        and native_word.sentence_furigana_bolded
+    ):
         sentence_furigana_field = native_word.sentence_furigana_bolded
     else:
         sentence_furigana_field = html.escape(sentence_furigana)

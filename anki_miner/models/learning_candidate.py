@@ -224,6 +224,9 @@ def from_tokenized_word(word: TokenizedWord) -> LearningCandidate:
     episode = Path(source).stem if source else None
     translation = word.sentence_translation or None
     translation_source: TranslationSource | None = word.sentence_translation_source if translation else None
+    flags = {"ai_generated_example"} if word.example_is_generated else set()
+    if word.study_sentence:
+        flags.add("ai_study_sentence")
     occurrence = CandidateOccurrence(
         source=source,
         episode=episode,
@@ -251,6 +254,8 @@ def from_tokenized_word(word: TokenizedWord) -> LearningCandidate:
         cue_start=word.start_time,
         cue_end=word.end_time,
         extraction_method="native",
-        review_flags={"ai_generated_example"} if word.example_is_generated else set(),
+        review_flags=flags,
+        study_sentence=word.study_sentence,
+        study_sentence_source="ai" if word.study_sentence else None,
         occurrences=[occurrence],
     )

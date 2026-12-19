@@ -1347,7 +1347,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 with contextlib.suppress(RuntimeError):
                     worker.cancel()
         else:
-            if decision.run_ai_enrichment:
+            if decision.retry_native_study_sentences:
+                next_stage = QCoreApplication.translate("MiningTabBase", "Retrying missing study sentences")
+            elif decision.run_ai_enrichment:
                 next_stage = (
                     QCoreApplication.translate("MiningTabBase", "Running AI sentence enrichment")
                     if decision.output_mode == "export_only"

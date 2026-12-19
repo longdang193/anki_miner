@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QSize, Qt
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -211,6 +213,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
         output_title = QLabel(self.tr("Output Destination"))
         output_title.setObjectName("heading3")
         output_layout.addWidget(output_title)
+        self._add_native_study_review(output_layout)
 
         radio_group_layout = QVBoxLayout()
         radio_group_layout.setContentsMargins(0, 0, 0, 0)
@@ -433,8 +436,79 @@ class PostCurationHandoffDialog(EnhancedDialog):
             self._on_confirm_output,
         )
 
+    def _add_native_study_review(self, layout: QVBoxLayout) -> None:
+        self.native_study_list: QListWidget | None = None
+        unresolved = self._context.unresolved_native_study_units
+        if unresolved:
+            label = QLabel(
+                tr_format(
+                    self.tr("%1 reading unit(s) may need a better example. The original was kept."),
+                    unresolved,
+                )
+            )
+            label.setObjectName("helper-text")
+            label.setWordWrap(True)
+            layout.addWidget(label)
+        retry_count = self._context.retryable_native_study_units
+        if retry_count > 0 and self._context.stage == "output" and self._config.ai_enabled:
+            retry = ModernButton(self.tr("Retry missing study sentences"), variant="secondary")
+            retry.setObjectName("retry-native-study")
+            retry.setToolTip(
+                tr_format(
+                    self.tr(
+                        "Send up to %1 selected reading unit(s) back to the AI provider once. No cards or files yet."
+                    ),
+                    retry_count,
+                )
+            )
+            retry.clicked.connect(self._on_retry_native_study_sentences)
+            layout.addWidget(retry)
+            note = QLabel(self.tr("This runs one AI retry pass. It does not create cards or export files."))
+            note.setObjectName("helper-text")
+            note.setWordWrap(True)
+            layout.addWidget(note)
+        examples = self._context.native_study_examples
+        if not examples:
+            return
+
+        toggle = QCheckBox(self.tr("Compare study and original sentences"))
+        toggle.setObjectName("native-study-compare")
+        toggle.setToolTip(
+            self.tr(
+                "Uncheck a unit to keep the original for its native words and automatic AI suggestions "
+                "from that same occurrence. Manually entered study sentences stay unchanged."
+            )
+        )
+        layout.addWidget(toggle)
+        review = QListWidget()
+        review.setWordWrap(True)
+        review.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        review.setMaximumHeight(210)
+        review.setAccessibleName(self.tr("Study sentence choices"))
+        prior = self._context.prior_output_decision
+        use_original = set(prior.native_use_original_units) if prior is not None else set()
+        for example in examples:
+            item = QListWidgetItem(
+                tr_format(
+                    self.tr("Use study sentence: %1\nOriginal: %2"),
+                    example.study,
+                    example.original,
+                )
+            )
+            item.setData(Qt.ItemDataRole.UserRole, example.unit)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked if example.unit in use_original else Qt.CheckState.Checked)
+            review.addItem(item)
+        self.native_study_list = review
+        layout.addWidget(review)
+        review.hide()
+        toggle.toggled.connect(review.setVisible)
+        toggle.toggled.connect(self._sync_ui)
+
     def _seed_from_config(self) -> None:
-        mode = self._config.output_mode if self._config.output_mode in OUTPUT_MODES else "anki_only"
+        prior = self._context.prior_output_decision
+        configured_mode = prior.output_mode if prior is not None else self._config.output_mode
+        mode = configured_mode if configured_mode in OUTPUT_MODES else "anki_only"
         if self._context.export_only_required:
             mode = "export_only"
             self.anki_only_radio.setEnabled(False)
@@ -446,12 +520,24 @@ class PostCurationHandoffDialog(EnhancedDialog):
         else:
             self.anki_only_radio.setChecked(True)
 
-        fmt = self._config.rich_export_format if self._config.rich_export_format in RICH_EXPORT_FORMATS else "markdown"
+        configured_format = prior.rich_export_format if prior is not None else self._config.rich_export_format
+        fmt = configured_format if configured_format in RICH_EXPORT_FORMATS else "markdown"
         idx = self.rich_export_format_combo.findData(fmt)
         self.rich_export_format_combo.setCurrentIndex(idx if idx >= 0 else 0)
 
-        if self._config.rich_export_path is not None:
-            self.rich_export_path_edit.setText(str(self._config.rich_export_path))
+        path = prior.rich_export_path if prior is not None else self._config.rich_export_path
+        if path is not None:
+            self.rich_export_path_edit.setText(str(path))
+        if prior is not None and prior.rich_export_policy.json_scope == "selected_fields":
+            self.json_scope_combo.setCurrentIndex(self.json_scope_combo.findData("selected_fields"))
+            fields = set(prior.rich_export_fields or ())
+            for index in range(self.export_field_list.count()):
+                if (item := self.export_field_list.item(index)) is not None:
+                    item.setCheckState(
+                        Qt.CheckState.Checked
+                        if item.data(Qt.ItemDataRole.UserRole) in fields
+                        else Qt.CheckState.Unchecked
+                    )
 
         if self._context.native_selected_count > 0:
             self.selected_words_scope_radio.setChecked(True)
@@ -822,6 +908,16 @@ class PostCurationHandoffDialog(EnhancedDialog):
         self._apply_header_for_step()
         self._sync_ui()
 
+    def _on_retry_native_study_sentences(self) -> None:
+        if self._step != "output" or self._context.retryable_native_study_units <= 0 or not self._config.ai_enabled:
+            return
+        self._decision = replace(
+            self._build_decision(output_selected=False),
+            run_ai_enrichment=False,
+            retry_native_study_sentences=True,
+        )
+        self.accept()
+
     def _on_confirm_output(self) -> None:
         if self._validate_export_destination():
             self._sync_ui()
@@ -866,8 +962,19 @@ class PostCurationHandoffDialog(EnhancedDialog):
             if self.export_screenshot_checkbox.isChecked():
                 fields.append("screenshot")
                 media_requested = True
+        review = self.native_study_list
+        use_original = (
+            tuple(
+                int(item.data(Qt.ItemDataRole.UserRole))
+                for index in range(review.count())
+                if (item := review.item(index)) is not None and item.checkState() == Qt.CheckState.Unchecked
+            )
+            if review is not None
+            else ()
+        )
         return PostCurationHandoffDecision(
             output_mode=mode,
+            native_use_original_units=use_original,
             rich_export_format=self.selected_rich_export_format(),
             rich_export_path=self.selected_rich_export_path() if mode != "anki_only" else None,
             run_ai_enrichment=self._run_ai_enrichment,
@@ -876,8 +983,11 @@ class PostCurationHandoffDialog(EnhancedDialog):
             rich_export_fields=tuple(fields) if mode != "anki_only" and (json_selected or media_requested) else None,
             rich_export_policy=RichExportPolicy(
                 json_scope="selected_fields" if json_selected else "full_provenance",
-                media_policy="available" if media_requested and self.media_policy_combo.currentData() == "available"
-                else "require_all",
+                media_policy=(
+                    "available"
+                    if media_requested and self.media_policy_combo.currentData() == "available"
+                    else "require_all"
+                ),
             ),
         )
 
