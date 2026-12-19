@@ -248,3 +248,61 @@ def test_indexed_merge_skips_pairwise_overlap_checks_for_disjoint_windows() -> N
         merged = _merge_candidate_evidence(items, {id(item): None for item in items})
     comparison.assert_not_called()
     assert len(merged.occurrences) == 500
+
+
+def test_overlapping_evidence_keeps_interpretations_on_one_original_source() -> None:
+    from anki_miner.models.curation import resolve_candidate
+    from anki_miner.models.learning_candidate import OccurrenceLearning, occurrence_identity
+    from anki_miner.services.enrichment.pipeline import _merge_candidate_evidence
+
+    original = CandidateOccurrence(
+        source="lesson.srt",
+        sentence_id="long",
+        source_sentence="Well, take care of it.",
+        source_spans=((1, 2),),
+        cue_start=8.0,
+        cue_end=12.0,
+        sentence_translation="original translation",
+        audio_ref="original.wav",
+        learning=OccurrenceLearning("take care", "collocation", "handle a task"),
+    )
+    exact = replace(original, learning=OccurrenceLearning("take care", "collocation", "see it through"))
+    overlap = replace(
+        original,
+        sentence_id="short",
+        source_sentence="Take care of it.",
+        source_spans=((0, 1),),
+        cue_start=9.0,
+        cue_end=12.0,
+        sentence_translation="shorter translation",
+        audio_ref="different.wav",
+        learning=OccurrenceLearning("Take care", "collocation", "look after something"),
+    )
+    base = replace(
+        candidate(),
+        source=original.source,
+        sentence_id=original.sentence_id,
+        source_sentence=original.source_sentence,
+        source_spans=original.source_spans,
+        cue_start=original.cue_start,
+        cue_end=original.cue_end,
+        occurrences=[original],
+    )
+
+    assert occurrence_identity(original) != occurrence_identity(overlap)
+    candidates = [base, replace(base, occurrences=[exact]), replace(base, occurrences=[overlap])]
+    result = _merge_candidate_evidence(candidates, {id(item): ((7, 0, 9),) for item in candidates})
+    (occurrence,) = result.occurrences
+    assert occurrence_identity(occurrence) == occurrence_identity(original)
+    assert [use.definition for use in occurrence.learning_options()] == [
+        "handle a task",
+        "see it through",
+        "look after something",
+    ]
+    chosen = resolve_candidate(result, occurrence_index=(0, 2))
+    assert chosen.definition == "look after something"
+    assert chosen.surface == "take care"
+    assert chosen.source_sentence == original.source_sentence
+    assert chosen.source_spans == original.source_spans
+    assert chosen.sentence_translation == original.sentence_translation
+    assert chosen.audio_ref == original.audio_ref

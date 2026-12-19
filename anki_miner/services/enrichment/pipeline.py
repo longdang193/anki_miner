@@ -247,10 +247,10 @@ def _merge_candidate_evidence(
     if len(candidates) == 1:
         return candidates[0]
 
-    records = [(occ, cue_evidence[id(item)]) for item in candidates for occ in item.occurrences]
+    records = [(occ, cue_evidence[id(item)], item.surface) for item in candidates for occ in item.occurrences]
     timed = sorted(
         (occ.cue_start, occ.cue_end, index)
-        for index, (occ, _) in enumerate(records)
+        for index, (occ, _, _) in enumerate(records)
         if occ.cue_start is not None and occ.cue_end is not None
     )
     starts = [start for start, _, _ in timed]
@@ -259,7 +259,7 @@ def _merge_candidate_evidence(
     retained: list[CandidateOccurrence] = []
     untimed: set[CandidateOccurrence] = set()
     retained_ids: set[str] = set()
-    for index, (occ, evidence) in enumerate(records):
+    for index, (occ, evidence, _) in enumerate(records):
         identity = occurrence_identity(occ)
         if identity in retained_ids:
             # Merge interpretations without adding another source location.
@@ -272,16 +272,29 @@ def _merge_candidate_evidence(
         else:
             lo = bisect_left(max_ends, occ.cue_start)
             hi = bisect_right(starts, occ.cue_end)
-            if any(
-                (previous := timed[slot][2]) in kept
-                and _occurrences_overlap_same_evidence(
-                    records[previous][0],
-                    occ,
-                    records[previous][1],
-                    evidence,
-                )
-                for slot in range(lo, hi)
-            ):
+            overlapping = min(
+                (
+                    previous
+                    for slot in range(lo, hi)
+                    if (previous := timed[slot][2]) in kept
+                    and _occurrences_overlap_same_evidence(
+                        records[previous][0],
+                        occ,
+                        records[previous][1],
+                        evidence,
+                    )
+                ),
+                default=None,
+            )
+            if overlapping is not None:
+                original, _, surface = records[overlapping]
+                if original.learning is not None:
+                    surface = original.learning.surface
+                options = tuple(replace(use, surface=surface) for use in occ.learning_options())
+                if options:
+                    # Only carry the interpretation across. The retained anchor
+                    # still owns the sentence, spans, translation, and media.
+                    retained.append(replace(original, learning=options[0], learning_alternatives=options[1:]))
                 continue
         kept.add(index)
         retained.append(occ)
