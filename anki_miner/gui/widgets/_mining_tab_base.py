@@ -1639,6 +1639,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 progress_callback=self.on_ai_enrichment_progress,
                 prior_sentences=retained.sentences,
                 run_id=retained.run_id,
+                prefer_ai_study_examples=True,
             )
 
         def _on_done(res: object) -> None:

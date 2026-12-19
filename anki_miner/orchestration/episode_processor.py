@@ -4578,6 +4578,7 @@ class EpisodeProcessor:
                         ai_cancel_check=ai_cancel_fn if callable(ai_cancel_fn) else None,
                         prior_sentences=prior_sentences,
                         run_id=prior_run_id,
+                        prefer_ai_study_examples=True,
                     )
                     if callable(ai_done_fn) and enrichment is not None:
                         resolved_handoff_decision = (
@@ -5461,6 +5462,7 @@ class EpisodeProcessor:
         ai_cancel_check: Callable[[], bool] | None = None,
         prior_sentences: Sequence[SentenceEnrichment] | None = None,
         run_id: str | None = None,
+        prefer_ai_study_examples: bool = False,
     ) -> tuple[EpisodeEnrichment | None, list[tuple[float, float, str] | tuple[float, float, str, str]]]:
         """Run the optional AI branch on cleaned source cues, independently of mined words."""
         selected_entries: list[tuple[float, float, str] | tuple[float, float, str, str]] = []
@@ -5493,6 +5495,8 @@ class EpisodeProcessor:
             else:
                 selected_entries = selected_dialogue_entries
             enrich_kwargs: dict[str, Any] = {}
+            if prefer_ai_study_examples:
+                enrich_kwargs["prefer_ai_study_examples"] = True
             if progress_callback is not None:
                 enrich_kwargs["progress_callback"] = progress_callback
             if prior_sentences:

@@ -39,6 +39,7 @@ def test_csv_is_bom_encoded_quoted_ordered_and_formula_protected(tmp_path: Path)
     assert DEFAULT_FIELDS == (
         "expression",
         "definition",
+        "study_sentence",
         "source_sentence",
         "sentence_translation",
         "category",
@@ -71,6 +72,29 @@ def test_json_is_deterministic_exact_and_keeps_source_separate(tmp_path: Path) -
     assert record["definition"] is None
     assert record["spans"] == candidate["spans"]
     assert record["cue_timing"] == candidate["cue_timing"]
+
+
+def test_original_study_choice_exports_provenance_without_duplicate_sentence(tmp_path: Path) -> None:
+    candidate = LearningCandidate(
+        kind="phrase",
+        canonical_expression="gut planen",
+        category="collocation",
+        surface="gut planen",
+        source_sentence="Das kann man gut planen.",
+        extraction_method="ai",
+        study_sentence="Wir koennen das gut planen.",
+        study_sentence_source="ai",
+    )
+    selected = resolve_candidate(candidate, study_choice="original")
+    assert selected.study_sentence is None
+    assert selected.study_sentence_source == "original"
+
+    path = tmp_path / "original.json"
+    assert write_rich_export(path, [selected], "json") == 1
+    record = json.loads(path.read_text(encoding="utf-8"))["records"][0]
+    assert record["source_sentence"] == candidate.source_sentence
+    assert record["study_sentence"] is None
+    assert record["study_sentence_source"] == "original"
 
 
 def test_learning_candidate_exports_logical_fields_and_occurrence_provenance(tmp_path: Path) -> None:

@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Iterable, Sequence
 
+from anki_miner.models.curation import study_suggestion
 from anki_miner.models.learning_candidate import (
     CandidateOccurrence,
     ExtractionMethod,
@@ -78,7 +79,17 @@ def _merge_occurrence_pair(
     for item in (*existing.learning_options(), *incoming.learning_options()):
         gloss = " ".join((item.definition or "").split()).lower()
         pattern = " ".join((item.grammar_pattern or "").split()).lower()
-        interpretations.setdefault((item.category, gloss, pattern), item)
+        key = (item.category, gloss, pattern)
+        retained = interpretations.setdefault(key, item)
+        # Fill a missing suggestion only from this exact source/interpretation.
+        # A later discovery cannot change an explicit curator choice.
+        if retained.study_example is None and item.study_example is not None:
+            interpretations[key] = replace(
+                retained,
+                study_example=item.study_example,
+                study_example_source=item.study_example_source,
+                study_example_needs_review=item.study_example_needs_review,
+            )
     options = tuple(interpretations.values())
     return replace(
         existing,
@@ -135,6 +146,13 @@ def merge_occurrence_group(
     )
     rep_occ = representative_occurrence(merged)
     if rep_occ is not None:
+        if (
+            first.manual_study_sentence is None
+            and first.study_sentence_source not in {"manual", "original"}
+            and (first.study_sentence is None or first.study_sentence_source in {"ai", "source_excerpt"})
+        ):
+            study, study_source, _ = study_suggestion(merged)
+            merged = replace(merged, study_sentence=study, study_sentence_source=study_source)
         return replace(
             merged,
             sentence_translation=rep_occ.sentence_translation,
