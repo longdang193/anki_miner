@@ -3655,7 +3655,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         4 so the row never goes half stale (Issue #108).
         """
         shown_reading = chosen.expression_reading or chosen.reading
-        n_candidates = len(word.sentence_candidates)
+        locked_source = self._enrichment_review is not None
+        has_locked_alternatives = locked_source and len(word.sentence_candidates) > 1
+        n_candidates = 0 if locked_source else len(word.sentence_candidates)
         preview = self._timed_example_preview(chosen, idx)
         if preview is None:
             display = self.tr("No complete example yet")
@@ -3666,6 +3668,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if preview == chosen.sentence
             else tr_format(self.tr("Source context (original cue): %1"), chosen.sentence)
         )
+        if has_locked_alternatives:
+            tooltip += "\n\n" + self.tr("Choose a different source in Word Curation before running AI Enrichment.")
         return (
             # Word (mined) — what becomes the Anki Expression (source-orthography
             # dictionary form for verbs/adjectives, surface for nouns).
@@ -3683,7 +3687,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 4,
                 display,
                 tooltip,
-                (preview or chosen.sentence) if self._enrichment_review is not None else chosen.sentence,
+                (preview or chosen.sentence) if locked_source else chosen.sentence,
             ),
         )
 

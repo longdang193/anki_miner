@@ -327,3 +327,39 @@ def test_study_choices_round_trip_in_review_draft(qtbot):
     older.restore_native_session_draft({"excluded": [1]})
     assert older.prefer_study_examples_checkbox.isChecked()
     assert older.get_selected_words() == [words[0], words[2]]
+
+
+@pytest.mark.parametrize("with_draft", [False, True])
+def test_review_does_not_offer_locked_source_occurrences(qtbot, with_draft):
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+
+    word = _word("ausgestattete")
+    first = replace(word, sentence="Voll ausgestattete Küche")
+    second = replace(word, sentence="Voll ausgestattete Wohnungen", start_time=4.0, end_time=5.0)
+    word = replace(first, sentence_candidates=[first, second], occurrence_count=2)
+    if with_draft:
+        word = replace(word, study_sentence="Die Wohnung hat eine voll ausgestattete Küche.",
+                       study_sentence_source="ai", study_sentence_needs_review=True)
+    dialog = WordCurationDialog([word], enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}))
+    qtbot.addWidget(dialog)
+    row = _row(dialog, 0)
+    cell = dialog.table.item(row, 4)
+    assert not cell.text().endswith("(2)")
+    assert "Choose a different source in Word Curation before running AI Enrichment." in cell.toolTip()
+    assert dialog.table.item(row, 6).text() == "2"
+    assert not dialog._has_candidates
+
+    dialog.table.setCurrentCell(row, 1)
+    dialog._on_row_focus_changed()
+    dialog._focus_timer.stop()
+    dialog._on_focus_timer_fired()
+    assert dialog.study_choice_combo.isHidden() is not with_draft
+    if with_draft:
+        assert dialog.study_choice_combo.count() == 2
+
+    before_enrichment = WordCurationDialog([word])
+    qtbot.addWidget(before_enrichment)
+    normal_cell = before_enrichment.table.item(_row(before_enrichment, 0), 4)
+    assert normal_cell.text().endswith("(2)")
+    assert "2 example sentences to pick from" in normal_cell.toolTip()
+    assert before_enrichment._has_candidates
