@@ -7,12 +7,29 @@ from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 from anki_miner.languages.registry import get_profile
-from anki_miner.services.reading.sentence_splitter import split_sentences
+from anki_miner.services.reading.sentence_splitter import looks_like_german_clause_restart, split_sentences
 
 if TYPE_CHECKING:
     from anki_miner.languages.profile import SentenceRules
 
 _MAX_SOURCE_CHARS = 4000
+_MAX_SENTENCE_SCAN_CHARS = 16_384
+_PARAGRAPH_BREAK = re.compile(r"\r?\n[ \t]*\r?\n")
+_LIST_MARKER = re.compile(r"[ \t]*(?:[-+*\u2022\u25aa])[ \t]+")
+# Extra positive openings for cases where structure, not punctuation alone,
+# must justify selection. Keep the vocabulary high precision; an arbitrary
+# noun or adverb ending in "-en" is not proof of a finite predicate.
+_GERMAN_PRONOUN_CLAUSE = re.compile(
+    r"^(?:Ich|Du|Er|Sie|Es|Wir|Ihr)\s+(?:"
+    r"bin|bist|seid|habe|hast|habt|hat|haben|hatte|hatten|kann|kannst|k\u00f6nnen|"
+    r"muss|musst|m\u00fcssen|will|willst|wollen|soll|sollen|darf|d\u00fcrfen|"
+    r"kaufen|verkaufen|gehen|kommen|bleiben|sehen|machen|finden|brauchen"
+    r")\s+\S"
+)
+_ENGLISH_FINITE_START = re.compile(
+    r"^(?:I|You|He|She|It|We|They)\s+(?:am|is|are|has|have|was|were|had|can|could|will|would|"
+    r"shall|should|must|do|does|did)\s+\S"
+)
 _SENTENCE_END = re.compile(r"[.!?\u3002\uff01\uff1f\u061f][\x22'\u2019\u201c\u201d\u00bb\u300d\u300f)]*\Z")
 _MARKUP = re.compile(r"(?m)^\s*(?:#{1,6}\s|[>*]\s|[-+]\s|\d+[.)]\s|[\u2022\u25aa]\s)")
 _INLINE_BULLET = re.compile(r"(?:\s|^)[\u2022\u25aa](?:\s|$)")
@@ -34,6 +51,14 @@ _GERMAN_CATALOG = re.compile(
     rf"{_CATALOG_ITEM}(?:(?:\s*,\s*|\s+(?:und\s+)?){_CATALOG_ITEM}){{1,}}"
     rf"(?:\s*,?\s*{_CATALOG_TAIL}|\s*[.!?])?",
 )
+# Narrow nominal comma-list form: e.g. noun + postposed adjective, followed
+# by adjective/noun fields. Never reject a clause solely because it has commas.
+_GERMAN_NOMINAL_FIELD = (
+    rf"(?:{_CATALOG_ITEM}|[A-Z\u00c4\u00d6\u00dc][^\W\d_]*\s+"
+    r"[a-z\u00e4\u00f6\u00fc][^\W\d_]*(?:bar|lich|ig|isch|los|sam|frei|voll))"
+)
+_GERMAN_NOMINAL_LIST = re.compile(rf"{_GERMAN_NOMINAL_FIELD}(?:\s*,\s*{_GERMAN_NOMINAL_FIELD}){{1,}}[.!?]?")
+
 
 # A period in a street abbreviation can leave the house number and postcode
 # attached to the following exercise prompt. Require the complete address
@@ -171,6 +196,81 @@ def _trim(text: str, left: int, right: int) -> tuple[int, int]:
     return left, right
 
 
+def bounded_study_source_range(text: str, start: int, end: int) -> tuple[int, int] | None:
+    """Return a bounded scan scope; never treat an arbitrary cutoff as a boundary."""
+    if not 0 <= start < end <= len(text):
+        return None
+    if len(text) <= _MAX_SENTENCE_SCAN_CHARS:
+        return 0, len(text)
+    # A shorter paragraph inside a long unit is safe only when its edges
+    # really exist. Do not recover text by chopping off unseen conditions.
+    half = _MAX_SENTENCE_SCAN_CHARS // 2
+    left = 0 if start <= half else -1
+    for boundary in _PARAGRAPH_BREAK.finditer(text, max(0, start - half), start):
+        left = boundary.end()
+    right_limit = min(len(text), end + half)
+    next_break = _PARAGRAPH_BREAK.search(text, end, right_limit)
+    right = next_break.start() if next_break else len(text) if right_limit == len(text) else -1
+    if left < 0 or right < 0:
+        return None
+    return (left, right) if right - left <= _MAX_SENTENCE_SCAN_CHARS else None
+
+
+def _positive_clause_start(text: str, language: str) -> bool:
+    if language == "de":
+        return looks_like_german_clause_restart(text, require_third_word=False) or bool(_GERMAN_PRONOUN_CLAUSE.match(text))
+    return language == "en" and bool(_ENGLISH_FINITE_START.match(text))
+
+
+def source_list_item_span(text: str, target_start: int, target_end: int) -> tuple[int, int] | None:
+    """Find the exact body of a single unordered list line, whether usable or not."""
+    if not 0 <= target_start < target_end <= len(text) <= _MAX_SENTENCE_SCAN_CHARS:
+        return None
+    line_left = text.rfind("\n", 0, target_start) + 1
+    line_right = text.find("\n", target_end)
+    line_right = len(text) if line_right == -1 else line_right
+    prefix = _LIST_MARKER.match(text, line_left, line_right)
+    if not prefix or prefix.end() > target_start:
+        return None
+    left, right = _trim(text, prefix.end(), line_right)
+    return (left, right) if left <= target_start < target_end <= right else None
+
+
+def independent_list_item_span(
+    text: str, target_start: int, target_end: int, language: str, *, max_chars: int = 300,
+) -> tuple[int, int] | None:
+    """Detach a single attested list line only when its body is a complete clause."""
+    span = source_list_item_span(text, target_start, target_end)
+    if span is None:
+        return None
+    left, right = span
+    item = text[left:right]
+    if (
+        len(item) <= max_chars
+        and _positive_clause_start(item, language)
+        and is_usable_single_sentence(item, language, max_chars=max_chars)
+    ):
+        return left, right
+    return None
+
+
+def is_usable_timed_turn(text: str, language: str, *, max_chars: int = 300) -> bool:
+    """A timing-attested turn still needs independent clause evidence."""
+    clean = text.strip()
+    rules = _language_rules(language)
+    if (
+        not clean
+        or len(clean) >= max_chars
+        or _SENTENCE_END.search(clean)
+        or clean.endswith((",", ";", ":", "-", "\u2013", "\u2014", "\u2026"))
+        or not _positive_clause_start(clean, language)
+        or len(split_sentences(clean, rules=rules)) != 1
+    ):
+        return False
+    # Punctuation is supplied only to the syntax check, never the source quote.
+    return is_usable_single_sentence(clean + ".", language, max_chars=max_chars)
+
+
 def _sentence_ranges(text: str, rules: SentenceRules | None) -> Iterator[tuple[int, int]]:
     cursor = 0
     for part in split_sentences(text, rules=rules):
@@ -194,7 +294,9 @@ def _eligible(text: str, language: str, rules: SentenceRules | None) -> bool:
     closes_sentence = _SENTENCE_END.search(text) is not None
     if not closes_sentence and rules is not None:
         closes_sentence = text.rstrip("".join(rules.closers))[-1:] in rules.terminators
-    return closes_sentence and (language != "de" or not _is_catalog(text))
+    return closes_sentence and (
+        language != "de" or not (_is_catalog(text) or _GERMAN_NOMINAL_LIST.fullmatch(text))
+    )
 
 
 def usable_source_sentence_span(
@@ -206,8 +308,12 @@ def usable_source_sentence_span(
     source string. Reject a list or heading when no independent sentence
     contains that occurrence, even if another segment repeats the same word.
     """
-    if not 0 <= target_start < target_end <= len(text) <= _MAX_SOURCE_CHARS or max_chars <= 0:
+    bounded = bounded_study_source_range(text, target_start, target_end)
+    if bounded is None or max_chars <= 0:
         return None
+    scan_start, scan_end = bounded
+    text = text[scan_start:scan_end]
+    target_start, target_end = target_start - scan_start, target_end - scan_start
     rules = _language_rules(language)
     for begin, end in _sentence_ranges(text, rules):
         if not begin <= target_start < target_end <= end:
@@ -221,7 +327,7 @@ def usable_source_sentence_span(
                 and right - left <= max_chars
                 and _eligible(text[left:right], language, rules)
             ):
-                return left, right
+                return scan_start + left, scan_start + right
     return None
 
 

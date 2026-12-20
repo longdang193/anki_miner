@@ -19,7 +19,13 @@ from anki_miner.services.enrichment.study_sentence import (
     validated_selected_study_sentence,
     validated_study_sentence,
 )
-from anki_miner.services.reading.example_sentence import usable_source_sentence_span
+from anki_miner.services.reading.example_sentence import (
+    bounded_study_source_range,
+    independent_list_item_span,
+    is_usable_timed_turn,
+    source_list_item_span,
+    usable_source_sentence_span,
+)
 
 if TYPE_CHECKING:
     from anki_miner.models.learning_candidate import CandidateOccurrence
@@ -31,6 +37,10 @@ _CITATION_WRAPPERS = ".,;:!?…()«»‹›„“”\""
 SourceEntry = tuple[float, float, str]
 SourceBindings = Mapping[SourceEntry, tuple[SourceEntry, int]]
 RowState = Literal["source", "repair", "unresolved", "preserved"]
+ExampleReason = Literal[
+    "edited_example", "source_not_found", "unverified_target", "unverified_layout",
+    "source_scope_too_large", "unusable_source", "unsupported_repair", "unusable_repair_input",
+]
 
 
 def _word_source(word: TokenizedWord) -> SourceEntry:
@@ -104,6 +114,7 @@ class SelectedExampleRow:
     state: RowState
     source_example: str | None = None
     repair_id: str | None = None
+    reason: ExampleReason | None = None
 
     def matches(self, word: TokenizedWord) -> bool:
         """Confirm the native source and selected token were not changed after planning."""
@@ -166,61 +177,91 @@ def build_selected_word_plan(
     *,
     bindings: SourceBindings | None = None,
     body_starts: Mapping[SourceEntry, int] | None = None,
+    timed_examples: Collection[SourceEntry] = (),
 ) -> SelectedWordPlan:
     """Use exact source/time and target offsets; never guess an occurrence by string search.
 
     When supplied, bindings identify a verified merged cue and the original's
     offset into it. Layout offsets are attested separately by the source
-    loader. Only source-attested slices can become pattern examples.
+    loader. Timed examples must be exact whole cues verified by the local
+    timing sidecar; raw subtitle start/end values alone do not qualify.
+    Only source-attested slices can become pattern examples.
     """
     eligible = set(entries)
+    complete_cues = set(timed_examples)
     rows: list[SelectedExampleRow] = []
     pattern_groups: dict[tuple[SourceEntry, int, int], list[tuple[int, str, int, int]]] = {}
     repair_inputs: dict[tuple[str, tuple[str, ...]], SentenceInput] = {}
     for index, word in enumerate(words):
         original = _word_source(word)
         left, right = word.surface_start, word.surface_end
-        row = SelectedExampleRow(
-            index, original, word.surface, left, right, "preserved" if _rewritten(word) else "unresolved",
-        )
+        row = SelectedExampleRow(index, original, word.surface, left, right, "unresolved")
         rows.append(row)
+        if _rewritten(word):
+            rows[index] = replace(row, state="preserved", reason="edited_example")
+            continue
+        if original not in eligible:
+            rows[index] = replace(row, reason="source_not_found")
+            continue
         if (
-            _rewritten(word)
-            or original not in eligible
-            or not word.surface.strip()
+            not word.surface.strip()
             or not 0 <= left < right <= len(word.sentence)
             or word.sentence[left:right] != word.surface
         ):
+            rows[index] = replace(row, reason="unverified_target")
             continue
         provider, offset = bindings.get(original, (original, 0)) if bindings is not None else (original, 0)
         text = provider[2]
         if offset < 0 or text[offset:offset + len(word.sentence)] != word.sentence:
+            rows[index] = replace(row, reason="unverified_target")
             continue
         left += offset
         right += offset
         body_start = body_starts.get(provider, 0) if body_starts is not None else 0
         if not 0 <= body_start < len(text):
+            rows[index] = replace(row, reason="unverified_layout")
             continue
         # A heading occurrence must not borrow a matching token from the body.
-        # An independently attested body occurrence can exclude the heading.
         heading_target = right <= body_start
         if not heading_target and left < body_start:
-            continue  # No trustworthy title/body boundary for crossing evidence.
+            rows[index] = replace(row, reason="unverified_layout")
+            continue
         layout_start, layout_end = (0, body_start) if heading_target else (body_start, len(text))
+        layout_text = text[layout_start:layout_end]
+        scan = bounded_study_source_range(layout_text, left - layout_start, right - layout_start)
+        if scan is None:
+            rows[index] = replace(row, reason="source_scope_too_large")
+            continue
+        scan_start, scan_end = layout_start + scan[0], layout_start + scan[1]
         # Price and ordering text can end in punctuation even when the
         # actual selected field is a fragment. Scope before classifying it.
         context_start, context_end = source_example_context(
-            text[layout_start:layout_end], left - layout_start, right - layout_start, language,
+            text[scan_start:scan_end], left - scan_start, right - scan_start, language,
         )
-        scope_start, scope_end = layout_start + context_start, layout_start + context_end
+        scope_start, scope_end = scan_start + context_start, scan_start + context_end
         scope = text[scope_start:scope_end]
-        span = None if heading_target else usable_source_sentence_span(
-            scope, left - scope_start, right - scope_start, language,
-        )
+        local_left, local_right = left - scope_start, right - scope_start
+        list_item = source_list_item_span(scope, local_left, local_right)
+        if heading_target:
+            span = None
+        elif list_item is not None:
+            span = independent_list_item_span(scope, local_left, local_right, language)
+        else:
+            span = usable_source_sentence_span(scope, local_left, local_right, language)
+        timed_turn = False
+        if (
+            span is None and not heading_target and list_item is None
+            and provider == original and scope_start == 0 and scope_end == len(text)
+            and original in complete_cues
+            and is_usable_timed_turn(text, language)
+        ):
+            span = (len(text) - len(text.lstrip()), len(text.rstrip()))
+            timed_turn = True
         if span is not None:
             start, end = span[0] + scope_start, span[1] + scope_start
             excerpt = text[start:end]
-            if validated_study_sentence(excerpt, language, (word.surface,)):
+            checked = excerpt + "." if timed_turn else excerpt
+            if validated_study_sentence(checked, language, (word.surface,)):
                 pattern_groups.setdefault((provider, start, end), []).append(
                     (index, word.surface, left - start, right - start),
                 )
@@ -229,16 +270,20 @@ def build_selected_word_plan(
                 # audio, never as audio of this possibly wider example.
                 rows[index] = replace(row, state="source", source_example=excerpt)
                 continue
+        if list_item is not None:
+            scope = scope[list_item[0]:list_item[1]]
         if _choice_exists(word):
-            rows[index] = replace(row, state="preserved")
+            rows[index] = replace(row, state="preserved", reason="unusable_source")
             continue
         # Only send bounded, exact forms from this source. Inlining new study
         # text or guessing from a canonical lemma could change its meaning.
         if language not in {"de", "en"}:
+            rows[index] = replace(row, reason="unsupported_repair")
             continue
         scope = scope.strip()
         forms = study_request_forms(scope, (word.surface,), language)
         if not forms:
+            rows[index] = replace(row, reason="unusable_repair_input")
             continue
         repair_key = scope, forms
         if repair_key not in repair_inputs:
@@ -246,7 +291,9 @@ def build_selected_word_plan(
             repair_inputs[repair_key] = SentenceInput(
                 repair_id, scope, (), study_sentence_forms=forms, cache_scope="selected-word-repair/v1",
             )
-        rows[index] = replace(row, state="repair", repair_id=repair_inputs[repair_key].sentence_id)
+        rows[index] = replace(
+            row, state="repair", repair_id=repair_inputs[repair_key].sentence_id, reason="unusable_source",
+        )
 
     return SelectedWordPlan(
         language, tuple(rows), tuple(
