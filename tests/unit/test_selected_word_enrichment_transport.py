@@ -74,7 +74,7 @@ def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
 def test_repair_keeps_the_condition_but_not_adjacent_listing_fields():
     source = (
         "Viel Zubehör ob Sand oder Hausstaub, von mir bleibt nichts verschont "
-        "Rückerstattung des Kaufpreises, wenn Sie unzufrieden sind Mein Preis: 20 Euro"
+        "Rückerstattung des Kaufpreises, wenn Sie unzufrieden sind Mein Preis: 20 Euro Bestellen Sie online."
     )
     entry = (1.0, 1.0, source)
     words = [_word(entry, "Kaufpreises")]

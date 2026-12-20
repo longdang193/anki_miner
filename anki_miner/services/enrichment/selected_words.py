@@ -167,15 +167,20 @@ def build_selected_word_plan(
             continue
         # A heading occurrence must not borrow a matching token from the body.
         # An independently attested body occurrence can exclude the heading.
-        span = None
-        scope_start, scope_end = 0, len(text)
-        if right <= body_start:
-            scope_end = body_start
-        elif left >= body_start:
-            scope_start = body_start
-            span = usable_source_sentence_span(text[scope_start:], left - scope_start, right - scope_start, language)
-        else:
+        heading_target = right <= body_start
+        if not heading_target and left < body_start:
             continue  # No trustworthy title/body boundary for crossing evidence.
+        layout_start, layout_end = (0, body_start) if heading_target else (body_start, len(text))
+        # Price and ordering text can end in punctuation even when the
+        # actual selected field is a fragment. Scope before classifying it.
+        context_start, context_end = source_example_context(
+            text[layout_start:layout_end], left - layout_start, right - layout_start, language,
+        )
+        scope_start, scope_end = layout_start + context_start, layout_start + context_end
+        scope = text[scope_start:scope_end]
+        span = None if heading_target else usable_source_sentence_span(
+            scope, left - scope_start, right - scope_start, language,
+        )
         if span is not None:
             start, end = span[0] + scope_start, span[1] + scope_start
             excerpt = text[start:end]
@@ -195,11 +200,7 @@ def build_selected_word_plan(
         # text or guessing from a canonical lemma could change its meaning.
         if language not in {"de", "en"}:
             continue
-        # Start from locally attested layout context, never model-made text.
-        # Keep the whole clause that carries a condition, not adjacent fields.
-        scope = text[scope_start:scope_end]
-        context_start, context_end = source_example_context(scope, left - scope_start, right - scope_start, language)
-        scope = scope[context_start:context_end].strip()
+        scope = scope.strip()
         forms = study_request_forms(scope, (word.surface,), language)
         if not forms:
             continue
