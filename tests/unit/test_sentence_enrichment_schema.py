@@ -542,3 +542,31 @@ def test_german_literal_construction_drops_unrelated_price_field_from_citation(c
     (span,) = item.evidence
     assert span.surface_text == "wenn Sie mit uns unzufrieden sind"
     assert (span.start, span.end) == (1, 6)
+
+@pytest.mark.parametrize(("text", "citation", "expected"), [
+    ("Erstattung, wenn Sie mit mir unzufrieden sind Mein Preis: 99 Euro.", (4, 8), "mit mir unzufrieden sind"),
+    ("Erstattung, wenn Sie mit uns unzufrieden sind Unser Preis: 99 Euro.", (3, 8), "mit uns unzufrieden sind"),
+    ("Erstattung, wenn Sie mit mir unzufrieden sind Mein Preis: 99 Euro.", (3, 6), "mit mir unzufrieden sind"),
+    ("Erstattung, wenn Sie mit mir unzufrieden sind Mein Preis: schwankt.", (4, 8),
+     "mir unzufrieden sind Mein Preis:"),
+    ("Erstattung, wenn Sie mit mir nicht unzufrieden sind Mein Preis: 99 Euro.", (4, 9),
+     "mir nicht unzufrieden sind Mein Preis:"),
+    ("Erstattung, wenn Sie mit mir unzufrieden sind, sagte sie.", (4, 8), "mir unzufrieden sind, sagte sie."),
+    ("Erstattung, wenn Sie mit mir zufrieden sind Mein Preis: 99 Euro.", (4, 8),
+     "mir zufrieden sind Mein Preis:"),
+])
+def test_german_inflected_construction_repairs_only_attested_price_boundary(text, citation, expected) -> None:
+    sentence = make_sentence("s1", text)
+    (record,) = validate_enrichment_response(
+        _response({"sentence_id": "s1", "items": [
+            _item(*citation, expression="mit jemandem unzufrieden sein", category="grammar_pattern",
+                  meaning="to be dissatisfied with someone"),
+        ]}),
+        [sentence],
+        source_language="de",
+    ).sentences
+
+    (item,) = record.items
+    (span,) = item.evidence
+    assert span.surface_text == expected
+    assert span.surface_text == text[span.char_start:span.char_end + 1]
