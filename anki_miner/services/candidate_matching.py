@@ -6,8 +6,10 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Iterable, Sequence
 
-from anki_miner.models.curation import study_suggestion
+from anki_miner.models.curation import study_suggestion_details
 from anki_miner.models.learning_candidate import (
+    STUDY_INFERRED_SPELLING_FLAG,
+    STUDY_NEEDS_REVIEW_FLAG,
     CandidateOccurrence,
     ExtractionMethod,
     LearningCandidate,
@@ -89,6 +91,7 @@ def _merge_occurrence_pair(
                 study_example=item.study_example,
                 study_example_source=item.study_example_source,
                 study_example_needs_review=item.study_example_needs_review,
+                study_example_inferred_spelling=item.study_example_inferred_spelling,
             )
     options = tuple(interpretations.values())
     return replace(
@@ -147,17 +150,28 @@ def merge_occurrence_group(
             for text, translation in item.study_translations.items()
         },
         occurrences=deduplicate_occurrences(occurrences),
-        review_flags={flag for item in candidates for flag in item.review_flags},
+        # Spelling uncertainty concerns the selected source/interpretation,
+        # not every card row formed by merging matching expressions.
+        review_flags={
+            flag for item in candidates for flag in item.review_flags
+            if flag not in {STUDY_INFERRED_SPELLING_FLAG, STUDY_NEEDS_REVIEW_FLAG} or item is first
+        },
     )
     rep_occ = representative_occurrence(merged)
     if rep_occ is not None:
+        suggestion = study_suggestion_details(merged)
+        merged.review_flags.difference_update((STUDY_INFERRED_SPELLING_FLAG, STUDY_NEEDS_REVIEW_FLAG))
+        if first.study_sentence_source != "manual":
+            if suggestion.needs_review:
+                merged.review_flags.add(STUDY_NEEDS_REVIEW_FLAG)
+            if suggestion.inferred_spelling:
+                merged.review_flags.add(STUDY_INFERRED_SPELLING_FLAG)
         if (
             first.manual_study_sentence is None
             and first.study_sentence_source not in {"manual", "original"}
             and (first.study_sentence is None or first.study_sentence_source in {"ai", "source_excerpt"})
         ):
-            study, study_source, _ = study_suggestion(merged)
-            merged = replace(merged, study_sentence=study, study_sentence_source=study_source)
+            merged = replace(merged, study_sentence=suggestion.text, study_sentence_source=suggestion.source)
         return replace(
             merged,
             sentence_translation=rep_occ.sentence_translation,

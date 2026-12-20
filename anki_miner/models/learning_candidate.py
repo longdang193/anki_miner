@@ -107,6 +107,8 @@ def representative_occurrence(candidate: LearningCandidate) -> CandidateOccurren
 
 StudyExampleSource = Literal["ai", "source_excerpt"]
 StudySentenceSource = Literal["ai", "source_excerpt", "manual", "original"]
+STUDY_INFERRED_SPELLING_FLAG = "study_example_inferred_spelling"
+STUDY_NEEDS_REVIEW_FLAG = "study_example_needs_review"
 
 
 @dataclass(frozen=True)
@@ -123,6 +125,7 @@ class OccurrenceLearning:
     study_example: str | None = None
     study_example_source: StudyExampleSource | None = None
     study_example_needs_review: bool = False
+    study_example_inferred_spelling: bool = False
 
 
 @dataclass(frozen=True)

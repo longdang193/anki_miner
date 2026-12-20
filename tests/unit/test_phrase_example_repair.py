@@ -9,7 +9,9 @@ import pytest
 from anki_miner.gui.widgets.dialogs.word_curation_dialog import WordCurationDialog
 from anki_miner.languages.registry import get_profile
 from anki_miner.models.curation import resolve_candidate
+from anki_miner.models.export import RichExportPolicy
 from anki_miner.services.ai.client import AIError
+from anki_miner.services.candidate_matching import merge_occurrence_group
 from anki_miner.services.enrichment import pipeline, service
 from anki_miner.services.enrichment.candidates import learning_candidates, repair_missing_phrase_examples
 from anki_miner.services.enrichment.schemas import make_sentence, validate_enrichment_response
@@ -19,6 +21,7 @@ from anki_miner.services.enrichment.study_sentence import (
     validated_study_sentence,
 )
 from anki_miner.services.reading.example_sentence import german_feature_field_span, is_usable_single_sentence
+from anki_miner.services.rich_export import write_rich_export
 from tests.unit.test_enrichment_pipeline import CredentialBackend, configured
 
 # Synthetic transcription-shaped fixture; no user book text or provider logs.
@@ -443,8 +446,70 @@ def test_checked_local_ocr_repair_keeps_original_and_citable_surface():
     _, candidate = _one_cached_phrase(source, expression, citation)
     assert candidate.surface == citation
     assert candidate.study_sentence == source.replace("gooignet", "geeignet")
+    assert "study_example_needs_review" in candidate.review_flags
+    assert "study_example_inferred_spelling" in candidate.review_flags
+    assert "study_example_inferred_spelling" in resolve_candidate(candidate).review_flags
     assert candidate.source_sentence == candidate.occurrences[0].source_sentence == source
     assert resolve_candidate(candidate, study_choice="original").study_sentence is None
+
+
+def test_remote_ocr_repair_keeps_review_flag_through_selection_and_export(tmp_path, qtbot):
+    expression = "für stark verschmutzte Flächen geeignet sein"
+    source = "Der Reiniger ist auch für stark verschmutzte Flächen gooignet"
+    sentence, candidate = _one_cached_phrase(source, expression, "für stark verschmutzte Flächen gooignet")
+    proposal = "Der Reiniger ist auch für stark verschmutzte Flächen geeignet."
+
+    def answer(records):
+        [record] = records
+        assert record.text == source.replace("gooignet", "geeignet")
+        return {record.sentence_id: proposal}
+
+    old_spans = candidate.source_spans
+    repair_missing_phrase_examples([candidate], [sentence], "de", answer)
+    assert candidate.study_sentence == proposal
+    assert "study_example_needs_review" in candidate.review_flags
+    assert "study_example_inferred_spelling" in candidate.review_flags
+    assert candidate.source_spans == old_spans
+
+    dialog = WordCurationDialog([candidate], content_style=get_profile("de").content_style)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.table.setCurrentCell(0, 4)
+    dialog._on_row_focus_changed()
+    dialog._on_focus_timer_fired()
+    assert "inferred spelling" in dialog.study_review_label.text().lower()
+    [accepted] = dialog.get_curation_decisions().candidates
+    assert accepted.study_sentence == proposal
+    assert accepted.source_sentence == source
+
+    output = tmp_path / "study.json"
+    write_rich_export(
+        output, [accepted], "json", ("study_sentence", "source_sentence"),
+        policy=RichExportPolicy(json_scope="full_provenance"),
+    )
+    [record] = json.loads(output.read_text(encoding="utf-8"))["records"]
+    assert record["study_sentence"] == proposal and record["source_sentence"] == source
+    assert "study_example_inferred_spelling" in record["review_flags"]
+
+    dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("original"))
+    [chosen_original] = dialog.get_curation_decisions().candidates
+    assert chosen_original.study_sentence is None and chosen_original.source_sentence == source
+    assert "inferred" in dialog.study_review_label.text().lower()
+    assert "no safe" not in dialog.study_review_label.text().lower()
+    dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("suggested"))
+    [chosen_again] = dialog.get_curation_decisions().candidates
+    assert (chosen_again.study_sentence, chosen_again.source_sentence) == (proposal, source)
+    assert "study_example_inferred_spelling" in chosen_again.review_flags
+
+    verified_source = "Der Reiniger ist für stark verschmutzte Flächen geeignet."
+    _, verified = _one_cached_phrase(verified_source, expression, "für stark verschmutzte Flächen geeignet.")
+    joined = merge_occurrence_group([verified, candidate])
+    assert "study_example_inferred_spelling" not in joined.review_flags
+    assert "study_example_needs_review" not in joined.review_flags
+    assert "study_example_inferred_spelling" not in resolve_candidate(joined, occurrence_index=0).review_flags
+    inferred = resolve_candidate(joined, occurrence_index=1, study_choice="suggested")
+    assert inferred.study_sentence == proposal
+    assert "study_example_inferred_spelling" in inferred.review_flags
 
 
 def test_checked_ocr_projection_cannot_drop_the_dangling_qualified_alternatives():
@@ -499,6 +564,8 @@ def test_displaced_idiom_uses_exact_anchors_without_requiring_heading_or_quote_p
     old_surfaces = candidate.source_spans
     repair_missing_phrase_examples([candidate], [sentence], "de", request)
     assert candidate.study_sentence == proposal
+    assert "study_example_needs_review" not in candidate.review_flags
+    assert "study_example_inferred_spelling" not in candidate.review_flags
     assert candidate.source_spans == old_surfaces
     assert candidate.source_sentence == source
 
