@@ -12,9 +12,16 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from importlib.resources import files
-from typing import Literal
+from typing import Literal, Protocol, runtime_checkable
 
-from anki_miner.services.ai.client import AIClient, AIError, CancelledError, ConnectionData, normalize_base_url
+from anki_miner.services.ai.client import (
+    AIClient,
+    AIError,
+    CancelledError,
+    Completion,
+    ConnectionData,
+    normalize_base_url,
+)
 from anki_miner.services.enrichment.cache import (
     NONRETRYABLE_ERROR_CODES,
     EnrichmentCache,
@@ -75,6 +82,7 @@ TOKENIZER_VERSION = "whitespace/v1"
 _MAX_BATCH_CHARS = 24_000
 _MAX_EXTRACTION_OUTPUT_TOKENS = 4096
 _EXTRACTION_OUTPUT_ENVELOPE = 128
+_MAX_EXTRACTION_ITEMS_PER_SENTENCE = 10
 _CORRECTION_TRIGGER_CODES = frozenset(
     {
         "invalid_item",
@@ -126,8 +134,17 @@ _SAFE_DIAGNOSTIC_MESSAGES: dict[str, str] = {
 }
 
 
+@runtime_checkable
+class _BudgetedCompletion(Protocol):
+    def complete_with_output_budget(
+        self, connection: ConnectionData, messages: Sequence[Mapping[str, object]], *, max_tokens: int,
+    ) -> Completion: ...
+
+
 @dataclass(frozen=True)
 class EnrichmentRunOptions:
+    """Extraction accepts 0-10 items per sentence, including translation-only runs."""
+
     connection: ConnectionData
     source_language: str
     target_cefr: str
@@ -149,8 +166,14 @@ class EnrichmentRunOptions:
             for value in (self.batch_size, self.concurrency)
         ):
             raise ValueError("batch_size and concurrency must be positive integers")
-        if not isinstance(self.max_items, int) or isinstance(self.max_items, bool) or self.max_items < 0:
-            raise ValueError("max_items must be a non-negative integer")
+        # Keep direct service callers within the same ceiling as the app and
+        # reserve zero for translation/study-only runs.
+        if (
+            not isinstance(self.max_items, int)
+            or isinstance(self.max_items, bool)
+            or not 0 <= self.max_items <= _MAX_EXTRACTION_ITEMS_PER_SENTENCE
+        ):
+            raise ValueError(f"max_items must be an integer from 0 to {_MAX_EXTRACTION_ITEMS_PER_SENTENCE}")
         if any(category not in ALLOWED_CATEGORIES for category in self.categories):
             raise ValueError("categories must be selected from the supported categories")
         if not math.isfinite(self.timeout_seconds) or not 5 <= self.timeout_seconds <= 300:
@@ -675,9 +698,8 @@ def enrich_sentences(
             for record in records
         )
         budget = min(_MAX_EXTRACTION_OUTPUT_TOKENS, max(1024, ((estimate + 255) // 256) * 256))
-        budgeted_complete = getattr(type(client), "complete_with_output_budget", None)
-        if callable(budgeted_complete):
-            return budgeted_complete(client, options.connection, messages, max_tokens=budget).text
+        if isinstance(client, _BudgetedCompletion):
+            return client.complete_with_output_budget(options.connection, messages, max_tokens=budget).text
         return client.complete(options.connection, messages).text
 
     def request(batch: tuple[SentenceInput, ...]) -> str:

@@ -66,6 +66,23 @@ def reply(messages, records):
     return json.dumps({"sentences": records(payload["sentences"])})
 
 
+@pytest.mark.parametrize("unsupported", [-1, 11, 100, True])
+def test_extraction_options_reject_item_limits_outside_supported_range(unsupported):
+    with pytest.raises(ValueError, match="max_items must be an integer from 0 to 10"):
+        options(max_items=unsupported)
+
+
+def test_largest_supported_singleton_fits_extraction_output_ceiling():
+    from anki_miner.services.enrichment import service
+
+    caps = service._EXTRACTION_OUTPUT_ENVELOPE + service._estimate_extraction_output(
+        {"text": "a" * 10_000, "request_sentence_translation": True, "study_sentence_forms": ("a",)},
+        options(max_items=10).max_items,
+    )
+    assert caps <= service._MAX_EXTRACTION_OUTPUT_TOKENS
+    assert options(max_items=0).max_items == 0
+
+
 def test_output_aware_extraction_avoids_truncated_wire_replies(monkeypatch, cache):
     from anki_miner.services.ai.client import AIClient
     from anki_miner.services.enrichment import service
