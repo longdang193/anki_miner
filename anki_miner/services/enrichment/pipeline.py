@@ -387,6 +387,7 @@ def enrich_subtitle_entries(
     unit_translations: Mapping[float, str] | None = None,
     prefer_ai_study_examples: bool = False,
     reading_units: bool = False,
+    reading_study_body_starts: Mapping[SubtitleEntry, int] | None = None,
 ) -> EpisodeEnrichment:
     """Enrich source text with caller-supplied windows (times or document positions)."""
     if source_key is None:
@@ -451,6 +452,8 @@ def enrich_subtitle_entries(
                 sentence_id = f"{episode}:{source_hash}:{index}"
                 sentence = make_sentence(sentence_id, text)
             entry_key = (start, end, text)
+            if reading_units and reading_study_body_starts and (offset := reading_study_body_starts.get(entry_key)):
+                sentence = replace(sentence, study_body_start=offset)
             if forms := (study_sentence_forms.get(entry_key) if study_sentence_forms is not None else None):
                 # The caller binds corrections to one already eligible, selected
                 # native source unit. The same existing request carries the work.

@@ -93,7 +93,7 @@ def _phrase_context(text: str, start: int, end: int, language: str) -> tuple[int
 
 
 def _study_example(
-    item: EnrichmentItem, text: str, language: str,
+    item: EnrichmentItem, text: str, language: str, study_body_start: int = 0,
 ) -> tuple[str | None, StudyExampleSource | None, bool, bool]:
     """Accept only a bounded example anchored on the attested use; never replace source evidence."""
     first, last = item.evidence[0], item.evidence[-1]
@@ -101,6 +101,7 @@ def _study_example(
     # a detached price or ordering field ends in punctuation. Scope before
     # testing completeness, using the same boundary as the repair request.
     left, right = _phrase_context(text, first.char_start, last.char_end + 1, language)
+    left = max(left, study_body_start)
     scoped_text = text[left:right]
     span = usable_source_sentence_span(scoped_text, first.char_start - left, last.char_end + 1 - left, language)
     context_left, context_right = (left + span[0], left + span[1]) if span is not None else (left, right)
@@ -173,14 +174,17 @@ def learning_candidates(
                 prefer_ai_study_examples
                 and source_language
                 and item.evidence
-                and is_detached_heading_target(
-                    sentence.text, item.evidence[0].char_start, item.evidence[-1].char_end + 1, source_language,
+                and (
+                    item.evidence[0].char_start < sentence.study_body_start
+                    or is_detached_heading_target(
+                        sentence.text, item.evidence[0].char_start, item.evidence[-1].char_end + 1, source_language,
+                    )
                 )
             )
             example, example_source, needs_review, inferred_spelling = None, None, heading_only, False
             if not heading_only and prefer_ai_study_examples and source_language and item.evidence:
                 example, example_source, needs_review, inferred_spelling = _study_example(
-                    item, sentence.text, source_language,
+                    item, sentence.text, source_language, sentence.study_body_start,
                 )
             flags = {flag.code for flag in (*result.flags, *item.flags)}
             if needs_review:
@@ -271,13 +275,14 @@ def repair_missing_phrase_examples(
         left, right = sentence.tokens[start].start, sentence.tokens[end].end + 1
         if sentence.text[left:right] != candidate.surface:
             continue
-        if is_detached_heading_target(sentence.text, left, right, language):
+        if left < sentence.study_body_start or is_detached_heading_target(sentence.text, left, right, language):
             continue
         # The study-only record identifies a literal form, not its occurrence
         # index. Don't ask the provider to choose between repeated uses.
         if sentence.text.casefold().count(candidate.surface.casefold()) != 1:
             continue
         context_start, context_end = _phrase_context(sentence.text, left, right, language)
+        context_start = max(context_start, sentence.study_body_start)
         text = sentence.text[context_start:context_end]
         projected = project_phrase_study_target(
             text, left - context_start, right - context_start, candidate.canonical_expression, language,
