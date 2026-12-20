@@ -542,7 +542,7 @@ class TestFrequencyColumnSort:
         qtbot.addWidget(dlg)
         dlg.table.sortItems(5, Qt.SortOrder.AscendingOrder)
         texts = [dlg.table.item(r, 5).text() for r in range(dlg.table.rowCount())]
-        assert texts == ["5", "50", "-"]
+        assert texts == ["5", "50", "Unknown"]
 
 
 class TestAddToKnownWords:
