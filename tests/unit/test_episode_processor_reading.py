@@ -2608,7 +2608,12 @@ def test_novel_missing_study_retry_is_explicit_study_only_and_waits_for_output(
             # Do not let a retry overwrite the already reviewed AI choices.
             return EpisodeEnrichment(candidates=[phrase], study_sentences={positions[1]: study2})
         assert kwargs["prior_sentences"] is None
-        return EpisodeEnrichment(candidates=[phrase], sentences=first, study_sentences={positions[0]: study1})
+        return EpisodeEnrichment(
+            candidates=[phrase],
+            sentences=first,
+            study_sentences={positions[0]: study1},
+            study_retryable_entries={positions[1]},
+        )
 
     def review(words, *, candidates):
         nonlocal reviewed_count
@@ -2802,3 +2807,90 @@ def test_reading_unit_original_overrides_only_automatic_study_at_selected_occurr
     assert exported["manual choice"]["study_sentence"] == manual_study
     assert exported["unknown occurrence"]["study_sentence"] == auto_study
     assert exported["mismatched projection"]["study_sentence"] == auto_study
+
+
+@pytest.mark.parametrize("use_original", [False, True])
+def test_reading_study_uses_exact_local_excerpt_without_requesting_clean_native_examples(
+    test_config,
+    tmp_path,
+    monkeypatch,
+    use_original,
+):
+    from anki_miner.models.learning_candidate import from_tokenized_word
+    from anki_miner.orchestration import episode_processor as processor_module
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+    heading = "Wege nach der Schule Wie soll es nach dem Schulabschluss weitergehen?"
+    exact = "Wie soll es nach dem Schulabschluss weitergehen?"
+    clean = "Leider fehlt der bestellte Artikel."
+    fragment = "Kleinwagen und Ersatzteile"
+    two_sentences = "Bauarbeiten sind geplant. Die Straße ist gesperrt."
+    sources = [(103.0, 103.0, heading), (141.0, 141.0, clean), (67.0, 67.0, fragment), (172.0, 172.0, two_sentences)]
+    document = _document(
+        [ReadingUnit(source, int(start), "p.1") for start, _, source in sources],
+        kind="book",
+    )
+
+    def selected(surface, unit, source):
+        offset = source.index(surface)
+        return replace(
+            _word(surface, unit),
+            sentence=source,
+            surface_start=offset,
+            surface_end=offset + len(surface),
+        )
+
+    words = [
+        selected("Schulabschluss", 103, heading),
+        selected("Leider", 141, clean),
+        selected("Kleinwagen", 67, fragment),
+        # A corresponding excerpt must include every selected source anchor.
+        selected("Bauarbeiten", 172, two_sentences),
+        selected("Straße", 172, two_sentences),
+    ]
+    config = replace(test_config, ai_enabled=True, language="de")
+    parser = MagicMock()
+    parser.reading_entries.return_value = sources
+    parser.parse_text_units.return_value = (words, [], collections.Counter(w.mined_form for w in words))
+    anki = _make_anki_service()
+    processor = _make_processor(config, subtitle_parser=parser, anki_service=anki)
+    calls = []
+
+    def enrich(_config, **kwargs):
+        calls.append(kwargs)
+        # Phrase extraction still sees the selected scope, but no paid native
+        # study proposal is needed for either the exact excerpt or clean prose.
+        assert kwargs["entries"] == sources
+        assert kwargs["study_sentence_forms"] == {
+            sources[2]: ("Kleinwagen",),
+            sources[3]: ("Bauarbeiten", "Straße"),
+        }
+        return EpisodeEnrichment(study_retryable_entries={sources[2], sources[3]})
+
+    def handoff(context):
+        if context.stage == "post_native":
+            return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+        (item,) = context.native_study_examples
+        assert (item.unit, item.original, item.study) == (103, heading, exact)
+        assert context.unresolved_native_study_units == context.retryable_native_study_units == 2
+        return PostCurationHandoffDecision(
+            "anki_and_export",
+            "json",
+            tmp_path / "pass.json",
+            native_use_original_units=(103,) if use_original else (),
+        )
+
+    monkeypatch.setattr(processor_module, "enrich_subtitle_entries", enrich)
+    result = processor.process_reading(document, handoff_callback=handoff)
+    assert result.success, result.errors
+    assert len(calls) == 1
+    cards = {card.word.mined_form: card.word for card in anki.last_card_data}
+    chosen = cards["Schulabschluss"]
+    assert chosen.sentence == heading
+    assert chosen.study_sentence == (None if use_original else exact)
+    assert chosen.study_sentence_source == ("original" if use_original else "source_excerpt")
+    assert from_tokenized_word(chosen).study_sentence_source == chosen.study_sentence_source
+    assert cards["Leider"].study_sentence is None
+    assert cards["Kleinwagen"].study_sentence is None
+    assert cards["Bauarbeiten"].study_sentence is None
+    assert cards["Straße"].study_sentence is None
