@@ -1191,3 +1191,33 @@ class TestPreviewSuppressedInCurator:
         assert widget.subtitle_overlay is None
         assert widget.subtitle_strip.isVisibleTo(widget)
         assert widget.subtitle_strip.toPlainText() == "食べる"
+
+
+def test_unavailable_playback_keeps_mining_controls_without_empty_player(qtbot, tmp_path, monkeypatch):
+    from anki_miner.gui.widgets import subtitle_player_widget
+
+    monkeypatch.setattr(subtitle_player_widget, "mpv_available", lambda: False)
+    media = tmp_path / "example.mkv"
+    media.touch()
+    word = _make_word(start_time=1.0)
+    ctx = _make_media_context(media, [(1.0, 3.0, word.sentence), (3.0, 4.0, "Next cue.")])
+    dialog = WordCurationDialog([word], media_context=ctx)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    _select_row(dialog, 0)
+    _fire_timer(dialog)
+
+    assert not dialog.player_widget.backend_available
+    assert dialog.player_widget.isHidden()
+    assert dialog.playback_unavailable_label.isVisible()
+    assert dialog.clip_editor.slider.isVisible()
+    assert dialog.clip_editor.play_button.isHidden()
+    assert dialog.clip_editor.start_here_button.isHidden()
+    assert dialog.expand_next_button.isEnabled()
+    assert dialog.player_pane.maximumHeight() < 200
+    assert "play/pause" not in dialog._build_key_hints().text()
+    before = dialog.get_selected_words()[0]
+    dialog._set_clip_edge_at_playhead(out=False)
+    assert dialog.get_selected_words()[0] == before
+    dialog.expand_next_button.click()
+    assert dialog.get_selected_words()[0].line_expansion == (0, 1)

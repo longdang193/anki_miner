@@ -1415,7 +1415,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if key := self._key_text("curator.toggle_include"):
             pieces.append(tr_format(self.tr("%1 include/exclude"), key))
         # An Anki-deck run's key plays the focused card's own clip.
-        if (self._show_player or self._clip_audio is not None) and (key := self._key_text("curator.play_pause")):
+        if (self._playback_available() or self._clip_audio is not None) and (key := self._key_text("curator.play_pause")):
             pieces.append(tr_format(self.tr("%1 play/pause"), key))
         if key := self._key_text("curator.mark_known"):
             pieces.append(tr_format(self.tr("%1 mark known"), key))
@@ -1895,7 +1895,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             # getattr: tests substitute a bare QWidget for the player, and a
             # stub with no surface to report should keep the normal layout.
             stretch = 3 if getattr(self.player_widget, "video_surface_available", True) else 1
-            panes.append(("player", pane, stretch, 0))
+            if self._playback_available():
+                panes.append(("player", pane, stretch, 0))
+            else:
+                compact_height = pane.sizeHint().height()
+                pane.setMaximumHeight(compact_height)
+                panes.append(("player", pane, 0, compact_height))
 
         if self._show_image:
             # Mutually exclusive with the player in practice (manga has no
@@ -2073,6 +2078,16 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         vbox.setContentsMargins(0, 0, 0, 0)
         vbox.setSpacing(SPACING.xs)
         vbox.addWidget(self.player_widget, 1)
+        if not self._playback_available():
+            self.player_widget.hide()
+            # Manual trimming and subtitle expansion do not require a player.
+            for control in (self.clip_editor.play_button, self.clip_editor.start_here_button, self.clip_editor.end_here_button):
+                control.hide()
+            self.playback_unavailable_label = QLabel(self.tr(
+                "Playback unavailable: libmpv could not be loaded. Sentence selection and clip trimming still work."
+            ))
+            self.playback_unavailable_label.setWordWrap(True)
+            vbox.addWidget(self.playback_unavailable_label)
         vbox.addWidget(self.clip_editor)
         # Prev/next subtitle-line expansion (Issue #120). Inside this pane on
         # purpose: a new top-level pane would change _side_key and orphan every
@@ -2179,8 +2194,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if self._clip_index is not None:
             self._clip_overrides.pop(self._clip_index, None)
 
+    def _playback_available(self) -> bool:
+        return bool(self._show_player and getattr(getattr(self, "player_widget", None), "backend_available", True))
+
     def _on_clip_play_requested(self, start: float, end: float) -> None:
-        if not self._show_player or not hasattr(self, "player_widget"):
+        if not self._playback_available() or not hasattr(self, "player_widget"):
             return
         if not self._chosen_episode_displayed():
             # Season curation: the source swap for the chosen episode is still
@@ -2208,7 +2226,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         last slider tick.
         """
         word, idx = self._pending_word, self._pending_index
-        if word is None or idx is None or not hasattr(self, "clip_editor") or not hasattr(self, "player_widget"):
+        if (
+            not self._playback_available() or word is None or idx is None
+            or not hasattr(self, "clip_editor") or not hasattr(self, "player_widget")
+        ):
             return
         if idx != self._clip_index:
             # Inside the row-focus debounce: the strip (whose clip_changed
@@ -3196,7 +3217,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         """The play/pause key: toggle player play/pause (no-op when the player pane is hidden,
         or while a season-curation source swap is still in flight). On an Anki-deck run it
         plays the focused card's own clip instead."""
-        if self._show_player and hasattr(self, "player_widget") and self._chosen_episode_displayed():
+        if self._playback_available() and hasattr(self, "player_widget") and self._chosen_episode_displayed():
             self.player_widget.toggle_play_pause()
         elif self._clip_audio is not None:
             self._play_focused_clip()
@@ -3206,7 +3227,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         trimmed window and stop, or stop a running preview. Unlike play/pause,
         which plays on from the line's start. On an Anki-deck run it plays the
         focused card's own clip, as play/pause does there."""
-        if hasattr(self, "clip_editor"):
+        if self._playback_available() and hasattr(self, "clip_editor"):
             self.clip_editor.toggle_play()
         elif self._clip_audio is not None:
             self._play_focused_clip()
@@ -5339,7 +5360,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self.player_widget.pause()
             # Parked on the card's frame, but Play hears the line from its start.
             self.player_widget.set_play_from(start_time)
-            self.player_widget.show()
+            if self._playback_available():
+                self.player_widget.show()
         if self._show_image:
             self._focused_unit_index = int(start_time)
             if self._clip_audio is not None:
