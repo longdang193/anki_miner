@@ -1515,7 +1515,7 @@ class EpisodeProcessor:
         subtitle_offset: float | None,
         audio_track_override: int | None = None,
     ) -> Callable[[], Mapping[Cue, tuple[SentenceTiming, ...]]]:
-        """Build the optional alignment once, only when finalized cards use it."""
+        """Build optional verified alignment once, on first review or delivery use."""
         from anki_miner.services.word_timing import build_sentence_timings, read_word_timings, word_timing_path
 
         offset = self.config.subtitle_offset if subtitle_offset is None else subtitle_offset
@@ -4771,6 +4771,9 @@ class EpisodeProcessor:
                 unknown_words = outcome
 
             curation_decisions: CurationDecisions | None = None
+            load_sentence_audio = self._sentence_audio_timing_loader(
+                subtitle_file, video_file, subtitle_offset, audio_track_override,
+            )
             reviewed_native_examples: Collection[Cue] = frozenset()
             reviewed_anki_candidates: list[LearningCandidate] | None = None
             if active_handoff is not None and fixed_subset is None:
@@ -4877,6 +4880,7 @@ class EpisodeProcessor:
                             handoff_scope == "with_unknown"
                             and self._mixed_enrichment_callback(ai_curation_callback) is not None
                         ),
+                        load_sentence_audio=load_sentence_audio,
                     )
                     if callable(ai_done_fn) and first_pass is not None:
                         resolved_handoff_decision = (
@@ -5047,9 +5051,6 @@ class EpisodeProcessor:
                     QCoreApplication.translate("EpisodeProcessor", output_message),
                 )
 
-            load_sentence_audio = self._sentence_audio_timing_loader(
-                subtitle_file, video_file, subtitle_offset, audio_track_override,
-            )
             prepare_sentence_audio = self._sentence_audio_preparer(
                 subtitle_file, video_file, subtitle_offset, audio_track_override, load_timings=load_sentence_audio,
                 preserve_source_cues=reviewed_native_examples,
@@ -5834,6 +5835,7 @@ class EpisodeProcessor:
         native_studies: _MediaNativeStudies | None = None,
         study_retry: tuple[EpisodeEnrichment, list[tuple[float, float, str] | tuple[float, float, str, str]]] | None = None,
         selected_workflow: bool = False,
+        load_sentence_audio: Callable[[], Mapping[Cue, tuple[SentenceTiming, ...]]] | None = None,
     ) -> tuple[EpisodeEnrichment | None, list[tuple[float, float, str] | tuple[float, float, str, str]]]:
         """Run the optional AI branch on cleaned source cues, independently of mined words."""
         selected_entries: list[tuple[float, float, str] | tuple[float, float, str, str]] = []
@@ -5876,8 +5878,17 @@ class EpisodeProcessor:
                     bindings = selected_media_cue_bindings(
                         selected_entries, source_language=language, audio_padding=self.config.audio_padding,
                     ) if self.config.merge_incomplete_cues else None
+                    timed_examples = {
+                        cue for cue, choices in load_sentence_audio().items()
+                        if cue in eligible and any(
+                            timing.text == cue[2] and timing.cue_offset == timing.sentence_offset == 0
+                            and timing.length == len(cue[2])
+                            for timing in choices
+                        )
+                    } if load_sentence_audio is not None and unknown_words and language in {"de", "en"} else set()
                     enrich_kwargs["selected_word_plan"] = build_selected_word_plan(
-                        unknown_words, eligible, language, bindings=bindings,
+                        unknown_words, eligible, language, bindings=bindings, timed_examples=timed_examples,
+                        english_tagger=getattr(self.subtitle_parser, "tagger", None) if language == "en" else None,
                     )
                     # Existing prior results are reusable only at exact selected
                     # example IDs; the service's durable cache is already keyed.
@@ -6846,6 +6857,7 @@ class EpisodeProcessor:
         if selected_workflow:
             selected_plan_kwargs["selected_word_plan"] = build_selected_word_plan(
                 words, set(entries), language, body_starts=body_starts,
+                english_tagger=getattr(self.subtitle_parser, "tagger", None) if language == "en" else None,
             )
         enrichment = enrich_subtitle_entries(
             self.config,

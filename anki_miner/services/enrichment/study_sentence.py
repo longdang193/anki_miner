@@ -96,10 +96,13 @@ def _german_quantity_signature(text: str) -> tuple[tuple[int, str, str, str], ..
     for index, number in enumerate(_NUMBERS.finditer(text)):
         if (qualifier := qualifiers.get(number.start())) is None:
             continue
-        token = _GERMAN_UNIT_TOKEN.match(text, number.end())
-        unit = _GERMAN_UNIT_ALIASES.get(token.group(1), "") if token else ""
-        result.append((index, qualifier, number.group(), unit))
+        result.append((index, qualifier, number.group(), _german_quantity_unit(text, number.end())))
     return tuple(result)
+
+
+def _german_quantity_unit(text: str, offset: int) -> str:
+    token = _GERMAN_UNIT_TOKEN.match(text, offset)
+    return _GERMAN_UNIT_ALIASES.get(token.group(1), "") if token else ""
 
 
 def _normalize(text: str) -> str:
@@ -335,3 +338,81 @@ def validated_phrase_study_sentence(
         value, language, forms, source_text=source_text, allow_verbatim_substring=False,
     )
     return clean if clean and is_usable_single_sentence(clean, language) else None
+
+
+# Only grammar additions can qualify for automatic application. Keep all
+# existing predicates, participants, prepositions, and modifiers as anchors.
+_REPAIR_ADDITIONS = {
+    "de": frozenset({"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einer", "einem"}),
+    "en": frozenset({"a", "an", "the"}),
+}
+_EXISTENTIAL_PREFIXES = {"de": (("es", "gibt"),), "en": (("there", "is"), ("there", "are"))}
+_EXISTENTIAL_DETERMINERS = {"de": frozenset({"ein", "eine", "einen"}), "en": frozenset({"a", "an", "some"})}
+_GERMAN_REPAIR_CONTRACTIONS = {"vom": "von dem", "zum": "zu dem", "zur": "zu der", "ans": "an das"}
+
+
+def _repair_words(text: str, language: str) -> list[str]:
+    if language == "de":
+        # Use the same amount/unit equivalences as the quantity guard, only
+        # next to an actual number. Keep units elsewhere as ordinary words.
+        for number in reversed(tuple(_NUMBERS.finditer(text))):
+            match = _GERMAN_UNIT_TOKEN.match(text, number.end())
+            if match and (unit := _GERMAN_UNIT_ALIASES.get(match.group(1))):
+                text = text[:number.end()] + " " + unit + text[match.end():]
+        text = _WORDS.sub(lambda match: _GERMAN_REPAIR_CONTRACTIONS.get(match.group(), match.group()), text)
+    return _WORDS.findall(text)
+
+
+def _is_source_preserving_completion(source: str, revision: str, language: str) -> bool:
+    original = _repair_words(source, language)
+    revised = _repair_words(revision, language)
+    for prefix in _EXISTENTIAL_PREFIXES.get(language, ()):
+        n = len(prefix)
+        if tuple(revised[:n]) == prefix and tuple(original[:n]) != prefix:
+            # Require the indefinite determiner in the source itself. German
+            # capitalization cannot distinguish a noun from a named caption,
+            # and an article invented by the repair is not evidence.
+            return bool(
+                original and original[0] in _EXISTENTIAL_DETERMINERS[language] and revised[n:] == original
+            )
+
+    # Apart from the exact present-tense existential frame above, every
+    # source verb (including its auxiliary) stays in order.
+    additions = _REPAIR_ADDITIONS.get(language, frozenset())
+    cursor = 0
+    for word in revised:
+        if cursor < len(original) and word == original[cursor]:
+            cursor += 1
+        elif word not in additions:
+            return False
+    return cursor == len(original)
+
+
+def validated_selected_study_sentence(
+    value: object, language: str, forms: Sequence[str], *, source_text: str,
+) -> str | None:
+    """Accept only source-preserving grammatical completions for automatic use.
+
+    This conservative lexical policy is not proof of semantic equivalence.
+    """
+    clean = validated_phrase_study_sentence(value, language, forms, source_text=source_text)
+    if clean is None:
+        return None
+    original_text = _normalize(source_text).casefold()
+    revised_text = _normalize(clean).casefold()
+    base_language = language.lower().partition("-")[0]
+    if base_language == "de":
+        original_units = tuple(_german_quantity_unit(original_text, n.end()) for n in _NUMBERS.finditer(original_text))
+        revised_units = tuple(_german_quantity_unit(revised_text, n.end()) for n in _NUMBERS.finditer(revised_text))
+        if original_units != revised_units:
+            return None
+    original = _WORDS.findall(original_text)
+    revised = _WORDS.findall(revised_text)
+    if original == revised:
+        # Punctuation or capitalization alone cannot establish that an
+        # unusable fragment is complete.
+        return None
+    negation = _NEGATION.get(base_language, frozenset())
+    if [token for token in original if token in negation] != [token for token in revised if token in negation]:
+        return None
+    return clean if _is_source_preserving_completion(original_text, revised_text, base_language) else None

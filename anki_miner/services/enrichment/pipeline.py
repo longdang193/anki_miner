@@ -566,6 +566,16 @@ def enrich_subtitle_entries(
             cache_enabled=config.ai_cache_enabled,
             run_id=active_run_id,
         )
+        run_kwargs: dict[str, Any] = {"cancelled": cancelled}
+        if progress_callback is not None:
+            run_kwargs["progress_callback"] = progress_callback
+        if prior_sentences:
+            run_kwargs["prior_results"] = {item.sentence_id: item for item in prior_sentences}
+        if retry_study_sentences:
+            run_kwargs["retry_study_sentences"] = True
+        # Independent study repairs must not delay discovery calls on verified source.
+        # Keep the existing transport limits and avoid adding competing requests.
+        run = enrich_sentences(sentences, options, cache, **run_kwargs) if sentences else None
         if selected_word_plan is not None and selected_word_plan.repair_inputs and not cancelled():
             try:
                 result.selected_word_repairs = dict(repair_phrase_study_sentences(
@@ -574,18 +584,10 @@ def enrich_subtitle_entries(
                 ))
             except AIError:
                 result.warning_codes.append("study_repair_unavailable")
-        if not sentences or selected_word_plan is not None and cancelled():
+        if run is None:
             if cancelled():
                 result.state = "cancelled"
             return result
-        run_kwargs: dict[str, Any] = {"cancelled": cancelled}
-        if progress_callback is not None:
-            run_kwargs["progress_callback"] = progress_callback
-        if prior_sentences:
-            run_kwargs["prior_results"] = {item.sentence_id: item for item in prior_sentences}
-        if retry_study_sentences:
-            run_kwargs["retry_study_sentences"] = True
-        run = enrich_sentences(sentences, options, cache, **run_kwargs)
         result.sentences = tuple(run.sentences)
         run_state = getattr(run, "state", None)
         if run_state is None:
@@ -593,7 +595,7 @@ def enrich_subtitle_entries(
                 result.sentences,
                 cancelled_requested=cancelled(),
             )
-        result.state = run_state
+        result.state = "cancelled" if selected_word_plan is not None and cancelled() else run_state
         result.error_detail = getattr(run, "error_detail", "")
         run_diags = getattr(run, "diagnostics", None)
         if run_diags is None:

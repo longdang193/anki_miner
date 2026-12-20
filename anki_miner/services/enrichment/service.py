@@ -56,6 +56,7 @@ from anki_miner.services.enrichment.study_sentence import (
     MAX_STUDY_SENTENCE_CHARS,
     study_request_forms,
     validated_phrase_study_sentence,
+    validated_selected_study_sentence,
     validated_study_sentence,
 )
 
@@ -1584,9 +1585,13 @@ def _request_study_only(
                     '\nRespond with {"sentences":[{"sentence_id":"<exact ID>","items":[],'
                     '"study_sentence":"<repaired sentence or null>"}]}. Include an object for every input ID. '
                     "Write one complete grammatical sentence in the source language. For a heading, phrase, "
-                    "or fragment, add the minimum subject or finite verb needed; do not just add punctuation. "
-                    "Keep the exact selected term and the original meaning, including any condition, number, "
-                    "or negation. Return null only if the sense cannot safely be recovered."
+                    "or fragment, do not just add punctuation. Keep all original words in order, including verbs "
+                    "and auxiliaries. An article may be added. Only if the source already starts with an indefinite "
+                    "determiner may you prepend 'Es gibt' or 'There is/are' without changing the source words. "
+                    "Do not infer tense, voice, "
+                    "or a copula for a caption or named subject. "
+                    "Keep any condition, quantity, or negation. Do not invent a person, action, or fact. "
+                    "Return null if the fragment requires a broader rewrite."
                     if selected_words else ""
                 )
             )},
@@ -1615,6 +1620,7 @@ def repair_phrase_study_sentences(
         return {}
     endpoint = normalize_base_url(options.connection.provider, options.connection.base_url)
     version = "selected-word-repair/v2" if selected_words else "phrase-study/v1"
+    validate = validated_selected_study_sentence if selected_words else validated_phrase_study_sentence
     keys = {
         sentence.sentence_id: _study_sentence_cache_key(sentence, options, endpoint, version=version)
         for sentence in sentences
@@ -1638,7 +1644,7 @@ def repair_phrase_study_sentences(
     accepted = {
         key: clean
         for key, sentence in unique.items()
-        if (clean := validated_phrase_study_sentence(
+        if (clean := validate(
             stored.get(key), options.source_language, sentence.study_sentence_forms, source_text=sentence.text,
         ))
     }
@@ -1720,7 +1726,7 @@ def repair_phrase_study_sentences(
         valid = {
             keys[sentence.sentence_id]: clean
             for sentence in requested
-            if (clean := validated_phrase_study_sentence(
+            if (clean := validate(
                 proposals.get(sentence.sentence_id), options.source_language,
                 sentence.study_sentence_forms, source_text=sentence.text,
             ))
