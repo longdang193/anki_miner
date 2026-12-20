@@ -798,6 +798,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             for item in self._words
         )
         self._chosen: dict[int, TokenizedWord] = {}
+        self._complete_source_options: dict[int, TokenizedWord | None] = {}
         self._chosen_occurrences: dict[int, OccurrenceChoice] = {}
         self._candidate_occurrence_choices: list[OccurrenceChoice] | None = None
         self._candidate_edits: dict[int, CandidateEdit] = {}
@@ -2556,6 +2557,13 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self.timed_source_context_label.setToolTip(self.tr("Showing an exact excerpt does not change clip timing."))
             self.timed_source_context_label.hide()
             vbox.addWidget(self.timed_source_context_label)
+            self.complete_example_button = ModernButton(self.tr("Use a complete example"), variant="secondary")
+            self.complete_example_button.setToolTip(self.tr(
+                "Switch to the first complete source occurrence for this word, including its clip timing."
+            ))
+            self.complete_example_button.clicked.connect(self._choose_complete_source_option)
+            self.complete_example_button.hide()
+            vbox.addWidget(self.complete_example_button)
 
         if hasattr(self, "prefer_study_examples_checkbox"):
             self.study_choice_list = QListWidget()
@@ -2626,6 +2634,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         idx = self._pending_index
         self._displayed_sentence_index = idx
         context_label = getattr(self, "timed_source_context_label", None)
+        complete_button = getattr(self, "complete_example_button", None)
+        if complete_button is not None:
+            complete_button.hide()
         if context_label is not None:
             context_label.hide()
         if idx is None or not (0 <= idx < len(self._words)):
@@ -2640,10 +2651,45 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             shown = edit if edit is not None else self._shown_line(idx)
             preview = self._timed_example_preview(shown, idx)
             sentence = self.tr("No complete example yet") if preview is None else preview
+            if preview is None and complete_button is not None:
+                complete_button.setVisible(self._complete_source_option(idx, item) is not None)
             if context_label is not None and preview != shown.sentence:
                 context_label.setText(tr_format(self.tr("Source context (original cue): %1"), shown.sentence))
                 context_label.show()
         self.chosen_sentence_label.setText(content_phrase_wrap(sentence, self._content_style))
+
+    def _complete_source_option(self, idx: int, word: TokenizedWord) -> TokenizedWord | None:
+        language = self._timed_source_language
+        if language is None or self._enrichment_review is not None or not self._has_candidates:
+            return None
+        if idx not in self._complete_source_options:
+            from anki_miner.services.enrichment.example_selection import timed_source_preview
+
+            self._complete_source_options[idx] = next((
+                candidate for candidate in word.sentence_candidates
+                if candidate.mined_form == word.mined_form and timed_source_preview(candidate, language) is not None
+            ), None)
+        return self._complete_source_options[idx]
+
+    def _choose_complete_source_option(self) -> None:
+        word, idx = self._focused_word()
+        if not isinstance(word, TokenizedWord) or idx is None or idx != self._displayed_sentence_index:
+            return
+        option = self._complete_source_option(idx, word)
+        if option is None:
+            return
+        if self._candidate_list_index != idx:
+            self._populate_candidate_list(word, idx)
+        target = next((
+            position for position, candidate in enumerate(self._candidate_list_words)
+            if isinstance(candidate, TokenizedWord) and self._same_pick(candidate, option)
+        ), None)
+        if target is not None:
+            page = target // _SENTENCE_PAGE_SIZE * _SENTENCE_PAGE_SIZE
+            if page != self._candidate_page_start:
+                self._paint_candidate_page(page)
+            self.sentence_list.setCurrentRow(target - page)
+            self.sentence_list.scrollToItem(self.sentence_list.currentItem())
 
     def _effective_candidate(self, idx: int) -> LearningCandidate:
         """Return ``idx``'s ``LearningCandidate`` with staged edits and chosen occurrence."""
