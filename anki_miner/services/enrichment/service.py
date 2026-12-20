@@ -557,6 +557,17 @@ def enrich_sentences(
     prior_items: dict[str, tuple[EnrichmentItem, ...]] = {}
     prior_diagnostics: dict[str, tuple[ValidationFlag, ...]] = {}
     correction_attempted_ids: set[str] = set()
+    cached_snapshot = None
+    if use_cache:
+        assert cache is not None
+        try:
+            cached_snapshot = cache.get_entries(
+                keys, fallback_run_id=options.run_id,
+                override_run_id=options.run_id if explicit_retry is True else None,
+            )
+        except EnrichmentCacheError:
+            warnings.add("cache_unavailable")
+            # A damaged row should not turn other cache hits into provider requests.
     for sentence in inputs:
         sid = sentence.sentence_id
         prior = prior_results.get(sid) if prior_results else None
@@ -617,7 +628,7 @@ def enrich_sentences(
             continue
         assert cache is not None
         try:
-            entry = cache.get_entry(keys[sid], sid)
+            entry = cached_snapshot.get(sid) if cached_snapshot is not None else cache.get_entry(keys[sid], sid)
         except EnrichmentCacheError:
             warnings.add("cache_unavailable")
             entry = None
@@ -628,11 +639,13 @@ def enrich_sentences(
                 else entry.logical_run_id or options.run_id
             )
             logical_run_ids[sid] = logical_run_id
-            try:
-                consumed_in_run = cache.has_correction_budget_consumed(keys[sid], sid, logical_run_id)
-            except EnrichmentCacheError:
-                warnings.add("cache_unavailable")
-                consumed_in_run = False
+            consumed_in_run = entry.correction_consumed
+            if cached_snapshot is None:
+                try:
+                    consumed_in_run = cache.has_correction_budget_consumed(keys[sid], sid, logical_run_id)
+                except EnrichmentCacheError:
+                    warnings.add("cache_unavailable")
+                    consumed_in_run = False
             if consumed_in_run:
                 correction_attempted_ids.add(sid)
             if entry.state == "succeeded" and (
@@ -732,8 +745,9 @@ def enrich_sentences(
     claimed_ids: set[str] = set()
     uncached_ids: set[str] = set()
     warning_by_id: dict[str, set[str]] = {sentence.sentence_id: set() for sentence in pending}
+    pending_ids = {sentence.sentence_id for sentence in pending}
     diagnostics_by_id: dict[str, tuple[ValidationFlag, ...]] = {
-        sid: prior_diagnostics[sid] for sid in prior_diagnostics if sid in {s.sentence_id for s in pending}
+        sid: flags for sid, flags in prior_diagnostics.items() if sid in pending_ids
     }
     # These are deliberately scoped to this execution. Cached diagnostics
     # carry no rejected expression and cannot acquire a new identity later.
@@ -899,14 +913,6 @@ def enrich_sentences(
             return "uncached" if sid in uncached_ids else cache_state
         assert cache is not None
         try:
-            if items:
-                cache.merge_items(
-                    keys[sid],
-                    sid,
-                    owner_id=options.run_id,
-                    items={_item_id(item): _item_payload(item) for item in items},
-                    replace_existing=len(by_id[sid].pattern_target_ranges) > 1,
-                )
             cache.finish(
                 keys[sid],
                 sid,
@@ -914,6 +920,8 @@ def enrich_sentences(
                 state=cache_state,
                 error_code=error_code,
                 diagnostics=diag_flags,
+                items={_item_id(item): _item_payload(item) for item in items} if items else None,
+                replace_existing=len(by_id[sid].pattern_target_ranges) > 1,
             )
             persisted_final_ids.add(sid)
             return cache_state
@@ -1068,9 +1076,7 @@ def enrich_sentences(
                             if cached_entry.diagnostics:
                                 prior_diagnostics[sentence_id] = bound_validation_flags(cached_entry.diagnostics)
                                 diagnostics_by_id[sentence_id] = prior_diagnostics[sentence_id]
-                            if cache.has_correction_budget_consumed(
-                                keys[sentence_id], sentence_id, logical_run_ids[sentence_id]
-                            ):
+                            if cached_entry.correction_consumed:
                                 correction_attempted_ids.add(sentence_id)
                     except EnrichmentCacheError:
                         warnings.add("cache_unavailable")

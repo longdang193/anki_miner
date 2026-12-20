@@ -264,3 +264,41 @@ def test_claim_respects_cancelled_and_nonretryable_flags(tmp_path: Path) -> None
     cache.finish("key", "s_cancel", owner_id="run-1", state="cancelled", error_code="cancelled")
     assert cache.claim("key", "s_cancel", TOKENS, owner_id="run-2", allow_cancelled=False) is False
     assert cache.claim("key", "s_cancel", TOKENS, owner_id="run-2", allow_cancelled=True) is True
+
+
+def test_snapshot_matches_exact_pairs_across_chunks_and_reads_one_run_budget(tmp_path):
+    cache = EnrichmentCache(tmp_path / "enrichment.sqlite3")
+    for key, sid, owner in [("key-a", "one", "run-a"), ("key-b", "two", "run-b"), ("old", "two", "other")]:
+        assert cache.claim(key, sid, TOKENS, owner_id=owner)
+        assert cache.try_consume_correction_budget(key, sid, logical_run_id=owner, owner_id=owner)
+        cache.finish(key, sid, owner_id=owner, state="succeeded", items={owner: ITEM})
+
+    lookup = {"one": "key-a", **{f"absent-{n}": "key-a" for n in range(220)}, "two": "key-b"}
+    entries = cache.get_entries(lookup)
+    assert set(entries) == {"one", "two"}
+    assert entries["two"].items == {"run-b": ITEM}
+    assert all(entry.correction_consumed for entry in entries.values())
+    assert not any(entry.correction_consumed for entry in cache.get_entries(lookup, override_run_id="new").values())
+
+
+def test_checkpoint_rolls_back_the_state_and_old_items_if_new_items_fail(tmp_path):
+    path = tmp_path / "enrichment.sqlite3"
+    cache = EnrichmentCache(path)
+    assert cache.claim("key", "sentence", TOKENS, owner_id="owner")
+    cache.finish("key", "sentence", owner_id="owner", state="partial", items={"old": ITEM})
+    with sqlite3.connect(path) as db:
+        db.execute("""CREATE TRIGGER reject_test_item BEFORE INSERT ON items
+                      WHEN NEW.item_id = 'broken'
+                      BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END""")
+
+    with pytest.raises(EnrichmentCacheError):
+        cache.finish("key", "sentence", owner_id="owner", state="succeeded",
+                     items={"broken": ITEM}, replace_existing=True)
+
+    entry = cache.get_entry("key", "sentence")
+    assert entry is not None
+    assert (entry.state, entry.items) == ("partial", {"old": ITEM})
+    with pytest.raises(EnrichmentCacheError):
+        cache.finish("key", "sentence", owner_id="different-owner", state="succeeded",
+                     items={"unauthorized": ITEM}, replace_existing=True)
+    assert cache.get_entry("key", "sentence") == entry

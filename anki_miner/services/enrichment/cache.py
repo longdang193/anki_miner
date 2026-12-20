@@ -42,6 +42,7 @@ class CacheEntry:
     diagnostics: tuple[ValidationFlag, ...] = ()
     logical_run_id: str = ""
     sentence_translation: str | None = None
+    correction_consumed: bool = False
 
 
 def enrichment_cache_key(
@@ -315,9 +316,7 @@ class EnrichmentCache:
         replace_existing: bool = False,
     ) -> None:
         """Write validated items for the current owner without marking work complete."""
-        encoded = [(item_id, _json(payload)) for item_id, payload in items.items()]
-        if any(not isinstance(item_id, str) or not item_id for item_id, _ in encoded):
-            raise ValueError("item IDs must be non-empty strings")
+        encoded = _encode_items(items)
         with self._write() as db:
             row = db.execute(
                 "SELECT state FROM sentences WHERE cache_key=? AND sentence_id=? AND owner_id=?",
@@ -325,13 +324,7 @@ class EnrichmentCache:
             ).fetchone()
             if row is None or row[0] not in {"running", "partial"}:
                 raise EnrichmentCacheError("sentence is not owned by this enrichment run")
-            if replace_existing:
-                db.execute("DELETE FROM items WHERE cache_key=? AND sentence_id=?", (cache_key, sentence_id))
-            db.executemany(
-                "INSERT INTO items VALUES (?, ?, ?, ?) ON CONFLICT(cache_key, sentence_id, item_id) "
-                "DO UPDATE SET payload=excluded.payload",
-                ((cache_key, sentence_id, item_id, payload) for item_id, payload in encoded),
-            )
+            _store_items(db, cache_key, sentence_id, encoded, replace_existing=replace_existing)
             db.execute(
                 "UPDATE sentences SET updated_at=? WHERE cache_key=? AND sentence_id=?",
                 (time.time(), cache_key, sentence_id),
@@ -346,10 +339,13 @@ class EnrichmentCache:
         state: Literal["succeeded", "partial", "failed", "cancelled"],
         error_code: str | None = None,
         diagnostics: Sequence[ValidationFlag] | None = None,
+        items: Mapping[str, object] | None = None,
+        replace_existing: bool = False,
     ) -> None:
-        """Finish the current run while retaining its owner, attempts, and any valid partial items."""
+        """Atomically checkpoint the owned sentence state and any supplied validated items."""
         if state not in _FINAL_STATES:
             raise ValueError("state must be succeeded, partial, failed, or cancelled")
+        encoded = _encode_items(items) if items is not None else None
         encoded_diagnostics: str | None = None
         if state == "succeeded":
             encoded_diagnostics = "[]"
@@ -370,6 +366,8 @@ class EnrichmentCache:
                 )
             if not cursor.rowcount:
                 raise EnrichmentCacheError("sentence is not owned by this enrichment run")
+            if encoded is not None:
+                _store_items(db, cache_key, sentence_id, encoded, replace_existing=replace_existing)
 
     def has_correction_budget_consumed(self, cache_key: str, sentence_id: str, logical_run_id: str) -> bool:
         """Return whether this logical run consumed the sentence correction budget."""
@@ -423,38 +421,59 @@ class EnrichmentCache:
             )
             return True
 
-    def get_entry(self, cache_key: str, sentence_id: str) -> CacheEntry | None:
-        """Read durable status and partial items, regardless of whether they are reusable as a hit."""
+    def get_entries(
+        self,
+        requests: Mapping[str, str],
+        *,
+        fallback_run_id: str = "",
+        override_run_id: str | None = None,
+    ) -> dict[str, CacheEntry]:
+        """Read exact sentence/cache-key pairs and their items from one SQLite snapshot."""
+        if not requests:
+            return {}
+        pairs = tuple((cache_key, sentence_id) for sentence_id, cache_key in requests.items())
+        entries: dict[str, CacheEntry] = {}
         try:
             with closing(sqlite3.connect(self.path, timeout=5)) as db:
-                row = db.execute(
-                    "SELECT state, token_texts, attempt_count, owner_id, updated_at, error_code, diagnostics, logical_run_id, sentence_translation "
-                    "FROM sentences WHERE cache_key=? AND sentence_id=?",
-                    (cache_key, sentence_id),
-                ).fetchone()
-                if row is None:
-                    return None
-                state, token_texts, attempts, owner_id, updated_at, error_code, raw_diagnostics, logical_run_id, sentence_translation = row
-                item_rows = db.execute(
-                    "SELECT item_id, payload FROM items WHERE cache_key=? AND sentence_id=? ORDER BY item_id",
-                    (cache_key, sentence_id),
-                ).fetchall()
-            if state not in {"pending", "running", "succeeded", "partial", "failed", "cancelled"}:
-                raise ValueError("unknown cache state")
-            return CacheEntry(
-                state,
-                attempts,
-                owner_id,
-                updated_at,
-                error_code,
-                _decode_tokens(token_texts),
-                {item_id: json.loads(payload) for item_id, payload in item_rows},
-                _decode_diagnostics(raw_diagnostics),
-                logical_run_id,
-                sentence_translation,
-            )
-        except (OSError, sqlite3.Error, TypeError, ValueError, json.JSONDecodeError) as exc:
+                db.execute("BEGIN")
+                # Stay comfortably below SQLite's compatibility limit for SQL bind parameters.
+                for start in range(0, len(pairs), 200):
+                    block = pairs[start:start + 200]
+                    values = ",".join("(?,?)" for _ in block)
+                    parameters = [value for pair in block for value in pair]
+                    rows = db.execute(
+                        f"WITH requested(cache_key, sentence_id) AS (VALUES {values}) "
+                        "SELECT s.sentence_id, s.state, s.token_texts, s.attempt_count, s.owner_id, s.updated_at, "
+                        "s.error_code, s.diagnostics, s.logical_run_id, s.sentence_translation, "
+                        "b.consumed, i.item_id, i.payload "
+                        "FROM requested r JOIN sentences s ON (s.cache_key, s.sentence_id) = (r.cache_key, r.sentence_id) "
+                        "LEFT JOIN correction_budgets b ON (b.cache_key, b.sentence_id) = (s.cache_key, s.sentence_id) "
+                        "AND b.logical_run_id = COALESCE(?, NULLIF(s.logical_run_id, ''), ?) "
+                        "LEFT JOIN items i ON (i.cache_key, i.sentence_id) = (s.cache_key, s.sentence_id) "
+                        "ORDER BY s.sentence_id, i.item_id",
+                        (*parameters, override_run_id, fallback_run_id),
+                    )
+                    for row in rows:
+                        (sid, state, tokens, attempts, owner, updated, error, diagnostics, run_id, translation,
+                         correction_consumed, item_id, payload) = row
+                        entry = entries.get(sid)
+                        if entry is None:
+                            if state not in {"pending", "running", "succeeded", "partial", "failed", "cancelled"}:
+                                raise ValueError("unknown cache state")
+                            entry = CacheEntry(
+                                state, attempts, owner, updated, error, _decode_tokens(tokens), {},
+                                _decode_diagnostics(diagnostics), run_id, translation, bool(correction_consumed),
+                            )
+                            entries[sid] = entry
+                        if item_id is not None:
+                            entry.items[item_id] = json.loads(payload)
+            return entries
+        except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
             raise EnrichmentCacheError("could not read enrichment cache") from exc
+
+    def get_entry(self, cache_key: str, sentence_id: str) -> CacheEntry | None:
+        """Read durable status and partial items, regardless of whether they are reusable as a hit."""
+        return self.get_entries({sentence_id: cache_key}).get(sentence_id)
 
     def get_success(self, cache_key: str, sentence_id: str, token_texts: Sequence[str]) -> CacheEntry | None:
         """Return a succeeded result (including empty) only for the exact current token text sequence."""
@@ -716,6 +735,26 @@ class EnrichmentCache:
                     "UPDATE ai_study_sentences SET study_sentence=? WHERE study_key=? AND study_sentence=?",
                     ((value.strip(), key, replacing[key]) for key, value in study_sentences.items() if key in replacing),
                 )
+
+
+def _encode_items(items: Mapping[str, object]) -> list[tuple[str, str]]:
+    encoded = [(item_id, _json(payload)) for item_id, payload in items.items()]
+    if any(not isinstance(item_id, str) or not item_id for item_id, _ in encoded):
+        raise ValueError("item IDs must be non-empty strings")
+    return encoded
+
+
+def _store_items(
+    db: sqlite3.Connection, cache_key: str, sentence_id: str, encoded: Sequence[tuple[str, str]], *,
+    replace_existing: bool,
+) -> None:
+    if replace_existing:
+        db.execute("DELETE FROM items WHERE cache_key=? AND sentence_id=?", (cache_key, sentence_id))
+    db.executemany(
+        "INSERT INTO items VALUES (?, ?, ?, ?) ON CONFLICT(cache_key, sentence_id, item_id) "
+        "DO UPDATE SET payload=excluded.payload",
+        ((cache_key, sentence_id, item_id, payload) for item_id, payload in encoded),
+    )
 
 
 def _tokens(values: Sequence[str]) -> tuple[str, ...]:

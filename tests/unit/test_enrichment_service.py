@@ -2500,3 +2500,44 @@ def test_selected_pattern_correction_broadens_full_partial_result_and_cache(fake
     reused = enrich_sentences([sentence], opts, cache)
     assert reused.sentences[0].cache_state == "succeeded"
     assert {item.expression for item in reused.sentences[0].result.items} == expressions
+
+
+def test_warm_extraction_does_not_open_two_sqlite_connections_per_sentence(fake_client, cache, monkeypatch):
+    from anki_miner.services.enrichment import cache as cache_module
+
+    sentences = [make_sentence(str(i), f"test phrase {i}") for i in range(20)]
+    fake_client.handler = lambda _c, m, _cancel: reply(m, lambda rows: [valid_record(row) for row in rows])
+    opts = options(batch_size=8)
+    first = enrich_sentences(sentences, opts, cache)
+    calls = []
+    connect = cache_module.sqlite3.connect
+
+    def counted(path, *args, **kwargs):
+        if path == cache.path:
+            calls.append(path)
+        return connect(path, *args, **kwargs)
+
+    monkeypatch.setattr(cache_module.sqlite3, "connect", counted)
+    fake_client.handler = lambda *_: pytest.fail("warm work must not invoke AI")
+    warm = enrich_sentences(sentences, opts, cache)
+    assert [row.result for row in warm.sentences] == [row.result for row in first.sentences]
+    assert len(calls) <= 2
+
+
+def test_bulk_cache_error_does_not_discard_healthy_sibling_hits(fake_client, cache, monkeypatch):
+    sentences = [make_sentence("a", "test phrase one"), make_sentence("b", "test phrase two")]
+    fake_client.handler = lambda _c, m, _cancel: reply(m, lambda rows: [valid_record(row) for row in rows])
+    opts = options(batch_size=2)
+    first = enrich_sentences(sentences, opts, cache)
+    read = cache.get_entries
+
+    def reject_multi(keys, **kwargs):
+        if len(keys) > 1:
+            raise EnrichmentCacheError("fixture bulk read failure")
+        return read(keys, **kwargs)
+
+    monkeypatch.setattr(cache, "get_entries", reject_multi)
+    fake_client.handler = lambda *_: pytest.fail("healthy rows must be reused after a failed bulk read")
+    warm = enrich_sentences(sentences, opts, cache)
+    assert [row.result for row in warm.sentences] == [row.result for row in first.sentences]
+    assert "cache_unavailable" in warm.warning_codes
