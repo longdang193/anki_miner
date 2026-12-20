@@ -35,6 +35,16 @@ _GERMAN_CATALOG = re.compile(
     rf"(?:\s*,?\s*{_CATALOG_TAIL}|\s*[.!?])?",
 )
 
+# A period in a street abbreviation can leave the house number and postcode
+# attached to the following exercise prompt. Require the complete address
+# suffix at the start of the chunk and a formal finite clause restart.
+_GERMAN_ADDRESS_RESTART = re.compile(
+    r"^[0-9]{1,5}[a-z]?\s*\u00b7\s*[0-9]{5}\s+"
+    r"[A-ZÄÖÜ][^\W\d_]*(?:-[A-ZÄÖÜ][^\W\d_]*)*"
+    r"(?:\s+(?:am|im|an der|an den)\s+[A-ZÄÖÜ][^\W\d_]*)?\s+"
+    r"(?=Sie\s+(?:haben|hatten|sind|waren|werden|wurden|können|müssen|sollen|möchten|wollen)\b)"
+)
+
 # A flattened rental ad can join the rate field directly to a separate
 # optional-services clause. Require both the listing context and a finite
 # modal-passive restart, not just a price anywhere inside ordinary prose.
@@ -128,6 +138,9 @@ def german_feature_field_span(text: str, target_start: int, target_end: int) -> 
 
 def _german_flattened_ranges(text: str) -> Iterator[tuple[int, int]]:
     """Recognize only strongly signaled seams in flattened German reading units."""
+    if address := _GERMAN_ADDRESS_RESTART.match(text):
+        yield address.end(), len(text)
+        return
     if fields := _feature_strip_ranges(text):
         yield from fields
         return
