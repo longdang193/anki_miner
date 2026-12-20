@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 
 from anki_miner.models.learning_candidate import (
     CandidateOccurrence,
@@ -11,11 +13,27 @@ from anki_miner.models.learning_candidate import (
     StudyExampleSource,
 )
 from anki_miner.services.enrichment.schemas import EnrichmentItem, SentenceInput, SentenceResult
-from anki_miner.services.enrichment.study_sentence import validated_study_sentence
+from anki_miner.services.enrichment.study_sentence import (
+    study_request_forms,
+    validated_phrase_study_sentence,
+    validated_study_sentence,
+)
 from anki_miner.services.reading.example_sentence import is_usable_single_sentence, usable_source_sentence_span
 
 _GRAMMAR_CATEGORIES = {"grammar_pattern", "sentence_structure", "modal_particle_usage"}
 _NEEDS_REVIEW = "study_example_needs_review"
+# A labeled price is a separate field in a flattened German product listing.
+# Never infer a clause boundary from an arbitrary comma or numeric token.
+_GERMAN_PRICE_FIELD = re.compile(r"(?<!\S)(?:Mein|Unser)\s+Preis:\s*[0-9]")
+
+
+def _phrase_context(text: str, end: int, language: str) -> str:
+    """Keep the original span around the citation, excluding an explicitly labeled trailing field."""
+    if language == "de":
+        label = next((match for match in _GERMAN_PRICE_FIELD.finditer(text) if match.start() >= end), None)
+        if label is not None:
+            return text[:label.start()].rstrip()
+    return text
 
 
 def _study_example(
@@ -23,8 +41,12 @@ def _study_example(
 ) -> tuple[str | None, StudyExampleSource | None, bool]:
     """Accept only a bounded example anchored on the attested use; never replace source evidence."""
     first, last = item.evidence[0], item.evidence[-1]
-    span = usable_source_sentence_span(text, first.char_start, last.char_end + 1, language)
-    source_context = text[span[0]:span[1]] if span is not None else text
+    # A short flattened listing can otherwise look complete only because
+    # a detached price or ordering field ends in punctuation. Scope before
+    # testing completeness, using the same boundary as the repair request.
+    scoped_text = _phrase_context(text, last.char_end + 1, language)
+    span = usable_source_sentence_span(scoped_text, first.char_start, last.char_end + 1, language)
+    source_context = scoped_text[span[0]:span[1]] if span is not None else scoped_text
     # The shared validator checks whole target forms. Discontinuous, placeholder
     # or grammar examples cannot borrow an unrelated substring as their proof.
     forms = [first.surface_text] if len(item.evidence) == 1 else []
@@ -33,8 +55,13 @@ def _study_example(
     # A separable frame that matches neither literal evidence nor a
     # placeholder-free canonical form stays with the original for review.
     for form in dict.fromkeys(forms):
-        clean = validated_study_sentence(item.example_sentence, language, (form,), source_text=source_context)
-        if clean and is_usable_single_sentence(clean, language):
+        if span is None:
+            clean = validated_phrase_study_sentence(item.example_sentence, language, (form,), source_text=source_context)
+        else:
+            clean = validated_study_sentence(item.example_sentence, language, (form,), source_text=source_context)
+            if clean and not is_usable_single_sentence(clean, language):
+                clean = None
+        if clean:
             return clean, "ai", span is None
 
     if span is None:
@@ -121,3 +148,61 @@ def learning_candidates(
                 )
             )
     return candidates
+
+
+def repair_missing_phrase_examples(
+    candidates: Sequence[LearningCandidate],
+    sentences: Sequence[SentenceInput],
+    language: str,
+    request: Callable[[Sequence[SentenceInput]], Mapping[str, str]],
+) -> None:
+    """Attach a proposed study example without altering its validated phrase or source evidence."""
+    if language not in {"de", "en"}:  # These are the languages with rewrite/polarity checks.
+        return
+    by_id = {sentence.sentence_id: sentence for sentence in sentences}
+    pending: dict[str, tuple[LearningCandidate, SentenceInput]] = {}
+    for index, candidate in enumerate(candidates):
+        if (
+            candidate.kind != "phrase" or not candidate.definition or candidate.study_sentence
+            or _NEEDS_REVIEW not in candidate.review_flags or len(candidate.source_spans) != 1
+            or candidate.sentence_id is None or len(candidate.occurrences) != 1
+            or candidate.occurrences[0].learning is None
+        ):
+            continue
+        sentence = by_id.get(candidate.sentence_id)
+        start, end = candidate.source_spans[0]
+        if sentence is None or not 0 <= start <= end < len(sentence.tokens) or sentence.text != candidate.source_sentence:
+            continue
+        left, right = sentence.tokens[start].start, sentence.tokens[end].end + 1
+        if sentence.text[left:right] != candidate.surface:
+            continue
+        # The study-only record identifies a literal form, not its occurrence
+        # index. Don't ask the provider to choose between repeated uses.
+        if sentence.text.casefold().count(candidate.surface.casefold()) != 1:
+            continue
+        text = _phrase_context(sentence.text, right, language)
+        forms = study_request_forms(text, (candidate.surface,), language)
+        if forms:
+            sid = f"phrase-study:{index}"
+            pending[sid] = (candidate, SentenceInput(sid, text, (), study_sentence_forms=forms))
+    if not pending:
+        return
+    proposals = request([sentence for _, sentence in pending.values()])
+    for sid, (candidate, sentence) in pending.items():
+        suggestion = validated_phrase_study_sentence(
+            proposals.get(sid), language, sentence.study_sentence_forms, source_text=sentence.text,
+        )
+        if not suggestion:
+            continue
+        occurrence = candidate.occurrences[0]
+        learning = occurrence.learning
+        assert learning is not None
+        candidate.occurrences = [replace(
+            occurrence,
+            learning=replace(
+                learning, study_example=suggestion, study_example_source="ai", study_example_needs_review=False,
+            ),
+        )]
+        candidate.study_sentence = suggestion
+        candidate.study_sentence_source = "ai"
+        candidate.review_flags.discard(_NEEDS_REVIEW)

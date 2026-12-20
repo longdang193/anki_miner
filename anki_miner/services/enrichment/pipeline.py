@@ -10,6 +10,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
+from functools import partial
 from itertools import accumulate
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -27,7 +28,7 @@ from anki_miner.services.ai.integration import OSKeyringCredentialBackend
 from anki_miner.services.candidate_matching import merge_occurrence_group
 from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seconds
 from anki_miner.services.enrichment.cache import EnrichmentCache, EnrichmentCacheError
-from anki_miner.services.enrichment.candidates import learning_candidates
+from anki_miner.services.enrichment.candidates import learning_candidates, repair_missing_phrase_examples
 from anki_miner.services.enrichment.schemas import SentenceDiagnostic, make_sentence, tokenize_whitespace
 from anki_miner.services.enrichment.service import (
     EnrichmentProgress,
@@ -35,6 +36,7 @@ from anki_miner.services.enrichment.service import (
     SentenceEnrichment,
     _summarize_run_state,
     enrich_sentences,
+    repair_phrase_study_sentences,
 )
 from anki_miner.services.secondary_subtitles import match_secondary_line
 from anki_miner.services.word_filter import CUE_JOINER, merge_cue_window
@@ -541,6 +543,13 @@ def enrich_subtitle_entries(
             source_language=source_language,
             prefer_ai_study_examples=prefer_ai_study_examples,
         )
+        if prefer_ai_study_examples and not retry_study_sentences and not cancelled():
+            repair_missing_phrase_examples(
+                additions,
+                sentences,
+                source_language,
+                partial(repair_phrase_study_sentences, options=options, cache=cache, cancelled=cancelled),
+            )
         for item in run.sentences:
             unit_start, unit_end = timings.get(item.sentence_id, (None, None))
             study_key = requested_studies.get(item.sentence_id)
