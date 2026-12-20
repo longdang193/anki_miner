@@ -4,50 +4,73 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from anki_miner.models.word import TokenizedWord
 from anki_miner.services.enrichment import pipeline, service
+from anki_miner.services.enrichment.cache import EnrichmentCache
+from anki_miner.services.enrichment.schemas import make_sentence
 from anki_miner.services.enrichment.selected_words import build_selected_word_plan
+from anki_miner.services.enrichment.study_sentence import validated_selected_study_sentence
 from tests.unit.test_enrichment_pipeline import CredentialBackend, configured
+from tests.unit.test_enrichment_service import options
 
 
 @pytest.mark.parametrize("mode", ["reading", "video", "audiobook"])
 @pytest.mark.parametrize(
-    ("source", "term", "good", "bad"),
+    ("language", "source", "term", "good", "bad"),
     [
         (
+            "de",
             "Rückerstattung: Der Verkäufer erstattet dem Kunden den Kaufpreis",
             "Kaufpreis",
             "Der Verkäufer erstattet dem Kunden den Kaufpreis.",
             "Der Kunde erstattet dem Verkäufer den Kaufpreis.",
         ),
         (
+            "de",
             "Der Reiniger für stark verschmutzte Flächen ist gut geeignet",
             "Flächen",
             "Der Reiniger ist für stark verschmutzte Flächen gut geeignet.",
             "Der Reiniger ist für verschmutzte Flächen stark geeignet.",
         ),
         (
+            "de",
             "Der Rabatt beträgt 50 Prozent",
             "Rabatt",
             "Der Rabatt beträgt 50 %.",
             "Der Rabatt beträgt 50 Euro.",
         ),
+        (
+            "en",
+            "Refund from the customer that was due on Monday",
+            "refund",
+            "The refund from the customer was due on Monday.",
+            "The refund to the customer was due on Monday.",
+        ),
+        (
+            "de",
+            "Die Erstattung vom Kunden ist bereits angekommen und wird geprüft",
+            "Erstattung",
+            "Die Erstattung von dem Kunden ist bereits angekommen und wird geprüft.",
+            "Die Erstattung an den Kunden ist bereits angekommen und wird geprüft.",
+        ),
     ],
 )
-def test_selected_repair_leaves_original_when_shared_meaning_anchors_move(
-    mode, source, term, good, bad, tmp_path, monkeypatch,
+def test_selected_repair_leaves_original_when_meaning_changes(
+    mode, language, source, term, good, bad, tmp_path, monkeypatch,
 ):
     end = 0.0 if mode == "reading" else 4.0
     entry = (0.0, end, source)
-    offset = source.index(term)
+    offset = source.lower().index(term.lower())
+    surface = source[offset:offset + len(term)]
     word = TokenizedWord(
-        term, term.lower(), "", source, 0.0, end, end,
+        surface, term.lower(), "", source, 0.0, end, end,
         surface_start=offset, surface_end=offset + len(term),
     )
-    plan = build_selected_word_plan([word], [entry], "de")
+    plan = build_selected_word_plan([word], [entry], language)
     [repair] = plan.repair_inputs
     assert not plan.pattern_examples
     # The independent application boundary also rejects a proposal not
@@ -74,7 +97,7 @@ def test_selected_repair_leaves_original_when_shared_meaning_anchors_move(
 
     def enrich():
         return pipeline.enrich_subtitle_entries(
-            cfg, source_key=mode, episode=mode, source_language="de", entries=[entry],
+            cfg, source_key=mode, episode=mode, source_language=language, entries=[entry],
             merge_cues=False, reading_units=mode == "reading", selected_word_plan=plan,
             credential_backend=CredentialBackend(), prefer_ai_study_examples=True,
         )
@@ -95,11 +118,49 @@ def test_selected_repair_leaves_original_when_shared_meaning_anchors_move(
 
 
 def test_repair_does_not_make_fragment_usable_by_adding_a_period():
-    from anki_miner.services.enrichment.study_sentence import validated_selected_study_sentence
-
     assert validated_selected_study_sentence(
         "Mit eingebauter Lupe.", "de", ("Lupe",), source_text="mit eingebauter Lupe",
     ) is None
     assert validated_selected_study_sentence(
         "Mit eingebauter Lupe klappt es.", "de", ("Lupe",), source_text="mit eingebauter Lupe",
     )
+
+
+@pytest.mark.parametrize(
+    "revision",
+    [
+        "The refund to the customer has already arrived.",
+        "The refund from the office to the customer has already arrived.",
+    ],
+)
+def test_selected_repair_rejects_reversing_direction_of_same_dependent(revision):
+    assert validated_selected_study_sentence(
+        revision, "en", ("refund",), source_text="The refund from the customer has already arrived",
+    ) is None
+
+
+def test_selected_repair_allows_inserting_unrelated_preposition():
+    revision = "The scheduled delivery was already expected to arrive on Monday morning."
+    assert validated_selected_study_sentence(
+        revision, "en", ("delivery",), source_text="The scheduled delivery already expected on Monday morning",
+    ) == revision
+
+
+def test_cached_selected_repair_is_revalidated_for_direction(tmp_path, monkeypatch):
+    cache = EnrichmentCache(tmp_path / "cache.sqlite3")
+    cfg = options(source_language="en")
+    text = "Refund from the customer that was due on Monday"
+    sentence = replace(make_sentence("target", text), study_sentence_forms=("refund",))
+    endpoint = service.normalize_base_url(cfg.connection.provider, cfg.connection.base_url)
+    key = service._study_sentence_cache_key(sentence, cfg, endpoint, version="selected-word-repair/v2")
+    cache.put_study_sentences({key: "The refund to the customer was due on Monday."})
+    good = "The refund from the customer was due on Monday."
+    request = Mock(return_value={"target": good})
+    monkeypatch.setattr(service, "_request_study_only", request)
+
+    for _ in range(2):
+        assert service.repair_phrase_study_sentences(
+            [sentence], cfg, cache, cancelled=lambda: False, selected_words=True,
+        ) == {"target": good}
+    request.assert_called_once()
+    assert cache.get_study_sentences([key]) == {key: good}

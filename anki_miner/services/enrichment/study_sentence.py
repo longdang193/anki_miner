@@ -354,6 +354,44 @@ _REPAIR_FUNCTION_WORDS = frozenset({
 })
 
 
+# Deliberately contrast only clear origin/destination markers. Compare them on
+# the same retained dependent, not by global token count: a clause can mention
+# both the origin and destination, and "to" can be added as an infinitive marker.
+_REPAIR_ORIGINS = {"en": frozenset({"from"}), "de": frozenset({"von", "vom"})}
+_REPAIR_DESTINATIONS = {
+    "en": frozenset({"to", "toward", "towards"}),
+    "de": frozenset({"an", "ans", "zu", "zum", "zur"}),
+}
+_REPAIR_ARTICLES = {
+    "en": frozenset({"a", "an", "the", "my", "your", "his", "her", "its", "our", "their"}),
+    "de": frozenset({"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einer", "einem", "eines"}),
+}
+
+
+def _repair_direction_roles(
+    text: str, tokens: Sequence[re.Match[str]], language: str, retained: set[str],
+) -> dict[str, str]:
+    """Record origin/destination only on the same adjacent retained dependent."""
+    origins = _REPAIR_ORIGINS.get(language, frozenset())
+    destinations = _REPAIR_DESTINATIONS.get(language, frozenset())
+    articles = _REPAIR_ARTICLES.get(language, frozenset())
+    roles: dict[str, str] = {}
+    for idx, token in enumerate(tokens[:-1]):
+        marker = token.group()
+        if marker not in origins and marker not in destinations:
+            continue
+        after = idx + 1
+        if not text[token.end():tokens[after].start()].isspace():
+            continue
+        if tokens[after].group() in articles:
+            after += 1
+            if after == len(tokens) or not text[tokens[after - 1].end():tokens[after].start()].isspace():
+                continue
+        if (dependent := tokens[after].group()) in retained:
+            roles[dependent] = "origin" if marker in origins else "destination"
+    return roles
+
+
 def validated_selected_study_sentence(
     value: object, language: str, forms: Sequence[str], *, source_text: str,
 ) -> str | None:
@@ -367,25 +405,30 @@ def validated_selected_study_sentence(
         return None
     original_text = _normalize(source_text).casefold()
     revised_text = _normalize(clean).casefold()
-    if language.lower().partition("-")[0] == "de":
+    base_language = language.lower().partition("-")[0]
+    if base_language == "de":
         original_units = tuple(_german_quantity_unit(original_text, n.end()) for n in _NUMBERS.finditer(original_text))
         revised_units = tuple(_german_quantity_unit(revised_text, n.end()) for n in _NUMBERS.finditer(revised_text))
         if original_units != revised_units:
             return None
-    original = _WORDS.findall(original_text)
-    revised = _WORDS.findall(revised_text)
+    original_tokens = tuple(_WORDS.finditer(original_text))
+    revised_tokens = tuple(_WORDS.finditer(revised_text))
+    original = [token.group() for token in original_tokens]
+    revised = [token.group() for token in revised_tokens]
     if original == revised:
         # A repair request starts from an unusable example. Punctuation or
         # capitalization alone cannot establish that its fragment is complete.
         return None
-    negation = _NEGATION.get(language.lower().partition("-")[0], frozenset())
+    negation = _NEGATION.get(base_language, frozenset())
     if [token for token in original if token in negation] != [token for token in revised if token in negation]:
         return None
     revised_counts = Counter(revised)
-    anchors = {
-        token for token, count in Counter(original).items()
-        if len(token) >= 4 and count == revised_counts[token] == 1 and token not in _REPAIR_FUNCTION_WORDS
-    }
+    retained = {token for token, count in Counter(original).items() if count == revised_counts[token] == 1}
+    original_roles = _repair_direction_roles(original_text, original_tokens, base_language, retained)
+    revised_roles = _repair_direction_roles(revised_text, revised_tokens, base_language, retained)
+    if any(revised_roles.get(token, role) != role for token, role in original_roles.items()):
+        return None
+    anchors = {token for token in retained if len(token) >= 4 and token not in _REPAIR_FUNCTION_WORDS}
     if [token for token in original if token in anchors] != [token for token in revised if token in anchors]:
         return None
     return clean
