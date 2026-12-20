@@ -45,6 +45,20 @@ from tests.unit.test_enrichment_service import options
         ),
         (
             "en",
+            "The customer says the refund to the customer has arrived",
+            "refund",
+            "The customer says the refund to the customer has already arrived.",
+            "The customer says the refund the customer sent has already arrived.",
+        ),
+        (
+            "en",
+            "The refund the customer sent has arrived",
+            "refund",
+            "The refund the customer sent has already arrived.",
+            "The refund to the customer has arrived today.",
+        ),
+        (
+            "en",
             "The refund to the customer has arrived",
             "refund",
             "The refund to the customer has already arrived.",
@@ -217,3 +231,20 @@ def test_selected_repair_preserves_a_german_nominal_destination():
     ) is None
     good = "Die Erstattung an den H\u00e4ndler ist bereits angekommen und wird gepr\u00fcft."
     assert validated_selected_study_sentence(good, "de", ("Erstattung",), source_text=source) == good
+
+
+@pytest.mark.parametrize(
+    ("source", "revision"),
+    [
+        (
+            "The customer says the refund to the customer has already arrived for review",
+            "To the customer, the refund the customer sent has already arrived for review.",
+        ),
+        (
+            "The customer says the refund to the customer has arrived",
+            "The customer says the refund to the customer has already arrived; the customer can check.",
+        ),
+    ],
+)
+def test_selected_repair_rejects_rebinding_an_explicit_role_to_another_occurrence(source, revision):
+    assert validated_selected_study_sentence(revision, "en", ("refund",), source_text=source) is None

@@ -354,9 +354,8 @@ _REPAIR_FUNCTION_WORDS = frozenset({
 })
 
 
-# Deliberately contrast only clear origin/destination markers. Compare them on
-# the same retained dependent, not by global token count: a clause can mention
-# both the origin and destination, and "to" can be added as an infinitive marker.
+# Only compare clear origin/destination markers. A clause can mention both
+# directions, and "to" can be added as an infinitive marker.
 _REPAIR_ORIGINS = {"en": frozenset({"from"}), "de": frozenset({"von", "vom"})}
 _REPAIR_DESTINATIONS = {
     "en": frozenset({"to", "toward", "towards"}),
@@ -371,13 +370,21 @@ _REPAIR_ARTICLES = {
 
 
 def _repair_direction_roles(
-    text: str, tokens: Sequence[re.Match[str]], language: str, retained: set[str],
-) -> dict[str, tuple[str, bool]]:
-    """Record a role and whether its marker identifies a nominal phrase."""
+    text: str, tokens: Sequence[re.Match[str]], language: str, counts: Counter[str],
+) -> dict[tuple[str, int, int], str]:
+    """Bind explicit directions to exact dependent occurrences, not just word types."""
     origins = _REPAIR_ORIGINS.get(language, frozenset())
     destinations = _REPAIR_DESTINATIONS.get(language, frozenset())
     articles = _REPAIR_ARTICLES.get(language, frozenset())
-    roles: dict[str, tuple[str, bool]] = {}
+    ordinals: Counter[str] = Counter()
+    keys = []
+    for token in tokens:
+        word = token.group()
+        ordinals[word] += 1
+        # A change in the count of a bound word makes its alignment uncertain.
+        keys.append((word, ordinals[word], counts[word]))
+
+    roles: dict[tuple[str, int, int], str] = {}
     for idx, token in enumerate(tokens[:-1]):
         marker = token.group()
         if marker not in origins and marker not in destinations:
@@ -385,16 +392,13 @@ def _repair_direction_roles(
         after = idx + 1
         if not text[token.end():tokens[after].start()].isspace():
             continue
-        has_determiner = tokens[after].group() in articles
-        if has_determiner:
+        if tokens[after].group() in articles:
             after += 1
             if after == len(tokens) or not text[tokens[after - 1].end():tokens[after].start()].isspace():
                 continue
-        if (dependent := tokens[after].group()) in retained:
-            roles[dependent] = (
-                "origin" if marker in origins else "destination",
-                has_determiner or marker not in _POSSIBLE_INFINITIVE_MARKERS,
-            )
+        elif marker in _POSSIBLE_INFINITIVE_MARKERS:
+            continue
+        roles[keys[after]] = "origin" if marker in origins else "destination"
     return roles
 
 
@@ -428,18 +432,15 @@ def validated_selected_study_sentence(
     negation = _NEGATION.get(base_language, frozenset())
     if [token for token in original if token in negation] != [token for token in revised if token in negation]:
         return None
-    revised_counts = Counter(revised)
-    retained = {token for token, count in Counter(original).items() if count == revised_counts[token] == 1}
-    original_roles = _repair_direction_roles(original_text, original_tokens, base_language, retained)
-    revised_roles = _repair_direction_roles(revised_text, revised_tokens, base_language, retained)
-    for dependent, (role, explicit) in original_roles.items():
-        revised_role = revised_roles.get(dependent)
-        # Do not silently drop a stated origin or a recognized nominal
-        # destination. Bare "to"/"zu" is not sufficient proof on its own.
-        if explicit and revised_role != (role, True):
-            return None
-        if revised_role is not None and revised_role[0] != role:
-            return None
+    original_counts, revised_counts = Counter(original), Counter(revised)
+    # Reject additions as well as losses: a new explicit role is not
+    # established by shared vocabulary. Unchanged repeated participants
+    # can still be matched by their occurrence number.
+    if _repair_direction_roles(original_text, original_tokens, base_language, original_counts) != (
+        _repair_direction_roles(revised_text, revised_tokens, base_language, revised_counts)
+    ):
+        return None
+    retained = {token for token, count in original_counts.items() if count == revised_counts[token] == 1}
     anchors = {token for token in retained if len(token) >= 4 and token not in _REPAIR_FUNCTION_WORDS}
     if [token for token in original if token in anchors] != [token for token in revised if token in anchors]:
         return None
