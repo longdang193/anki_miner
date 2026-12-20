@@ -207,7 +207,7 @@ def test_name_like_subject_still_requires_an_independent_clause(body, target, co
 def test_lexical_predicate_requires_tagged_finite_clause(shape, body, complete):
     text = "- " + body if shape == "list" else body.removesuffix(".")
     entry = (1.0, 3.0, text)
-    words = [_word(entry, "team"), _word(entry, "The")]
+    words = [_word(entry, "team"), _word(entry, body.split()[0])]
     seen = []
 
     def tagger(example):
