@@ -1210,7 +1210,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             (self._media_context is not None and self._media_context.secondary_entries)
             or any(
                 isinstance(item, LearningCandidate)
-                and (item.sentence_translation or any(occ.sentence_translation for occ in item.occurrences))
+                and (item.study_translations or item.sentence_translation or any(occ.sentence_translation for occ in item.occurrences))
                 for item in self._words
             )
         )
@@ -3439,7 +3439,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if isinstance(item, LearningCandidate):
             effective = self._effective_candidate(idx)
             if effective.study_sentence and effective.study_sentence != effective.source_sentence:
-                return ((TRANSLATION_COLUMN, "", "", ""),)
+                text = effective.study_translation or ""
+                return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)
             if effective.sentence_translation:
                 text = effective.sentence_translation
                 return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)

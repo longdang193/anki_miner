@@ -463,6 +463,11 @@ def merge_colliding_candidates_for_anki(
         sentence_translation=sentence_translation,
         sentence_translation_source=sentence_translation_source,
         extraction_method=method,
+        study_translations={
+            text: translation
+            for item in reversed(ordered)
+            for text, translation in item.study_translations.items()
+        },
         review_flags=flags,
         occurrences=occurrences,
         curation_state="accepted",

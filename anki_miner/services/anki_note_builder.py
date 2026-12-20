@@ -498,7 +498,8 @@ def build_note(
                 definition_parts.append(f"<b>Source translation:</b> {html.escape(sentence_translation)}")
             if sentence != candidate.study_sentence:
                 # The clip/scene belongs to the source, not a synthetic or manually entered sentence.
-                audio_ref = picture_html = sentence_translation = ""
+                audio_ref = picture_html = ""
+                sentence_translation = candidate.study_translation or ""
             sentence = candidate.study_sentence
         definition_field = "<br>".join(definition_parts)
     else:

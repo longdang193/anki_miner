@@ -189,6 +189,14 @@ class LearningCandidate:
     study_sentence: str | None = None
     study_sentence_source: StudySentenceSource | None = None
     manual_study_sentence: str | None = None
+    # The translated text itself is the key, never the source occurrence ID.
+    study_translations: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def study_translation(self) -> str | None:
+        if self.study_sentence_source in {"ai", "source_excerpt"} and self.study_sentence:
+            return self.study_translations.get(self.study_sentence)
+        return None
 
     def __post_init__(self) -> None:
         if not self.candidate_id:

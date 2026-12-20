@@ -492,7 +492,8 @@ def _record(candidate: ExportRecord) -> Mapping[str, Any]:
             # Preserve the translation as source evidence in provenance, never
             # as a translation of the dissimilar displayed study example.
             source_translation, source_translation_origin = rep_sentence_translation, rep_sentence_translation_source
-            rep_sentence_translation = rep_sentence_translation_source = None
+            rep_sentence_translation = candidate.study_translation
+            rep_sentence_translation_source = "ai" if rep_sentence_translation is not None else None
         record: dict[str, Any] = {
             "candidate_id": candidate.candidate_id,
             "kind": candidate.kind,
