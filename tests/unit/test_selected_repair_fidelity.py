@@ -116,7 +116,6 @@ def test_selected_repair_leaves_original_when_meaning_changes(
     assert len(requests) == 2  # Failed attempt, correction, then cached reuse.
 
 
-
 def test_repair_does_not_make_fragment_usable_by_adding_a_period():
     assert validated_selected_study_sentence(
         "Mit eingebauter Lupe.", "de", ("Lupe",), source_text="mit eingebauter Lupe",
@@ -137,6 +136,23 @@ def test_selected_repair_rejects_reversing_direction_of_same_dependent(revision)
     assert validated_selected_study_sentence(
         revision, "en", ("refund",), source_text="The refund from the customer has already arrived",
     ) is None
+
+
+@pytest.mark.parametrize(
+    ("source", "revision"),
+    [
+        (
+            "They agreed to collect the refund from the customer",
+            "They agreed to collect the refund for the customer.",
+        ),
+        (
+            "They want to refund from the customer for the damaged order",
+            "They want to refund the customer for the damaged order.",
+        ),
+    ],
+)
+def test_selected_repair_rejects_losing_attested_origin(source, revision):
+    assert validated_selected_study_sentence(revision, "en", ("refund",), source_text=source) is None
 
 
 def test_selected_repair_allows_inserting_unrelated_preposition():

@@ -426,8 +426,13 @@ def validated_selected_study_sentence(
     retained = {token for token, count in Counter(original).items() if count == revised_counts[token] == 1}
     original_roles = _repair_direction_roles(original_text, original_tokens, base_language, retained)
     revised_roles = _repair_direction_roles(revised_text, revised_tokens, base_language, retained)
-    if any(revised_roles.get(token, role) != role for token, role in original_roles.items()):
-        return None
+    for dependent, role in original_roles.items():
+        revised_role = revised_roles.get(dependent)
+        # Losing an attested origin can turn the same participant into a
+        # direct-object recipient. A disappearing bare "to" is ambiguous
+        # (it can be infinitival), so require a conflict for destinations.
+        if revised_role != role and (role == "origin" or revised_role is not None):
+            return None
     anchors = {token for token in retained if len(token) >= 4 and token not in _REPAIR_FUNCTION_WORDS}
     if [token for token in original if token in anchors] != [token for token in revised if token in anchors]:
         return None
