@@ -36,3 +36,34 @@ def test_no_repair_summary_when_stage_was_not_invoked() -> None:
     tab = SimpleNamespace(log_widget=log, _ai_cancel_requested=False, _ai_task_handle=None)
     MiningTabBase._gui_on_ai_finished(tab, {"enrichment": EpisodeEnrichment()})
     log.append_info.assert_not_called()
+
+
+def test_selected_activity_separates_successful_extraction_from_missing_examples(qtbot):
+    from anki_miner.gui.widgets.log_widget import LogWidget
+    from anki_miner.models.curation import ReadingEnrichmentActivity
+    from anki_miner.services.enrichment.selected_words import SelectedExampleRow, SelectedWordPlan
+
+    log = LogWidget()
+    qtbot.addWidget(log)
+    tab = SimpleNamespace(log_widget=log, _ai_cancel_requested=False, _ai_task_handle=None)
+    plan = SelectedWordPlan("de", (
+        SelectedExampleRow(0, (0.0, 0.0, "source"), "source", 0, 6, "source"),
+        SelectedExampleRow(1, (0.0, 0.0, "repair"), "repair", 0, 6, "repair", repair_id="fixed"),
+        SelectedExampleRow(2, (0.0, 0.0, "draft"), "draft", 0, 5, "repair", repair_id="draft"),
+        SelectedExampleRow(3, (0.0, 0.0, "draft"), "draft", 0, 5, "repair", repair_id="draft"),
+        SelectedExampleRow(4, (0.0, 0.0, "absent"), "absent", 0, 6, "unresolved"),
+    ), (), ())
+    empty = SentenceEnrichment("a", SentenceResult("a", "success", (), ()), "succeeded")
+    report = EpisodeEnrichment(
+        sentences=(empty,), selected_word_plan=plan, selected_word_repairs={"fixed": "Verified."},
+        selected_word_drafts={"draft": "Provisional."},
+    )
+    MiningTabBase._gui_on_ai_finished(tab, {
+        "enrichment": report, "reading_activity": ReadingEnrichmentActivity(extracted_total=1, extracted_success=1),
+    })
+
+    assert log.ai_activity_state() == "completed_with_review"
+    assert log.ai_resume_button.isHidden()
+    assert log.ai_progress_label.text().startswith("Study examples: 2 ready, 2 for review, 1 missing.")
+    assert "Pattern extraction: 1/1 source units succeeded" in log.ai_progress_label.text()
+    assert "Retained" not in log.ai_progress_label.text()

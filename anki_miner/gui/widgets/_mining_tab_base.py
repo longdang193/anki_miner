@@ -1511,7 +1511,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
 
         subtitle_file = payload.get("subtitle_file")
         handoff_decision = payload.get("handoff_decision")
-        selected_path = getattr(enrichment, "selected_word_plan", None) is not None
+        selected_plan = enrichment.selected_word_plan
+        selected_path = selected_plan is not None
         can_resume = (
             not selected_path
             and pending_or_retryable > 0
@@ -1589,7 +1590,34 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         log_widget = getattr(self, "log_widget", None)
         if log_widget is not None:
             detail = tr_format(QCoreApplication.translate("MiningTabBase", "%1 candidate(s)"), len(enrichment.candidates))
-            if reading is not None:
+            examples_need_attention = False
+            if selected_plan is not None:
+                repair_rows = [row for row in selected_plan.rows if row.state in {"repair", "unresolved"}]
+                repaired = sum(row.repair_id in enrichment.selected_word_repairs for row in repair_rows)
+                drafts = sum(
+                    row.repair_id not in enrichment.selected_word_repairs and row.repair_id in enrichment.selected_word_drafts
+                    for row in repair_rows
+                )
+                missing = len(repair_rows) - repaired - drafts
+                ready = sum(row.state == "source" for row in selected_plan.rows) + repaired
+                examples_need_attention = drafts > 0 or missing > 0
+                examples = tr_format(
+                    QCoreApplication.translate(
+                        "MiningTabBase", "Study examples: %1 ready, %2 for review, %3 missing."
+                    ),
+                    ready, drafts, missing,
+                )
+                if total:
+                    extraction = tr_format(
+                        QCoreApplication.translate(
+                            "MiningTabBase", "Pattern extraction: %1/%2 source units succeeded; %3 finding(s)."
+                        ),
+                        succeeded, total, len(enrichment.candidates),
+                    )
+                else:
+                    extraction = QCoreApplication.translate("MiningTabBase", "No source units processed for patterns.")
+                detail = f"{examples} {extraction}"
+            elif reading is not None:
                 cumulative = tr_format(
                     QCoreApplication.translate("MiningTabBase", "Reading extraction total: %1/%2 units succeeded."),
                     reading.extracted_success, reading.extracted_total,
@@ -1610,17 +1638,19 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     )
                 detail = f"{summary} {cumulative}"
             log_widget.update_ai_activity(
-                state,
+                "completed_with_review" if state == "completed" and examples_need_attention else state,
                 completed=succeeded,
-                total=total,
+                total=0 if selected_path else total,
                 succeeded=succeeded,
                 pending_or_retryable=pending_or_retryable,
                 detail=detail,
                 error=error_text if state in {"partial", "failed"} else "",
                 can_resume=can_resume,
             )
-            if reading is not None:
-                if state == "completed":
+            if reading is not None or selected_path:
+                if state == "completed" and examples_need_attention:
+                    log_widget.append_warning(f"[AI] {detail}")
+                elif state == "completed":
                     log_widget.append_success(f"[AI] {detail}")
                 elif state == "cancelled":
                     log_widget.append_warning(f"[AI] {detail}")
@@ -1671,12 +1701,17 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 ))
             repair = enrichment.phrase_repair_counts
             if repair:
-                log_widget.append_info(tr_format(
+                template = (
                     QCoreApplication.translate(
-                        "MiningTabBase",
-                        "[AI] Study-example repair: %1 ready (%2 reused), %3 without a usable result, "
+                        "MiningTabBase", "[AI] Repair requests: %1 verified (%2 reused), %3 not verified, "
                         "%4 interrupted or failed, %5 not attempted.",
-                    ),
+                    ) if selected_path else QCoreApplication.translate(
+                        "MiningTabBase", "[AI] Study-example repair: %1 ready (%2 reused), %3 without a usable result, "
+                        "%4 interrupted or failed, %5 not attempted.",
+                    )
+                )
+                log_widget.append_info(tr_format(
+                    template,
                     repair.get("accepted", 0) + repair.get("cached", 0),
                     repair.get("cached", 0),
                     repair.get("no_usable_result", 0),

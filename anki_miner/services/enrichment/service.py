@@ -1798,9 +1798,11 @@ def repair_phrase_study_sentences(
                     counts["cached"] += 1
     if selected_words and review_drafts is not None:
         if use_cache and cache is not None:
-            unverified = {}
+            # A failed cache write/read must not hide a draft already returned
+            # by this run. For other rows, fall back to the last durable draft.
             with suppress(EnrichmentCacheError):
-                unverified = cache.get_final_phrase_study_drafts(tuple(key for key in unique if key not in accepted))
+                saved_drafts = cache.get_phrase_study_drafts(tuple(key for key in unique if key not in accepted))
+                unverified = {**unverified, **saved_drafts}
         for sentence in sentences:
             key = keys[sentence.sentence_id]
             if key not in accepted and (clean := validated_study_draft(

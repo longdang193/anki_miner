@@ -22,7 +22,7 @@ _SAFE = "Es gibt eine eingebaute Lupe für die genaue Arbeit."
 
 @pytest.mark.parametrize("mode", ["reading", "video", "audiobook"])
 @pytest.mark.parametrize("final", [_FINAL, None, "Schauen Sie unser Angebot an.", "<b>Kleinwagen</b>."])
-def test_selected_repair_budget_retains_latest_readable_draft(tmp_path, monkeypatch, final, mode):
+def test_first_repair_is_visible_and_later_runs_keep_latest_readable_draft(tmp_path, monkeypatch, final, mode):
     seen = []
     duration = 0.0 if mode == "reading" else 1.0
     first = (0.0, duration, _FRAGMENT)
@@ -75,13 +75,9 @@ def test_selected_repair_budget_retains_latest_readable_draft(tmp_path, monkeypa
         assert confirmed.study_sentence == _SAFE and not confirmed.study_sentence_needs_review
         assert unaffected == selected[2]
         assert draft.sentence == _FRAGMENT
-        if index == 0:
-            assert draft.study_sentence is None
-            assert not result.selected_word_drafts
-        else:
-            assert draft.study_sentence == (_FINAL if final == _FINAL else _DRAFT)
-            assert draft.study_sentence_needs_review
-            assert STUDY_NEEDS_REVIEW_FLAG in from_tokenized_word(draft).review_flags
+        assert draft.study_sentence == (_FINAL if index > 0 and final == _FINAL else _DRAFT)
+        assert draft.study_sentence_needs_review
+        assert STUDY_NEEDS_REVIEW_FLAG in from_tokenized_word(draft).review_flags
     assert seen.count(_FRAGMENT) == 2
     assert seen.count(_SAFE_FRAGMENT) == seen.count(third[2]) == 1
 
@@ -91,12 +87,12 @@ def test_review_draft_cache_is_fenced_and_keeps_prior_draft_on_empty_reply(tmp_p
     key = "study"
     assert cache.claim_phrase_study_attempts([key], owner_id="first", lease_seconds=60) == {key}
     cache.finish_phrase_study_attempts([key], owner_id="first", valid={}, observed={}, drafts={key: _DRAFT})
-    assert not cache.get_final_phrase_study_drafts([key])
+    assert cache.get_phrase_study_drafts([key]) == {key: _DRAFT}
     assert cache.claim_phrase_study_attempts([key], owner_id="second", lease_seconds=60) == {key}
     cache.finish_phrase_study_attempts([key], owner_id="first", valid={}, observed={}, drafts={key: _FINAL})
-    assert not cache.get_final_phrase_study_drafts([key])
+    assert cache.get_phrase_study_drafts([key]) == {key: _DRAFT}
     cache.finish_phrase_study_attempts([key], owner_id="second", valid={}, observed={}, drafts={})
-    assert cache.get_final_phrase_study_drafts([key]) == {key: _DRAFT}
+    assert cache.get_phrase_study_drafts([key]) == {key: _DRAFT}
     assert not cache.get_study_sentences([key])
 
 
