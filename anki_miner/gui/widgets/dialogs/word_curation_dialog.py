@@ -6067,9 +6067,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
         for target, name in ((self._chosen, "chosen"), (self._sentence_edits, "edits")):
             for idx, value in rows(name):
-                word = decode_draft_word(value)
-                if word is not None:
-                    target[idx] = word
+                decoded_word = decode_draft_word(value)
+                if decoded_word is not None:
+                    target[idx] = decoded_word
 
         for idx, value in rows("clips"):
             if isinstance(value, list) and len(value) == 2 and all(type(v) in (float, int) for v in value):
