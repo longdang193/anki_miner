@@ -224,3 +224,25 @@ def test_german_can_split_after_a_wrapped_url_and_whitespace():
         "Der Link ist (https://example.com/path...",
         "Danach ging er.",
     ]
+
+
+def test_long_flattened_paragraph_keeps_abbreviations_ordinals_and_punctuation():
+    rules = get_profile("de").sentence_rules
+    # Many continuation dots in one segment used to repeatedly scan its prefix.
+    prefix = "Am 3. Mai sah er z.B. viele Buecher, " * 1200
+    text = prefix + "das war gut. Dann kam Dr. Weber."
+    assert split_sentences(text, rules=rules) == [
+        prefix + "das war gut.",
+        "Dann kam Dr. Weber.",
+    ]
+
+
+def test_abbreviation_lookup_resets_at_glued_boundaries_and_quote_closers():
+    rules = get_profile("de").sentence_rules
+    text = "Das stimmt.Dann kam Dr. Weber am 3. Oktober. \u201eEr ging.\u201c Danach blieb sie."
+    assert split_sentences(text, rules=rules) == [
+        "Das stimmt.",
+        "Dann kam Dr. Weber am 3. Oktober.",
+        "\u201eEr ging.\u201c",
+        "Danach blieb sie.",
+    ]

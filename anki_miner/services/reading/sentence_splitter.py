@@ -41,7 +41,6 @@ _ELLIPSIS = frozenset("…‥")
 _SENTENCE_PUNCT = _HARD_TERMINATORS | _ELLIPSIS | {_DOT}
 # The ASCII period of a language's period model (SentenceRules.abbreviations).
 _ASCII_DOT = "."
-_WHITESPACE_RE = re.compile(r"\s")
 # What follows a space_aware terminator run: whitespace, an optional dialogue
 # dash (hyphen, en dash, em dash, or the "--" plain-text books write for the em
 # dash) and its optional space, then the next character.
@@ -127,7 +126,10 @@ def _policy(
 
 def _period_continues(
     run: str,
-    buf: list[str],
+    text: str,
+    period_index: int,
+    token_start: int,
+    segment_start: int,
     abbreviations: frozenset[str],
     openers: frozenset[str],
     ordinal_leads: frozenset[str],
@@ -147,17 +149,26 @@ def _period_continues(
         return True
     if run != _ASCII_DOT:
         return False
-    before = "".join(buf)[: -len(run)]
+    # The scanner already knows where the current token starts. Clamp it
+    # to this segment: a recovered glued boundary can fall inside a token.
+    start = max(token_start, segment_start)
     strip = "".join(openers)
-    word = _WHITESPACE_RE.split(before)[-1].lstrip(strip)
+    word = text[start:period_index].lstrip(strip).casefold()
     if not word:
         return False
-    if word.casefold() in abbreviations:
-        return not (likely_restart and word.casefold() in _TAIL_ABBREVIATIONS)
-    if not (ordinal_leads and _ORDINAL_RE.fullmatch(word)):
+    if word in abbreviations:
+        return not (likely_restart and word in _TAIL_ABBREVIATIONS)
+    if likely_restart or not ordinal_leads or not _ORDINAL_RE.fullmatch(word):
         return False
-    words = before.split()
-    return not likely_restart and len(words) >= 2 and words[-2].lstrip(strip).casefold() in ordinal_leads
+    # An ordinal only needs the immediately preceding whitespace-delimited
+    # word, not a split of everything scanned since the last sentence.
+    previous_end = start
+    while previous_end > segment_start and text[previous_end - 1].isspace():
+        previous_end -= 1
+    previous_start = previous_end
+    while previous_start > segment_start and not text[previous_start - 1].isspace():
+        previous_start -= 1
+    return text[previous_start:previous_end].lstrip(strip).casefold() in ordinal_leads
 
 
 def _lowercase_follows(text: str, j: int) -> bool:
@@ -236,7 +247,8 @@ def split_sentences(
     matched_openers = _matched_openers(text, openers, closers)
     restart_words = rules.sentence_restart_words if rules is not None else frozenset()
     segments: list[str] = []
-    buf: list[str] = []
+    # Emit slices of the original text rather than buffering each character.
+    segment_start = 0
     depth = 0
     token_start = 0
     i = 0
@@ -248,7 +260,6 @@ def split_sentences(
         if c in openers:
             if i in matched_openers:  # unmatched openers stay depth-neutral
                 depth += 1
-            buf.append(c)
             i += 1
         elif c in closers:
             quote_end = False
@@ -257,7 +268,10 @@ def split_sentences(
                 if mark == _ASCII_DOT and (i < 2 or text[i - 2] != _ASCII_DOT):
                     quote_end = not _period_continues(
                         mark,
-                        buf,
+                        text,
+                        i - 1,
+                        token_start,
+                        segment_start,
                         abbreviations,
                         openers,
                         ordinal_leads,
@@ -269,20 +283,16 @@ def split_sentences(
                     quote_end = mark in terminators and mark != _ASCII_DOT
             if depth > 0:  # unmatched closer: never goes negative
                 depth -= 1
-            buf.append(c)
             i += 1
-            if quote_end:
-                segments.append("".join(buf))
-                buf = []
-            if split_adjacent_quotes and c == "」" and depth == 0 and i < n and text[i] == "「":
-                segments.append("".join(buf))
-                buf = []
+            adjacent_quote = split_adjacent_quotes and c == "」" and depth == 0 and i < n and text[i] == "「"
+            if quote_end or adjacent_quote:
+                segments.append(text[segment_start:i])
+                segment_start = i
         elif depth == 0 and c in punct:
             j = i
             while j < n and text[j] in punct:  # absorb the run
                 j += 1
             run = text[i:j]
-            buf.append(run)
             # A lone ． between digits (３．５) is a decimal point, not a full stop.
             decimal = run == _DOT and i > 0 and text[i - 1].isdigit() and j < n and text[j].isdigit()
             straight_quote_end = bool(restart_words) and j < n and text[j] == '"' and _after_quote(text, j + 1, openers)
@@ -306,6 +316,7 @@ def split_sentences(
                 ("!" in run or "?" in run)
                 or (run == _ASCII_DOT and likely_restart and i - token_start >= 4 and text[token_start:i].isalpha())
             )
+            period_index = i
             i = j
             # space_aware: a terminator set containing "." only splits when the
             # run is followed by whitespace or end-of-text, so "3.14" survives,
@@ -328,7 +339,10 @@ def split_sentences(
                     abbreviations
                     and _period_continues(
                         run,
-                        buf,
+                        text,
+                        period_index,
+                        token_start,
+                        segment_start,
                         abbreviations,
                         openers,
                         ordinal_leads,
@@ -337,10 +351,9 @@ def split_sentences(
                 )
             ):
                 if straight_quote_end:
-                    buf.append(text[j])
                     i += 1
-                segments.append("".join(buf))
-                buf = []
+                segments.append(text[segment_start:i])
+                segment_start = i
         elif split_on_whitespace and depth == 0 and c.isspace():
             # A whitespace RUN is one boundary, and it belongs to neither side:
             # the trailing .strip() would drop it anyway, and absorbing it here
@@ -349,14 +362,12 @@ def split_sentences(
             start = i
             while i < n and text[i].isspace():
                 i += 1
-            if joiners and ((start > 0 and text[start - 1] in joiners) or (i < n and text[i] in joiners)):
-                buf.append(text[start:i])
-            elif buf:
-                segments.append("".join(buf))
-                buf = []
+            if not (joiners and ((start > 0 and text[start - 1] in joiners) or (i < n and text[i] in joiners))):
+                if segment_start < start:
+                    segments.append(text[segment_start:start])
+                segment_start = i
         else:
-            buf.append(c)
             i += 1
-    if buf:  # flush the unterminated tail
-        segments.append("".join(buf))
+    if segment_start < n:  # flush the unterminated tail
+        segments.append(text[segment_start:])
     return [s for s in (seg.strip() for seg in segments) if s]
