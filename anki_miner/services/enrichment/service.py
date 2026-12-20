@@ -1802,7 +1802,7 @@ def repair_phrase_study_sentences(
             # by this run. For other rows, fall back to the last durable draft.
             with suppress(EnrichmentCacheError):
                 saved_drafts = cache.get_phrase_study_drafts(tuple(key for key in unique if key not in accepted))
-                unverified = {**unverified, **saved_drafts}
+                unverified = {**saved_drafts, **unverified}
         for sentence in sentences:
             key = keys[sentence.sentence_id]
             if key not in accepted and (clean := validated_study_draft(

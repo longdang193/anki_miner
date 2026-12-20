@@ -147,3 +147,38 @@ def test_old_verified_repair_reused_without_provider(tmp_path, monkeypatch):
     )
     assert result.selected_word_repairs == {sentence.sentence_id: _SAFE}
     assert not result.selected_word_drafts
+
+
+def test_new_readable_draft_wins_if_cache_write_fails(tmp_path, monkeypatch):
+    from anki_miner.services.enrichment.cache import EnrichmentCacheError
+
+    cfg = replace(configured(tmp_path), ai_cache_enabled=True)
+    entry = (0.0, 0.0, _FRAGMENT)
+    offset = _FRAGMENT.index("Kleinwagen")
+    word = TokenizedWord("Kleinwagen", "Kleinwagen", "", _FRAGMENT, 0.0, 0.0, 0.0,
+                         surface_start=offset, surface_end=offset + len("Kleinwagen"))
+    plan = build_selected_word_plan([word], [entry], "de")
+    [sentence] = plan.repair_inputs
+    connection = service.ConnectionData("custom", "http://localhost:20128/v1", "combo-normal", "")
+    options = service.EnrichmentRunOptions(connection=connection, source_language="de", target_cefr="B2", explanation_language="en")
+    endpoint = service.normalize_base_url(connection.provider, connection.base_url)
+    key = service._study_sentence_cache_key(sentence, options, endpoint, version="selected-word-repair/v3")
+    cache = EnrichmentCache(tmp_path / "enrichment_cache.sqlite3")
+    assert cache.claim_phrase_study_attempts([key], owner_id="previous", lease_seconds=60) == {key}
+    cache.finish_phrase_study_attempts([key], owner_id="previous", valid={}, observed={}, drafts={key: _DRAFT})
+    assert cache.get_phrase_study_drafts([key]) == {key: _DRAFT}
+
+    def unavailable(*_args, **_kwargs):
+        raise EnrichmentCacheError("could not write")
+
+    monkeypatch.setattr(EnrichmentCache, "finish_phrase_study_attempts", unavailable)
+    monkeypatch.setattr(service, "_request_study_only", lambda *_args, **_kwargs: {sentence.sentence_id: _FINAL})
+    result = pipeline.enrich_subtitle_entries(
+        cfg, source_key="selected", episode="selected", source_language="de", entries=[entry],
+        reading_units=True, selected_word_plan=plan, credential_backend=CredentialBackend(),
+    )
+    assert cache.get_phrase_study_drafts([key]) == {key: _DRAFT}  # Read still succeeds.
+    assert result.selected_word_drafts == {sentence.sentence_id: _FINAL}
+    [reviewed] = plan.apply([word], result.selected_word_repairs, review_drafts=result.selected_word_drafts)
+    assert reviewed.sentence == _FRAGMENT
+    assert reviewed.study_sentence == _FINAL and reviewed.study_sentence_needs_review
