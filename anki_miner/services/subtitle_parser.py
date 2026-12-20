@@ -6,6 +6,8 @@ import logging
 import re
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -13,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pysubs2
 
 from anki_miner.config import AnkiMinerConfig
-from anki_miner.exceptions import SetupError, SubtitleParseError
+from anki_miner.exceptions import SetupError, SubtitleParseError, raise_if_cancelled
 from anki_miner.languages.tagger_provider import get_tagger
 from anki_miner.models import LineLemmas, NotMinedReason, TokenizedWord
 from anki_miner.models.reading import ReadingUnit
@@ -1108,6 +1110,9 @@ class SubtitleParserService:
         # _reset_caches() so a second invocation never sees stale entries.
         self._fg_cache: dict[str, str] = {}
         self._rd_cache: dict[str, str] = {}
+        self._subtitle_cancel_check: ContextVar[Callable[[], bool] | None] = ContextVar(
+            "subtitle_mining_cancel_check", default=None,
+        )
         self._reset_caches()
         # Per-FILE tokenization cache (distinct lifetime from the per-parse memo
         # caches above): resolved path -> (stat fingerprint, line-state tuples).
@@ -1684,6 +1689,19 @@ class SubtitleParserService:
         shifted_end = max(shifted_start, end + offset)
         return (text, raw_tokens, merged_tokens, shifted_start, shifted_end, shifted_end - shifted_start)
 
+    @contextmanager
+    def mining_cancellation(self, cancel_check: Callable[[], bool]) -> Iterator[None]:
+        """Scope cooperative cancellation to one mining run, including any count replay."""
+        token = self._subtitle_cancel_check.set(cancel_check)
+        try:
+            self._check_subtitle_cancelled()
+            yield
+        finally:
+            self._subtitle_cancel_check.reset(token)
+
+    def _check_subtitle_cancelled(self) -> None:
+        raise_if_cancelled(self._subtitle_cancel_check.get(), "Subtitle mining cancelled")
+
     def _iter_parsed_lines(
         self, subtitle_file: Path, subtitle_offset: float | None = None
     ) -> Iterator[tuple[str, list[Any], list[Any], float, float, float]]:
@@ -1719,6 +1737,7 @@ class SubtitleParserService:
         Consumers MUST NOT mutate the yielded ``merged_tokens`` lists/tokens, as
         they are shared across passes; current consumers only read them.
         """
+        self._check_subtitle_cancelled()
         offset = self._resolve_offset(subtitle_offset)
         key = subtitle_file.resolve()
         skip = self._skip_ranges.get(key, ())
@@ -1740,6 +1759,7 @@ class SubtitleParserService:
                 self._line_cache.pop(key)
                 self._line_cache[key] = cached
                 for line_state in cached[1]:
+                    self._check_subtitle_cancelled()
                     if skip and midpoint_in_ranges(line_state[3], line_state[4], skip):
                         continue
                     yield self._shifted_line_state(line_state, offset)
@@ -1748,6 +1768,7 @@ class SubtitleParserService:
                 self._line_cache.pop(key)
 
         subs = self._load_subs(subtitle_file)
+        self._check_subtitle_cancelled()
         unmined = self._style_skipped_events(subs)
 
         # Tokenize lazily and yield each line as it is produced — preserving the
@@ -1762,6 +1783,7 @@ class SubtitleParserService:
             # (_name_merged_line_states), so nothing is left for the lazy loop.
             line_states = self._name_merged_line_states(subs, unmined)
             for line_state in line_states:
+                self._check_subtitle_cancelled()
                 if skip and midpoint_in_ranges(line_state[3], line_state[4], skip):
                     continue
                 yield self._shifted_line_state(line_state, offset)
@@ -1777,8 +1799,10 @@ class SubtitleParserService:
             chunks = self._prefetch_chunks([None if id(line) in unmined else text for line, text in cues])
         try:
             for position, (line, text) in enumerate(cues):
+                self._check_subtitle_cancelled()
                 if batch is not None and position in chunks:
                     batch.prefetch(chunks[position])
+                    self._check_subtitle_cancelled()
                 # Convert timing from milliseconds to seconds. The offset is NOT
                 # applied here: what the cache stores must stay offset-neutral so a
                 # later parse at a different offset can replay it.
@@ -1788,6 +1812,7 @@ class SubtitleParserService:
                     line_state = (text, [], [], start, end, end - start)
                 else:
                     line_state = self._build_line_state(text, start, end)
+                self._check_subtitle_cancelled()
                 line_states.append(line_state)
                 # The cache keeps every line; registered chapter spans (F-08) apply
                 # here, on the file's own timeline, as in the replay above.
@@ -1805,6 +1830,7 @@ class SubtitleParserService:
         # Evict the least-recently-used entry at capacity so growth stays bounded
         # (see _LINE_CACHE_MAX_FILES). dict preserves insertion order in Python
         # 3.7+, so next(iter(...)) yields the oldest key.
+        self._check_subtitle_cancelled()
         if fingerprint is not None:
             if len(self._line_cache) >= _LINE_CACHE_MAX_FILES:
                 self._line_cache.pop(next(iter(self._line_cache)))
@@ -1813,6 +1839,7 @@ class SubtitleParserService:
     def _cleaned_cues(self, subs: Iterable[Any]) -> Iterator[tuple[Any, str]]:
         """Each cue of a loaded file the parse lists, with its cleaned text, one at a time."""
         for line in subs:
+            self._check_subtitle_cancelled()
             # Skip ASS/SSA Comment events (karaoke, sign TL, staff credits…).
             # pysubs2 SSAEvent.is_comment is a bool; we check ``is True`` (strict
             # identity) so that a missing attribute (SRT/VTT, or a mock object
@@ -1844,6 +1871,7 @@ class SubtitleParserService:
         """
         tagged: list[tuple[int, str]] = []
         for position, line in enumerate(lines):
+            self._check_subtitle_cancelled()
             if line is None:
                 continue
             text = self._tokenizer_text(line)
@@ -1941,6 +1969,7 @@ class SubtitleParserService:
         ending_lines: collections.defaultdict[str, set[str]] = collections.defaultdict(set)
         shorts: collections.Counter[str] = collections.Counter()
         for line in subs:
+            self._check_subtitle_cancelled()
             if getattr(line, "is_comment", None) is True:
                 continue
             text = self._clean_line_text(line.text)
@@ -1966,21 +1995,28 @@ class SubtitleParserService:
                     for run in self._KATAKANA_RUN_RE.finditer(self._tokenizer_text(text))
                     if len(run.group()) <= 4
                 )
+        self._check_subtitle_cancelled()
         names = self._file_names(labels, honorifics, called, repeated)
         if names:
-            line_states = [self._merge_file_names(line_state, names) for line_state in line_states]
+            for i, line_state in enumerate(line_states):
+                self._check_subtitle_cancelled()
+                line_states[i] = self._merge_file_names(line_state, names)
         # A katakana name is known by the same evidence, whatever its length and its tokens:
         # twice before an honorific or called, or once on a label.
         runs = {run for run, count in katakana.items() if count >= 2}
         runs.update(name for name in labels if self._KATAKANA_RUN_RE.fullmatch(name))
         if runs:
-            line_states = [self._with_name_runs(line_state, runs) for line_state in line_states]
+            for i, line_state in enumerate(line_states):
+                self._check_subtitle_cancelled()
+                line_states[i] = self._with_name_runs(line_state, runs)
         # A way of speaking: a short katakana word that ends eight different lines right after a
         # predicate, and stands that way in three of five of its uses. A noun at the end of a
         # relative clause does the same a few times in a file, and a sung line many times over.
         tics = {word for word, count in endings.items() if len(ending_lines[word]) >= 8 and count >= 0.6 * shorts[word]}
         if tics:
-            line_states = [self._with_line_end_tic(line_state, tics) for line_state in line_states]
+            for i, line_state in enumerate(line_states):
+                self._check_subtitle_cancelled()
+                line_states[i] = self._with_line_end_tic(line_state, tics)
         return line_states
 
     def _katakana_runs_named(self, line: str) -> list[str]:
@@ -2413,7 +2449,12 @@ class SubtitleParserService:
         events = [event for event in subs if getattr(event, "is_comment", None) is not True]
         if len({event.style for event in events}) < 2:
             return frozenset()
-        named = self._skip_style_lines([(event.style, self._clean_line_text(event.text)) for event in events])
+        style_texts = []
+        for event in events:
+            self._check_subtitle_cancelled()
+            style_texts.append((event.style, self._clean_line_text(event.text)))
+        named = self._skip_style_lines(style_texts)
+        self._check_subtitle_cancelled()
         return frozenset(id(event) for event, skip in zip(events, named, strict=True) if skip)
 
     def _build_line_state(
@@ -3484,12 +3525,14 @@ class SubtitleParserService:
         encodings: tuple[str, ...] | None = None,
         translation: bool = False,
     ) -> list[tuple[float, float, str, str]]:
+        self._check_subtitle_cancelled()
         offset = self._resolve_offset(subtitle_offset)
         subs = self._load_subs(subtitle_file, encodings=encodings)
         skip = self._skip_ranges.get(subtitle_file.resolve(), ())
 
         entries = []
         for line in subs:
+            self._check_subtitle_cancelled()
             # Skip ASS/SSA Comment events (same guard as _iter_parsed_lines).
             if getattr(line, "is_comment", None) is True:
                 continue
