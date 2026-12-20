@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import sys
 import tomllib
-from importlib.metadata import EntryPoint, EntryPoints
+from importlib.machinery import EXTENSION_SUFFIXES, PathFinder
+from importlib.metadata import EntryPoints
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.config.config import _LANGUAGE_CODES
 from anki_miner.languages import AVAILABLE_LANGUAGES
+from anki_miner.languages._spaced import availability as spaced_availability
 from anki_miner.languages._spaced.fields import NOUN_GENDER_FIELD, NOUN_PLURAL_FIELD, POS_FIELD
 from anki_miner.languages._spaced.form_of import FormOfLemmaPass, OrderedPasses
 from anki_miner.languages._spaced.grammar_hook import GrammarTagHook
@@ -115,7 +120,7 @@ def test_the_lookup_ladder_offers_the_particle_less_verb():
 
 def test_the_parser_carries_the_form_of_repair_then_the_separable_verb_pass():
     profile = get_profile("de")
-    parser = profile.create_parser(switch_language(AnkiMinerConfig(), "de"))
+    parser = profile.create_parser(switch_language(AnkiMinerConfig(), "de"), defer_tagger=True)
     assert isinstance(parser._token_post_pass, OrderedPasses)
     repair, join = parser._token_post_pass._passes
     assert isinstance(repair, FormOfLemmaPass) and isinstance(join, SeparableVerbPass)
@@ -150,6 +155,7 @@ def test_readiness_reports_the_incompatible_dev_environment(monkeypatch):
 def test_readiness_does_not_confuse_factory_metadata_with_an_importable_module(monkeypatch):
     monkeypatch.setattr(availability, "_spacy_missing_reason", lambda: None)
     monkeypatch.setattr(availability, "module_importable", lambda _name: True)
+    monkeypatch.setattr(availability, "_native_modules_available", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(availability, "sys", SimpleNamespace(version_info=(3, 12, 13), frozen=True))
     monkeypatch.setattr(
         availability,
@@ -160,10 +166,86 @@ def test_readiness_does_not_confuse_factory_metadata_with_an_importable_module(m
     assert reason is not None and "Settings" in reason
 
 
-def test_readiness_accepts_a_discoverable_factory_on_python_313(monkeypatch):
-    entries = EntryPoints((EntryPoint("curated_transformer", "plugin:factory", "spacy_factories"),))
-    monkeypatch.setattr(availability, "_spacy_missing_reason", lambda: None)
-    monkeypatch.setattr(availability, "module_importable", lambda _name: True)
+def _fake_runtime(root, monkeypatch, *, suffix, spacy_root=None, model=True):
+    """Filesystem-only shape of a runtime; importing any package is an error."""
+    spacy_root = spacy_root or root
+    packages = (
+        root / "torch", spacy_root / "spacy", spacy_root / "spacy/tokens",
+        root / "curated_tokenizers", root / "curated_transformers", root / "spacy_curated_transformers",
+    )
+    if model:
+        packages = (*packages, root / "de_dep_news_trf")
+    for package in packages:
+        package.mkdir(parents=True, exist_ok=True)
+        (package / "__init__.py").write_text("raise AssertionError('readiness must not import packages')", encoding="utf-8")
+    (root / "torch/_C").mkdir()  # PyTorch's real _C stub directory is not the native module.
+    (root / "torch/_C/__init__.pyi").touch()
+    for extension in (
+        root / "torch/_C", spacy_root / "spacy/tokens/doc", root / "curated_tokenizers/_bbpe",
+        root / "curated_tokenizers/_spp", root / "curated_tokenizers/_wordpiece",
+    ):
+        extension.with_name(extension.name + suffix).touch()
+    metadata = root / "spacy_curated_transformers-0.3.0.dist-info"
+    metadata.mkdir()
+    (metadata / "entry_points.txt").write_text(
+        "[spacy_factories]\ncurated_transformer = spacy_curated_transformers:factory\n", encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(root))
+
+    # Ignore any real spaCy/Torch modules earlier unrelated tests may already
+    # have imported. The filesystem lookup still runs through CPython.
+    def locate(name):
+        return PathFinder.find_spec(name, [str(root), str(spacy_root)])
+
+    monkeypatch.setattr(availability, "find_spec", locate)
+    monkeypatch.setattr(spaced_availability, "find_spec", locate)
+
+
+def test_readiness_rejects_foreign_native_modules_despite_discoverable_metadata(tmp_path, monkeypatch):
+    foreign = ".cp999-win_amd64.pyd" if sys.platform == "win32" else ".cpython-999-x86_64-linux-gnu.so"
+    _fake_runtime(tmp_path, monkeypatch, suffix=foreign)
     monkeypatch.setattr(availability, "sys", SimpleNamespace(version_info=(3, 13, 5)))
-    monkeypatch.setattr(availability, "distribution", lambda _name: SimpleNamespace(entry_points=entries))
-    assert availability.german_missing_reason() is None
+    assert availability._has_transformer_factory()
+    assert all(availability.module_importable(name) for name in availability._TRANSFORMER_MODULES)
+
+    reason = availability.german_missing_reason()
+
+    assert reason is not None and "Python 3.12" in reason
+
+
+@pytest.mark.parametrize("model", [False, True])
+def test_readiness_accepts_a_compatible_pip_runtime_on_python_313(tmp_path, monkeypatch, model):
+    _fake_runtime(tmp_path, monkeypatch, suffix=EXTENSION_SUFFIXES[0], model=model)
+    monkeypatch.setattr(availability, "sys", SimpleNamespace(version_info=(3, 13, 5)))
+    if not model:
+        monkeypatch.setattr(availability, "_spacy_missing_reason", lambda: "German mining needs de_dep_news_trf.")
+
+    reason = availability.german_missing_reason()
+
+    assert reason == (None if model else "German mining needs de_dep_news_trf.")
+
+
+@pytest.mark.parametrize("minor", [12, 13])
+@pytest.mark.parametrize("frozen", [False, True])
+def test_readiness_honors_the_managed_pack_abi_even_with_untagged_extensions(tmp_path, monkeypatch, minor, frozen):
+    runtime = tmp_path / "language_packs" / "_spacy_transformer"
+    spacy = tmp_path / "language_packs" / "_spacy"
+    _fake_runtime(runtime, monkeypatch, spacy_root=spacy, suffix=EXTENSION_SUFFIXES[-1])
+    monkeypatch.setattr(availability, "sys", SimpleNamespace(version_info=(3, minor, 0), frozen=frozen))
+
+    reason = availability.german_missing_reason()
+
+    if minor == 12:
+        assert reason is None
+    else:
+        assert reason is not None and ("Settings" if frozen else "Python 3.12") in reason
+
+
+def test_clean_313_does_not_hide_interpreter_guidance_behind_missing_spacy(monkeypatch):
+    monkeypatch.setattr(availability, "_spacy_missing_reason", lambda: "German mining needs spaCy.")
+    monkeypatch.setattr(availability, "sys", SimpleNamespace(version_info=(3, 13, 5)))
+    monkeypatch.setattr(availability, "module_importable", lambda _name: False)
+
+    reason = availability.german_missing_reason()
+
+    assert reason is not None and "Python 3.12" in reason and "installed Anki Miner" in reason

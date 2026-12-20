@@ -939,3 +939,21 @@ def test_german_novel_does_not_start_without_transformer_pack(tab, tmp_path, mon
     tab._queue_worker_cls.assert_not_called()
     assert tab.worker_thread is None
     assert "transformer runtime" in refusal.call_args.args[0]
+
+
+def test_german_novel_clean_313_shows_interpreter_guidance_before_queue(tab, tmp_path, monkeypatch):
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from anki_miner.languages.de import availability
+
+    monkeypatch.setattr(availability, "_spacy_missing_reason", lambda: "German mining needs spaCy.")
+    monkeypatch.setattr(availability, "sys", SimpleNamespace(version_info=(3, 13, 5)))
+    monkeypatch.setattr(availability, "module_importable", lambda _name: False)
+    tab.config = replace(tab.config, language="de")
+    with patch.object(tab, "_report_refusal", wraps=tab._report_refusal) as refusal:
+        _run(tab, _book_file(tmp_path), [_make_ref()])
+    tab._queue_worker_cls.assert_not_called()
+    assert tab.worker_thread is None
+    message = refusal.call_args.args[0]
+    assert "Python 3.12" in message and "installed Anki Miner" in message
