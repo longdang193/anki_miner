@@ -1423,6 +1423,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
     def _gui_on_ai_started(self, _subtitle_file: object, episode_name: str) -> None:
         # Keep a stale whole-source resume from being used by a new selected run.
         self._retained_ai_run = None
+        self._begin_ai_activity(episode_name)
+
+    def _begin_ai_activity(self, episode_name: str) -> None:
         self._bind_ai_console_signals()
         registry = self._task_registry
         if registry is not None and self.TASK_OWNER is not None:
@@ -1699,11 +1702,21 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         retained = self._retained_ai_run
         if retained is None or not retained.is_resumable:
             return
-        if self._ai_resume_worker is not None and still_running(self._ai_resume_worker):
+        # Keep the worker slot until its terminal GUI callback, even when
+        # QThread has stopped but its queued result has not arrived yet.
+        if self._ai_resume_worker is not None:
             return
 
         self._ai_cancel_requested = False
-        self.on_ai_enrichment_started(retained.subtitle_file, retained.episode_name)
+        self._begin_ai_activity(retained.episode_name)
+        reported = False
+
+        def _still_current() -> bool:
+            return self._retained_ai_run is retained
+
+        def _progress(progress: EnrichmentProgress) -> None:
+            if _still_current():
+                self.on_ai_enrichment_progress(progress)
 
         def _work(cancel_check: Callable[[], bool]) -> object:
             return enrich_subtitle_entries(
@@ -1714,16 +1727,20 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 entries=retained.dialogue_entries,
                 secondary_entries=retained.secondary_entries,
                 translation_offset=retained.translation_offset,
-                cancelled=lambda: cancel_check() or self.is_ai_enrichment_cancelled(),
-                progress_callback=self.on_ai_enrichment_progress,
+                cancelled=lambda: cancel_check() or self.is_ai_enrichment_cancelled() or not _still_current(),
+                progress_callback=_progress,
                 prior_sentences=retained.sentences,
                 run_id=retained.run_id,
                 prefer_ai_study_examples=True,
             )
 
-        def _on_done(res: object) -> None:
-            self._ai_resume_worker = None
-            if not isinstance(res, EpisodeEnrichment):
+        def _report(res: EpisodeEnrichment, *, present: bool = False) -> None:
+            nonlocal reported
+            if reported:
+                return
+            reported = True
+            if not _still_current():
+                # A fresh run intentionally discarded the old payload.
                 return
             self._gui_on_ai_finished(
                 {
@@ -1742,35 +1759,38 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     "audio_only": retained.audio_only,
                 }
             )
-            if res.candidates:
+            if present and res.candidates:
                 self._present_resumed_ai_curation(res.candidates, retained)
 
+        def _on_done(res: object) -> None:
+            if isinstance(res, EpisodeEnrichment):
+                _report(res, present=True)
+
         def _on_error(_msg: str) -> None:
+            _report(EpisodeEnrichment(
+                sentences=retained.sentences,
+                candidates=retained.candidates,
+                warning_codes=["ai_enrichment_failed"],
+                state="failed",
+                error_detail="AI enrichment failed to resume.",
+                run_id=retained.run_id,
+            ))
+
+        def _on_finished() -> None:
             self._ai_resume_worker = None
-            self._gui_on_ai_finished(
-                {
-                    "enrichment": EpisodeEnrichment(
-                        sentences=retained.sentences,
-                        candidates=retained.candidates,
-                        warning_codes=["ai_enrichment_failed"],
-                        state="failed",
-                        error_detail="AI enrichment failed to resume.",
-                        run_id=retained.run_id,
-                    ),
-                    "subtitle_file": retained.subtitle_file,
-                    "video_file": retained.video_file,
-                    "episode_name": retained.episode_name,
-                    "source_label": retained.source_label,
-                    "subtitle_offset": retained.subtitle_offset,
-                    "dialogue_entries": retained.dialogue_entries,
-                    "secondary_entries": retained.secondary_entries,
-                    "translation_offset": retained.translation_offset,
-                    "native_words": retained.native_words,
-                    "handoff_decision": retained.handoff_decision,
-                    "audio_track_override": retained.audio_track_override,
-                    "audio_only": retained.audio_only,
-                }
-            )
+            if reported or not _still_current():
+                return
+            # SingleCallWorker may emit neither result nor error if it was
+            # cancelled before dispatch or while the callable was running.
+            if self.is_ai_enrichment_cancelled():
+                _report(EpisodeEnrichment(
+                    sentences=retained.sentences,
+                    candidates=retained.candidates,
+                    state="cancelled",
+                    run_id=retained.run_id,
+                ))
+            else:
+                _on_error("Resume finished without an enrichment result")
 
         self._ai_resume_worker = run_off_thread(
             self,
@@ -1778,6 +1798,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             _on_done,
             _on_error,
             pass_cancel_check=True,
+            on_finished=_on_finished,
         )
 
     def _present_resumed_ai_curation(

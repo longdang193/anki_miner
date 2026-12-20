@@ -2035,6 +2035,101 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
         assert [p.word.lemma for p in submitted] == ["lernen"]
         assert any("aufpassen" in err for err in result.errors)
 
+    @pytest.mark.parametrize("start_fresh", [False, True])
+    def test_resume_ai_cancelled_before_dispatch_keeps_recovery_unless_run_superseded(
+        self, tmp_path: Path, qtbot, start_fresh: bool,
+    ) -> None:
+        from anki_miner.gui.workers.base_worker import SingleCallWorker
+
+        tab = _WorkflowTab()
+        qtbot.addWidget(tab)
+        tab.show()
+        finished = SentenceEnrichment("done", SentenceResult("done", "success", (), ()), "succeeded")
+        pending = SentenceEnrichment(
+            "pending", SentenceResult("pending", "missing", (), ()), "failed", error_code="connection_error",
+        )
+        retained = RetainedAIEnrichmentRun(
+            config=tab.config,
+            subtitle_file=tmp_path / "source.srt",
+            video_file=None,
+            episode_name="previous",
+            source_label="previous",
+            subtitle_offset=None,
+            dialogue_entries=[(1.0, 2.0, "One source sentence.")],
+            secondary_entries=None,
+            translation_offset=0.0,
+            native_words=[],
+            handoff_decision=PostCurationHandoffDecision(run_ai_enrichment=True),
+            audio_track_override=None,
+            sentences=(finished, pending),
+            candidates=[],
+            run_id="run-cancel-before-dispatch",
+            state="partial",
+        )
+        tab._retained_ai_run = retained
+        tab.log_widget.update_ai_activity("partial", completed=1, total=2, succeeded=1, pending_or_retryable=1, can_resume=True)
+
+        started = threading.Event()
+        dispatch = threading.Event()
+        worker_run = SingleCallWorker.run
+
+        def gated_run(worker):
+            started.set()
+            assert dispatch.wait(10)
+            worker_run(worker)
+
+        try:
+            with (
+                patch.object(SingleCallWorker, "run", gated_run),
+                patch("anki_miner.gui.widgets._mining_tab_base.enrich_subtitle_entries") as request,
+            ):
+                tab.log_widget.ai_resume_button.click()
+                qtbot.waitUntil(started.is_set, timeout=3000)
+                assert tab._retained_ai_run is retained
+                tab.log_widget.ai_cancel_button.click()
+                if start_fresh:
+                    tab.on_ai_enrichment_started(tmp_path / "fresh.srt", "fresh")
+                    fresh_handle = tab._ai_task_handle
+                dispatch.set()
+                qtbot.waitUntil(lambda: tab._ai_resume_worker is None, timeout=3000)
+                request.assert_not_called()
+
+            if start_fresh:
+                assert tab._retained_ai_run is None
+                assert tab.log_widget.ai_activity_state() == "queued"
+                assert tab._ai_task_handle is fresh_handle
+                assert tab.log_widget.ai_resume_button.isHidden()
+            else:
+                assert tab.log_widget.ai_activity_state() == "cancelled"
+                assert tab._ai_task_handle is None
+                assert not tab.log_widget.ai_resume_button.isHidden()
+                assert tab._retained_ai_run is not None
+                assert tab._retained_ai_run.sentences == (finished, pending)
+                assert tab._retained_ai_run.run_id == retained.run_id
+
+                complete = EpisodeEnrichment(
+                    sentences=(
+                        finished,
+                        SentenceEnrichment("pending", SentenceResult("pending", "success", (), ()), "succeeded"),
+                    ),
+                    state="completed",
+                    run_id=retained.run_id,
+                )
+                with patch("anki_miner.gui.widgets._mining_tab_base.enrich_subtitle_entries", return_value=complete) as retry:
+                    tab.log_widget.ai_resume_button.click()
+                    qtbot.waitUntil(lambda: tab._ai_resume_worker is None, timeout=3000)
+                retry.assert_called_once()
+                assert retry.call_args.kwargs["prior_sentences"] == (finished, pending)
+                assert tab._retained_ai_run is None
+                assert tab.log_widget.ai_activity_state() == "completed"
+        finally:
+            dispatch.set()
+            worker = tab._ai_resume_worker
+            if worker is not None:
+                worker.cancel()
+                assert worker.wait(3000)
+            tab.registry.shutdown()
+
     def test_resume_ai_prompts_for_output_destination_when_output_not_yet_selected(
         self, tmp_path: Path, qtbot
     ) -> None:
