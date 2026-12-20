@@ -238,6 +238,7 @@ class PostCurationHandoffContext:
     retryable_native_study_units: int = 0
     prior_output_decision: PostCurationHandoffDecision | None = None
     audio_only: bool = False
+    remaining_ai_units: int = 0
 
 
 @dataclass(frozen=True)
@@ -254,6 +255,7 @@ class PostCurationHandoffDecision:
     rich_export_policy: RichExportPolicy = RichExportPolicy()
     native_use_original_units: tuple[NativeStudyUnit, ...] = ()
     retry_native_study_sentences: bool = False
+    continue_reading_ai: bool = False
 
 
 HandoffCallback = Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None]

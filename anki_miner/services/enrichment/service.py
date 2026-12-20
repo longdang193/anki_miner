@@ -1712,6 +1712,8 @@ def _cache_key(sentence: SentenceInput, options: EnrichmentRunOptions, endpoint:
             "explanation_language": options.explanation_language,
             "categories": list(options.categories),
             "max_items": options.max_items,
+            **({"reading_unit": sentence.cache_scope, "provider": options.connection.provider}
+               if sentence.cache_scope else {}),
             **({"study_sentence": _study_sentence_cache_key(sentence, options, endpoint)}
                if sentence.study_sentence_forms else {}),
         },
@@ -1724,6 +1726,7 @@ def _study_sentence_cache_key(
     payload = _encode_payload([
         version, PROMPT_VERSION, options.connection.provider, endpoint, options.connection.model,
         options.source_language, sentence.text, sentence.study_sentence_forms, _dialogue_context_key(sentence),
+        *([sentence.cache_scope] if sentence.cache_scope else []),
     ])
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -1735,6 +1738,7 @@ def _translation_cache_key(sentence: SentenceInput, options: EnrichmentRunOption
             options.connection.model, options.source_language, options.explanation_language,
             sentence.text, sentence.translation_context,
             *([_dialogue_context_key(sentence)] if any(sentence.dialogue_context) else []),
+            *([sentence.cache_scope] if sentence.cache_scope else []),
         ],
         ensure_ascii=False,
         separators=(",", ":"),

@@ -44,6 +44,7 @@ class SentenceInput:
     translation_context: str = ""
     dialogue_context: tuple[str, str] = ("", "")  # Previous and next turns, never evidence.
     study_sentence_forms: tuple[str, ...] = ()  # Opt-in and exact selected source forms.
+    cache_scope: str = ""  # Internal occurrence identity; never sent to providers.
 
 
 @dataclass(frozen=True)

@@ -2232,7 +2232,10 @@ def test_reading_ai_only_reviews_then_delivers_source_backed_candidate(
         assert payload.extra_fields["source"] == "vol01 @ ch.1"
 
 
-def test_reading_enrichment_scope_is_opt_in_and_limited(test_config, tmp_path):
+@pytest.mark.parametrize("continue_ai", [False, True])
+def test_reading_enrichment_scope_is_opt_in_and_limited(test_config, tmp_path, continue_ai):
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
     native = _word("Hallo", 4)
     doc = _document([_unit(4), _unit(5)], kind="book")
     parser = MagicMock()
@@ -2240,19 +2243,24 @@ def test_reading_enrichment_scope_is_opt_in_and_limited(test_config, tmp_path):
     parser.reading_entries.return_value = [(4.0, 4.0, "Hallo."), (5.0, 5.0, "Nicht senden.")]
     proc = _make_processor(replace(test_config, ai_enabled=True), subtitle_parser=parser)
     proc._READING_AI_UNIT_LIMIT = 1
+    remaining = []
 
     def choose(context):
         assert context.ai_eligible_sentences == 2
         assert context.ai_selected_word_sentences == 1
         if context.stage == "post_native":
             return PostCurationHandoffDecision(run_ai_enrichment=True, ai_sentence_scope="all")
+        remaining.append(context.remaining_ai_units)
+        if context.remaining_ai_units and continue_ai:
+            return PostCurationHandoffDecision(output_selected=False, continue_reading_ai=True)
         return PostCurationHandoffDecision("export_only", "json", tmp_path / "native.json")
 
-    with patch.object(proc, "_enrich_reading_entries") as enrich:
+    with patch.object(proc, "_enrich_reading_entries", return_value=(0, EpisodeEnrichment())) as enrich:
         result = proc.process_reading(doc, handoff_callback=choose)
         assert result.success, result.errors
         assert result.exported_count == 1
-        enrich.assert_not_called()
+        assert [call.args[3][0][0] for call in enrich.call_args_list] == ([4.0, 5.0] if continue_ai else [4.0])
+        assert remaining == ([1, 0] if continue_ai else [1])
 
     def skip(_context):
         return PostCurationHandoffDecision("export_only", "json", tmp_path / "skip.json")
