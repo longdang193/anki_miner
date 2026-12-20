@@ -611,6 +611,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._corpus_evidence = {
             index: CorpusEvidence.from_word(word) for index, word in enumerate(items) if isinstance(word, TokenizedWord)
         }
+        self._corpus_outside: set[int] = set()
+        self._explicit_corpus_includes: set[int] = set()
         self._has_corpus_levels = any(evidence.levels for evidence in self._corpus_evidence.values())
         self._has_corpus_ranks = any(evidence.rank is not None for evidence in self._corpus_evidence.values())
         self._corpus_level_column: int | None = None
@@ -941,7 +943,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # window size. The floor is font-sized, not screen-sized, which is why
         # maximising never widened the media column. Keep this row out here.
         layout.addLayout(self._build_toolbar_row())
-        if self._corpus_evidence:
+        if self._corpus_evidence and getattr(self, "_enrichment_review", None) is None:
             self.corpus_filters = CorpusFilterBar(
                 has_levels=self._has_corpus_levels, has_ranks=self._has_corpus_ranks, parent=self,
             )
@@ -3617,7 +3619,19 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
         """Called when any table item changes (e.g. checkbox toggled)."""
         if item.column() == 0:
+            self._remember_corpus_selection(item)
             self._refresh_summary()
+
+    def _remember_corpus_selection(self, item: QTableWidgetItem) -> None:
+        index = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(index, int) and index in self._corpus_evidence:
+            if item.checkState() == Qt.CheckState.Checked:
+                self._explicit_corpus_includes.add(index)
+            else:
+                self._explicit_corpus_includes.discard(index)
+
+    def _corpus_selection_eligible(self, index: int) -> bool:
+        return index not in self._corpus_outside or index in self._explicit_corpus_includes
 
     def _on_search_changed(self, _text: str) -> None:
         """Restart the debounce timer on each keystroke.
@@ -3848,15 +3862,15 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         text = self.search_input.text()
         text_lower = text.lower()
         bounds = self.corpus_filters.bounds() if self.corpus_filters is not None else CorpusBounds()
-        no_evidence = CorpusEvidence()
+        self._corpus_outside = {
+            index for index, evidence in self._corpus_evidence.items() if not bounds.accepts(evidence)
+        } if bounds.active else set()
         for row in range(self.table.rowCount()):
-            if bounds.active:
-                check = self.table.item(row, 0)
-                index = check.data(Qt.ItemDataRole.UserRole) if check is not None else None
-                evidence = self._corpus_evidence.get(index, no_evidence) if isinstance(index, int) else no_evidence
-                if not bounds.accepts(evidence):
-                    self.table.setRowHidden(row, True)
-                    continue
+            check = self.table.item(row, 0)
+            index = check.data(Qt.ItemDataRole.UserRole) if check is not None else None
+            if isinstance(index, int) and index in self._corpus_outside:
+                self.table.setRowHidden(row, True)
+                continue
             if not text:
                 self.table.setRowHidden(row, False)
                 continue
@@ -5461,6 +5475,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             item = self.table.item(row, 0)
             if item and self._is_checkable(item):
                 item.setCheckState(state)
+                self._remember_corpus_selection(item)
         self.table.blockSignals(False)
         self._refresh_summary()
 
@@ -5497,6 +5512,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.table.blockSignals(True)
         for item in items:
             item.setCheckState(new_state)
+            self._remember_corpus_selection(item)
         self.table.blockSignals(False)
         self._refresh_summary()
 
@@ -5830,6 +5846,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             1
             for row in range(self.table.rowCount())
             if (item := self.table.item(row, 0)) and item.checkState() == Qt.CheckState.Checked
+            and self._corpus_selection_eligible(item.data(Qt.ItemDataRole.UserRole))
         )
         total = len(self._words)
         visible = self._visible_rows()
@@ -5911,7 +5928,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             # A staged Known Words action remains intentionally unsaved.
             # Keep the checkbox as it was before that temporary mark.
             state = self._known_prior_check.get(idx, cell.checkState())
-            checked[str(idx)] = state == Qt.CheckState.Checked
+            checked[str(idx)] = state == Qt.CheckState.Checked and self._corpus_selection_eligible(idx)
 
         return {
             "checked": checked,
@@ -6001,7 +6018,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if original_index is None or not (0 <= original_index < len(self._words)):
                 continue
             entry = self._words[original_index]
-            is_accepted = item.checkState() == Qt.CheckState.Checked
+            is_accepted = item.checkState() == Qt.CheckState.Checked and self._corpus_selection_eligible(original_index)
             resolved: CurationItem = (
                 entry if isinstance(entry, LearningCandidate) else self._resolved_word(original_index)
             )

@@ -110,3 +110,22 @@ def test_duplicate_label_provenance_and_non_cefr_labels():
     assert evidence.level_label == "A2 / B1"
     assert evidence.levels == (("A2", "First"), ("B1", "Second"))
     assert evidence.rank_sources == ("Ranked", "Also ranked")
+
+
+def test_filter_changes_implicit_offers_without_dropping_an_explicit_selection(qtbot):
+    rare = _word("Buchruecken", rank=650)
+    frequent = _word("Buch", rank=100)
+    unknown = _word("Bucheinband")
+    dialog = WordCurationDialog([frequent, rare, unknown])
+    qtbot.addWidget(dialog)
+    rare_checkbox = dialog.table.item(_row(dialog, "Buchruecken"), 0)
+    rare_checkbox.setCheckState(Qt.CheckState.Unchecked)
+    rare_checkbox.setCheckState(Qt.CheckState.Checked)
+    assert dialog.corpus_filters is not None
+    dialog.corpus_filters.rank_max.setValue(300)
+    assert _visible(dialog) == {"Buch"}
+    assert {word.mined_form for word in dialog.get_selected_words()} == {"Buch", "Buchruecken"}
+    draft = dialog.native_session_draft()
+    assert sum(draft["checked"].values()) == 2
+    dialog.corpus_filters.rank_max.setValue(0)
+    assert {word.mined_form for word in dialog.get_selected_words()} == {"Buch", "Buchruecken", "Bucheinband"}
