@@ -400,3 +400,58 @@ def test_neighbor_words_do_not_extend_the_target_evidence_index_space():
     assert [item.expression for item in result.items] == ["So war das nicht gemeint"]
     assert result.items[0].evidence[0].surface_text == target.text
     assert any(flag.code == "invalid_item" for flag in result.flags)
+
+@pytest.mark.parametrize("suffix", ["}", "}}", "]}"])
+def test_complete_envelope_with_redundant_closers_still_validates_grounded_records(suffix: str) -> None:
+    inputs = [make_sentence("ad", "gute Preise"), make_sentence("retail", "breite Auswahl")]
+    response = _response(
+        {"sentence_id": "ad", "items": [_item(expression="gute Preise", meaning="low prices")]},
+        {"sentence_id": "retail", "items": [_item(expression="breite Auswahl", meaning="wide range")]},
+    )
+    result = validate_enrichment_response(f"\t{response}{suffix}\n", inputs, source_language="de")
+
+    assert result.flags == ()
+    assert [entry.state for entry in result.sentences] == ["success", "success"]
+    assert [entry.items[0].evidence[0].surface_text for entry in result.sentences] == [
+        "gute Preise", "breite Auswahl",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("response", "suffix"),
+    [
+        (_response({"sentence_id": "ad", "items": []}), "]}"),
+        (_response({"sentence_id": "ad", "items": []}, {"sentence_id": "unknown", "items": []}), "}"),
+        (_response({"sentence_id": "ad", "items": []}, {"sentence_id": "ad", "items": []}), "}"),
+        ('{"sentences":[],"sentences":[{"sentence_id":"ad","items":[]},{"sentence_id":"retail","items":[]}]}', "}"),
+        ('{"sentences":[{"sentence_id":"ad","items":[]},{"sentence_id":"retail","items":[]}],"notes":"ignored"}', "}"),
+        ('{"sentences":[{"sentence_id":"ad","items":[],"items":[]},{"sentence_id":"retail","items":[]}]}', "}"),
+        (json.dumps({"sentences": [{"sentence_id": "ad", "items": [], "number": float("nan")},
+                                  {"sentence_id": "retail", "items": []}]}), "}"),
+        (_response({"sentence_id": "ad", "items": []}, {"sentence_id": "retail", "items": []}), "prose}"),
+        (_response({"sentence_id": "ad", "items": []}, {"sentence_id": "retail", "items": []}), '{"sentences":[]}'),
+        (_response({"sentence_id": "ad", "items": []}, {"sentence_id": "retail", "items": []}), "]}]]}}"),
+        (_response({"sentence_id": "ad", "items": []}, {"sentence_id": "retail", "items": []}), ",}"),
+    ],
+)
+def test_trailing_content_cannot_rescue_ambiguous_malformed_or_incomplete_envelopes(response: str, suffix: str) -> None:
+    inputs = [make_sentence("ad", "gute Preise"), make_sentence("retail", "breite Auswahl")]
+    result = validate_enrichment_response(response + suffix, inputs, source_language="de")
+
+    assert [flag.code for flag in result.flags] == ["invalid_json"]
+    assert all(entry.state == "missing" for entry in result.sentences)
+
+
+def test_redundant_closer_does_not_bypass_item_evidence_checks() -> None:
+    inputs = [make_sentence("ad", "gute Preise"), make_sentence("retail", "breite Auswahl")]
+    response = _response(
+        {"sentence_id": "ad", "items": [_item(start=0, end=9, expression="gute Preise")]},
+        {"sentence_id": "retail", "items": []},
+    )
+    result = validate_enrichment_response(response + "]}", inputs, source_language="de")
+
+    assert result.flags == ()
+    assert result.sentences[0].state == "partial"
+    assert result.sentences[0].items == ()
+    assert result.sentences[0].flags[0].code == "invalid_item"
+    assert result.sentences[1].state == "success"

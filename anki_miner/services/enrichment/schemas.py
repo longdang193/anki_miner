@@ -25,6 +25,7 @@ _UNSPACED_LANGUAGES = frozenset({"ja", "zh", "yue", "th"})
 SentenceState = Literal["success", "partial", "missing"]
 MAX_DIAGNOSTICS_PER_SENTENCE = 12
 MAX_DIAGNOSTIC_MESSAGE_LENGTH = 160
+_REDUNDANT_CLOSER_RECOVERY_LIMIT = 65_536
 
 
 @dataclass(frozen=True)
@@ -152,6 +153,45 @@ def grounding_repair_identity(item: EnrichmentItem) -> tuple[str, str]:
     return expression, item.category
 
 
+def _recover_redundant_closing_delimiters(
+    response: str, suffix_start: int, expected_ids: set[str],
+) -> dict[str, object] | None:
+    """Recover one otherwise complete envelope, not arbitrary malformed JSON."""
+    if not expected_ids or len(response) > _REDUNDANT_CLOSER_RECOVERY_LIMIT:
+        return None
+    if response[suffix_start:].strip(" \t\n\r") not in {"}", "}}", "]}"}:
+        return None
+
+    def unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate key in JSON envelope")
+        return result
+
+    def reject_constant(_value: str) -> object:
+        raise ValueError("Non-JSON constant in envelope")
+
+    try:
+        # Extra data's position is after the first complete top-level value.
+        # Re-read it strictly: ignored trailing closers cannot hide duplicate
+        # fields, a second JSON value, or a partial/misdirected batch.
+        payload = json.loads(response[:suffix_start], object_pairs_hook=unique_keys, parse_constant=reject_constant)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(payload, dict) or set(payload) != {"sentences"}:
+        return None
+    records = payload["sentences"]
+    if not isinstance(records, list) or len(records) != len(expected_ids):
+        return None
+    seen: set[str] = set()
+    for record in records:
+        sentence_id = record.get("sentence_id") if isinstance(record, dict) else None
+        if not isinstance(sentence_id, str) or sentence_id not in expected_ids or sentence_id in seen:
+            return None
+        seen.add(sentence_id)
+    return payload
+
+
 def validate_enrichment_response(
     response: str | object,
     sentences: Sequence[SentenceInput],
@@ -172,9 +212,14 @@ def validate_enrichment_response(
     global_flags: list[ValidationFlag] = []
     try:
         payload = json.loads(response) if isinstance(response, str) else response
-    except (json.JSONDecodeError, TypeError):
-        payload = None
-        global_flags.append(ValidationFlag("invalid_json", "Response is not valid JSON"))
+    except (json.JSONDecodeError, TypeError, RecursionError) as exc:
+        payload = (
+            _recover_redundant_closing_delimiters(response, exc.pos, set(by_id))
+            if isinstance(response, str) and isinstance(exc, json.JSONDecodeError) and exc.msg == "Extra data"
+            else None
+        )
+        if payload is None:
+            global_flags.append(ValidationFlag("invalid_json", "Response is not valid JSON"))
     records = payload.get("sentences") if isinstance(payload, dict) else None
     if not isinstance(records, list):
         if not global_flags:
