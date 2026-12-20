@@ -314,3 +314,92 @@ def test_selected_repair_cannot_invent_nominal_evidence_for_bare_caption(languag
     [request] = plan.repair_inputs
     assert validated_selected_study_sentence(proposal, language, ("Paris",), source_text=source) is None
     assert plan.apply([word], {request.sentence_id: proposal}) == [word]
+
+@pytest.mark.parametrize("mode", ["reading", "video", "audiobook"])
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_provider_rejection_does_not_exhaust_selected_repairs(tmp_path, monkeypatch, mode, status):
+    from anki_miner.services.ai.client import AIClient
+
+    source = "Refund from the customer was due on Monday"
+    expected = "The refund from the customer was due on Monday."
+    end = 0.0 if mode == "reading" else 4.0
+    entry = (0.0, end, source)
+    word = TokenizedWord("Refund", "refund", "", source, 0.0, end, end, surface_start=0, surface_end=6)
+    plan = build_selected_word_plan([word], [entry], "en")
+    assert len(plan.repair_inputs) == 1
+    assert not plan.pattern_examples
+    statuses = iter([status, status, 200])
+    calls = []
+
+    def request(_method, _url, **kwargs):
+        code = next(statuses)
+        calls.append(code)
+        if code != 200:
+            return SimpleNamespace(status_code=code, headers={})
+        [record] = json.loads(kwargs["json"]["messages"][-1]["content"])["sentences"]
+        content = json.dumps({"sentences": [{
+            "sentence_id": record["sentence_id"], "items": [], "study_sentence": expected,
+        }]})
+        return SimpleNamespace(
+            status_code=200, headers={}, json=lambda: {"choices": [{"message": {"content": content}}]},
+        )
+
+    class FakeHttpClient(AIClient):
+        def __init__(self, **kwargs):
+            super().__init__(request=request, **kwargs)
+
+    monkeypatch.setattr(service, "AIClient", FakeHttpClient)
+    cfg = replace(configured(tmp_path), ai_cache_enabled=True)
+
+    def enrich():
+        return pipeline.enrich_subtitle_entries(
+            cfg, source_key=mode, episode=mode, source_language="en", entries=[entry],
+            merge_cues=False, reading_units=mode == "reading", selected_word_plan=plan,
+            credential_backend=CredentialBackend(), prefer_ai_study_examples=True,
+        )
+
+    for attempt in (1, 2):
+        rejected = enrich()
+        assert not rejected.selected_word_repairs
+        assert rejected.phrase_repair_counts["provider_failed"] == 1
+        assert len(calls) == attempt  # Never retry automatically after a provider rejection.
+    for _ in range(2):
+        result = enrich()
+        assert plan.apply([word], result.selected_word_repairs)[0].study_sentence == expected
+        assert not result.candidates
+    assert calls == [status, status, 200]
+
+
+@pytest.mark.parametrize("safe", [False, True])
+def test_repair_uses_result_published_before_claim(tmp_path, monkeypatch, safe):
+    path = tmp_path / "cache.sqlite3"
+    reader = EnrichmentCache(path)
+    writer = EnrichmentCache(path)
+    cfg = options(source_language="en")
+    sentence = replace(
+        make_sentence("target", "Refund from the customer was due on Monday"), study_sentence_forms=("refund",),
+    )
+    endpoint = service.normalize_base_url(cfg.connection.provider, cfg.connection.base_url)
+    key = service._study_sentence_cache_key(sentence, cfg, endpoint, version="selected-word-repair/v2")
+    proposal = (
+        "The refund from the customer was due on Monday."
+        if safe else "The refund to the customer was due on Monday."
+    )
+    claim = reader.claim_phrase_study_attempts
+    dispatched = Mock(side_effect=AssertionError("must not dispatch a second request"))
+
+    def publish_then_claim(*args, **kwargs):
+        assert writer.claim_phrase_study_attempts([key], owner_id="writer", lease_seconds=60) == {key}
+        writer.finish_phrase_study_attempts([key], owner_id="writer", valid={key: proposal}, observed={})
+        return claim(*args, **kwargs)
+
+    monkeypatch.setattr(reader, "claim_phrase_study_attempts", publish_then_claim)
+    monkeypatch.setattr(service, "_request_study_only", dispatched)
+    counts = {}
+    assert service.repair_phrase_study_sentences(
+        [sentence], cfg, reader, cancelled=lambda: False, selected_words=True, repair_counts=counts,
+    ) == ({"target": proposal} if safe else {})
+    dispatched.assert_not_called()
+    assert counts["cached"] == int(safe)
+    assert counts["attempted"] == 0
+    assert counts["not_attempted"] == int(not safe)
