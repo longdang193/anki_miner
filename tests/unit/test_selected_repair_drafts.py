@@ -162,7 +162,7 @@ def test_new_readable_draft_wins_if_cache_write_fails(tmp_path, monkeypatch):
     connection = service.ConnectionData("custom", "http://localhost:20128/v1", "combo-normal", "")
     options = service.EnrichmentRunOptions(connection=connection, source_language="de", target_cefr="B2", explanation_language="en")
     endpoint = service.normalize_base_url(connection.provider, connection.base_url)
-    key = service._study_sentence_cache_key(sentence, options, endpoint, version="selected-word-repair/v3")
+    key = service._study_sentence_cache_key(sentence, options, endpoint, version=service._SELECTED_REPAIR_VERSION)
     cache = EnrichmentCache(tmp_path / "enrichment_cache.sqlite3")
     assert cache.claim_phrase_study_attempts([key], owner_id="previous", lease_seconds=60) == {key}
     cache.finish_phrase_study_attempts([key], owner_id="previous", valid={}, observed={}, drafts={key: _DRAFT})
@@ -182,3 +182,49 @@ def test_new_readable_draft_wins_if_cache_write_fails(tmp_path, monkeypatch):
     [reviewed] = plan.apply([word], result.selected_word_repairs, review_drafts=result.selected_word_drafts)
     assert reviewed.sentence == _FRAGMENT
     assert reviewed.study_sentence == _FINAL and reviewed.study_sentence_needs_review
+
+
+@pytest.mark.parametrize("old_draft", [None, _DRAFT])
+@pytest.mark.parametrize("reply", [None, _FINAL])
+def test_selected_repair_prompt_reopens_old_budget_and_keeps_old_draft(tmp_path, monkeypatch, old_draft, reply):
+    cache = EnrichmentCache(tmp_path / "cache.sqlite3")
+    options = service.EnrichmentRunOptions(
+        connection=service.ConnectionData("custom", "http://localhost:20128/v1", "test", ""),
+        source_language="de", target_cefr="B2", explanation_language="en",
+    )
+    sentence = service.SentenceInput("selected", _FRAGMENT, (), study_sentence_forms=("Kleinwagen",))
+    endpoint = service.normalize_base_url(options.connection.provider, options.connection.base_url)
+    old_key = service._study_sentence_cache_key(sentence, options, endpoint, version="selected-word-repair/v3")
+    for owner in ("one", "two"):
+        assert cache.claim_phrase_study_attempts([old_key], owner_id=owner, lease_seconds=60) == {old_key}
+        cache.finish_phrase_study_attempts(
+            [old_key], owner_id=owner, valid={}, observed={}, drafts={old_key: old_draft} if old_draft else {},
+        )
+    assert not cache.claim_phrase_study_attempts([old_key], owner_id="exhausted", lease_seconds=60)
+    sent = []
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _conn, messages, **_kwargs):
+            prompt = messages[0]["content"]
+            assert "closest readable draft" in prompt
+            assert "Omit the field for ambiguous or incomplete context" not in prompt
+            assert "Keep all original words in order" not in prompt
+            [record] = json.loads(messages[-1]["content"])["sentences"]
+            assert record["text"] == _FRAGMENT
+            assert record["study_sentence_forms"] == ["Kleinwagen"]
+            sent.append(record["sentence_id"])
+            return SimpleNamespace(text=json.dumps({
+                "sentences": [{"sentence_id": record["sentence_id"], "items": [], "study_sentence": reply}]
+            }))
+
+    monkeypatch.setattr(service, "AIClient", Client)
+    drafts = {}
+    verified = service.repair_phrase_study_sentences(
+        [sentence], options, cache, cancelled=lambda: False, selected_words=True, review_drafts=drafts,
+    )
+    assert sent == ["selected"]
+    assert verified == {}
+    assert drafts == ({"selected": reply or old_draft} if reply or old_draft else {})
