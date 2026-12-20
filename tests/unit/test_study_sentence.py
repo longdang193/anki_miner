@@ -64,9 +64,9 @@ def test_select_or_enter_a_study_example_in_actual_curator(qtbot, already_sugges
     assert editor is not None
     assert not editor.use_example_checkbox.isChecked()
 
-    assert editor.study_sentence_edit.text() == _SOURCE
+    assert editor.study_sentence_edit.toPlainText() == _SOURCE
     assert editor.use_example_checkbox.isEnabled()
-    editor.study_sentence_edit.setText(_EXAMPLE)
+    editor.study_sentence_edit.setPlainText(_EXAMPLE)
     editor.use_example_checkbox.setChecked(True)
     editor.accept()
 
@@ -132,21 +132,21 @@ def test_edit_study_sentence_without_replacing_provider_example(qtbot):
         return item
 
     editor = open_editor()
-    assert editor.study_sentence_edit.text() == _SOURCE
+    assert editor.study_sentence_edit.toPlainText() == _SOURCE
     assert editor.example_edit.text() == _EXAMPLE
-    editor.study_sentence_edit.setText(own)
+    editor.study_sentence_edit.setPlainText(own)
     editor.use_example_checkbox.setChecked(True)
     editor.accept()
     assert (accepted().example, accepted().study_sentence) == (_EXAMPLE, own)
 
     editor = open_editor()
     assert editor.example_edit.text() == _EXAMPLE
-    assert editor.study_sentence_edit.text() == own
+    assert editor.study_sentence_edit.toPlainText() == own
     editor.accept()  # Unchanged dialog round trip.
     assert (accepted().example, accepted().study_sentence) == (_EXAMPLE, own)
 
     editor = open_editor()
-    editor.study_sentence_edit.setText(updated)
+    editor.study_sentence_edit.setPlainText(updated)
     editor.accept()
     assert (accepted().example, accepted().study_sentence) == (_EXAMPLE, updated)
 
@@ -225,10 +225,9 @@ def test_double_click_prefills_candidate_and_keeps_other_fields_editable(qtbot, 
     qtbot.mouseDClick(review.chosen_sentence_label, Qt.MouseButton.LeftButton)
     editor = review._candidate_editor
     assert editor is not None
-    assert editor.study_sentence_edit.text() == (_EXAMPLE if use_draft else _SOURCE)
+    assert editor.study_sentence_edit.toPlainText() == (_EXAMPLE if use_draft else _SOURCE)
     revised = _EXAMPLE.replace("gebrauchte", "günstige")
-    editor.study_sentence_edit.setText(revised)
-    editor.study_sentence_edit.textEdited.emit(revised)
+    editor.study_sentence_edit.setPlainText(revised)
     editor.meaning_edit.setPlainText("At reasonable prices.")
     editor.accept()
     [accepted] = review.get_curation_decisions().accepted
@@ -236,3 +235,40 @@ def test_double_click_prefills_candidate_and_keeps_other_fields_editable(qtbot, 
     assert accepted.definition == "At reasonable prices."
     assert accepted.source_sentence == _SOURCE
     assert accepted.source_spans == phrase.source_spans
+
+
+@pytest.mark.parametrize("row_type", ["mined word", "AI discovery"])
+def test_review_rows_share_multiline_editor_and_read_only_source(qtbot, row_type):
+    from PyQt6.QtCore import Qt
+
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+    from anki_miner.models import TokenizedWord
+
+    if row_type == "mined word":
+        item = TokenizedWord("Preisen", "Preis", "", _SOURCE, 0, 0, 0,
+                            study_sentence=_EXAMPLE, study_sentence_source="ai")
+    else:
+        item = replace(_phrase(), study_sentence=_EXAMPLE, study_sentence_source="ai")
+    review = WordCurationDialog([item], enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
+                                content_style=get_profile("de").content_style)
+    qtbot.addWidget(review)
+    review.show()
+    review.table.setCurrentCell(0, 4)
+    review._on_row_focus_changed()
+    review._focus_timer.stop()
+    review._on_focus_timer_fired()
+
+    qtbot.mouseDClick(review.chosen_sentence_label, Qt.MouseButton.LeftButton)
+    editor = review._native_study_editor if row_type == "mined word" else review._candidate_editor
+    assert editor is not None
+    assert editor.windowTitle() == "Edit study sentence"
+    assert editor.focusWidget() is editor.study_sentence_edit
+    assert editor.study_sentence_edit.toPlainText() == _EXAMPLE
+    assert editor.source_sentence_view.isReadOnly()
+    assert editor.source_sentence_view.toPlainText() == _SOURCE
+    assert not editor.study_sentence_edit.isReadOnly()
+    assert hasattr(editor, "meaning_edit") is (row_type == "AI discovery")
+
+    editor.reject()
+    [accepted] = review.get_curation_decisions().accepted
+    assert accepted.study_sentence == _EXAMPLE and accepted.study_sentence_source == "ai"

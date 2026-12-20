@@ -393,9 +393,9 @@ def test_double_click_selected_native_sentence_prefills_and_preserves_source(qtb
     qtbot.mouseDClick(dialog.chosen_sentence_label, Qt.MouseButton.LeftButton)
     editor = dialog._native_study_editor
     assert editor is not None
-    assert editor.textValue() == (proposal or base.sentence)
+    assert editor.study_sentence_edit.toPlainText() == (proposal or base.sentence)
     revised = "Wir vermieten preiswerte Kleinwagen."
-    editor.setTextValue(revised)
+    editor.study_sentence_edit.setPlainText(revised)
     editor.accept()
 
     [edited] = dialog.get_selected_words()

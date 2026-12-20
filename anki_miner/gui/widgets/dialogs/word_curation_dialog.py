@@ -55,7 +55,6 @@ from PyQt6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
-    QInputDialog,
     QLabel,
     QLayout,
     QLineEdit,
@@ -402,7 +401,66 @@ class _EditableSentenceLabel(QLabel):
             super().mouseDoubleClickEvent(event)
 
 
-class _CandidateEditDialog(QDialog):
+class _StudySentenceEditor(QDialog):
+    """Common review editor; callers retain ownership of their draft edits."""
+
+    def __init__(
+        self,
+        *,
+        source: str,
+        sentence: str,
+        content_style: ContentTextStyle,
+        offer_study_sentence: bool = True,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(self.tr("Edit study sentence") if offer_study_sentence else self.tr("Edit learning fields"))
+        self.setWindowModality(Qt.WindowModality.WindowModal)
+        self.resize(600, 300)
+
+        self._layout = QVBoxLayout(self)
+        self._layout.setSpacing(SPACING.sm)
+        self.study_sentence_edit = QPlainTextEdit(sentence, self)
+        self.study_sentence_edit.setAccessibleName(self.tr("Study sentence"))
+        self.study_sentence_edit.setTabChangesFocus(True)
+        self.study_sentence_edit.setMinimumHeight(72)
+        self.study_sentence_edit.setMaximumHeight(128)
+        apply_content_font(self.study_sentence_edit, content_style, role=JAPANESE_BODY)
+        apply_content_direction(self.study_sentence_edit, content_style)
+        if offer_study_sentence:
+            label = QLabel(self.tr("Study sentence"))
+            label.setBuddy(self.study_sentence_edit)
+            self._layout.addWidget(label)
+            self._layout.addWidget(self.study_sentence_edit, 1)
+        else:
+            self.study_sentence_edit.hide()
+
+        source_label = QLabel(self.tr("Original source (read-only)"))
+        self.source_sentence_view = QPlainTextEdit(source, self)
+        self.source_sentence_view.setReadOnly(True)
+        self.source_sentence_view.setAccessibleName(self.tr("Original source"))
+        self.source_sentence_view.setMaximumHeight(98)
+        apply_content_font(self.source_sentence_view, content_style, role=JAPANESE_BODY)
+        apply_content_direction(self.source_sentence_view, content_style)
+        source_label.setBuddy(self.source_sentence_view)
+        self._layout.addWidget(source_label)
+        self._layout.addWidget(self.source_sentence_view, 1)
+
+        self._actions = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self._actions.accepted.connect(self.accept)
+        self._actions.rejected.connect(self.reject)
+        self._layout.addWidget(self._actions)
+        disown_default_buttons(self)
+        primary_action_shortcut(self, self.accept)
+        if offer_study_sentence:
+            self.focus_example()
+
+    def focus_example(self) -> None:
+        self.study_sentence_edit.setFocus()
+        self.study_sentence_edit.selectAll()
+
+
+class _CandidateEditDialog(_StudySentenceEditor):
     """Window-modal editor for a candidate's learning fields with immutable evidence."""
 
     def __init__(
@@ -414,31 +472,31 @@ class _CandidateEditDialog(QDialog):
         prior_study_edit: str | None = None,
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__(parent)
+        offer_study_sentence = effective.extraction_method in ("ai", "both")
+        super().__init__(
+            source=effective.source_sentence or "",
+            sentence=effective.study_sentence or effective.source_sentence or "",
+            content_style=content_style,
+            offer_study_sentence=offer_study_sentence,
+            parent=parent,
+        )
         self._base = base
         self._prior_study_edit = prior_study_edit
         self._initial_study_text = effective.study_sentence or ""
-        self.setWindowTitle(self.tr("Edit learning fields"))
-        self.setWindowModality(Qt.WindowModality.WindowModal)
-        self.resize(540, 440)
+        self._offer_study_sentence = offer_study_sentence
+        self.resize(600, 620)
 
-        layout = QVBoxLayout(self)
-        layout.setSpacing(SPACING.sm)
-
-        self._offer_study_sentence = effective.extraction_method in ("ai", "both")
         evidence_lines = [tr_format(self.tr("Surface: %1"), effective.surface or "-")]
-        if effective.source_sentence:
-            evidence_lines.append(tr_format(self.tr("Source sentence: %1"), effective.source_sentence))
         evidence_lines.append(_format_candidate_provenance(effective))
         if effective.source_spans:
             spans_text = ", ".join(f"[{start}:{end}]" for start, end in effective.source_spans)
             evidence_lines.append(tr_format(self.tr("Evidence spans: %1"), spans_text))
-        evidence_label = QLabel("\n".join(evidence_lines))
+        evidence_label = QLabel("\n".join(evidence_lines), self)
         evidence_label.setObjectName("helper-text")
         evidence_label.setWordWrap(True)
         evidence_label.setTextFormat(Qt.TextFormat.PlainText)
         apply_content_font(evidence_label, content_style, role=JAPANESE_BODY)
-        layout.addWidget(evidence_label)
+        self._layout.insertWidget(self._layout.indexOf(self._actions), evidence_label)
 
         form = QFormLayout()
         form.setContentsMargins(0, 0, 0, 0)
@@ -461,22 +519,16 @@ class _CandidateEditDialog(QDialog):
         self.example_edit = QLineEdit()
         self.example_edit.setPlaceholderText(self.tr("Example sentence (optional)"))
         form.addRow(self.tr("Example:"), self.example_edit)
-        self.study_sentence_edit = QLineEdit(self)
-        self.use_example_checkbox = QCheckBox(self.tr("Use this study example in the card's Sentence field"))
+        self.use_example_checkbox = QCheckBox(self.tr("Use this study example in the card's Sentence field"), self)
         if self._offer_study_sentence:
-            self.study_sentence_edit.setPlaceholderText(self.tr("Choose or enter a study sentence"))
-            form.addRow(self.tr("Study sentence:"), self.study_sentence_edit)
             self.use_example_checkbox.setToolTip(self.tr(
                 "Keep the original sentence as evidence. Original sentence audio, image, and translation "
                 "will not be attached to a different study sentence on the card."
             ))
-            form.addRow("", self.use_example_checkbox)
-            self.study_sentence_edit.textChanged.connect(self._study_sentence_changed)
-            self.study_sentence_edit.textEdited.connect(
-                lambda text: self.use_example_checkbox.setChecked(bool(text.strip()))
-            )
+            self._layout.insertWidget(self._layout.indexOf(self.study_sentence_edit) + 1, self.use_example_checkbox)
+            self.study_sentence_edit.textChanged.connect(self._use_edited_sentence)
         else:
-            self.study_sentence_edit.hide()
+            self.use_example_checkbox.hide()
 
         self.cefr_edit = QLineEdit()
         self.cefr_edit.setPlaceholderText(self.tr("CEFR (optional)"))
@@ -486,53 +538,41 @@ class _CandidateEditDialog(QDialog):
         self.reason_edit.setPlaceholderText(self.tr("Learning reason (optional)"))
         form.addRow(self.tr("Reason:"), self.reason_edit)
 
-        layout.addLayout(form, 1)
-
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok
-            | QDialogButtonBox.StandardButton.Cancel
-            | QDialogButtonBox.StandardButton.Reset
-        )
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        reset_btn = buttons.button(QDialogButtonBox.StandardButton.Reset)
+        self._layout.insertLayout(self._layout.indexOf(self._actions), form)
+        reset_btn = self._actions.addButton(QDialogButtonBox.StandardButton.Reset)
         if reset_btn is not None:
             reset_btn.clicked.connect(self._reset_to_base)
-        layout.addWidget(buttons)
-
         self._populate_from(effective)
         disown_default_buttons(self)
-        primary_action_shortcut(self, self.accept)
-        self.expression_edit.setFocus()
-        self.expression_edit.selectAll()
+        if self._offer_study_sentence:
+            self.focus_example()
+        else:
+            self.expression_edit.setFocus()
+            self.expression_edit.selectAll()
 
     def _populate_from(self, candidate: LearningCandidate) -> None:
         self.expression_edit.setText(candidate.canonical_expression)
         self.meaning_edit.setPlainText(candidate.definition or "")
         self.pattern_edit.setText(candidate.grammar_pattern or "")
         self.example_edit.setText(candidate.example or "")
-        self.study_sentence_edit.setText(candidate.study_sentence or candidate.source_sentence or "")
-        self._study_sentence_changed(self.study_sentence_edit.text())
+        with QSignalBlocker(self.study_sentence_edit):
+            self.study_sentence_edit.setPlainText(candidate.study_sentence or candidate.source_sentence or "")
+        self.use_example_checkbox.setEnabled(bool(self.study_sentence_edit.toPlainText().strip()))
         self.use_example_checkbox.setChecked(self._offer_study_sentence and bool(candidate.study_sentence))
         self.cefr_edit.setText(candidate.cefr or "")
         self.reason_edit.setText(candidate.reason or "")
 
-    def _study_sentence_changed(self, text: str) -> None:
-        has_example = bool(text.strip())
+    def _use_edited_sentence(self) -> None:
+        has_example = bool(self.study_sentence_edit.toPlainText().strip())
         self.use_example_checkbox.setEnabled(has_example)
-        if not has_example:
-            self.use_example_checkbox.setChecked(False)
-
-    def focus_example(self) -> None:
-        self.study_sentence_edit.setFocus()
-        self.study_sentence_edit.selectAll()
+        self.use_example_checkbox.setChecked(has_example)
 
     def _reset_to_base(self) -> None:
         self._populate_from(self._base)
 
     def result_edit(self) -> CandidateEdit:
         """Return the staged ``CandidateEdit`` built from the editor inputs."""
-        study_text = self.study_sentence_edit.text().strip() if self.use_example_checkbox.isChecked() else ""
+        study_text = self.study_sentence_edit.toPlainText().strip() if self.use_example_checkbox.isChecked() else ""
         return CandidateEdit(
             canonical_expression=self.expression_edit.text(),
             definition=self.meaning_edit.toPlainText(),
@@ -764,7 +804,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._candidate_study_choices: dict[int, StudySentenceChoice] = {}
         self._prefer_study_examples = True
         self._candidate_editor: _CandidateEditDialog | None = None
-        self._native_study_editor: QInputDialog | None = None
+        self._native_study_editor: _StudySentenceEditor | None = None
         # Per-word audio clip windows the user edited, keyed by original word
         # index exactly like _chosen. Applied in get_selected_words; empty for
         # every run where nobody touched the strip, which is the common case.
@@ -4198,22 +4238,18 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._edit_focused_study_example()
 
     def _edit_native_study_sentence(self, idx: int, item: TokenizedWord) -> None:
-        editor = QInputDialog(self)
-        editor.setWindowTitle(self.tr("Edit study sentence"))
-        editor.setLabelText(self.tr("Edit the card sentence. The original source is kept."))
-        editor.setOption(QInputDialog.InputDialogOption.UsePlainTextEditForTextInput)
-        editor.setWindowModality(Qt.WindowModality.WindowModal)
         seed = self._native_study_sentence(idx, item) or item.sentence
-        editor.setTextValue(seed)
-        editor.resize(560, 220)
+        editor = _StudySentenceEditor(
+            source=item.sentence, sentence=seed, content_style=self._content_style, parent=self,
+        )
         self._native_study_editor = editor
         editor.finished.connect(partial(self._finish_native_study_edit, idx, seed, editor))
         editor.open()
 
-    def _finish_native_study_edit(self, idx: int, seed: str, editor: QInputDialog, code: int) -> None:
+    def _finish_native_study_edit(self, idx: int, seed: str, editor: _StudySentenceEditor, code: int) -> None:
         if self._native_study_editor is editor:
             self._native_study_editor = None
-        text = editor.textValue().strip()
+        text = editor.study_sentence_edit.toPlainText().strip()
         editor.deleteLater()
         if self._closing or code != QDialog.DialogCode.Accepted or not text or text == seed.strip():
             return
