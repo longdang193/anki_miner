@@ -173,8 +173,14 @@ def repair_missing_phrase_examples(
     by_id = {sentence.sentence_id: sentence for sentence in sentences}
     pending: dict[str, tuple[LearningCandidate, SentenceInput]] = {}
     for index, candidate in enumerate(candidates):
+        # A provider may classify the same attested phrase as a grammar
+        # construction. Its exact contiguous citation (checked below), not
+        # that label, determines whether a source-grounded example is possible.
+        eligible = candidate.kind == "phrase" or (
+            candidate.kind == "grammar" and candidate.category in {"grammar_pattern", "sentence_structure"}
+        )
         if (
-            candidate.kind != "phrase" or not candidate.definition or candidate.study_sentence
+            not eligible or not candidate.definition or candidate.study_sentence
             or _NEEDS_REVIEW not in candidate.review_flags or len(candidate.source_spans) != 1
             or candidate.sentence_id is None or len(candidate.occurrences) != 1
             or candidate.occurrences[0].learning is None
