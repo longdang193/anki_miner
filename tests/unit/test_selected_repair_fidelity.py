@@ -207,7 +207,7 @@ def test_cached_selected_repair_is_revalidated_for_direction(text, bad, good, tm
     cfg = options(source_language="en")
     sentence = replace(make_sentence("target", text), study_sentence_forms=("refund",))
     endpoint = service.normalize_base_url(cfg.connection.provider, cfg.connection.base_url)
-    key = service._study_sentence_cache_key(sentence, cfg, endpoint, version="selected-word-repair/v3")
+    key = service._study_sentence_cache_key(sentence, cfg, endpoint, version=service._SELECTED_REPAIR_VERSION)
     cache.put_study_sentences({key: bad})
     request = Mock(return_value={"target": good})
     monkeypatch.setattr(service, "_request_study_only", request)
@@ -380,7 +380,7 @@ def test_repair_uses_result_published_before_claim(tmp_path, monkeypatch, safe):
         make_sentence("target", "Refund from the customer was due on Monday"), study_sentence_forms=("refund",),
     )
     endpoint = service.normalize_base_url(cfg.connection.provider, cfg.connection.base_url)
-    key = service._study_sentence_cache_key(sentence, cfg, endpoint, version="selected-word-repair/v3")
+    key = service._study_sentence_cache_key(sentence, cfg, endpoint, version=service._SELECTED_REPAIR_VERSION)
     proposal = (
         "The refund from the customer was due on Monday."
         if safe else "The refund to the customer was due on Monday."
