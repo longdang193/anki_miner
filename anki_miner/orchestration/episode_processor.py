@@ -5888,6 +5888,7 @@ class EpisodeProcessor:
                     } if load_sentence_audio is not None and unknown_words and language in {"de", "en"} else set()
                     enrich_kwargs["selected_word_plan"] = build_selected_word_plan(
                         unknown_words, eligible, language, bindings=bindings, timed_examples=timed_examples,
+                        english_tagger=getattr(self.subtitle_parser, "tagger", None) if language == "en" else None,
                     )
                     # Existing prior results are reusable only at exact selected
                     # example IDs; the service's durable cache is already keyed.
@@ -6856,6 +6857,7 @@ class EpisodeProcessor:
         if selected_workflow:
             selected_plan_kwargs["selected_word_plan"] = build_selected_word_plan(
                 words, set(entries), language, body_starts=body_starts,
+                english_tagger=getattr(self.subtitle_parser, "tagger", None) if language == "en" else None,
             )
         enrichment = enrich_subtitle_entries(
             self.config,

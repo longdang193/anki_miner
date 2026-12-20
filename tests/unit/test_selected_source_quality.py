@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from anki_miner.languages.switching import switch_language
+from anki_miner.languages.token import LanguageToken
 from anki_miner.models.word import TokenizedWord
 from anki_miner.orchestration import episode_processor
 from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
@@ -19,6 +20,16 @@ def _word(entry, target):
     return TokenizedWord(
         target, target.lower(), "", text, a, b, b - a, surface_start=offset, surface_end=offset + len(target),
     )
+
+
+def _tagged_english_example(text):
+    tags = {
+        "The": ("DET", "DT"), "the": ("DET", "DT"), "team": ("NOUN", "NN"), "meets": ("VERB", "VBZ"),
+        "meetings": ("NOUN", "NNS"), "in": ("ADP", "IN"), "Paris": ("PROPN", "NNP"),
+        "When": ("SCONJ", "WRB"), ".": ("PUNCT", "."),
+    }
+    words = text.replace(".", " .").split()
+    return [LanguageToken(word, *tags[word], lemma=word.casefold()) for word in words]
 
 
 def test_confirmed_list_line_keeps_only_exact_complete_body_and_original():
@@ -97,7 +108,12 @@ def test_explicit_paragraph_edges_allow_local_scan_but_not_truncated_clause():
 
 @pytest.mark.parametrize("full_cue", [True, False])
 @pytest.mark.parametrize(
-    ("language", "text", "target"), [("de", "Wir verkaufen Papier", "Papier"), ("en", "John is in Paris", "Paris")],
+    ("language", "text", "target"),
+    [
+        ("de", "Wir verkaufen Papier", "Papier"),
+        ("en", "John is in Paris", "Paris"),
+        ("en", "The team meets in Paris", "Paris"),
+    ],
 )
 def test_media_enrichment_uses_only_exact_complete_sidecar_boundaries(
     full_cue, language, text, target, tmp_path, monkeypatch,
@@ -106,7 +122,10 @@ def test_media_enrichment_uses_only_exact_complete_sidecar_boundaries(
     word = _word(cue, target)
     processor = SimpleNamespace(
         config=replace(switch_language(configured(tmp_path), language), merge_incomplete_cues=False),
-        subtitle_parser=SimpleNamespace(parse_raw_entries_with_source=lambda *_: [cue]),
+        subtitle_parser=SimpleNamespace(
+            parse_raw_entries_with_source=lambda *_: [cue],
+            tagger=_tagged_english_example if text.startswith("The team ") else None,
+        ),
         cancelled=False, anki_service=None, _effective_output_mode=lambda *_: "export_only",
     )
     ctx = SimpleNamespace(episode_name="source", ai_warning_codes=[])
@@ -171,5 +190,53 @@ def test_name_like_subject_still_requires_an_independent_clause(body, target, co
         [reviewed] = plan.apply([word], {})
         assert reviewed.sentence == text and reviewed.sentence_audio_window is None
     else:
+        assert not plan.pattern_examples
+        assert plan.rows[0].state == "repair"
+
+
+@pytest.mark.parametrize("shape", ["list", "timed"])
+@pytest.mark.parametrize(
+    ("body", "complete"),
+    [
+        ("The team meets in Paris.", True),
+        ("The team meetings in Paris.", False),
+        ("When the team meets in Paris.", False),
+        ("The team meets in.", False),
+    ],
+)
+def test_lexical_predicate_requires_tagged_finite_clause(shape, body, complete):
+    text = "- " + body if shape == "list" else body.removesuffix(".")
+    entry = (1.0, 3.0, text)
+    words = [_word(entry, "team"), _word(entry, "The")]
+    seen = []
+
+    def tagger(example):
+        seen.append(example)
+        return _tagged_english_example(example)
+
+    plan = build_selected_word_plan(
+        words, [entry], "en", timed_examples={entry} if shape == "timed" else (), english_tagger=tagger,
+    )
+    if complete:
+        [example] = plan.pattern_examples
+        assert example.text == (body if shape == "list" else text)
+        assert example.word_indices == (0, 1)
+        assert not plan.repair_inputs
+        assert seen == [example.text]  # No repeated model calls for multiple selected words.
+        assert [word.sentence for word in plan.apply(words, {})] == [text, text]
+    else:
+        assert not plan.pattern_examples
+        assert [row.state for row in plan.rows] == ["repair", "repair"]
+
+
+def test_lexical_predicate_fails_closed_when_tagger_is_unavailable():
+    entry = (1.0, 3.0, "The team meets in Paris")
+    word = _word(entry, "Paris")
+
+    def unavailable(_text):
+        raise RuntimeError("English tagging unavailable")
+
+    for tagger in (None, unavailable):
+        plan = build_selected_word_plan([word], [entry], "en", timed_examples={entry}, english_tagger=tagger)
         assert not plan.pattern_examples
         assert plan.rows[0].state == "repair"

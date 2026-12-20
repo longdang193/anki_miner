@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING
 
 from anki_miner.languages.registry import get_profile
@@ -11,6 +11,7 @@ from anki_miner.services.reading.sentence_splitter import looks_like_german_clau
 
 if TYPE_CHECKING:
     from anki_miner.languages.profile import SentenceRules
+    from anki_miner.languages.token import LanguageToken
 
 _MAX_SOURCE_CHARS = 4000
 _MAX_SENTENCE_SCAN_CHARS = 16_384
@@ -227,7 +228,32 @@ def bounded_study_source_range(text: str, start: int, end: int) -> tuple[int, in
     return (left, right) if right - left <= _MAX_SENTENCE_SCAN_CHARS else None
 
 
-def _positive_clause_start(text: str, language: str) -> bool:
+def has_english_lexical_clause(tokens: Iterable[LanguageToken]) -> bool:
+    """Require an explicit subject followed by a tagged finite lexical verb.
+
+    Suffixes are not evidence: "meets" may be a plural noun in an agenda.
+    Use the installed English tagger's context-sensitive finite tags instead.
+    """
+    subject_head = frozenset({"NOUN", "PROPN", "PRON"})
+    subject_pos = subject_head | {"DET", "ADJ", "NUM"}
+    previous = ""
+    for token in tokens:
+        pos = token.feature.pos1
+        if pos == "VERB":
+            return (
+                previous in subject_head
+                and token.feature.pos2 in {"VBD", "VBP", "VBZ"}
+                and token.feature.lemma.casefold() not in {"be", "do", "have"}
+            )
+        if pos not in subject_pos:
+            return False
+        previous = pos
+    return False
+
+
+def _positive_clause_start(
+    text: str, language: str, english_lexical_evidence: Callable[[str], bool] | None = None,
+) -> bool:
     if language == "de":
         return looks_like_german_clause_restart(text, require_third_word=False) or bool(_GERMAN_PRONOUN_CLAUSE.match(text))
     if language != "en":
@@ -235,14 +261,11 @@ def _positive_clause_start(text: str, language: str) -> bool:
     if _ENGLISH_FINITE_START.match(text):
         return True
     match = _ENGLISH_NAMED_FINITE_START.match(text)
-    if match is None:
+    if text.split(maxsplit=1)[0].casefold() in _ENGLISH_DEPENDENT_OPENINGS or _ends_in_unfinished_word(text, language):
         return False
-    subject = match["subject"].split()
-    return (
-        all(part[0].isupper() for part in subject)
-        and subject[0].casefold() not in _ENGLISH_DEPENDENT_OPENINGS
-        and not _ends_in_unfinished_word(text, language)
-    )
+    if match is not None and all(part[0].isupper() for part in match["subject"].split()):
+        return True
+    return english_lexical_evidence is not None and english_lexical_evidence(text)
 
 
 def source_list_item_span(text: str, target_start: int, target_end: int) -> tuple[int, int] | None:
@@ -261,6 +284,7 @@ def source_list_item_span(text: str, target_start: int, target_end: int) -> tupl
 
 def independent_list_item_span(
     text: str, target_start: int, target_end: int, language: str, *, max_chars: int = 300,
+    english_lexical_evidence: Callable[[str], bool] | None = None,
 ) -> tuple[int, int] | None:
     """Detach a single attested list line only when its body is a complete clause."""
     span = source_list_item_span(text, target_start, target_end)
@@ -270,7 +294,7 @@ def independent_list_item_span(
     item = text[left:right]
     if (
         len(item) <= max_chars
-        and _positive_clause_start(item, language)
+        and _positive_clause_start(item, language, english_lexical_evidence)
         and is_usable_single_sentence(item, language, max_chars=max_chars)
     ):
         return left, right
@@ -290,7 +314,10 @@ def _ends_in_unfinished_word(text: str, language: str) -> bool:
     return bool(words and words[-1].casefold() in _UNFINISHED_TURN_ENDS.get(language, ()))
 
 
-def is_usable_timed_turn(text: str, language: str, *, max_chars: int = 300) -> bool:
+def is_usable_timed_turn(
+    text: str, language: str, *, max_chars: int = 300,
+    english_lexical_evidence: Callable[[str], bool] | None = None,
+) -> bool:
     """A timing-attested turn still needs independent clause evidence."""
     clean = text.strip()
     rules = _language_rules(language)
@@ -300,7 +327,7 @@ def is_usable_timed_turn(text: str, language: str, *, max_chars: int = 300) -> b
         or _SENTENCE_END.search(clean)
         or clean.endswith((",", ";", ":", "-", "\u2013", "\u2014", "\u2026"))
         or _ends_in_unfinished_word(clean, language)
-        or not _positive_clause_start(clean, language)
+        or not _positive_clause_start(clean, language, english_lexical_evidence)
         or len(split_sentences(clean, rules=rules)) != 1
     ):
         return False

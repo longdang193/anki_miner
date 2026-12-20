@@ -7,8 +7,10 @@ suggestion, never input to pattern work. Rows retain selection order.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Collection, Mapping, Sequence
+import logging
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import TYPE_CHECKING, Literal
 
 from anki_miner.models.word import TokenizedWord
@@ -21,6 +23,7 @@ from anki_miner.services.enrichment.study_sentence import (
 )
 from anki_miner.services.reading.example_sentence import (
     bounded_study_source_range,
+    has_english_lexical_clause,
     independent_list_item_span,
     is_usable_timed_turn,
     source_list_item_span,
@@ -28,7 +31,10 @@ from anki_miner.services.reading.example_sentence import (
 )
 
 if TYPE_CHECKING:
+    from anki_miner.languages.token import LanguageToken
     from anki_miner.models.learning_candidate import CandidateOccurrence
+
+logger = logging.getLogger(__name__)
 
 # Whitespace tokens may include punctuation around the selected form.
 # Do not strip hyphens or internal punctuation that changes the word.
@@ -178,6 +184,7 @@ def build_selected_word_plan(
     bindings: SourceBindings | None = None,
     body_starts: Mapping[SourceEntry, int] | None = None,
     timed_examples: Collection[SourceEntry] = (),
+    english_tagger: Callable[[str], Iterable[LanguageToken]] | None = None,
 ) -> SelectedWordPlan:
     """Use exact source/time and target offsets; never guess an occurrence by string search.
 
@@ -187,6 +194,16 @@ def build_selected_word_plan(
     timing sidecar; raw subtitle start/end values alone do not qualify.
     Only source-attested slices can become pattern examples.
     """
+    @lru_cache(maxsize=1024)
+    def english_lexical_evidence(text: str) -> bool:
+        if english_tagger is None:
+            return False
+        try:
+            return has_english_lexical_clause(english_tagger(text))
+        except Exception as exc:  # noqa: BLE001 - optional evidence must not break selected enrichment.
+            logger.debug("English clause evidence unavailable: %s", type(exc).__name__)
+            return False
+
     eligible = set(entries)
     complete_cues = set(timed_examples)
     rows: list[SelectedExampleRow] = []
@@ -245,7 +262,9 @@ def build_selected_word_plan(
         if heading_target:
             span = None
         elif list_item is not None:
-            span = independent_list_item_span(scope, local_left, local_right, language)
+            span = independent_list_item_span(
+                scope, local_left, local_right, language, english_lexical_evidence=english_lexical_evidence,
+            )
         else:
             span = usable_source_sentence_span(scope, local_left, local_right, language)
         timed_turn = False
@@ -253,7 +272,7 @@ def build_selected_word_plan(
             span is None and not heading_target and list_item is None
             and provider == original and scope_start == 0 and scope_end == len(text)
             and original in complete_cues
-            and is_usable_timed_turn(text, language)
+            and is_usable_timed_turn(text, language, english_lexical_evidence=english_lexical_evidence)
         ):
             span = (len(text) - len(text.lstrip()), len(text.rstrip()))
             timed_turn = True
