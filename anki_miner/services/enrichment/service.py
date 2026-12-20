@@ -73,6 +73,8 @@ _TRANSLATION_SCHEMA_VERSION = "sentence-enrichment-schema/v3"
 SCHEMA_VERSION = "sentence-enrichment-schema/v4"
 TOKENIZER_VERSION = "whitespace/v1"
 _MAX_BATCH_CHARS = 24_000
+_MAX_EXTRACTION_OUTPUT_TOKENS = 4096
+_EXTRACTION_OUTPUT_ENVELOPE = 128
 _CORRECTION_TRIGGER_CODES = frozenset(
     {
         "invalid_item",
@@ -564,7 +566,10 @@ def enrich_sentences(
         else:
             pending.append(sentence)
 
-    batches, oversized = _batches(pending, options.batch_size, translation_by_id, study_sentences_by_id)
+    batches, oversized = _batches(
+        pending, options.batch_size, translation_by_id, study_sentences_by_id,
+        output_max_items=options.max_items if options.categories else 0,
+    )
     for sentence in oversized:
         outcomes[sentence.sentence_id] = _failure(
             sentence, "failed", "sentence_payload_too_large", logical_run_id=logical_run_ids[sentence.sentence_id]
@@ -660,16 +665,24 @@ def enrich_sentences(
             prompt += _STUDY_SENTENCE_GUIDANCE
         return prompt
 
+    def _complete_extraction(records: Sequence[Mapping[str, object]], content: str) -> str:
+        messages = [
+            {"role": "system", "content": _provider_system_prompt(records)},
+            {"role": "user", "content": content},
+        ]
+        estimate = _EXTRACTION_OUTPUT_ENVELOPE + sum(
+            _estimate_extraction_output(record, options.max_items if options.categories else 0)
+            for record in records
+        )
+        budget = min(_MAX_EXTRACTION_OUTPUT_TOKENS, max(1024, ((estimate + 255) // 256) * 256))
+        budgeted_complete = getattr(type(client), "complete_with_output_budget", None)
+        if callable(budgeted_complete):
+            return budgeted_complete(client, options.connection, messages, max_tokens=budget).text
+        return client.complete(options.connection, messages).text
+
     def request(batch: tuple[SentenceInput, ...]) -> str:
         records = [_provider_sentence(sentence) for sentence in batch]
-        payload = {"sentences": records}
-        return client.complete(
-            options.connection,
-            [
-                {"role": "system", "content": _provider_system_prompt(records)},
-                {"role": "user", "content": _encode_payload(payload)},
-            ],
-        ).text
+        return _complete_extraction(records, _encode_payload({"sentences": records}))
 
     def _correction_content(
         record: Mapping[str, object], diag_flags: Sequence[ValidationFlag],
@@ -712,13 +725,7 @@ def enrich_sentences(
             errors.pop()
 
     def correction_request(record: Mapping[str, object], content: str) -> str:
-        return client.complete(
-            options.connection,
-            [
-                {"role": "system", "content": _provider_system_prompt([record])},
-                {"role": "user", "content": content},
-            ],
-        ).text
+        return _complete_extraction([record], content)
 
     def _persist_sentence_state(
         sid: str,
@@ -1668,9 +1675,22 @@ def _dialogue_context_key(sentence: SentenceInput) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def _estimate_extraction_output(record: Mapping[str, object], max_items: int) -> int:
+    """Approximate JSON plus bounded item/translation/study text, not model tokenization."""
+    size = 38 + 108 * max_items
+    text = record.get("text")
+    text_allowance = min(320, max(48, len(text) // 2)) if isinstance(text, str) else 48
+    if record.get("request_sentence_translation"):
+        size += 32 + text_allowance
+    if record.get("study_sentence_forms"):
+        size += 32 + text_allowance
+    return size
+
+
 def _batches(
     sentences: Sequence[SentenceInput], batch_size: int, translations: Mapping[str, str],
     study_sentences: Mapping[str, str] | None = None,
+    *, output_max_items: int | None = None,
 ) -> tuple[list[tuple[SentenceInput, ...]], list[SentenceInput]]:
     batches: list[tuple[SentenceInput, ...]] = []
     oversized: list[SentenceInput] = []
@@ -1679,18 +1699,25 @@ def _batches(
     # Only commas between records add to this envelope plus the record lengths.
     envelope = len(_encode_payload({"sentences": []}))
     size = envelope
+    output = _EXTRACTION_OUTPUT_ENVELOPE
     for sentence in sentences:
-        encoded_size = len(_encode_payload(_provider_sentence_payload(
+        record = _provider_sentence_payload(
             sentence, request_translation=sentence.translation_requested and sentence.sentence_id not in translations,
             request_study=study_sentences is None or sentence.sentence_id not in study_sentences,
-        )))
+        )
+        encoded_size = len(_encode_payload(record))
         if envelope + encoded_size > _MAX_BATCH_CHARS:
             oversized.append(sentence)
             continue
-        if current and (len(current) >= batch_size or size + 1 + encoded_size > _MAX_BATCH_CHARS):
+        expected = 0 if output_max_items is None else _estimate_extraction_output(record, output_max_items)
+        if current and (
+            len(current) >= batch_size or size + 1 + encoded_size > _MAX_BATCH_CHARS
+            or output + expected > _MAX_EXTRACTION_OUTPUT_TOKENS
+        ):
             batches.append(tuple(current))
-            current, size = [], envelope
+            current, size, output = [], envelope, _EXTRACTION_OUTPUT_ENVELOPE
         size += encoded_size + bool(current)
+        output += expected
         current.append(sentence)
     if current:
         batches.append(tuple(current))

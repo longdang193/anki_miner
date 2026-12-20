@@ -117,6 +117,12 @@ class AIClient:
     def complete(self, connection: ConnectionData, messages: Sequence[Mapping[str, Any]]) -> Completion:
         return self._complete(connection, messages, max_tokens=1024)
 
+    def complete_with_output_budget(
+        self, connection: ConnectionData, messages: Sequence[Mapping[str, Any]], *, max_tokens: int,
+    ) -> Completion:
+        """Use a caller-planned response allowance without changing generic completion."""
+        return self._complete(connection, messages, max_tokens=max_tokens)
+
     def _complete(
         self, connection: ConnectionData, messages: Sequence[Mapping[str, Any]], *, max_tokens: int
     ) -> Completion:

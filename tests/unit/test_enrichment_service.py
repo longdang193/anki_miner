@@ -66,6 +66,67 @@ def reply(messages, records):
     return json.dumps({"sentences": records(payload["sentences"])})
 
 
+def test_output_aware_extraction_avoids_truncated_wire_replies(monkeypatch, cache):
+    from anki_miner.services.ai.client import AIClient
+    from anki_miner.services.enrichment import service
+
+    requests = []
+
+    class Response:
+        status_code = 200
+        headers = {}
+
+        def __init__(self, content):
+            self.content = content
+
+        def json(self):
+            return {"choices": [{"message": {"content": self.content}}]}
+
+    def request(method, url, **kwargs):
+        del method, url
+        body = kwargs["json"]
+        payload = json.loads(body["messages"][-1]["content"])
+        ids = [row["sentence_id"] for row in payload["sentences"]]
+        requests.append((ids, body["max_tokens"], "correction_request" in payload))
+        rows = [
+            {
+                "sentence_id": row["sentence_id"],
+                "items": [],
+                **({"sentence_translation": "A useful translation. " * 22}
+                   if row.get("request_sentence_translation") else {}),
+            }
+            for row in payload["sentences"]
+        ]
+        content = json.dumps({"sentences": rows}, ensure_ascii=False)
+        return Response(content[: body["max_tokens"] * 3])  # Deterministic reply truncation.
+
+    class WireClient(AIClient):
+        def __init__(self, **kwargs):
+            super().__init__(request=request, **kwargs)
+
+    monkeypatch.setattr(service, "AIClient", WireClient)
+    sentences = [
+        replace(make_sentence(str(i), f"This is the source sentence for row {i}."), translation_requested=True)
+        for i in range(10)
+    ]
+    result = enrich_sentences(sentences, options(batch_size=10, max_items=10), cache)
+    assert 1 < len(requests) < len(sentences)
+    assert [sid for ids, _, _ in requests for sid in ids] == [sentence.sentence_id for sentence in sentences]
+    assert all(1024 < budget <= 4096 and not repair for _, budget, repair in requests)
+    assert all(item.result.state == "success" and item.result.sentence_translation for item in result.sentences)
+
+    requests.clear()
+    cached = enrich_sentences(sentences, options(batch_size=10, max_items=10), cache)
+    assert not requests
+    assert [item.result.sentence_translation for item in cached.sentences] == [
+        item.result.sentence_translation for item in result.sentences
+    ]
+
+    light = [replace(sentence, translation_requested=False) for sentence in sentences]
+    enrich_sentences(light, options(batch_size=10, max_items=1, cache_enabled=False), None)
+    assert len(requests) == 1
+
+
 def valid_record(sentence, expression="test phrase"):
     return {
         "sentence_id": sentence["sentence_id"],
