@@ -1624,9 +1624,9 @@ def repair_phrase_study_sentences(
         ))
     }
     counts["cached"] = len(accepted)
-    missing = [
-        sentence for key, sentence in unique.items() if key not in accepted and f"phrase-recovery:{key}" not in spent
-    ]
+    # Claiming the durable lease is the only authority for spent attempts,
+    # including legacy initial/recovery markers and concurrent owners.
+    missing = [sentence for key, sentence in unique.items() if key not in accepted]
     client: AIClient | None = (
         AIClient(cancelled=cancelled, timeout=options.timeout_seconds, max_retries=0) if missing else None
     )
