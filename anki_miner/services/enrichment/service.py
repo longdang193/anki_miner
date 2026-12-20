@@ -1657,6 +1657,7 @@ def repair_phrase_study_sentences(
     )
     batches, _, _ = _study_only_batches(missing, options.batch_size, _budgeted_completion(client))
     consecutive_transients = 0
+    deferred: set[str] = set()
     use_cache = options.cache_enabled and cache is not None
     lease_seconds = max(60.0, options.timeout_seconds + 30.0)
     for batch in batches:
@@ -1673,13 +1674,14 @@ def repair_phrase_study_sentences(
             )
         except EnrichmentCacheError:
             break
+        deferred.update(set(batch_keys) - claimed)
         requested = [sentence for sentence in batch if keys[sentence.sentence_id] in claimed]
         if not requested:
             continue
         if cancelled():
             if use_cache and cache is not None:
                 with suppress(EnrichmentCacheError):
-                    cache.abandon_undispatched_phrase_study_attempts(owner_id)
+                    cache.refund_phrase_study_attempts(owner_id)
             break
         if client is None:
             client = AIClient(cancelled=cancelled, timeout=options.timeout_seconds, max_retries=0)
@@ -1698,6 +1700,7 @@ def repair_phrase_study_sentences(
             heartbeat.start()
         stop_pass = False
         failure: str | None = None
+        rejected_before_completion = False
         proposals: dict[str, str] = {}
         counts["attempted"] += len(requested)
         assert client is not None
@@ -1710,7 +1713,8 @@ def repair_phrase_study_sentences(
             failure = "cancelled_after_dispatch"
             stop_pass = True
         except AIError as exc:
-            if isinstance(exc, ProviderTimeout) or _extract_http_status(exc) in {408, 500, 502, 503, 504}:
+            status = _extract_http_status(exc)
+            if isinstance(exc, ProviderTimeout) or status in {408, 500, 502, 503, 504}:
                 failure = "transient_failed"
                 consecutive_transients += 1
                 stop_pass = consecutive_transients >= 2
@@ -1719,6 +1723,9 @@ def repair_phrase_study_sentences(
                 # failures may affect the entire account/provider. Don't fan out.
                 failure = "provider_failed"
                 stop_pass = True
+                # Explicit HTTP auth/rate rejection cannot yield a repair.
+                # Refund the semantic attempt but stop this action immediately.
+                rejected_before_completion = status in {401, 403, 429}
         finally:
             stopped.set()
             if heartbeat is not None:
@@ -1736,11 +1743,26 @@ def repair_phrase_study_sentences(
         counts[failure or "no_usable_result"] += len(requested) - len(valid)
         if use_cache and cache is not None:
             try:
-                cache.finish_phrase_study_attempts(sorted(claimed), owner_id=owner_id, valid=valid, observed=stored)
+                if rejected_before_completion:
+                    cache.refund_phrase_study_attempts(owner_id)
+                else:
+                    cache.finish_phrase_study_attempts(sorted(claimed), owner_id=owner_id, valid=valid, observed=stored)
             except EnrichmentCacheError:
                 break  # Present valid in-memory work; expired claims remain bounded.
         if stop_pass:
             break
+    # A peer may publish between our first read and claim, or while we
+    # process other keys. Recheck skipped keys once without waiting or
+    # dispatching again, and apply the same validation as the initial hit.
+    if deferred and use_cache and cache is not None and not cancelled():
+        with suppress(EnrichmentCacheError):
+            for key, proposal in cache.get_study_sentences(tuple(deferred)).items():
+                sentence = unique[key]
+                if clean := validate(
+                    proposal, options.source_language, sentence.study_sentence_forms, source_text=sentence.text,
+                ):
+                    accepted[key] = clean
+                    counts["cached"] += 1
     counts["not_attempted"] = len(unique) - counts["cached"] - counts["attempted"]
     if repair_counts is not None:
         repair_counts.update(counts)

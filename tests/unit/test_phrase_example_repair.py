@@ -405,7 +405,7 @@ def test_expired_phrase_attempts_are_recovered_and_stale_owner_is_fenced(tmp_pat
 
     clock.return_value = 272
     assert cache.claim_phrase_study_attempts([key], owner_id="last", lease_seconds=60) == {key}
-    cache.abandon_undispatched_phrase_study_attempts("last")
+    cache.refund_phrase_study_attempts("last")
     assert cache.claim_phrase_study_attempts([key], owner_id="last-restart", lease_seconds=60) == {key}
     clock.return_value = 333
     assert cache.claim_phrase_study_attempts([key], owner_id="unbounded", lease_seconds=60) == set()
