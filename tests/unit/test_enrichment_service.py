@@ -2405,3 +2405,68 @@ def test_provider_item_over_budget_preserves_good_sibling_and_uses_one_correctio
     assert [error["code"] for error in calls[-1]["correction_request"]["validation_errors"]] == [
         "invalid_item", "invalid_item",
     ]
+
+
+def test_selected_pattern_limit_prefers_distinct_targets_to_redundant_findings(fake_client, cache):
+    sentence = replace(
+        make_sentence("s1", "She made a choice and took a break."),
+        pattern_target_ranges=((3, 3), (7, 7)),
+    )
+    items = [
+        {"expression": expr, "category": category, "meaning": "Short meaning.",
+         "evidence_ranges": [{"start": start, "end": end}]}
+        for expr, category, start, end in [
+            ("make a choice", "collocation", 1, 3),
+            ("a choice", "fixed_expression", 2, 3),
+            ("take a break", "collocation", 5, 7),
+        ]
+    ]
+    calls = []
+
+    def handler(_connection, messages, _cancelled):
+        calls.append(json.loads(messages[-1]["content"]))
+        return json.dumps({"sentences": [{"sentence_id": "s1", "items": items}]})
+
+    fake_client.handler = handler
+    opts = options(max_items=2)
+    result = enrich_sentences([sentence], opts, cache)
+    assert len(calls) == 1
+    assert {item.expression for item in result.sentences[0].result.items} == {"make a choice", "take a break"}
+
+
+def test_selected_pattern_correction_broadens_full_partial_result_and_cache(fake_client, cache):
+    sentence = replace(
+        make_sentence("s1", "She made a choice and took a break."),
+        pattern_target_ranges=((3, 3), (7, 7)),
+    )
+
+    def item(expr, category, start, end):
+        return {"expression": expr, "category": category, "meaning": "Short meaning.",
+                "evidence_ranges": [{"start": start, "end": end}]}
+
+    calls = []
+
+    def handler(_connection, messages, _cancelled):
+        request = json.loads(messages[-1]["content"])
+        calls.append((request, messages[0]["content"]))
+        rows = [item("take a break", "collocation", 5, 7)] if "correction_request" in request else [
+            item("make a choice", "collocation", 1, 3),
+            item("a choice", "fixed_expression", 2, 3),
+            {"expression": "Malformed extra"},
+        ]
+        return json.dumps({"sentences": [{"sentence_id": "s1", "items": rows}]})
+
+    fake_client.handler = handler
+    opts = options(max_items=2)
+    result = enrich_sentences([sentence], opts, cache)
+    assert len(calls) == 2  # Existing invalid-item repair, not another call per target.
+    assert "uncovered selected targets" in calls[0][1]
+    assert len(calls[0][0]["sentences"]) == 1
+    assert result.sentences[0].cache_state == "succeeded"
+    expressions = {"make a choice", "take a break"}
+    assert {item.expression for item in result.sentences[0].result.items} == expressions
+
+    fake_client.handler = lambda *_: pytest.fail("A balanced successful result must be reused")
+    reused = enrich_sentences([sentence], opts, cache)
+    assert reused.sentences[0].cache_state == "succeeded"
+    assert {item.expression for item in reused.sentences[0].result.items} == expressions
