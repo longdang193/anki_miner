@@ -108,3 +108,25 @@ def test_review_surfaces_incomplete_extraction_without_optional_flag_noise(qtbot
     assert notice in dialog.definition_view.toPlainText()
     assert "missing_cefr" not in dialog.definition_view.toPlainText()
     assert "Needs review" in dialog.table.item(row, METHOD_COLUMN).text()
+
+
+def test_review_shows_spelling_and_study_example_warnings_together(qtbot):
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+    from anki_miner.models.learning_candidate import STUDY_INFERRED_SPELLING_FLAG, STUDY_NEEDS_REVIEW_FLAG
+
+    phrase = replace(
+        _discovery("etwas umfassen"),
+        study_sentence="Der Kurs umfasste eine Schulung.",
+        study_sentence_source="ai",
+        review_flags={STUDY_INFERRED_SPELLING_FLAG, STUDY_NEEDS_REVIEW_FLAG},
+    )
+    dialog = WordCurationDialog([phrase], enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}))
+    qtbot.addWidget(dialog)
+    dialog.table.setCurrentCell(_row(dialog, 0), 4)
+    dialog._on_row_focus_changed()
+    dialog._focus_timer.stop()
+    dialog._on_focus_timer_fired()
+
+    shown = dialog.definition_view.toPlainText()
+    assert "Check the inferred spelling against the original." in shown
+    assert "Check the study example against the original." in shown

@@ -2917,7 +2917,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         notices = []
         if STUDY_INFERRED_SPELLING_FLAG in flags:
             notices.append(self.tr("Check the inferred spelling against the original."))
-        elif STUDY_NEEDS_REVIEW_FLAG in flags:
+        if STUDY_NEEDS_REVIEW_FLAG in flags:
             notices.append(self.tr("Check the study example against the original."))
         if "ungrounded_expression" in flags:
             notices.append(self.tr("Check that the original supports this expression."))
