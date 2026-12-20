@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 
@@ -34,6 +35,49 @@ from anki_miner.services.reading.example_sentence import (
 
 _GRAMMAR_CATEGORIES = {"grammar_pattern", "sentence_structure", "modal_particle_usage"}
 
+# A flattened listing can put the refund offer and a labeled price directly
+# after an independent choice clause. Neither field qualifies that clause.
+# Require both fields and a complete-looking "ob X oder Y, ..." structure;
+# a bare "ob" or a condition in ordinary prose is not a boundary.
+_LISTING_REFUND_FIELD = re.compile(
+    r"(?<!\S)(?:Rückerstattung|Erstattung) des Kaufpreises,\s+(?:wenn|falls|sofern)\s+Sie\b"
+)
+_LISTING_CHOICE_START = re.compile(r"(?<!\S)[Oo]b\s+[^,;.!?]{1,80}\s+oder\s+[^,;.!?]{1,80},\s+")
+_LISTING_CONNECTED_PREFIX = re.compile(r"[,;:.!?]\s*$")
+_LISTING_DEPENDENT_START = re.compile(r"^(?:und|oder|aber|wenn|falls|weil|dass|ob)\b", re.IGNORECASE)
+
+
+def _german_choice_field(
+    text: str, target_start: int, target_end: int, price_start: int,
+) -> tuple[int, int] | None:
+    if len(text) > 4000:
+        return None
+    refunds = tuple(_LISTING_REFUND_FIELD.finditer(text, 0, price_start))
+    if len(refunds) != 1:
+        return None
+    refund = refunds[0]
+    refund_tail = text[refund.end():price_start].strip()
+    if not 1 <= len(refund_tail.split()) <= 16 or re.search(r"[;.!?]", refund_tail.rstrip(".!?")):
+        return None
+    right = len(text[:refund.start()].rstrip())
+    if target_end > right:
+        return None
+    choices = tuple(_LISTING_CHOICE_START.finditer(text, 0, right))
+    if len(choices) != 1:
+        return None
+    choice = choices[0]
+    clause = text[choice.end():right]
+    if (
+        target_start < choice.start()
+        or _LISTING_CONNECTED_PREFIX.search(text[:choice.start()]) is not None
+        or not 3 <= len(clause.split()) <= 24
+        or re.search(r"[;.!?]", clause.rstrip(".!?"))
+        or _LISTING_DEPENDENT_START.match(clause)
+    ):
+        return None
+    return choice.start(), right
+
+
 
 def _phrase_context(text: str, start: int, end: int, language: str) -> tuple[int, int]:
     """Bound a citation's context only at an explicitly attested listing boundary."""
@@ -42,6 +86,8 @@ def _phrase_context(text: str, start: int, end: int, language: str) -> tuple[int
             return field
         label = next((match for match in GERMAN_LABELED_PRICE_FIELD.finditer(text) if match.start() >= end), None)
         if label is not None:
+            if choice := _german_choice_field(text, start, end, label.start()):
+                return choice
             return 0, len(text[:label.start()].rstrip())
     return 0, len(text)
 
