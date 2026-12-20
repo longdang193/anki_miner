@@ -8,7 +8,7 @@ import html
 import logging
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -6132,6 +6132,71 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                         and word.study_sentence and word.study_sentence != word.sentence
                     ):
                         self._write_pick_cells(row, idx, self._shown_word(idx))
+            finally:
+                if sorting:
+                    self.table.setSortingEnabled(True)
+                    self._apply_data_surface()
+        self._refresh_summary()
+        self._refresh_chosen_sentence()
+        self._refresh_candidate_study_control()
+
+    def enrichment_session_draft(self) -> dict[str, object]:
+        """Save decisions only, never provider results, from a mixed review."""
+        payload = self.native_session_draft()
+        payload.update(
+            candidate_edits={str(idx): asdict(edit) for idx, edit in self._candidate_edits.items()},
+            candidate_occurrences={str(idx): pick for idx, pick in self._chosen_occurrences.items()},
+            candidate_study={str(idx): choice for idx, choice in self._candidate_study_choices.items()},
+        )
+        return payload
+
+    def restore_enrichment_session_draft(self, payload: Mapping[str, Any]) -> None:
+        """Restore matched decisions while retaining all rebuilt evidence."""
+        self.restore_native_session_draft(payload)
+
+        def rows(name: str) -> Iterable[tuple[int, Any]]:
+            values = payload.get(name)
+            if isinstance(values, dict):
+                for key, value in values.items():
+                    if isinstance(key, str) and key.isascii() and key.isdecimal() and len(key) <= 10:
+                        idx = int(key)
+                        if 0 <= idx < len(self._words):
+                            yield idx, value
+
+        for idx, value in rows("candidate_edits"):
+            if isinstance(self._words[idx], LearningCandidate) and isinstance(value, dict) and all(
+                text is None or isinstance(text, str) for text in value.values()
+            ):
+                try:
+                    self._candidate_edits[idx] = CandidateEdit(**value)
+                except TypeError:
+                    continue
+        for idx, value in rows("candidate_occurrences"):
+            candidate = self._words[idx]
+            if not isinstance(candidate, LearningCandidate):
+                continue
+            if type(value) is int and 0 <= value < len(candidate.occurrences):
+                self._chosen_occurrences[idx] = value
+            elif isinstance(value, list) and len(value) == 2 and all(type(part) is int for part in value):
+                occurrence, interpretation = value
+                if 0 <= occurrence < len(candidate.occurrences) and (
+                    0 <= interpretation < len(candidate.occurrences[occurrence].learning_options())
+                ):
+                    self._chosen_occurrences[idx] = (occurrence, interpretation)
+        for idx, value in rows("candidate_study"):
+            if isinstance(self._words[idx], LearningCandidate) and value in ("original", "suggested", "manual"):
+                self._candidate_study_choices[idx] = value
+        dirty = self._candidate_edits.keys() | self._chosen_occurrences.keys() | self._candidate_study_choices.keys()
+        if not dirty:
+            return
+        sorting = self.table.isSortingEnabled()
+        with QSignalBlocker(self.table):
+            self.table.setSortingEnabled(False)
+            try:
+                for row in range(self.table.rowCount()):
+                    idx = self._index_for_row(row)
+                    if idx is not None and idx in dirty:
+                        self._write_candidate_row(row, idx)
             finally:
                 if sorting:
                     self.table.setSortingEnabled(True)
