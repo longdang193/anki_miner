@@ -165,6 +165,29 @@ def _budgeted_completion(client: object) -> _BudgetedCompletion | None:
     return None
 
 
+def _completion_output_limit(budgeted_client: _BudgetedCompletion | None) -> int:
+    return _MAX_EXTRACTION_OUTPUT_TOKENS if budgeted_client is not None else DEFAULT_COMPLETION_OUTPUT_TOKENS
+
+
+def _complete_with_planned_output(
+    client: AIClient,
+    budgeted_client: _BudgetedCompletion | None,
+    connection: ConnectionData,
+    messages: Sequence[Mapping[str, object]],
+    records: Sequence[Mapping[str, object]],
+    *,
+    max_items: int,
+) -> str:
+    output_limit = _completion_output_limit(budgeted_client)
+    estimate = _EXTRACTION_OUTPUT_ENVELOPE + sum(_estimate_extraction_output(record, max_items) for record in records)
+    if estimate > output_limit:
+        raise ValueError("Enrichment request exceeded the planned reply budget")
+    if budgeted_client is not None:
+        budget = min(output_limit, max(DEFAULT_COMPLETION_OUTPUT_TOKENS, ((estimate + 255) // 256) * 256))
+        return budgeted_client.complete_with_output_budget(connection, messages, max_tokens=budget).text
+    return client.complete(connection, messages).text
+
+
 @dataclass(frozen=True)
 class EnrichmentRunOptions:
     """Extraction accepts 0-10 items per sentence, including translation-only runs."""
@@ -619,7 +642,7 @@ def enrich_sentences(
         max_retries=options.max_retries,
     )
     budgeted_client = _budgeted_completion(client)
-    output_limit = _MAX_EXTRACTION_OUTPUT_TOKENS if budgeted_client is not None else DEFAULT_COMPLETION_OUTPUT_TOKENS
+    output_limit = _completion_output_limit(budgeted_client)
     output_max_items = options.max_items if options.categories else 0
     batches, oversized, oversized_replies = _batches(
         pending, options.batch_size, translation_by_id, study_sentences_by_id,
@@ -726,15 +749,9 @@ def enrich_sentences(
             {"role": "system", "content": _provider_system_prompt(records)},
             {"role": "user", "content": content},
         ]
-        estimate = _EXTRACTION_OUTPUT_ENVELOPE + sum(
-            _estimate_extraction_output(record, output_max_items) for record in records
+        return _complete_with_planned_output(
+            client, budgeted_client, options.connection, messages, records, max_items=output_max_items,
         )
-        if estimate > output_limit:
-            raise ValueError("Extraction request exceeded the planned reply budget")
-        if budgeted_client is not None:
-            budget = min(output_limit, max(DEFAULT_COMPLETION_OUTPUT_TOKENS, ((estimate + 255) // 256) * 256))
-            return budgeted_client.complete_with_output_budget(options.connection, messages, max_tokens=budget).text
-        return client.complete(options.connection, messages).text
 
     def request(batch: tuple[SentenceInput, ...]) -> str:
         records = [_provider_sentence(sentence) for sentence in batch]
@@ -1343,11 +1360,15 @@ def enrich_sentences(
             )
             for sentence in inputs if can_retry_study(sentence.sentence_id)
         ]
-        retry_batches, _, _ = _batches(retry_inputs, options.batch_size, {})
         retry_client = (
             AIClient(cancelled=cancelled, timeout=options.timeout_seconds, max_retries=0)
-            if retry_batches else None
+            if retry_inputs else None
         )
+        retry_batches, input_overflow, output_overflow = _study_only_batches(
+            retry_inputs, options.batch_size, _budgeted_completion(retry_client),
+        )
+        if input_overflow or output_overflow:
+            warnings.add("study_sentence_retry_unavailable")
         for retry_batch in retry_batches:
             if cancelled():
                 break
@@ -1452,6 +1473,21 @@ def enrich_sentences(
     )
 
 
+def _study_only_payload(sentence: SentenceInput) -> dict[str, object]:
+    record = _provider_sentence_payload(sentence, request_translation=False)
+    record.pop("tokens", None)
+    return record
+
+
+def _study_only_batches(
+    sentences: Sequence[SentenceInput], batch_size: int, budgeted_client: _BudgetedCompletion | None,
+) -> tuple[list[tuple[SentenceInput, ...]], list[SentenceInput], list[SentenceInput]]:
+    return _batches(
+        sentences, batch_size, {}, output_max_items=0,
+        output_limit=_completion_output_limit(budgeted_client), record_factory=_study_only_payload,
+    )
+
+
 def _request_study_only(
     client: AIClient,
     options: EnrichmentRunOptions,
@@ -1459,12 +1495,9 @@ def _request_study_only(
     *,
     phrase: bool = False,
 ) -> dict[str, str]:
-    records = [_provider_sentence_payload(sentence, request_translation=False) for sentence in requested]
-    # The batch planner budgets the empty token arrays too; this is smaller.
-    for record in records:
-        record.pop("tokens", None)
-    response = client.complete(
-        options.connection,
+    records = [_study_only_payload(sentence) for sentence in requested]
+    response = _complete_with_planned_output(
+        client, _budgeted_completion(client), options.connection,
         [
             {"role": "system", "content": (
                 "Return JSON sentences using only the supplied sentence IDs. "
@@ -1479,7 +1512,8 @@ def _request_study_only(
             )},
             {"role": "user", "content": _encode_payload({"sentences": records})},
         ],
-    ).text
+        records, max_items=0,
+    )
     validated = validate_enrichment_response(
         response, requested, max_items=0, source_language=options.source_language, categories=(),
     )
@@ -1522,8 +1556,8 @@ def repair_phrase_study_sentences(
     missing = [
         sentence for key, sentence in unique.items() if key not in accepted and f"phrase-recovery:{key}" not in spent
     ]
-    batches, _, _ = _batches(missing, options.batch_size, {})
-    client: AIClient | None = None
+    client = AIClient(cancelled=cancelled, timeout=options.timeout_seconds, max_retries=0) if missing else None
+    batches, _, _ = _study_only_batches(missing, options.batch_size, _budgeted_completion(client))
     for batch in batches:
         if cancelled():
             break
@@ -1539,8 +1573,7 @@ def repair_phrase_study_sentences(
         requested = [sentence for sentence in batch if keys[sentence.sentence_id] in claimed]
         if not requested:
             continue
-        if client is None:
-            client = AIClient(cancelled=cancelled, timeout=options.timeout_seconds, max_retries=0)
+        assert client is not None
         request_failed = False
         try:
             proposals = _request_study_only(client, options, requested, phrase=True)
@@ -1749,8 +1782,9 @@ def _estimate_extraction_output(record: Mapping[str, object], max_items: int) ->
 def _batches(
     sentences: Sequence[SentenceInput], batch_size: int, translations: Mapping[str, str],
     study_sentences: Mapping[str, str] | None = None,
-    *, output_max_items: int | None = None,
-    output_limit: int = _MAX_EXTRACTION_OUTPUT_TOKENS,
+    *, output_max_items: int,
+    output_limit: int,
+    record_factory: Callable[[SentenceInput], Mapping[str, object]] | None = None,
 ) -> tuple[list[tuple[SentenceInput, ...]], list[SentenceInput], list[SentenceInput]]:
     batches: list[tuple[SentenceInput, ...]] = []
     oversized: list[SentenceInput] = []
@@ -1762,7 +1796,7 @@ def _batches(
     size = envelope
     output = _EXTRACTION_OUTPUT_ENVELOPE
     for sentence in sentences:
-        record = _provider_sentence_payload(
+        record = record_factory(sentence) if record_factory is not None else _provider_sentence_payload(
             sentence, request_translation=sentence.translation_requested and sentence.sentence_id not in translations,
             request_study=study_sentences is None or sentence.sentence_id not in study_sentences,
         )
@@ -1770,7 +1804,7 @@ def _batches(
         if envelope + encoded_size > _MAX_BATCH_CHARS:
             oversized.append(sentence)
             continue
-        expected = 0 if output_max_items is None else _estimate_extraction_output(record, output_max_items)
+        expected = _estimate_extraction_output(record, output_max_items)
         if _EXTRACTION_OUTPUT_ENVELOPE + expected > output_limit:
             oversized_replies.append(sentence)
             continue

@@ -2068,3 +2068,85 @@ def test_dynamic_mock_attributes_do_not_advertise_extraction_transport_support()
     assert service._budgeted_completion(client) is None
     client.complete_with_output_budget = lambda *_args, **_kwargs: None
     assert service._budgeted_completion(client) is client
+
+@pytest.mark.parametrize("stage", ["native-retry", "phrase-recovery"])
+@pytest.mark.parametrize("legacy", [True, False])
+def test_study_only_uses_wire_output_budget_before_claiming(monkeypatch, cache, stage, legacy):
+    from anki_miner.services.ai.client import DEFAULT_COMPLETION_OUTPUT_TOKENS, AIClient
+    from anki_miner.services.enrichment import service
+
+    generated = "We sell used laptops at low prices."
+    sentences = [
+        replace(
+            make_sentence(str(idx), f"Section {chr(65 + idx)}: " + ("Offers " * 18) + generated),
+            study_sentence_forms=("used laptops",),
+        )
+        for idx in range(12)
+    ]
+    requests = []
+    ordinary_dispatch = []
+    per_run_options = options(batch_size=20, max_items=0, categories=())
+    seeding = stage == "native-retry"
+
+    def request(method, url, **kwargs):
+        del method, url
+        wire = kwargs["json"]
+        records = json.loads(wire["messages"][-1]["content"])["sentences"]
+        if seeding:
+            rows = [{"sentence_id": record["sentence_id"], "items": []} for record in records]
+        else:
+            assert "study sentence only" in wire["messages"][0]["content"]
+            assert all("tokens" not in record for record in records)
+            minimum = service._EXTRACTION_OUTPUT_ENVELOPE + sum(
+                service._estimate_extraction_output(record, 0) for record in records
+            )
+            assert minimum <= wire["max_tokens"]
+            if legacy:
+                assert wire["max_tokens"] == DEFAULT_COMPLETION_OUTPUT_TOKENS
+            requests.append((wire["max_tokens"], [record["sentence_id"] for record in records]))
+            rows = [{
+                "sentence_id": record["sentence_id"], "items": [], "study_sentence": generated,
+            } for record in records]
+        return SimpleNamespace(
+            status_code=200, headers={}, json=lambda: {
+                "choices": [{"message": {"content": json.dumps({"sentences": rows})}}]
+            },
+        )
+
+    class FakeHttpClient(AIClient):
+        def __init__(self, **kwargs):
+            super().__init__(request=request, **kwargs)
+
+    class LegacyOverride(FakeHttpClient):
+        def complete(self, connection, messages):
+            if not seeding:
+                ordinary_dispatch.append(True)
+            return super().complete(connection, messages)
+
+    monkeypatch.setattr(service, "AIClient", LegacyOverride if legacy else FakeHttpClient)
+
+    def invoke():
+        if stage == "native-retry":
+            result = enrich_sentences(sentences, per_run_options, cache, retry_study_sentences=True)
+            assert all(entry.study_retry_attempted and not entry.study_retry_available for entry in result.sentences)
+            return {entry.sentence_id: entry.result.study_sentence for entry in result.sentences}
+        return service.repair_phrase_study_sentences(sentences, per_run_options, cache, cancelled=lambda: False)
+
+    if seeding:
+        result = enrich_sentences(sentences, per_run_options, cache)
+        assert all(entry.study_retry_available for entry in result.sentences)
+        seeding = False
+
+    expected = {sentence.sentence_id: generated for sentence in sentences}
+    assert invoke() == expected
+    assert [sid for _, batch in requests for sid in batch] == list(expected)
+    if legacy:
+        assert len(requests) == len(ordinary_dispatch) == 3
+    else:
+        assert len(requests) == 1
+        assert requests[0][0] > DEFAULT_COMPLETION_OUTPUT_TOKENS
+        assert not ordinary_dispatch
+
+    prior_requests = requests.copy()
+    assert invoke() == expected
+    assert requests == prior_requests
