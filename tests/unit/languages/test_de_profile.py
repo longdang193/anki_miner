@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import tomllib
+from importlib.metadata import EntryPoint, EntryPoints
 from pathlib import Path
+from types import SimpleNamespace
 
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.config.config import _LANGUAGE_CODES
@@ -15,6 +17,7 @@ from anki_miner.languages._spaced.keys import CasefoldDictKeys
 from anki_miner.languages._spaced.morphology import LatinLookupStrategy, SeparableVerbPass, SpacedMinedForm
 from anki_miner.languages._spaced.render import PosHook
 from anki_miner.languages._spaced.script import LATIN_SUBTITLE_REGEX, LatinScript
+from anki_miner.languages.de import availability
 from anki_miner.languages.de.catalog import DE_CATALOG
 from anki_miner.languages.de.morphology import DE_ABBREVIATIONS, DE_EXCLUDED_SUBTYPES
 from anki_miner.languages.registry import get_profile
@@ -55,7 +58,7 @@ def test_the_profile_is_built_from_the_shared_substrate():
     assert [type(hook) for hook in profile.render_hooks] == [PosHook, GrammarTagHook]
     assert profile.render_hooks[1].field_names() == ("noun_gender", "noun_plural")
     assert profile.smoke_sentence == "Er sieht sich den Film an."
-    assert profile.unavailable_reason is not None and profile.unavailable_reason() is None
+    assert profile.unavailable_reason is availability.german_missing_reason
     assert profile.pos_defaults.excluded_subtypes == DE_EXCLUDED_SUBTYPES
 
 
@@ -134,3 +137,33 @@ def test_the_catalogue_ships_the_bilingual_wiktionary_and_a_lemmatised_frequency
     )
     assert all("CC BY-SA 4.0" in spec.license_note for spec in DE_CATALOG)
     assert get_profile("de").catalog == DE_CATALOG
+
+
+def test_readiness_reports_the_incompatible_dev_environment(monkeypatch):
+    monkeypatch.setattr(availability, "_spacy_missing_reason", lambda: None)
+    monkeypatch.setattr(availability, "sys", SimpleNamespace(version_info=(3, 13, 5)))
+    monkeypatch.setattr(availability, "module_importable", lambda name: name != "torch")
+    reason = availability.german_missing_reason()
+    assert reason is not None and "transformer runtime" in reason and "Python 3.12" in reason
+
+
+def test_readiness_does_not_confuse_factory_metadata_with_an_importable_module(monkeypatch):
+    monkeypatch.setattr(availability, "_spacy_missing_reason", lambda: None)
+    monkeypatch.setattr(availability, "module_importable", lambda _name: True)
+    monkeypatch.setattr(availability, "sys", SimpleNamespace(version_info=(3, 12, 13), frozen=True))
+    monkeypatch.setattr(
+        availability,
+        "distribution",
+        lambda _name: SimpleNamespace(entry_points=EntryPoints(())),
+    )
+    reason = availability.german_missing_reason()
+    assert reason is not None and "Settings" in reason
+
+
+def test_readiness_accepts_a_discoverable_factory_on_python_313(monkeypatch):
+    entries = EntryPoints((EntryPoint("curated_transformer", "plugin:factory", "spacy_factories"),))
+    monkeypatch.setattr(availability, "_spacy_missing_reason", lambda: None)
+    monkeypatch.setattr(availability, "module_importable", lambda _name: True)
+    monkeypatch.setattr(availability, "sys", SimpleNamespace(version_info=(3, 13, 5)))
+    monkeypatch.setattr(availability, "distribution", lambda _name: SimpleNamespace(entry_points=entries))
+    assert availability.german_missing_reason() is None

@@ -6,7 +6,6 @@ import dataclasses
 
 from anki_miner.config.config import AudioSourceEntry
 from anki_miner.languages._spaced.audio import spaced_audio_candidates, spaced_speakable
-from anki_miner.languages._spaced.availability import spaced_missing_reason
 from anki_miner.languages._spaced.fields import (
     NOUN_GENDER_FIELD,
     NOUN_PLURAL_FIELD,
@@ -22,6 +21,7 @@ from anki_miner.languages._spaced.render import PosHook
 from anki_miner.languages._spaced.script import LatinScript, nfc_normalize
 from anki_miner.languages._spaced.sentence import sentence_rules
 from anki_miner.languages._spaced.style import SPACED_CONTENT_STYLE
+from anki_miner.languages.de.availability import german_missing_reason
 from anki_miner.languages.de.catalog import DE_CATALOG
 from anki_miner.languages.de.morphology import (
     DE_ABBREVIATIONS,
@@ -30,7 +30,6 @@ from anki_miner.languages.de.morphology import (
     DE_EXCLUDED_SUBTYPES,
     DE_GENDER_LABELS,
     DE_LEADING_WORDS,
-    DE_MODEL_PACKAGE,
     DE_OPENERS,
     DE_RESCUABLE_TAGS,
     particle_less_verb,
@@ -119,7 +118,7 @@ def build_profile() -> LanguageProfile:
         card_field_defaults=DE_CARD_FIELDS,
         render_hooks=(PosHook(), GrammarTagHook(("noun_gender", "noun_plural"), gender_labels=DE_GENDER_LABELS)),
         content_style=SPACED_CONTENT_STYLE,
-        unavailable_reason=spaced_missing_reason("de", "German", DE_MODEL_PACKAGE),
+        unavailable_reason=german_missing_reason,
         extra_card_fields=DE_EXTRA_CARD_FIELDS,
         smoke_sentence=DE_SMOKE_SENTENCE,
         english_name="German",

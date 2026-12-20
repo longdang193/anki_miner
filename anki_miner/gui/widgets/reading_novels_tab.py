@@ -55,7 +55,7 @@ from anki_miner.gui.widgets.enhanced import FileSelector, ModernButton
 from anki_miner.gui.widgets.log_widget import LogWidget
 from anki_miner.gui.widgets.progress_widget import ProgressWidget
 from anki_miner.gui.widgets.reading_subtitles_tab import _SUBTITLE_EXTS
-from anki_miner.languages.registry import config_language
+from anki_miner.languages.registry import config_language, get_profile
 from anki_miner.models import MiningOutcome, result_error_text
 from anki_miner.models.reading_queue import ReadingQueueItem
 from anki_miner.services.reading import aozora_source, detector
@@ -455,6 +455,11 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
                 tr_format(self.tr("Choose a book (%1), or a folder of books."), _BOOK_EXTENSIONS_TEXT),
                 details=raw,
             )
+            return
+        probe = get_profile(config_language(self.config)).unavailable_reason
+        reason = probe() if probe is not None else None
+        if reason:
+            self._report_refusal(reason)
             return
         self._run_book_positions = {
             book: number for number, book in enumerate(dict.fromkeys(item.source.path for item in items), start=1)

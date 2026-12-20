@@ -923,3 +923,19 @@ def test_word_family_index_is_offered_only_for_active_german_novel_run(test_conf
     tab.config = japanese
     processor.config = german
     assert callable(ReadingNovelsTab._curation_word_family_index_path(tab))
+
+
+def test_german_novel_does_not_start_without_transformer_pack(tab, tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from anki_miner.languages._spaced import availability as spaced_availability
+    from anki_miner.languages.de import availability
+
+    monkeypatch.setattr(spaced_availability, "module_importable", lambda _name: True)
+    monkeypatch.setattr(availability, "module_importable", lambda _name: False)
+    tab.config = replace(tab.config, language="de")
+    with patch.object(tab, "_report_refusal", wraps=tab._report_refusal) as refusal:
+        _run(tab, _book_file(tmp_path), [_make_ref()])
+    tab._queue_worker_cls.assert_not_called()
+    assert tab.worker_thread is None
+    assert "transformer runtime" in refusal.call_args.args[0]
