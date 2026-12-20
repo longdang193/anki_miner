@@ -2605,3 +2605,42 @@ def test_bulk_cache_error_does_not_discard_healthy_sibling_hits(fake_client, cac
     warm = enrich_sentences(sentences, opts, cache)
     assert [row.result for row in warm.sentences] == [row.result for row in first.sentences]
     assert "cache_unavailable" in warm.warning_codes
+
+
+def test_fast_enrichment_updates_are_coalesced_but_terminal_counts_are_exact(fake_client, monkeypatch):
+    from anki_miner.services.enrichment import service
+
+    monkeypatch.setattr(service, "monotonic", lambda: 10.0, raising=False)
+    fake_client.handler = lambda _c, m, _cancel: reply(m, lambda rows: [valid_record(row) for row in rows])
+    updates = []
+    sentences = [make_sentence(str(i), f"test phrase {i}") for i in range(30)]
+    result = enrich_sentences(sentences, options(cache_enabled=False), None, progress_callback=updates.append)
+    assert [event.state for event in updates] == ["queued", "in_progress", "completed"]
+    assert updates[-1].completed_sentences == updates[-1].succeeded_sentences == len(result.sentences)
+    assert updates[-1].completed_batches == len(sentences)
+
+
+def test_failed_correction_with_an_existing_finding_counts_only_once(fake_client, monkeypatch):
+    from anki_miner.services.enrichment import service
+
+    tick = iter(range(50))
+    monkeypatch.setattr(service, "monotonic", lambda: next(tick), raising=False)
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[-1]["content"])
+        if "correction_request" in payload:
+            raise AIError("fixture provider error")
+        row = valid_record(payload["sentences"][0])
+        row["items"].append({"expression": "bad item"})
+        return json.dumps({"sentences": [row]})
+
+    fake_client.handler = handler
+    updates = []
+    result = enrich_sentences(
+        [make_sentence("s1", "test phrase")], options(cache_enabled=False), None, progress_callback=updates.append,
+    )
+    assert result.sentences[0].result.items
+    assert len(updates) == 4  # Slow updates still report both extraction and correction completions.
+    assert all(event.completed_sentences <= event.total_sentences for event in updates)
+    assert updates[-2].completed_sentences == updates[-2].partial_sentences == 1
+    assert updates[-2].failed_sentences == updates[-1].failed_sentences == 0

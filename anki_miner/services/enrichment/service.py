@@ -6,8 +6,8 @@ import hashlib
 import json
 import math
 import re
-from collections import deque
-from collections.abc import Callable, Mapping, Sequence
+from collections import Counter, deque
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -15,6 +15,7 @@ from importlib.resources import files
 from inspect import getattr_static
 from itertools import chain
 from threading import Event, Thread
+from time import monotonic
 from typing import Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
@@ -112,6 +113,7 @@ SCHEMA_VERSION = "sentence-enrichment-schema/v4"
 TOKENIZER_VERSION = "whitespace/v1"
 _MAX_BATCH_CHARS = 24_000
 _MAX_RESPONSE_RECOVERY_ROWS = 4
+_LIVE_PROGRESS_INTERVAL_SECONDS = 0.1
 _MAX_EXTRACTION_OUTPUT_TOKENS = 4096
 _EXTRACTION_OUTPUT_ENVELOPE = 128
 _OPTIONAL_TEXT_FIELD_OVERHEAD = 32
@@ -343,22 +345,39 @@ def _redact_error_detail(message: str, credential: str) -> str:
     return cleaned
 
 
+_ProgressBucket = Literal["succeeded", "partial", "failed", "cancelled", "waiting"]
+
+
+def _progress_bucket(
+    state: SentenceState | None, error: str | None, cache_state: str = "",
+) -> _ProgressBucket:
+    # Each row contributes to just one bucket, even with usable findings and an error.
+    if error == "cancelled" or cache_state == "cancelled":
+        return "cancelled"
+    if state == "partial" or cache_state == "partial":
+        return "partial"
+    if state == "success" and error is None:
+        return "succeeded"
+    if cache_state in {"pending", "in_progress"}:
+        return "waiting"
+    return "failed"
+
+
+def _count_progress(sentences: Iterable[SentenceEnrichment]) -> Counter[_ProgressBucket]:
+    return Counter(_progress_bucket(row.result.state, row.error_code, row.cache_state) for row in sentences)
+
+
 def _summarize_run_state(
     sentences: Sequence[SentenceEnrichment],
     *,
     cancelled_requested: bool = False,
 ) -> Literal["completed", "partial", "failed", "cancelled"]:
-    if not sentences:
-        return "cancelled" if cancelled_requested else "completed"
-    succeeded = sum(1 for item in sentences if item.result.state == "success" and item.error_code is None)
-    partial = sum(1 for item in sentences if item.cache_state == "partial" or item.result.state == "partial")
-    cancelled_count = sum(1 for item in sentences if item.cache_state == "cancelled" or item.error_code == "cancelled")
-    failed = len(sentences) - succeeded - partial - cancelled_count
-    if cancelled_requested or cancelled_count > 0:
+    counts = _count_progress(sentences)
+    if cancelled_requested or counts["cancelled"]:
         return "cancelled"
-    if failed == 0 and partial == 0:
+    if counts["succeeded"] == len(sentences):
         return "completed"
-    if succeeded > 0 or partial > 0:
+    if counts["succeeded"] or counts["partial"]:
         return "partial"
     return "failed"
 
@@ -516,18 +535,17 @@ def enrich_sentences(
         final_state = _summarize_run_state(final_sentences, cancelled_requested=cancelled())
         all_diags = _collect_run_diagnostics(final_sentences)
         if progress_callback is not None:
-            succeeded = sum(1 for item in final_sentences if item.result.state == "success" and item.error_code is None)
-            in_prog = len(final_sentences) - succeeded
+            counts = _count_progress(final_sentences)
             progress_callback(
                 EnrichmentProgress(
                     state=final_state,
                     total_sentences=len(final_sentences),
                     completed_sentences=len(final_sentences),
-                    succeeded_sentences=succeeded,
-                    partial_sentences=0,
-                    failed_sentences=in_prog,
-                    cancelled_sentences=0,
-                    pending_sentences=in_prog,
+                    succeeded_sentences=counts["succeeded"],
+                    partial_sentences=counts["partial"],
+                    failed_sentences=counts["failed"] + counts["waiting"],
+                    cancelled_sentences=counts["cancelled"],
+                    pending_sentences=len(final_sentences) - counts["succeeded"],
                     total_batches=0,
                     completed_batches=0,
                     error_codes=tuple(sorted({item.error_code for item in final_sentences if item.error_code})),
@@ -759,23 +777,25 @@ def enrich_sentences(
     completed_batches = 0
     stop_code: str | None = None
 
+    last_running_update: float | None = None
+
     def _emit_live(state: Literal["queued", "in_progress"]) -> None:
+        nonlocal last_running_update
         if progress_callback is None:
             return
-        succeeded = sum(1 for item in outcomes.values() if item.result.state == "success" and item.error_code is None)
-        succeeded += sum(
-            1 for sid, res in results_by_id.items() if res.state == "success" and errors.get(sid) is None
-        )
-        partial = sum(1 for res in results_by_id.values() if res.state == "partial")
-        cancelled_n = sum(1 for code in errors.values() if code == "cancelled")
-        failed_n = sum(1 for code in errors.values() if code not in (None, "cancelled"))
-        failed_n += len(oversized) + len(oversized_replies)
-        completed_n = succeeded + partial + failed_n + cancelled_n
-        pending_n = max(0, len(inputs) - completed_n)
+        if state == "in_progress":
+            now = monotonic()
+            if last_running_update is not None and now - last_running_update < _LIVE_PROGRESS_INTERVAL_SECONDS:
+                return
+            last_running_update = now
+        counts = _count_progress(outcomes.values())
+        for sid in (results_by_id.keys() | errors.keys()) - outcomes.keys():
+            result = results_by_id.get(sid)
+            counts[_progress_bucket(result.state if result is not None else None, errors.get(sid))] += 1
+        completed_n = counts.total() - counts["waiting"]
         codes = tuple(sorted(
-            {c for c in errors.values() if c}
-            | ({"sentence_payload_too_large"} if oversized else set())
-            | ({"sentence_output_budget_exceeded"} if oversized_replies else set())
+            {code for code in errors.values() if code}
+            | {item.error_code for item in outcomes.values() if item.error_code}
         ))
         live_diags = bound_sentence_diagnostics(
             [
@@ -792,11 +812,11 @@ def enrich_sentences(
                 state=state,
                 total_sentences=len(inputs),
                 completed_sentences=completed_n,
-                succeeded_sentences=succeeded,
-                partial_sentences=partial,
-                failed_sentences=failed_n,
-                cancelled_sentences=cancelled_n,
-                pending_sentences=pending_n,
+                succeeded_sentences=counts["succeeded"],
+                partial_sentences=counts["partial"],
+                failed_sentences=counts["failed"],
+                cancelled_sentences=counts["cancelled"],
+                pending_sentences=len(inputs) - completed_n,
                 total_batches=len(batches),
                 completed_batches=completed_batches,
                 error_codes=codes,
@@ -1603,23 +1623,18 @@ def enrich_sentences(
     safe_error_detail = error_details[-1] if error_details else ""
     all_diags = _collect_run_diagnostics(final_sentences)
     if progress_callback is not None:
-        succeeded = sum(1 for item in final_sentences if item.result.state == "success" and item.error_code is None)
-        partial = sum(1 for item in final_sentences if item.cache_state == "partial" or item.result.state == "partial")
-        cancelled_n = sum(
-            1 for item in final_sentences if item.cache_state == "cancelled" or item.error_code == "cancelled"
-        )
-        failed_n = max(0, len(final_sentences) - succeeded - partial - cancelled_n)
+        counts = _count_progress(final_sentences)
         codes = tuple(sorted({item.error_code for item in final_sentences if item.error_code}))
         progress_callback(
             EnrichmentProgress(
                 state=final_state,
                 total_sentences=len(final_sentences),
                 completed_sentences=len(final_sentences),
-                succeeded_sentences=succeeded,
-                partial_sentences=partial,
-                failed_sentences=failed_n,
-                cancelled_sentences=cancelled_n,
-                pending_sentences=partial + failed_n + cancelled_n,
+                succeeded_sentences=counts["succeeded"],
+                partial_sentences=counts["partial"],
+                failed_sentences=counts["failed"] + counts["waiting"],
+                cancelled_sentences=counts["cancelled"],
+                pending_sentences=len(final_sentences) - counts["succeeded"],
                 total_batches=len(batches),
                 completed_batches=completed_batches,
                 error_codes=codes,
