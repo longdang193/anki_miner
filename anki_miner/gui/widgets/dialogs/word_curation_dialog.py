@@ -674,6 +674,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             items.extend(candidates)
         self._words: list[CurationItem] = items
         self._enrichment_review = enrichment_review
+        self._show_enrichment_details = False
         self._native_study_choices: dict[int, StudySentenceChoice] = {}
         self._native_study_edits: dict[int, str] = {}
         self._study_list_index: int | None = None
@@ -2910,6 +2911,28 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 return source_path
         return ctx.video_file if ctx is not None else None
 
+    def _candidate_review_notices(self, candidate: LearningCandidate) -> tuple[str, ...]:
+        """Only show diagnostics that call for a reviewer decision."""
+        flags = candidate.review_flags
+        notices = []
+        if STUDY_INFERRED_SPELLING_FLAG in flags:
+            notices.append(self.tr("Check the inferred spelling against the original."))
+        if STUDY_NEEDS_REVIEW_FLAG in flags:
+            notices.append(self.tr("Check the study example against the original."))
+        if "ungrounded_expression" in flags:
+            notices.append(self.tr("Check that the original supports this expression."))
+        if "missing_meaning" in flags and not candidate.definition:
+            notices.append(self.tr("Add a meaning for this expression."))
+        if flags.intersection({
+            "partial_result", "invalid_item", "invalid_items", "excess_items", "disallowed_category",
+            "invalid_json", "invalid_response", "invalid_sentence_record", "duplicate_sentence_id",
+            "missing_response", "excess_sentence_records", "unknown_sentence_id", "unexpected_response_fields",
+        }):
+            notices.append(self.tr("Enrichment was incomplete. Some findings may be missing or were rejected."))
+        if flags.intersection({"connection_error", "provider_error", "cancelled", "cache_unavailable"}):
+            notices.append(self.tr("Enrichment was interrupted or could not finish. Check Details."))
+        return tuple(notices)
+
     def _render_candidate_definition(self, candidate: LearningCandidate) -> None:
         """Render a candidate's meaning and read-only source evidence in the selected-item view."""
         if self._closing or not hasattr(self, "definition_view"):
@@ -2955,11 +2978,21 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if candidate.study_sentence and candidate.sentence_translation:
             label = html.escape(self.tr("Source translation"))
             evidence_rows.append(f"<b>{label}:</b> {html.escape(candidate.sentence_translation)}")
-        evidence_rows.append(f"<b>Source:</b> {html.escape(_format_candidate_provenance(candidate))}")
-        if candidate.review_flags:
-            flags_text = ", ".join(sorted(candidate.review_flags))
-            evidence_rows.append(f"<b>Flags:</b> {html.escape(flags_text)}")
-        parts.append("<hr>" + "<br>".join(f'<span style="color:gray">{row}</span>' for row in evidence_rows))
+        in_review = self._enrichment_review is not None
+        if not in_review or self._show_enrichment_details:
+            evidence_rows.append(f"<b>Source:</b> {html.escape(_format_candidate_provenance(candidate))}")
+            if candidate.review_flags:
+                flags_text = ", ".join(sorted(candidate.review_flags))
+                label = html.escape(self.tr("Diagnostics")) if in_review else "Flags"
+                evidence_rows.append(f"<b>{label}:</b> {html.escape(flags_text)}")
+        if in_review:
+            for notice in self._candidate_review_notices(candidate):
+                parts.append(f'<p><b>{html.escape(self.tr("Needs review"))}:</b> {html.escape(notice)}</p>')
+        if evidence_rows:
+            parts.append("<hr>" + "<br>".join(f'<span style="color:gray">{row}</span>' for row in evidence_rows))
+        if in_review:
+            detail_label = self.tr("Hide details") if self._show_enrichment_details else self.tr("Show details")
+            parts.append(f'<p><a href="am-review:details">{html.escape(detail_label)}</a></p>')
 
         self._shown_definition = (candidate.canonical_expression, [])
         self.definition_view.setHtml("".join(parts))
@@ -3416,7 +3449,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         tip = candidate.episode or candidate.source
         if timestamp and candidate.cue_start is not None:
             return timestamp, float(candidate.cue_start), tip
-        label = candidate.sentence_id or candidate.episode or ""
+        if self._enrichment_review is not None:
+            # Show the document, not the opaque provider/selection identifier.
+            label = candidate.episode or (Path(candidate.source).name if candidate.source else "")
+        else:
+            label = candidate.sentence_id or candidate.episode or ""
         return label or "-", float("inf"), tip
 
     def _native_enrichment_status(self, idx: int, word: TokenizedWord) -> tuple[str, str]:
@@ -3449,15 +3486,18 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             meaning_display = "-"
 
         flags = sorted(candidate.review_flags)
-        method_display = f"{candidate.extraction_method} · ⚑ {len(flags)}" if flags else candidate.extraction_method
         if self._enrichment_review is not None:
             label = self.tr("AI discovery")
-            method_display = f"{label} · ? {len(flags)}" if flags else label
-        method_tip_lines = [f"Method: {candidate.extraction_method}"]
-        if candidate.source:
-            method_tip_lines.append(f"Source: {candidate.source}")
-        if flags:
-            method_tip_lines.append(f"Flags: {', '.join(flags)}")
+            notices = self._candidate_review_notices(candidate)
+            method_display = f"{label} · {self.tr('Needs review')}" if notices else label
+            method_tip_lines = [method_display, *notices]
+        else:
+            method_display = f"{candidate.extraction_method} · ⚑ {len(flags)}" if flags else candidate.extraction_method
+            method_tip_lines = [f"Method: {candidate.extraction_method}"]
+            if candidate.source:
+                method_tip_lines.append(f"Source: {candidate.source}")
+            if flags:
+                method_tip_lines.append(f"Flags: {', '.join(flags)}")
         method_tip = "\n".join(method_tip_lines)
 
         return (
@@ -4642,8 +4682,19 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         return f'<p><a href="am-dict:{position}">{use}</a></p>'
 
     def _on_definition_anchor(self, url: QUrl) -> None:
-        """A pick link in the dictionary pane: store or clear this word's dictionary (F-10)."""
+        """Handle the definition pane's local review and dictionary actions."""
         idx, shown = self._definition_index, self._shown_definition
+        if self._enrichment_review is not None:
+            word, focused_index = self._focused_word()
+            if idx is None or idx != focused_index:
+                return
+            if url.scheme() == "am-review" and url.path() == "details":
+                self._show_enrichment_details = not self._show_enrichment_details
+                if isinstance(word, LearningCandidate):
+                    self._refresh_candidate_definition(idx)
+                elif isinstance(word, TokenizedWord):
+                    self._refresh_definition(word, idx)
+                return
         if url.scheme() != "am-dict" or idx is None or shown is None:
             return
         term, entries = shown
