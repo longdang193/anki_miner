@@ -6048,6 +6048,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             "expansions": {str(idx): span for idx, span in self._line_expansions.items()},
             "frames": {str(idx): frame for idx, frame in self._screenshot_overrides.items()},
             "dictionaries": {str(idx): choice for idx, choice in self._dictionary_picks.items()},
+            "prefer_study": self._prefer_study_examples,
+            "native_study": {str(idx): choice for idx, choice in self._native_study_choices.items()},
         }
 
     def restore_native_session_draft(self, payload: Mapping[str, Any]) -> None:
@@ -6084,6 +6086,22 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value):
                 self._dictionary_picks[idx] = (value[0], value[1])
 
+        preferred = payload.get("prefer_study")
+        preference_changed = isinstance(preferred, bool) and preferred != self._prefer_study_examples
+        if isinstance(preferred, bool):
+            self._prefer_study_examples = preferred
+            checkbox = getattr(self, "prefer_study_examples_checkbox", None)
+            if checkbox is not None:
+                with QSignalBlocker(checkbox):
+                    checkbox.setChecked(preferred)
+        for idx, choice in rows("native_study"):
+            word = self._words[idx]
+            if (
+                isinstance(word, TokenizedWord) and word.study_sentence and word.study_sentence != word.sentence
+                and choice in ("original", "suggested")
+            ):
+                self._native_study_choices[idx] = choice
+
         checked = {idx: state for idx, state in rows("checked") if type(state) is bool}
         if "checked" not in payload:
             # Earlier native drafts saved only exclusions. Preserve those
@@ -6105,13 +6123,22 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                         continue
                     if idx in checked and self._is_checkable(cell):
                         cell.setCheckState(Qt.CheckState.Checked if checked[idx] else Qt.CheckState.Unchecked)
-                    if idx in dirty:
+                    word = self._words[idx]
+                    if isinstance(word, LearningCandidate):
+                        if preference_changed:
+                            self._write_candidate_row(row, idx)
+                    elif idx in dirty or idx in self._native_study_choices or (
+                        preference_changed and self._enrichment_review is not None
+                        and word.study_sentence and word.study_sentence != word.sentence
+                    ):
                         self._write_pick_cells(row, idx, self._shown_word(idx))
             finally:
                 if sorting:
                     self.table.setSortingEnabled(True)
                     self._apply_data_surface()
         self._refresh_summary()
+        self._refresh_chosen_sentence()
+        self._refresh_candidate_study_control()
 
     def candidate_edits(self) -> dict[int, CandidateEdit]:
         """Return a shallow copy of staged candidate edits keyed by original item index."""
