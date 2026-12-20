@@ -218,6 +218,52 @@ def _recover_redundant_closing_delimiters(
     return payload
 
 
+def _recover_incomplete_batch(
+    response: str, error: json.JSONDecodeError, expected_ids: set[str],
+) -> dict[str, object] | None:
+    """Keep strictly decoded leading rows when the envelope ends prematurely."""
+    if len(response) > MAX_PROVIDER_REPLY_CHARS or not (
+        error.pos >= len(response.rstrip(" \t\r\n")) or error.msg == "Unterminated string starting at"
+    ):
+        return None
+    envelope = re.match(r'\s*\{\s*"sentences"\s*:\s*\[', response, flags=re.ASCII)
+    if envelope is None:
+        return None
+    decoder = json.JSONDecoder(object_pairs_hook=_unique_json_keys, parse_constant=_reject_json_constant)
+
+    def skip_whitespace(position: int) -> int:
+        while position < len(response) and response[position] in " \t\r\n":
+            position += 1
+        return position
+
+    position = envelope.end()
+    records: list[dict[str, object]] = []
+    seen: set[str] = set()
+    while len(records) < len(expected_ids):
+        position = skip_whitespace(position)
+        try:
+            record, end = decoder.raw_decode(response, position)
+        except json.JSONDecodeError:
+            break
+        except (ValueError, RecursionError):
+            return None
+        if not isinstance(record, dict):
+            return None
+        sid = record.get("sentence_id")
+        if not isinstance(sid, str) or sid not in expected_ids or sid in seen:
+            return None
+        records.append(record)
+        seen.add(sid)
+        position = skip_whitespace(end)
+        if response[position:position + 1] != ",":
+            break
+        position += 1
+        if len(records) == len(expected_ids):
+            # More records cannot be attributed to an unseen requested ID.
+            return None
+    return {"sentences": records} if records else None
+
+
 def validate_enrichment_response(
     response: str | object,
     sentences: Sequence[SentenceInput],
@@ -254,6 +300,8 @@ def validate_enrichment_response(
         )
         if payload is None:
             global_flags.append(ValidationFlag("invalid_json", "Response is not valid JSON"))
+            if bounded_wire and isinstance(response, str) and isinstance(exc, json.JSONDecodeError):
+                payload = _recover_incomplete_batch(response, exc, set(by_id))
     records = payload.get("sentences") if isinstance(payload, dict) else None
     if not isinstance(records, list):
         if not global_flags:
