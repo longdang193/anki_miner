@@ -1854,3 +1854,31 @@ def test_complete_enrichment_with_redundant_closing_tokens_does_not_spend_correc
     fake_client.handler = lambda *_: pytest.fail("A validated recovered reply must be reused")
     reused = enrich_sentences(sentences, options(source_language="de", batch_size=2), cache)
     assert [entry.cache_state for entry in reused.sentences] == ["succeeded", "succeeded"]
+
+
+@pytest.mark.parametrize(("citation", "expected"), [((1, 2), "noch heute"), ((0, 1), None)])
+def test_success_cache_revalidates_legacy_german_citations(fake_client, cache, citation, expected):
+    from anki_miner.services.enrichment import service
+
+    sentence = make_sentence("s1", "Finden Sie noch heute passende Angebote!")
+    run_options = options(source_language="de")
+    key = service._cache_key(sentence, run_options, "https://example.test/v1")
+    assert cache.claim(key, "s1", tuple(t.text for t in sentence.tokens), owner_id="previous")
+    start, end = citation
+    cache.merge_items(key, "s1", items={
+        "legacy": {"expression": "noch heute", "category": "fixed_expression",
+                   "evidence": [{"start": start, "end": end}], "meaning": "today"},
+    }, owner_id="previous")
+    cache.finish(key, "s1", owner_id="previous", state="succeeded")
+    fake_client.handler = lambda *_: pytest.fail("Legacy extraction should be revalidated without a model call")
+
+    result = enrich_sentences([sentence], run_options, cache)
+    (outcome,) = result.sentences
+    if expected is not None:
+        assert outcome.cache_state == "succeeded"
+        assert outcome.result.items[0].evidence[0].surface_text == expected
+        assert not result.diagnostics
+    else:
+        assert outcome.cache_state == "partial"
+        assert not outcome.result.items
+        assert [flag.code for flag in result.diagnostics] == ["ungrounded_expression"]

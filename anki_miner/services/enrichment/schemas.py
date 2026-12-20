@@ -6,7 +6,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from anki_miner.services.enrichment.study_sentence import study_request_forms, validated_study_sentence
@@ -281,7 +281,8 @@ def validate_enrichment_response(
                 ))
             elif not _is_low_value_standalone_item(item, sentence, source_language=source_language):
                 if german and item.category in _GERMAN_LEXICAL_CATEGORIES:
-                    if not _has_german_lexical_anchor(item):
+                    grounded = _bind_german_literal_citation(item, sentence)
+                    if grounded is None or not _has_german_lexical_anchor(grounded):
                         flag = ValidationFlag(
                             "ungrounded_expression", "Cited German words do not support this expression", item_index
                         )
@@ -289,6 +290,7 @@ def validate_enrichment_response(
                             grounding_rejections.append((flag, grounding_repair_identity(item)))
                         flags.append(flag)
                         continue
+                    item = grounded
                     if not item.meaning:
                         flags.append(ValidationFlag(
                             "missing_meaning", "German expression needs a meaning in this use", item_index
@@ -410,6 +412,58 @@ _GERMAN_FUNCTION_WORDS = frozenset({
 })
 _GERMAN_LETTERS = re.compile(r"[^\W\d_]+")
 _GERMAN_UMLAUTS = str.maketrans("äöü", "aou")
+
+
+# Permit surrounding typography, not punctuation inside the phrase. Preserve
+# the whole source tokens and their original character offsets in the result.
+_CITATION_EDGES = ".,;:!?…()«»‹›„“”\""
+
+
+def _bind_german_literal_citation(item: EnrichmentItem, sentence: SentenceInput) -> EnrichmentItem | None:
+    expression = unicodedata.normalize("NFC", item.expression).lower().strip(_CITATION_EDGES)
+    words = expression.split()
+    if not 2 <= len(words) <= len(sentence.tokens) or any(
+        not word[0].isalpha() or not word[-1].isalpha() for word in words
+    ):
+        return item
+
+    evidence = item.evidence
+    width = len(words)
+    contiguous = sum(span.end - span.start + 1 for span in evidence) == evidence[-1].end - evidence[0].start + 1
+    if contiguous and evidence[-1].end - evidence[0].start + 1 == width:
+        cited = sentence.text[evidence[0].char_start:evidence[-1].char_end + 1]
+        if unicodedata.normalize("NFC", cited).lower().strip(_CITATION_EDGES).split() == words:
+            return item  # An exact citation also disambiguates repeated occurrences.
+
+    def overlaps(span: EvidenceRange, start: int, end: int) -> bool:
+        return span.start <= end and span.end >= start
+
+    found_literal = False
+    matched: tuple[int, int] | None = None
+    for start in range(len(sentence.tokens) - width + 1):
+        token = sentence.tokens[start]
+        if unicodedata.normalize("NFC", token.text).lower().lstrip(_CITATION_EDGES) != words[0]:
+            continue
+        end = start + width - 1
+        text = sentence.text[token.start:sentence.tokens[end].end + 1]
+        if unicodedata.normalize("NFC", text).lower().strip(_CITATION_EDGES).split() != words:
+            continue
+        found_literal = True
+        if not any(overlaps(span, start, end) for span in evidence):
+            continue  # Occurrences outside all cited ranges cannot make a citation ambiguous.
+        if matched is not None:
+            return None  # The citation touches multiple literal occurrences.
+        matched = start, end
+
+    if matched is None:
+        # Multi-range evidence elsewhere can be a valid discontinuous or
+        # inflected use, even when the literal form also occurs in the source.
+        return item if len(evidence) > 1 or not found_literal else None
+    start, end = matched
+    if not all(overlaps(span, start, end) for span in evidence):
+        return None  # Do not silently drop a stray range or borrow from another occurrence.
+    left, right = sentence.tokens[start].start, sentence.tokens[end].end
+    return replace(item, evidence=(EvidenceRange(start, end, left, right, sentence.text[left:right + 1]),))
 
 
 def _german_anchors(text: str) -> set[str]:
