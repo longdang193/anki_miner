@@ -78,6 +78,7 @@ def harness(tmp_path, monkeypatch):
         cache=True,
         cancelled=lambda: False,
         initial_example=None,
+        malformed=False,
     ):
         examples.update(dict.fromkeys(sources, initial_example))
 
@@ -90,6 +91,8 @@ def harness(tmp_path, monkeypatch):
                 calls.append(records)
                 if isinstance(reply, Exception):
                     raise reply
+                if malformed:
+                    return SimpleNamespace(text='{"sentences":[]} trailing data')
                 assert all("tokens" not in record and not record["request_sentence_translation"] for record in records)
                 results = [{"sentence_id": r["sentence_id"], "items": [], "study_sentence": reply} for r in records]
                 return SimpleNamespace(text=json.dumps({"sentences": results}))
@@ -229,9 +232,10 @@ def test_repeated_literal_in_same_block_is_not_guessed(harness):
     assert calls == []
 
 
-def test_a_later_opt_in_can_recover_after_an_unusable_initial_reply(harness):
+@pytest.mark.parametrize("malformed", [False, True])
+def test_a_later_opt_in_can_recover_after_an_unusable_initial_reply(harness, malformed):
     run, calls = harness
-    [first] = run(_AD, reply=None).candidates
+    [first] = run(_AD, reply=None, malformed=malformed).candidates
     assert first.study_sentence is None
     assert len(calls) == 1  # Never immediately send the recovery in the same run.
     [second] = run(_AD).candidates
