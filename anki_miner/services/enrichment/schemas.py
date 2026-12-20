@@ -12,6 +12,7 @@ from typing import Literal
 from anki_miner.services.enrichment.study_sentence import (
     MAX_STUDY_SENTENCE_CHARS,
     study_request_forms,
+    validated_study_draft,
     validated_study_sentence,
 )
 
@@ -225,6 +226,7 @@ def validate_enrichment_response(
     source_language: str | None = None,
     categories: Sequence[str] = ALLOWED_CATEGORIES,
     provider_item_reply_units: int | None = None,
+    allow_study_drafts: bool = False,
 ) -> EnrichmentResult:
     """Parse and validate model candidates, binding token ranges to supplied source text."""
     if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 0:
@@ -298,7 +300,10 @@ def validate_enrichment_response(
             if forms:
                 proposal = record.get("study_sentence")
                 if not bounded_wire or (isinstance(proposal, str) and len(proposal) <= MAX_STUDY_SENTENCE_CHARS):
-                    study_sentence = validated_study_sentence(proposal, source_language, forms, source_text=sentence.text)
+                    if allow_study_drafts and source_language:
+                        study_sentence = validated_study_draft(proposal, source_language, forms, source_text=sentence.text)
+                    else:
+                        study_sentence = validated_study_sentence(proposal, source_language, forms, source_text=sentence.text)
         if not isinstance(raw_items, list):
             flags.append(ValidationFlag("invalid_items", "Sentence items must be an array"))
             translation, translation_warning = _parse_translation(record, sentence, bounded_wire=bounded_wire)

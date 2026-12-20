@@ -241,6 +241,8 @@ def from_tokenized_word(word: TokenizedWord) -> LearningCandidate:
         study_source = "ai"  # Legacy native records with only a study sentence.
     if word.study_sentence and study_source == "ai":
         flags.add("ai_study_sentence")
+        if word.study_sentence_needs_review:
+            flags.add(STUDY_NEEDS_REVIEW_FLAG)
     occurrence = CandidateOccurrence(
         source=source,
         episode=episode,

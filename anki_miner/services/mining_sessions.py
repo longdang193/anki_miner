@@ -138,6 +138,9 @@ def _curation_stage(words: list[Any], source: str, annotations: dict[str, Any] |
 def encode_session_word(word: TokenizedWord, *, include_examples: bool = True) -> dict[str, Any]:
     """Serialize a token to JSON primitives, with optional alternate occurrences."""
     raw = {name: getattr(word, name) for name in _WORD_FIELDS}
+    if not word.study_sentence_needs_review:
+        # Preserve stage keys for existing drafts that have no unverified example.
+        raw.pop("study_sentence_needs_review")
     if include_examples:
         raw["sentence_candidates"] = [encode_session_word(example) for example in word.sentence_candidates]
     raw["video_file"] = str(word.video_file) if word.video_file is not None else None

@@ -330,6 +330,16 @@ def validated_study_sentence(
     return text
 
 
+def validated_study_draft(
+    value: object, language: str, forms: Sequence[str], *, source_text: str,
+) -> str | None:
+    """Check usability only; never attest meaning or treat the draft as evidence."""
+    clean = validated_study_sentence(value, language, forms)
+    if clean is None or _WORDS.findall(_normalize(clean).casefold()) == _WORDS.findall(_normalize(source_text).casefold()):
+        return None
+    return clean if is_usable_single_sentence(clean, language) else None
+
+
 def validated_phrase_study_sentence(
     value: object, language: str, forms: Sequence[str], *, source_text: str,
 ) -> str | None:

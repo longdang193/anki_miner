@@ -1,0 +1,153 @@
+"""Exhausted study repairs keep a draft without replacing source evidence."""
+import json
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from anki_miner.models import CardPayload, MediaData, TokenizedWord
+from anki_miner.models.learning_candidate import STUDY_NEEDS_REVIEW_FLAG, from_tokenized_word
+from anki_miner.services.anki_note_builder import build_note
+from anki_miner.services.enrichment import pipeline, service
+from anki_miner.services.enrichment.cache import EnrichmentCache
+from anki_miner.services.enrichment.selected_words import build_selected_word_plan
+from tests.unit.test_enrichment_pipeline import CredentialBackend, configured
+
+_FRAGMENT = "preiswerte Kleinwagen, geräumige Kleinbusse, luxuriöse Cabrios"
+_DRAFT = "Wir bieten preiswerte Kleinwagen an."
+_FINAL = "Wir vermieten preiswerte Kleinwagen."
+_SAFE_FRAGMENT = "eine eingebaute Lupe für die genaue Arbeit"
+_SAFE = "Es gibt eine eingebaute Lupe für die genaue Arbeit."
+
+
+@pytest.mark.parametrize("mode", ["reading", "video", "audiobook"])
+@pytest.mark.parametrize("final", [_FINAL, None, "Schauen Sie unser Angebot an.", "<b>Kleinwagen</b>."])
+def test_selected_repair_budget_retains_latest_readable_draft(tmp_path, monkeypatch, final, mode):
+    seen = []
+    duration = 0.0 if mode == "reading" else 1.0
+    first = (0.0, duration, _FRAGMENT)
+    second = (2.0, 2.0 + duration, _SAFE_FRAGMENT)
+    third = (4.0, 4.0 + duration, "In dieser Werkstatt lernen wir viel.")
+    entries = [first, second, third]
+    selected = []
+    for (start, end, text), surface in zip(entries, ("Kleinwagen", "Lupe", "Werkstatt"), strict=True):
+        offset = text.index(surface)
+        selected.append(TokenizedWord(
+            surface, surface, "", text, start, end, end - start,
+            surface_start=offset, surface_end=offset + len(surface),
+        ))
+    plan = build_selected_word_plan(selected, entries, "de")
+    assert len(plan.pattern_examples) == 1
+    assert len(plan.repair_inputs) == 2
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _conn, messages, **_kwargs):
+            records = json.loads(messages[-1]["content"])["sentences"]
+            response = []
+            for item in records:
+                text = item["text"]
+                seen.append(text)
+                answer = {"sentence_id": item["sentence_id"], "items": []}
+                if "study_sentence_forms" in item:
+                    assert text in {_FRAGMENT, _SAFE_FRAGMENT}
+                    answer["study_sentence"] = (
+                        _SAFE if text == _SAFE_FRAGMENT else _DRAFT if seen.count(text) == 1 else final
+                    )
+                else:
+                    assert text == third[2]
+                response.append(answer)
+            return SimpleNamespace(text=json.dumps({"sentences": response}))
+
+    monkeypatch.setattr(service, "AIClient", Client)
+    cfg = replace(configured(tmp_path), ai_cache_enabled=True)
+    for index in range(3):
+        result = pipeline.enrich_subtitle_entries(
+            cfg, source_key="selected", episode="selected", source_language="de", entries=entries,
+            reading_units=mode == "reading", selected_word_plan=plan, credential_backend=CredentialBackend(),
+        )
+        assert result.state == "completed"
+        assert len(result.sentences) == 1 and result.sentences[0].result.state == "success"
+        words = plan.apply(selected, result.selected_word_repairs, review_drafts=result.selected_word_drafts)
+        draft, confirmed, unaffected = words
+        assert confirmed.study_sentence == _SAFE and not confirmed.study_sentence_needs_review
+        assert unaffected == selected[2]
+        assert draft.sentence == _FRAGMENT
+        if index == 0:
+            assert draft.study_sentence is None
+            assert not result.selected_word_drafts
+        else:
+            assert draft.study_sentence == (_FINAL if final == _FINAL else _DRAFT)
+            assert draft.study_sentence_needs_review
+            assert STUDY_NEEDS_REVIEW_FLAG in from_tokenized_word(draft).review_flags
+    assert seen.count(_FRAGMENT) == 2
+    assert seen.count(_SAFE_FRAGMENT) == seen.count(third[2]) == 1
+
+
+def test_review_draft_cache_is_fenced_and_keeps_prior_draft_on_empty_reply(tmp_path):
+    cache = EnrichmentCache(tmp_path / "cache.sqlite3")
+    key = "study"
+    assert cache.claim_phrase_study_attempts([key], owner_id="first", lease_seconds=60) == {key}
+    cache.finish_phrase_study_attempts([key], owner_id="first", valid={}, observed={}, drafts={key: _DRAFT})
+    assert not cache.get_final_phrase_study_drafts([key])
+    assert cache.claim_phrase_study_attempts([key], owner_id="second", lease_seconds=60) == {key}
+    cache.finish_phrase_study_attempts([key], owner_id="first", valid={}, observed={}, drafts={key: _FINAL})
+    assert not cache.get_final_phrase_study_drafts([key])
+    cache.finish_phrase_study_attempts([key], owner_id="second", valid={}, observed={}, drafts={})
+    assert cache.get_final_phrase_study_drafts([key]) == {key: _DRAFT}
+    assert not cache.get_study_sentences([key])
+
+
+def test_draft_is_visible_marked_and_original_is_selectable(qtbot):
+    from anki_miner.config import AnkiMinerConfig
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview, WordCurationDialog
+
+    word = TokenizedWord(
+        "Kleinwagen", "Kleinwagen", "", _FRAGMENT, 0.0, 0.0, 0.0,
+        study_sentence=_DRAFT, study_sentence_source="ai", study_sentence_needs_review=True,
+    )
+    dialog = WordCurationDialog([word], enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}))
+    qtbot.addWidget(dialog)
+    dialog.table.setCurrentCell(0, 1)
+    dialog._on_row_focus_changed()
+    dialog._focus_timer.stop()
+    dialog._on_focus_timer_fired()
+    assert dialog.chosen_sentence_label.text() == _DRAFT
+    assert "Needs review" in dialog.study_review_label.text()
+    assert dialog.get_selected_words() == [word]
+    media = MediaData()
+    for item in (word, from_tokenized_word(word)):
+        note = build_note(CardPayload(word=item, media=media, definition="Test"), AnkiMinerConfig(), set()).note
+        assert "anki_miner::study_example_needs_review" in note["tags"]
+
+    dialog.prefer_study_examples_checkbox.setChecked(False)
+    [original] = dialog.get_selected_words()
+    assert original.study_sentence is None and not original.study_sentence_needs_review
+    assert dialog.chosen_sentence_label.text() == _FRAGMENT
+
+def test_old_verified_repair_reused_without_provider(tmp_path, monkeypatch):
+    cfg = replace(configured(tmp_path), ai_cache_enabled=True)
+    entry = (0.0, 0.0, _SAFE_FRAGMENT)
+    offset = _SAFE_FRAGMENT.index("Lupe")
+    word = TokenizedWord("Lupe", "Lupe", "", _SAFE_FRAGMENT, 0.0, 0.0, 0.0,
+                         surface_start=offset, surface_end=offset + 4)
+    plan = build_selected_word_plan([word], [entry], "de")
+    [sentence] = plan.repair_inputs
+    connection = service.ConnectionData("custom", "http://localhost:20128/v1", "combo-normal", "")
+    options = service.EnrichmentRunOptions(connection=connection, source_language="de", target_cefr="B2", explanation_language="en")
+    key = service._study_sentence_cache_key(sentence, options, service.normalize_base_url(connection.provider, connection.base_url), version="selected-word-repair/v2")
+    cache = EnrichmentCache(tmp_path / "enrichment_cache.sqlite3")
+    cache.put_study_sentences({key: _SAFE})
+
+    def unexpected_client(**_kwargs):
+        raise AssertionError("verified cache hit must not request another repair")
+
+    monkeypatch.setattr(service, "AIClient", unexpected_client)
+    result = pipeline.enrich_subtitle_entries(
+        cfg, source_key="selected", episode="selected", source_language="de", entries=[entry],
+        reading_units=True, selected_word_plan=plan, credential_backend=CredentialBackend(),
+    )
+    assert result.selected_word_repairs == {sentence.sentence_id: _SAFE}
+    assert not result.selected_word_drafts
