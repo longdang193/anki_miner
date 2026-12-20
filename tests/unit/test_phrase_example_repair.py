@@ -13,6 +13,11 @@ from anki_miner.services.ai.client import AIError
 from anki_miner.services.enrichment import pipeline, service
 from anki_miner.services.enrichment.candidates import learning_candidates, repair_missing_phrase_examples
 from anki_miner.services.enrichment.schemas import make_sentence, validate_enrichment_response
+from anki_miner.services.enrichment.study_sentence import (
+    project_phrase_study_target,
+    validated_phrase_study_sentence,
+    validated_study_sentence,
+)
 from anki_miner.services.reading.example_sentence import german_feature_field_span, is_usable_single_sentence
 from tests.unit.test_enrichment_pipeline import CredentialBackend, configured
 
@@ -409,3 +414,110 @@ def test_photo_repair_keeps_claimed_duration_and_negation_inside_the_field():
 def test_feature_boundaries_do_not_strip_related_qualifiers_or_slice_natural_prose(source):
     start = source.index(_DURATION)
     assert german_feature_field_span(source, start, start + len(_DURATION)) is None
+
+
+def _one_cached_phrase(source, expression, citation):
+    sentence = make_sentence("semantics", source)
+    begin = source.index(citation)
+    end = begin + len(citation) - 1
+    first = next(i for i, t in enumerate(sentence.tokens) if t.start == begin)
+    last = next(i for i, t in enumerate(sentence.tokens) if t.end == end)
+    result = service._cached_result(
+        sentence, {"item": {
+            "expression": expression, "category": "collocation", "meaning": "Learning gloss",
+            "evidence": [{"start": first, "end": last}],
+        }},
+        source_language="de",
+    )
+    [candidate] = learning_candidates(
+        [sentence], [result], source="exercise", episode="sample", timings={},
+        source_language="de", prefer_ai_study_examples=True,
+    )
+    return sentence, candidate
+
+
+def test_checked_local_ocr_repair_keeps_original_and_citable_surface():
+    source = "Der Reiniger ist auch für stark verschmutzte Flächen gooignet."
+    expression = "für stark verschmutzte Flächen geeignet sein"
+    citation = "für stark verschmutzte Flächen gooignet."
+    _, candidate = _one_cached_phrase(source, expression, citation)
+    assert candidate.surface == citation
+    assert candidate.study_sentence == source.replace("gooignet", "geeignet")
+    assert candidate.source_sentence == candidate.occurrences[0].source_sentence == source
+    assert resolve_candidate(candidate, study_choice="original").study_sentence is None
+
+
+def test_checked_ocr_projection_cannot_drop_the_dangling_qualified_alternatives():
+    source = (
+        "Reinigt überall gooignet auch für stark verschmutzte Flächen ob Haare oder Staub "
+        "Rückerstattung, wenn Sie unzufrieden sind Mein Preis: 70 Euro Bestellen Sie online."
+    )
+    sentence, candidate = _one_cached_phrase(
+        source, "für stark verschmutzte Flächen geeignet sein", "gooignet auch für stark verschmutzte Flächen ob",
+    )
+
+    def request(records):
+        [record] = records
+        assert record.study_sentence_forms == ("für stark verschmutzte Flächen", "geeignet")
+        assert "ob Haare oder Staub" in record.text and "wenn Sie unzufrieden sind" in record.text
+        assert "gooignet" not in record.text and "geeignet" in record.text
+        return {record.sentence_id: "Der Reiniger ist auch für stark verschmutzte Flächen geeignet."}
+
+    repair_missing_phrase_examples([candidate], [sentence], "de", request)
+    assert candidate.study_sentence is None
+    assert "study_example_needs_review" in candidate.review_flags
+    assert candidate.source_sentence == source
+
+
+@pytest.mark.parametrize("typo", ["reinigt", "verwendet", "gooiqnet", "geeigneten"])
+def test_do_not_guess_a_new_word_or_inflection_from_weak_overlap(typo):
+    source = f"Der Reiniger ist auch für stark verschmutzte Flächen {typo}."
+    assert project_phrase_study_target(
+        source, 0, len(source), "für stark verschmutzte Flächen geeignet sein", "de",
+    ) is None
+
+
+def test_plausible_word_with_doubled_vowel_is_not_an_ocr_correction():
+    source = "Sie wohnen weit unten bei vielen Moortieren."
+    assert project_phrase_study_target(
+        source, 0, len(source), "weit unten bei vielen Meertieren", "de",
+    ) is None
+
+
+def test_displaced_idiom_uses_exact_anchors_without_requiring_heading_or_quote_punctuation():
+    source = 'REISEN UND MUSIK Fahren Sie mit uns von Hamburg "ins Blaue"'
+    sentence, candidate = _one_cached_phrase(
+        source, "ins Blaue fahren", 'Fahren Sie mit uns von Hamburg "ins Blaue"',
+    )
+    proposal = "Fahren Sie mit uns von Hamburg ins Blaue!"
+
+    def request(records):
+        [record] = records
+        assert record.study_sentence_forms == ("ins Blaue", "Fahren")
+        return {record.sentence_id: proposal}
+
+    old_surfaces = candidate.source_spans
+    repair_missing_phrase_examples([candidate], [sentence], "de", request)
+    assert candidate.study_sentence == proposal
+    assert candidate.source_spans == old_surfaces
+    assert candidate.source_sentence == source
+
+
+@pytest.mark.parametrize(("language", "source", "proposal", "required"), [
+    ("en", "You can book a room if you pay today.", "You can book a room unless you pay today.", "book a room"),
+    ("de", "Sie können nur heute günstige Karten buchen.", "Sie können heute günstige Karten buchen.", "günstige Karten"),
+    ("de", "Nur heute liefern wir das Gerät.", "Heute liefern wir das Gerät.", "liefern wir das Gerät"),
+    ("de", "Die Öffnungszeiten gelten außer sonntags für alle Gäste.",
+     "Die Öffnungszeiten gelten sonntags für alle Gäste.", "Öffnungszeiten"),
+    ("de", "Sie darf den Kurs nur buchen, wenn er beginnt.", "Sie darf den Kurs buchen, wenn er nur beginnt.", "den Kurs"),
+    ("de", "Sie darf nur morgen den Kurs buchen.", "Sie darf morgen nur den Kurs buchen.", "den Kurs"),
+])
+def test_study_rewrite_keeps_condition_and_focus_operators(language, source, proposal, required):
+    assert validated_phrase_study_sentence(proposal, language, (required,), source_text=source) is None
+    assert validated_study_sentence(proposal, language, (required,), source_text=source) is None
+
+
+def test_exact_complete_source_excerpt_can_leave_unrelated_condition_behind():
+    source = "Nur heute liefern wir kostenlos. Die Bücher sind schon verpackt."
+    excerpt = "Die Bücher sind schon verpackt."
+    assert validated_study_sentence(excerpt, "de", ("Bücher",), source_text=source) == excerpt

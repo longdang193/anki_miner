@@ -18,6 +18,7 @@ from anki_miner.services.enrichment.schemas import (
     SentenceResult,
 )
 from anki_miner.services.enrichment.study_sentence import (
+    project_phrase_study_target,
     study_request_forms,
     validated_phrase_study_sentence,
     validated_study_sentence,
@@ -55,7 +56,20 @@ def _study_example(
     left, right = _phrase_context(text, first.char_start, last.char_end + 1, language)
     scoped_text = text[left:right]
     span = usable_source_sentence_span(scoped_text, first.char_start - left, last.char_end + 1 - left, language)
-    source_context = scoped_text[span[0]:span[1]] if span is not None else scoped_text
+    context_left, context_right = (left + span[0], left + span[1]) if span is not None else (left, right)
+    source_context = text[context_left:context_right]
+    projected = project_phrase_study_target(
+        source_context, first.char_start - context_left, last.char_end + 1 - context_left, item.expression, language,
+    ) if len(item.evidence) == 1 else None
+    if projected is not None and projected[0] != source_context:
+        corrected, forms = projected
+        # A complete one-token correction can be selected locally. Its
+        # checked spelling came from the validated canonical, not invented
+        # evidence, and the original source remains the comparison text.
+        clean = validated_phrase_study_sentence(
+            item.example_sentence, language, forms, source_text=source_context,
+        ) or validated_phrase_study_sentence(corrected, language, forms, source_text=source_context)
+        return (clean, "ai", False) if clean else (None, None, True)
     # The shared validator checks whole target forms. Discontinuous, placeholder
     # or grammar examples cannot borrow an unrelated substring as their proof.
     forms = [first.surface_text] if len(item.evidence) == 1 else []
@@ -73,6 +87,12 @@ def _study_example(
         if clean:
             return clean, "ai", span is None
 
+    if projected is not None:
+        study_context, study_forms = projected
+        if clean := validated_phrase_study_sentence(
+            item.example_sentence, language, study_forms, source_text=study_context,
+        ):
+            return clean, "ai", span is None
     if span is None:
         return None, None, True
     start, end = span
@@ -207,7 +227,13 @@ def repair_missing_phrase_examples(
             continue
         context_start, context_end = _phrase_context(sentence.text, left, right, language)
         text = sentence.text[context_start:context_end]
-        forms = study_request_forms(text, (candidate.surface,), language)
+        projected = project_phrase_study_target(
+            text, left - context_start, right - context_start, candidate.canonical_expression, language,
+        )
+        if projected is None:
+            forms = study_request_forms(text, (candidate.surface,), language)
+        else:
+            text, forms = projected
         if forms:
             sid = f"phrase-study:{index}"
             pending[sid] = (candidate, SentenceInput(sid, text, (), study_sentence_forms=forms))

@@ -22,7 +22,29 @@ _NEGATION = {
     "de": frozenset({"nicht", "nie", "niemals", "kein", "keine", "keinen", "keinem", "keiner", "keines", "ohne"}),
     "en": frozenset({"no", "not", "never", "without"}),
 }
+# These words change the circumstances, exception, or scope of a claim.
+# Check order as well as presence: "only if" is not "if only".
+_OPERATORS = {
+    "de": re.compile(
+        r"\b(?:es sei denn|unter der voraussetzung|im falle|wenn|falls|sofern|soweit|solange|ob|oder|entweder|"
+        r"ausser|ausgenommen|nur|ausschliesslich|lediglich|erst|mindestens|höchstens)\b"
+    ),
+    "en": re.compile(
+        r"\b(?:provided that|on condition that|as long as|if|unless|except|until|only|whether|or|"
+        r"solely|at least|at most)\b"
+    ),
+}
+_FOCUS_OPERATORS = frozenset({"nur", "erst", "ausschliesslich", "lediglich", "only", "solely"})
 _CONNECTORS = frozenset("-'\u2019\u2010\u2011")
+
+
+def _operator_signature(text: str, pattern: re.Pattern[str]) -> tuple[tuple[str, str], ...]:
+    signature: list[tuple[str, str]] = []
+    for match in pattern.finditer(text):
+        operator = match.group()
+        focused = _WORDS.search(text, match.end()) if operator in _FOCUS_OPERATORS else None
+        signature.append((operator, focused.group() if focused is not None else ""))
+    return tuple(signature)
 
 
 def _normalize(text: str) -> str:
@@ -67,6 +89,95 @@ def study_request_forms(
     if not all(form and contains_study_form(source, form, source_language) for form in normalized):
         return ()
     return normalized
+
+
+def _likely_ocr_vowel_pair(actual: str, expected: str) -> bool:
+    """A deliberately narrow correction, not fuzzy acceptance of evidence."""
+    if len(actual) != len(expected) or len(expected) < 7 or not actual.isalpha() or not expected.isalpha():
+        return False
+    edits = [i for i, (left, right) in enumerate(zip(actual, expected, strict=True)) if left != right]
+    if len(edits) != 2 or edits[0] < 1 or edits[1] >= len(actual) - 2 or edits[1] != edits[0] + 1:
+        return False
+    start, stop = edits[0], edits[1] + 1
+    # Only an isolated doubled-vowel confusion inside a vowel sequence.
+    # An ordinary doubled vowel before a consonant (e.g. Moor/Meer) is not
+    # evidence of OCR. Never infer arbitrary inflection or lexical edits.
+    return (
+        actual[start:stop] in {"aa", "oo"} and expected[start:stop] == "ee"
+        and actual[stop] in "aeiouäöü"
+    )
+
+
+def project_phrase_study_target(
+    source: str, start: int, end: int, canonical: str, language: str,
+) -> tuple[str, tuple[str, ...]] | None:
+    """Derive reply requirements from exact evidence, separate from the immutable citation."""
+    if language != "de" or not 0 <= start < end <= len(source) <= _MAX_SOURCE_CHARS:
+        return None
+    target = _normalize(canonical).casefold()
+    words = target.split()
+    if (
+        not 2 <= len(words) <= _MAX_FORMS or not any(word.isalpha() for word in words)
+        or any(not (word.isalpha() or re.fullmatch(r"[0-9]+", word)) for word in words)
+    ):
+        return None
+    citation = source[start:end]
+    if contains_study_form(citation, target, language):
+        return source, (_normalize(canonical),)
+
+    original = citation.casefold()
+    missing = [word for word in words if not contains_study_form(original, word, language)]
+    corrected = source
+    if missing:
+        # A predicative dictionary form can finish with "sein". The surface
+        # can instead have a finite verb, or omit it in a damaged fragment.
+        without_infinitive = [word for word in missing if word != "sein"] if words[-1] == "sein" else missing
+        if len(without_infinitive) != 1 or len(words) - len(missing) < 3:
+            return None
+        expected = without_infinitive[0]
+        if (
+            expected in _NEGATION["de"] or _OPERATORS["de"].fullmatch(expected)
+            or contains_study_form(source, expected, language)
+        ):
+            return None
+        matches = [
+            token for token in _WORDS.finditer(citation)
+            if _likely_ocr_vowel_pair(token.group().casefold(), expected)
+        ]
+        if len(matches) != 1:
+            return None
+        token = matches[0]
+        actual = token.group()
+        if sum(1 for match in _WORDS.finditer(source) if match.group().casefold() == actual.casefold()) != 1:
+            return None
+        replacement = expected.capitalize() if actual[0].isupper() else expected
+        if len(replacement) != len(actual):
+            return None
+        left, right = start + token.start(), start + token.end()
+        corrected = source[:left] + replacement + source[right:]
+        citation = corrected[start:end]
+        if "sein" in missing and words[-1] == "sein":
+            words = words[:-1]
+
+    # Maximal attested canonical runs (e.g. "ins Blaue" and "fahren") can
+    # bind a normalized example even if the verb moves out of the citation's
+    # original position. Require at least one multiword anchor.
+    forms: list[str] = []
+    position = 0
+    while position < len(words):
+        limit = len(words)
+        while limit > position:
+            form = " ".join(words[position:limit])
+            if contains_study_form(citation, form, language):
+                occurrence = re.search(re.escape(form), _normalize(citation), flags=re.IGNORECASE)
+                forms.append(occurrence.group() if occurrence is not None else form)
+                position = limit
+                break
+            limit -= 1
+        else:
+            return None
+    requested = study_request_forms(corrected, tuple(forms), language)
+    return (corrected, requested) if any(" " in form for form in requested) else None
 
 
 def validated_study_sentence(
@@ -121,7 +232,19 @@ def validated_study_sentence(
         )
         words = _WORDS.findall(normalized_text)
         original = _WORDS.findall(normalized_source)
-        negation = _NEGATION.get((source_language or "").lower().partition("-")[0])
+        language = (source_language or "").lower().partition("-")[0]
+        negation = _NEGATION.get(language)
+        operators = _OPERATORS.get(language)
+        # A substring is not enough: "nur" or a condition may govern it
+        # from just outside the trimmed text. Only a splitter-attested whole
+        # sentence may omit operators belonging to other sentences.
+        if (
+            operators is not None and _operator_signature(normalized_text, operators) != _operator_signature(normalized_source, operators)
+            and (not verbatim or not any(
+                _normalize(part) == _normalize(text) for part in split_sentences(source_text, rules=rules)
+            ))
+        ):
+            return None
         if negation is None:
             # An apparent substring can remove a qualifying clause or change
             # question punctuation. Without a local polarity guard, trust only
