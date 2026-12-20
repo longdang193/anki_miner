@@ -145,14 +145,14 @@ def test_reporting_ad_gets_default_example_and_retains_original(harness):
         AIError("fake"),
     ],
 )
-def test_bad_or_missing_example_keeps_original_and_does_not_repeat(harness, reply):
+def test_bad_or_missing_example_keeps_original_and_stops_after_recovery(harness, reply):
     run, calls = harness
-    for _i in range(2):
+    for _i in range(3):
         [candidate] = run(_AD, reply=reply).candidates
         assert candidate.study_sentence is None
         assert candidate.source_sentence == _AD
         assert "study_example_needs_review" in candidate.review_flags
-    assert len(calls) == 1
+    assert len(calls) == 2
 
 
 def test_no_extra_work_for_good_original_opt_out_native_retry_or_cancel(harness):
@@ -227,3 +227,28 @@ def test_repeated_literal_in_same_block_is_not_guessed(harness):
     [candidate] = run(_AD + " Empfehlung angenehm leise").candidates
     assert candidate.study_sentence is None
     assert calls == []
+
+
+def test_a_later_opt_in_can_recover_after_an_unusable_initial_reply(harness):
+    run, calls = harness
+    [first] = run(_AD, reply=None).candidates
+    assert first.study_sentence is None
+    assert len(calls) == 1  # Never immediately send the recovery in the same run.
+    [second] = run(_AD).candidates
+    assert second.study_sentence == _EXAMPLE
+    assert second.source_sentence == _AD
+    [cached] = run(_AD, reply=AIError("unexpected extra request")).candidates
+    assert cached.study_sentence == _EXAMPLE
+    assert len(calls) == 2
+
+
+def test_phrase_recovery_cannot_race_the_initial_attempt(tmp_path):
+    from anki_miner.services.enrichment.cache import EnrichmentCache
+
+    cache = EnrichmentCache(tmp_path / "cache.sqlite3")
+    key = "test-key"
+    assert cache.claim_phrase_study_attempts([key]) == ({key}, set())
+    assert cache.claim_phrase_study_attempts([key]) == (set(), set())
+    cache.allow_phrase_study_recovery([key])
+    assert cache.claim_phrase_study_attempts([key]) == (set(), {key})
+    assert cache.claim_phrase_study_attempts([key]) == (set(), set())

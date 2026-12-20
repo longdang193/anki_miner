@@ -1453,7 +1453,7 @@ def repair_phrase_study_sentences(
     try:
         if options.cache_enabled and cache is not None:
             stored = cache.get_study_sentences(tuple(unique))
-            spent = cache.get_study_retry_attempts(tuple(unique))
+            spent = cache.get_study_retry_attempts(tuple(f"phrase-recovery:{key}" for key in unique))
         else:
             stored, spent = {}, set()
     except EnrichmentCacheError:
@@ -1465,17 +1465,21 @@ def repair_phrase_study_sentences(
             stored.get(key), options.source_language, sentence.study_sentence_forms, source_text=sentence.text,
         ))
     }
-    missing = [sentence for key, sentence in unique.items() if key not in accepted and key not in spent]
+    missing = [
+        sentence for key, sentence in unique.items() if key not in accepted and f"phrase-recovery:{key}" not in spent
+    ]
     batches, _ = _batches(missing, options.batch_size, {})
     client: AIClient | None = None
     for batch in batches:
         if cancelled():
             break
         try:
-            claimed = (
-                cache.try_consume_study_retries([keys[sentence.sentence_id] for sentence in batch])
-                if options.cache_enabled and cache is not None else {keys[sentence.sentence_id] for sentence in batch}
-            )
+            batch_keys = [keys[sentence.sentence_id] for sentence in batch]
+            if options.cache_enabled and cache is not None:
+                initial, recovery = cache.claim_phrase_study_attempts(batch_keys)
+                claimed = initial | recovery
+            else:
+                initial, claimed = set(), set(batch_keys)
         except EnrichmentCacheError:
             break
         requested = [sentence for sentence in batch if keys[sentence.sentence_id] in claimed]
@@ -1483,10 +1487,12 @@ def repair_phrase_study_sentences(
             continue
         if client is None:
             client = AIClient(cancelled=cancelled, timeout=options.timeout_seconds, max_retries=0)
+        request_failed = False
         try:
             proposals = _request_study_only(client, options, requested, phrase=True)
         except (CancelledError, AIError):
-            break  # Keep extraction and any study examples already accepted.
+            proposals = {}
+            request_failed = True
         valid = {
             keys[sentence.sentence_id]: clean
             for sentence in requested
@@ -1496,11 +1502,14 @@ def repair_phrase_study_sentences(
             ))
         }
         accepted.update(valid)
-        if options.cache_enabled and cache is not None and valid:
+        if options.cache_enabled and cache is not None:
             try:
                 cache.put_study_sentences(valid, replacing=stored)
+                cache.allow_phrase_study_recovery(sorted(initial - valid.keys()))
             except EnrichmentCacheError:
                 break  # The accepted texts are still usable in this run.
+        if request_failed:
+            break  # Stop this pass on a provider failure; no retry in the same run.
     return {sid: accepted[key] for sid, key in keys.items() if key in accepted}
 
 
