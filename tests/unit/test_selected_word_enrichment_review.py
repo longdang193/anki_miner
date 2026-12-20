@@ -421,7 +421,8 @@ def test_double_click_selected_native_sentence_prefills_and_preserves_source(qtb
 def test_enrichment_search_clears_hidden_row_actions_and_preview(qtbot):
     from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
 
-    row = _discovery("etwas umfassen")
+    row = replace(_discovery("etwas umfassen"), study_sentence="Das Paket umfasst eine Schulung.",
+                  study_sentence_source="ai")
     dialog = WordCurationDialog([row], enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}))
     qtbot.addWidget(dialog)
     dialog.show()
@@ -430,12 +431,14 @@ def test_enrichment_search_clears_hidden_row_actions_and_preview(qtbot):
     dialog._focus_timer.stop()
     dialog._on_focus_timer_fired()
     assert dialog.study_example_button.isEnabled()
+    assert dialog.study_choice_list.isVisible() and dialog.study_choice_list.count() == 2
 
     dialog.search_input.setText("no match here")
     dialog._apply_search()
     assert dialog.table.isRowHidden(0)
     assert dialog._focused_word() == (None, None)
     assert not dialog.study_example_button.isEnabled()
+    assert dialog.study_choice_list.isHidden() and dialog.study_choice_list.count() == 0
     assert not dialog.chosen_sentence_label.text()
     assert not dialog.definition_view.toPlainText()
     dialog.study_example_button.click()
@@ -449,7 +452,8 @@ def test_enrichment_search_clears_hidden_row_actions_and_preview(qtbot):
         dialog._on_focus_timer_fired()
     assert dialog._focused_word()[1] == 0
     assert dialog.study_example_button.isEnabled()
-    assert dialog.chosen_sentence_label.text() == row.source_sentence
+    assert dialog.chosen_sentence_label.text() == row.study_sentence
+    assert dialog.study_choice_list.isVisible() and dialog.study_choice_list.count() == 2
 
 
 def test_enrichment_search_moves_focus_to_a_matching_row_without_changing_inclusion(qtbot):
