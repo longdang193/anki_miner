@@ -219,7 +219,7 @@ class TestPostCurationHandoffDialog:
         dialog.show()
 
         assert dialog.start_ai_button.isEnabled()
-        assert "your AI provider" in dialog.ai_description_label.text()
+        assert "only for repair" in dialog.ai_description_label.text()
         dialog.all_sentences_scope_radio.click()
         assert dialog.start_ai_button.isEnabled()
         assert "start with 300" in dialog.ai_status_label.text()
@@ -369,7 +369,7 @@ class TestPostCurationHandoffDialog:
         assert dlg.selected_words_scope_radio.isChecked()
         assert dlg.selected_ai_sentence_scope() == "with_unknown"
         assert "2 of 5 eligible unit(s) (selected native words)" in dlg.ai_status_label.text()
-        assert "selected native word" in dlg.ai_description_label.text().lower()
+        assert "selected examples locally" in dlg.ai_description_label.text().lower()
 
         dlg.all_sentences_scope_radio.click()
         assert dlg.selected_ai_sentence_scope() == "all"
@@ -1625,8 +1625,9 @@ class TestProgressStageTransitions:
 
 
 class TestPostAIOutputAndAIOnlyReviewRegressions:
-    def test_gui_bridge_ai_review_excludes_confirmed_native_words_and_output_follows_review(
-        self, processor, mock_services, tmp_path: Path, qtbot, monkeypatch
+    @pytest.mark.parametrize("audio_only", [False, True], ids=["video", "audiobook"])
+    def test_gui_bridge_ai_review_includes_confirmed_native_words_and_output_follows_review(
+        self, processor, mock_services, tmp_path: Path, qtbot, monkeypatch, audio_only
     ) -> None:
         sub = tmp_path / "ep01.srt"
         vid = tmp_path / "ep01.mkv"
@@ -1691,6 +1692,7 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
                 vid,
                 sub,
                 curation_callback=tab._curation_bridge,
+                audio_only=audio_only,
             )
             run_results.append(res)
 
@@ -1722,11 +1724,11 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
                 assert ai_handoff_dlg.start_ai_button.isEnabled()
                 ai_handoff_dlg.start_ai_button.click()
 
-                # 3) Post-AI review dialog: must display ONLY AI candidates, never confirmed native w1.
+                # 3) Post-AI review dialog: keep confirmed w1 next to both AI discoveries.
                 qtbot.waitUntil(lambda: tab._active_curation_dialog is not None, timeout=5000)
                 ai_dlg = tab._active_curation_dialog
                 assert ai_dlg is not None
-                ai_dlg.table.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
+                ai_dlg.table.item(2, 0).setCheckState(Qt.CheckState.Unchecked)
                 assert not out_json.exists(), "export must not write before output selection"
                 ai_dlg.accept()
 
@@ -1758,8 +1760,9 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
 
         assert len(dialog_payloads) == 2
         assert [getattr(item, "lemma", None) for item in dialog_payloads[0]] == ["Ahnung", "Fehler"]
-        assert all(isinstance(item, LearningCandidate) for item in dialog_payloads[1])
-        assert [c.canonical_expression for c in dialog_payloads[1]] == ["keine Ahnung haben", "sich irren"]
+        assert dialog_payloads[1][0].lemma == "Ahnung"
+        assert all(isinstance(item, LearningCandidate) for item in dialog_payloads[1][1:])
+        assert [c.canonical_expression for c in dialog_payloads[1][1:]] == ["keine Ahnung haben", "sich irren"]
 
         assert handoff_stages == [
             ("post_native", 1, 0, False, True),
@@ -2031,6 +2034,101 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
         submitted = mock_services["anki_service"].create_cards_batch.call_args.args[0]
         assert [p.word.lemma for p in submitted] == ["lernen"]
         assert any("aufpassen" in err for err in result.errors)
+
+    @pytest.mark.parametrize("start_fresh", [False, True])
+    def test_resume_ai_cancelled_before_dispatch_keeps_recovery_unless_run_superseded(
+        self, tmp_path: Path, qtbot, start_fresh: bool,
+    ) -> None:
+        from anki_miner.gui.workers.base_worker import SingleCallWorker
+
+        tab = _WorkflowTab()
+        qtbot.addWidget(tab)
+        tab.show()
+        finished = SentenceEnrichment("done", SentenceResult("done", "success", (), ()), "succeeded")
+        pending = SentenceEnrichment(
+            "pending", SentenceResult("pending", "missing", (), ()), "failed", error_code="connection_error",
+        )
+        retained = RetainedAIEnrichmentRun(
+            config=tab.config,
+            subtitle_file=tmp_path / "source.srt",
+            video_file=None,
+            episode_name="previous",
+            source_label="previous",
+            subtitle_offset=None,
+            dialogue_entries=[(1.0, 2.0, "One source sentence.")],
+            secondary_entries=None,
+            translation_offset=0.0,
+            native_words=[],
+            handoff_decision=PostCurationHandoffDecision(run_ai_enrichment=True),
+            audio_track_override=None,
+            sentences=(finished, pending),
+            candidates=[],
+            run_id="run-cancel-before-dispatch",
+            state="partial",
+        )
+        tab._retained_ai_run = retained
+        tab.log_widget.update_ai_activity("partial", completed=1, total=2, succeeded=1, pending_or_retryable=1, can_resume=True)
+
+        started = threading.Event()
+        dispatch = threading.Event()
+        worker_run = SingleCallWorker.run
+
+        def gated_run(worker):
+            started.set()
+            assert dispatch.wait(10)
+            worker_run(worker)
+
+        try:
+            with (
+                patch.object(SingleCallWorker, "run", gated_run),
+                patch("anki_miner.gui.widgets._mining_tab_base.enrich_subtitle_entries") as request,
+            ):
+                tab.log_widget.ai_resume_button.click()
+                qtbot.waitUntil(started.is_set, timeout=3000)
+                assert tab._retained_ai_run is retained
+                tab.log_widget.ai_cancel_button.click()
+                if start_fresh:
+                    tab.on_ai_enrichment_started(tmp_path / "fresh.srt", "fresh")
+                    fresh_handle = tab._ai_task_handle
+                dispatch.set()
+                qtbot.waitUntil(lambda: tab._ai_resume_worker is None, timeout=3000)
+                request.assert_not_called()
+
+            if start_fresh:
+                assert tab._retained_ai_run is None
+                assert tab.log_widget.ai_activity_state() == "queued"
+                assert tab._ai_task_handle is fresh_handle
+                assert tab.log_widget.ai_resume_button.isHidden()
+            else:
+                assert tab.log_widget.ai_activity_state() == "cancelled"
+                assert tab._ai_task_handle is None
+                assert not tab.log_widget.ai_resume_button.isHidden()
+                assert tab._retained_ai_run is not None
+                assert tab._retained_ai_run.sentences == (finished, pending)
+                assert tab._retained_ai_run.run_id == retained.run_id
+
+                complete = EpisodeEnrichment(
+                    sentences=(
+                        finished,
+                        SentenceEnrichment("pending", SentenceResult("pending", "success", (), ()), "succeeded"),
+                    ),
+                    state="completed",
+                    run_id=retained.run_id,
+                )
+                with patch("anki_miner.gui.widgets._mining_tab_base.enrich_subtitle_entries", return_value=complete) as retry:
+                    tab.log_widget.ai_resume_button.click()
+                    qtbot.waitUntil(lambda: tab._ai_resume_worker is None, timeout=3000)
+                retry.assert_called_once()
+                assert retry.call_args.kwargs["prior_sentences"] == (finished, pending)
+                assert tab._retained_ai_run is None
+                assert tab.log_widget.ai_activity_state() == "completed"
+        finally:
+            dispatch.set()
+            worker = tab._ai_resume_worker
+            if worker is not None:
+                worker.cancel()
+                assert worker.wait(3000)
+            tab.registry.shutdown()
 
     def test_resume_ai_prompts_for_output_destination_when_output_not_yet_selected(
         self, tmp_path: Path, qtbot

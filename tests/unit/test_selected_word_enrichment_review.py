@@ -1,0 +1,235 @@
+"""Post-enrichment review keeps native rows and discoveries in the same selection."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from unittest.mock import Mock
+
+import pytest
+
+pytest.importorskip("PyQt6.QtWidgets")
+
+from PyQt6.QtCore import Qt, QThread
+
+from anki_miner.config import create_default_config
+from anki_miner.gui.widgets._mining_tab_base import MiningTabBase
+from anki_miner.gui.widgets.dialogs.word_curation_dialog import (
+    MEANING_COLUMN,
+    METHOD_COLUMN,
+    TRANSLATION_COLUMN,
+    WordCurationDialog,
+)
+from anki_miner.gui.workers._queue_worker_base import _MemoizedCuration
+from anki_miner.models import TokenizedWord
+from anki_miner.models.learning_candidate import LearningCandidate
+from tests.unit._curation_harness import drain_until
+
+
+def _word(term: str) -> TokenizedWord:
+    return TokenizedWord(
+        surface=term, lemma=term, reading="", sentence=f"Source {term}.",
+        start_time=1.0, end_time=2.0, duration=1.0,
+    )
+
+
+def _discovery(term: str) -> LearningCandidate:
+    return LearningCandidate(
+        kind="phrase", canonical_expression=term, surface=term, category="collocation", definition="Brief meaning",
+        source_sentence="A suitable example is present.", extraction_method="ai",
+    )
+
+
+class _MiningTab(MiningTabBase):
+    config = create_default_config()
+
+
+class _Worker(QThread):
+    def __init__(self, review, words, **kwargs):
+        super().__init__()
+        self.review = review
+        self.words = words
+        self.kwargs = kwargs
+        self.result = None
+
+    def run(self):
+        self.result = self.review(self.words, **self.kwargs)
+
+
+def _row(dialog, index):
+    row = dialog._visual_row_for_index(index)
+    assert row is not None
+    return row
+
+
+@pytest.mark.parametrize("use_memo", [False, True])
+def test_shared_review_gate_keeps_all_selected_and_distinguishes_discoveries(qtbot, use_memo):
+    tab = _MiningTab()
+    qtbot.addWidget(tab)
+    tab._init_curation_bridge()
+    confirmed = replace(
+        _word("repair"), study_sentence="They repair the clock.", study_sentence_source="ai",
+        sentence_translation="Translation of Original", clip_override=(1.1, 1.9),
+    )
+    words = [confirmed, _word("needs example"), _word("no finding"), _word("matched")]
+    review = tab.enrichment_curation_callback
+    if use_memo:
+        review = _MemoizedCuration(tab._curation_bridge).enrichment_curation_callback
+    worker = _Worker(
+        review, words, candidates=[_discovery("new collocation")], needing_example={1},
+        no_discovery={2}, enriched={3: _discovery("matched")},
+    )
+    worker.start()
+    try:
+        assert drain_until(lambda: tab._active_curation_dialog is not None)
+        dialog = tab._active_curation_dialog
+        assert isinstance(dialog, WordCurationDialog)
+        assert dialog.windowTitle() == "AI Enrichment"
+        assert dialog.table.rowCount() == 5
+        assert [dialog.table.item(_row(dialog, idx), METHOD_COLUMN).text() for idx in range(5)] == [
+            "Selected word · Repaired study example",
+            "Selected word · Needs example",
+            "Selected word · No pattern found",
+            "Selected word · Pattern found",
+            "AI discovery",
+        ]
+        assert dialog.table.item(_row(dialog, 3), MEANING_COLUMN).text() == "Brief meaning"
+        assert dialog.table.item(_row(dialog, 0), 4).text() == "They repair the clock."
+        assert dialog.table.item(_row(dialog, 0), TRANSLATION_COLUMN).text() == ""
+
+        dialog.table.setCurrentCell(_row(dialog, 0), 1)
+        dialog._on_row_focus_changed()
+        dialog._focus_timer.stop()
+        dialog._on_focus_timer_fired()
+        assert dialog.study_choice_combo.currentData() == "suggested"
+        assert dialog.study_choice_combo.currentText() == "Repaired study example"
+        dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("original"))
+        assert dialog.table.item(_row(dialog, 0), 4).text() == confirmed.sentence
+        assert dialog.table.item(_row(dialog, 0), TRANSLATION_COLUMN).text() == "Translation of Original"
+        assert dialog.table.item(_row(dialog, 0), METHOD_COLUMN).text() == "Selected word"
+
+        dialog.table.item(_row(dialog, 4), 0).setCheckState(Qt.CheckState.Unchecked)
+        dialog.accept()
+        assert drain_until(worker.isFinished)
+        assert isinstance(worker.result, list)
+        assert worker.result[0] == replace(confirmed, study_sentence=None, study_sentence_source="original")
+        assert worker.result[1:] == words[1:]
+        decisions = tab.last_curation_decisions()
+        assert decisions is not None and len(decisions.candidates) == 1
+        assert decisions.candidates[0].curation_state == "rejected"
+    finally:
+        tab._poison_curation_gate()
+        assert worker.wait(3000)
+
+
+def test_native_only_enrichment_has_status_column_and_keeps_repair(qtbot):
+    repaired = replace(_word("buy"), study_sentence="I buy some books.", study_sentence_source="ai")
+    dialog = WordCurationDialog([repaired])
+    qtbot.addWidget(dialog)
+    assert dialog.table.columnCount() == 12
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+
+    enriched = WordCurationDialog([repaired], enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}))
+    qtbot.addWidget(enriched)
+    assert enriched.table.item(_row(enriched, 0), METHOD_COLUMN).text() == "Selected word · Repaired study example"
+    assert enriched.get_selected_words() == [repaired]
+
+
+def test_mixed_review_memo_never_reuses_previous_word_or_batch_answer():
+    native = Mock(return_value=[_word("picked")], spec=lambda *_: None)
+    post = Mock(side_effect=[[_discovery("first")], [_discovery("second")], None], spec=lambda *_: None)
+    memo = _MemoizedCuration(native, post)
+    assert memo([])[0].mined_form == "picked"
+    words = [_word("pick")]
+    assert memo.enrichment_curation_callback(words, candidates=[_discovery("first")])[0].canonical_expression == "first"
+    assert memo.enrichment_curation_callback(words, candidates=[_discovery("second")])[0].canonical_expression == "second"
+    assert memo.enrichment_curation_callback(words, candidates=[_discovery("third")]) is None
+    assert memo.is_terminal
+    assert memo.enrichment_curation_callback(words, candidates=[_discovery("fourth")]) is None
+    assert post.call_count == 3
+
+@pytest.mark.parametrize("lineage", ["exact", "other occurrence", "other window", "broader citation"])
+def test_mixed_review_links_finding_to_selected_token_in_wider_cue(qtbot, tmp_path, monkeypatch, lineage):
+    import json
+    from types import SimpleNamespace
+
+    from anki_miner.languages.registry import get_profile
+    from anki_miner.orchestration.episode_processor import EpisodeProcessor
+    from anki_miner.services.enrichment import pipeline, service
+    from anki_miner.services.enrichment.selected_words import build_selected_word_plan
+    from tests.unit.test_enrichment_pipeline import CredentialBackend, configured
+
+    cues = [(1.0, 2.0, "Wir hatten"), (2.1, 4.0, "keine Ahnung und haben bis heute keine Ahnung.")]
+    token = "keine Ahnung"
+    left = cues[1][2].index(token)
+    native = TokenizedWord(
+        token, token, "", cues[1][2], 2.1, 4.0, 1.9,
+        mined_form_override=token, surface_start=left, surface_end=left + len(token), clip_override=(2.2, 3.9),
+    )
+    bindings = pipeline.selected_media_cue_bindings(cues, source_language="de", audio_padding=0.0)
+    plan = build_selected_word_plan([native], cues, "de", bindings=bindings)
+    [example] = plan.pattern_examples
+    assert example.source[:2] == (1.0, 4.0) and example.text == "Wir hatten keine Ahnung und haben bis heute keine Ahnung."
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _conn, messages, **_kwargs):
+            [record] = json.loads(messages[-1]["content"])["sentences"]
+            return SimpleNamespace(text=json.dumps({"sentences": [{
+                "sentence_id": record["sentence_id"], "items": [
+                    {"expression": expr, "category": "collocation",
+                     "evidence_ranges": [{"start": first, "end": 3}], "meaning": "Learning detail."}
+                    for expr, first in [(token, 2), ("hatten keine Ahnung", 1)]
+                ],
+            }]}))
+
+    monkeypatch.setattr(service, "AIClient", Client)
+    result = pipeline.enrich_subtitle_entries(
+        configured(tmp_path), source_key="source", episode="Media", source_language="de",
+        entries=cues, selected_word_plan=plan, credential_backend=CredentialBackend(),
+    )
+    assert {candidate.canonical_expression for candidate in result.candidates} == {token, "hatten keine Ahnung"}
+    exact = next(candidate for candidate in result.candidates if candidate.canonical_expression == token)
+    [occurrence] = exact.occurrences
+    assert (occurrence.cue_start, occurrence.cue_end) == (1.0, 4.0)
+    if lineage != "exact":
+        # Separate the review guard from provider validation: even a finding
+        # carrying the expected sentence ID must cite the selected occurrence.
+        overrides = {
+            "other occurrence": {"source_spans": ((8, 9),)},
+            "other window": {"cue_start": 0.9},
+            "broader citation": {"source_spans": ((1, 3),)},
+        }
+        exact.occurrences = [replace(occurrence, **overrides[lineage])]
+
+    confirmed = plan.apply([native], {})
+    tab = _MiningTab()
+    qtbot.addWidget(tab)
+    tab._init_curation_bridge()
+    processor = object.__new__(EpisodeProcessor)
+    processor.profile = get_profile("de")
+    ctx = SimpleNamespace(learning_candidates=result.candidates, reading_units_by_occurrence={})
+    worker = _Worker(
+        lambda words: processor._review_enrichment_selection(ctx, words, result, tab._curation_bridge),
+        confirmed,
+    )
+    worker.start()
+    try:
+        assert drain_until(lambda: tab._active_curation_dialog is not None)
+        dialog = tab._active_curation_dialog
+        assert dialog.table.rowCount() == (2 if lineage == "exact" else 3)
+        method = dialog.table.item(_row(dialog, 0), METHOD_COLUMN).text()
+        assert ("Pattern found" in method) is (lineage == "exact")
+        assert "hatten keine Ahnung" in [dialog.table.item(row, 1).text() for row in range(dialog.table.rowCount())]
+        dialog.accept()
+        assert drain_until(worker.isFinished)
+        assert worker.result == confirmed
+        assert worker.result[0].sentence == cues[1][2]
+        assert worker.result[0].clip_override == native.clip_override
+        assert worker.result[0].start_time == native.start_time
+    finally:
+        if (opened := tab._active_curation_dialog) is not None:
+            opened.accept()
+        tab._poison_curation_gate()
+        assert worker.wait(3000)
