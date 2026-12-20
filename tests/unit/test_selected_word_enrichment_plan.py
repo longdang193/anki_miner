@@ -17,7 +17,7 @@ def _word(text: str, surface: str, start: float = 0, end: float = 0, *, at: int 
 @pytest.mark.parametrize(("start", "end"), [(7.0, 7.0), (12.2, 14.8), (1080.0, 1082.0)])
 def test_source_and_repair_are_disjoint_for_reading_video_and_audiobook(start, end):
     original = "Das Fahrrad hat einen Bordcomputer, der Fahrdaten anzeigt."
-    ragged = "mit eingebauter Lupe"
+    ragged = "eingebaute Lupe für die genaue Arbeit"
     extra = "Nicht ausgewählte Wörter werden nicht verarbeitet."
     words = [
         _word(original, "Fahrrad", start, end),
@@ -38,7 +38,7 @@ def test_source_and_repair_are_disjoint_for_reading_video_and_audiobook(start, e
     assert request.text == ragged
     assert request.study_sentence_forms == ("Lupe",)
 
-    repaired = "Es ist mit eingebauter Lupe."
+    repaired = "Es gibt eine eingebaute Lupe für die genaue Arbeit."
     updated = plan.apply(words, {request.sentence_id: repaired})
     assert updated[:2] == words[:2]
     assert updated[2].study_sentence == repaired
@@ -111,13 +111,13 @@ def test_unproven_and_authored_words_are_kept_without_provider_work():
 
 
 def test_attempt_deduplication_does_not_remove_rows_or_replace_curated_example():
-    words = [_word("mit guter Beleuchtung", "Beleuchtung", t, t) for t in (1, 2, 3)]
+    words = [_word("gute Beleuchtung für die ganze Wohnung", "Beleuchtung", t, t) for t in (1, 2, 3)]
     before = replace(words[2], study_sentence="Das Zimmer hat gute Beleuchtung.", study_sentence_source="ai")
     words[2] = before
     plan = build_selected_word_plan(words, [(w.start_time, w.end_time, w.sentence) for w in words], "de")
     assert [row.state for row in plan.rows] == ["repair", "repair", "preserved"]
     [repair] = plan.repair_inputs
-    repaired = "Es ist mit guter Beleuchtung."
+    repaired = "Es gibt eine gute Beleuchtung für die ganze Wohnung."
     assert [word.study_sentence for word in plan.apply(words, {repair.sentence_id: repaired})] == [
         repaired, repaired, before.study_sentence,
     ]

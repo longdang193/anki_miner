@@ -25,7 +25,7 @@ def _word(entry, surface):
 def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
     end = 0.0 if mode == "reading" else 4.0
     source = (0.0, end, "Ich habe keine Ahnung und er steht unter Druck.")
-    fragment = (5.0, 5 + end, "mit eingebauter Lupe")
+    fragment = (5.0, 5 + end, "eingebaute Lupe für die genaue Arbeit")
     unselected = (10.0, 10 + end, "Ein nicht ausgewählter Satz.")
     selected = [_word(source, "Ahnung"), _word(fragment, "Lupe")]
     entries = [source, fragment, unselected]
@@ -43,7 +43,7 @@ def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
             if "study_sentence_forms" in record:
                 assert record["text"] == fragment[2]
                 assert "pattern_target_ranges" not in record
-                result = {"sentence_id": sid, "items": [], "study_sentence": "Es ist mit eingebauter Lupe."}
+                result = {"sentence_id": sid, "items": [], "study_sentence": "Es gibt eine eingebaute Lupe für die genaue Arbeit."}
             else:
                 assert record["text"] == source[2]
                 assert record["pattern_target_ranges"] == [{"start": 3, "end": 3}]
@@ -66,7 +66,7 @@ def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
         assert result.candidates[0].source_sentence == source[2]
         reviewed = plan.apply(selected, result.selected_word_repairs)
         assert [word.sentence for word in reviewed] == [source[2], fragment[2]]
-        assert reviewed[1].study_sentence == "Es ist mit eingebauter Lupe."
+        assert reviewed[1].study_sentence == "Es gibt eine eingebaute Lupe für die genaue Arbeit."
         assert reviewed[1].study_sentence_source == "ai"
     assert len(requests) == 2  # Pattern and repair were both reused on the second run.
     assert ["pattern_target_ranges" in record for record in requests] == [True, False]
@@ -75,7 +75,7 @@ def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
 
 def test_cancelling_repair_keeps_completed_discovery(tmp_path, monkeypatch):
     source = (0.0, 4.0, "Ich habe keine Ahnung.")
-    fragment = (5.0, 9.0, "mit eingebauter Lupe")
+    fragment = (5.0, 9.0, "eingebaute Lupe für die genaue Arbeit")
     plan = build_selected_word_plan(
         [_word(source, "Ahnung"), _word(fragment, "Lupe")], [source, fragment], "de",
     )

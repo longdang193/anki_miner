@@ -24,14 +24,14 @@ from tests.unit.test_enrichment_service import options
     [
         (
             "de",
-            "Der Verkäufer dem Kunden den Kaufpreis erstattet",
+            "Verkäufer hat dem Kunden den Kaufpreis erstattet",
             "Kaufpreis",
             "Der Verkäufer hat dem Kunden den Kaufpreis erstattet.",
             "Der Kunde hat dem Verkäufer den Kaufpreis erstattet.",
         ),
         (
             "de",
-            "Der Reiniger für stark verschmutzte Flächen ist gut geeignet",
+            "Reiniger ist für stark verschmutzte Flächen gut geeignet",
             "Flächen",
             "Der Reiniger ist für stark verschmutzte Flächen gut geeignet.",
             "Der Reiniger ist für verschmutzte Flächen stark geeignet.",
@@ -139,10 +139,10 @@ def test_selected_repair_leaves_original_when_meaning_changes(
 
 def test_repair_does_not_make_fragment_usable_by_adding_a_period():
     assert validated_selected_study_sentence(
-        "Mit eingebauter Lupe.", "de", ("Lupe",), source_text="mit eingebauter Lupe",
+        "Eingebaute Lupe für die genaue Arbeit.", "de", ("Lupe",), source_text="eingebaute Lupe für die genaue Arbeit",
     ) is None
     assert validated_selected_study_sentence(
-        "Es ist mit eingebauter Lupe.", "de", ("Lupe",), source_text="mit eingebauter Lupe",
+        "Es gibt eine eingebaute Lupe für die genaue Arbeit.", "de", ("Lupe",), source_text="eingebaute Lupe für die genaue Arbeit",
     )
 
 
@@ -176,15 +176,20 @@ def test_selected_repair_rejects_losing_attested_origin(source, revision):
     assert validated_selected_study_sentence(revision, "en", ("refund",), source_text=source) is None
 
 
-def test_selected_repair_can_add_auxiliary_without_rebinding_infinitive():
+def test_selected_repair_adds_article_without_rebinding_infinitive():
     revision = "The scheduled delivery was already expected to arrive on Monday morning."
     assert validated_selected_study_sentence(
-        revision, "en", ("delivery",), source_text="The scheduled delivery already expected to arrive on Monday morning",
+        revision, "en", ("delivery",), source_text="Scheduled delivery was already expected to arrive on Monday morning",
     ) == revision
 
 @pytest.mark.parametrize(
     ("text", "bad", "good"),
     [
+        (
+            "a refund for customers with damaged orders",
+            "There was a refund for customers with damaged orders.",
+            "There is a refund for customers with damaged orders.",
+        ),
         (
             "Refund from the customer was due on Monday",
             "The refund to the customer was due on Monday.",
@@ -218,7 +223,7 @@ def test_cached_selected_repair_is_revalidated_for_direction(text, bad, good, tm
 def test_selected_repair_preserves_an_infinitive():
     revision = "The plan is to refund the customer on Monday."
     assert validated_selected_study_sentence(
-        revision, "en", ("refund",), source_text="The plan to refund the customer on Monday",
+        revision, "en", ("refund",), source_text="Plan is to refund the customer on Monday",
     ) == revision
 
 def test_selected_repair_preserves_a_german_nominal_destination():
@@ -268,3 +273,26 @@ def test_selected_repair_can_use_neutral_existential_frame_without_changing_cond
     bad = "Sie erhalten eine R\u00fcckerstattung des Kaufpreises, wenn Sie unzufrieden sind."
     assert validated_selected_study_sentence(good, "de", ("Kaufpreises",), source_text=source) == good
     assert validated_selected_study_sentence(bad, "de", ("Kaufpreises",), source_text=source) is None
+
+
+@pytest.mark.parametrize(
+    ("language", "term", "source", "proposal"),
+    [
+        ("en", "Paris", "John in Paris", "John was in Paris."),
+        ("en", "Paris", "John in Paris", "John is in Paris."),
+        ("en", "Paris", "John in Paris", "There is John in Paris."),
+        ("en", "Paris", "John in Paris", "There is a John in Paris."),
+        ("en", "refund", "refund if eligible", "There was a refund if eligible."),
+        ("de", "Paris", "Hans in Paris", "Hans war in Paris."),
+        ("de", "Reiniger", "Der Reiniger gut geeignet ist", "Der Reiniger ist gut geeignet."),
+    ],
+)
+def test_selected_repairs_do_not_invent_or_move_auxiliaries(language, term, source, proposal):
+    assert validated_selected_study_sentence(proposal, language, (term,), source_text=source) is None
+
+
+def test_selected_repair_can_neutrally_complete_a_common_noun_phrase():
+    proposed = "There is a refund if you qualify for the offer."
+    assert validated_selected_study_sentence(
+        proposed, "en", ("refund",), source_text="a refund if you qualify for the offer",
+    ) == proposed

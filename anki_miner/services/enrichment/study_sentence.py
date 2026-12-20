@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections import Counter
 from collections.abc import Sequence
 from difflib import SequenceMatcher
 
@@ -344,14 +343,11 @@ def validated_phrase_study_sentence(
 # Only grammar additions can qualify for automatic application. Keep all
 # existing predicates, participants, prepositions, and modifiers as anchors.
 _REPAIR_ADDITIONS = {
-    "de": frozenset({"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einer", "einem", "es"}),
-    "en": frozenset({"a", "an", "the", "it"}),
-}
-_REPAIR_AUXILIARIES = {
-    "de": frozenset({"bin", "bist", "ist", "sind", "seid", "war", "waren", "hat", "haben", "hatte", "hatten"}),
-    "en": frozenset({"am", "is", "are", "was", "were", "has", "have", "had"}),
+    "de": frozenset({"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einer", "einem"}),
+    "en": frozenset({"a", "an", "the"}),
 }
 _EXISTENTIAL_PREFIXES = {"de": (("es", "gibt"),), "en": (("there", "is"), ("there", "are"))}
+_EXISTENTIAL_DETERMINERS = {"de": frozenset({"ein", "eine", "einen"}), "en": frozenset({"a", "an", "some"})}
 _GERMAN_REPAIR_CONTRACTIONS = {"vom": "von dem", "zum": "zu dem", "zur": "zu der", "ans": "an das"}
 
 
@@ -368,28 +364,28 @@ def _repair_words(text: str, language: str) -> list[str]:
 
 
 def _is_source_preserving_completion(source: str, revision: str, language: str) -> bool:
-    original = _repair_words(source, language)
+    original = _repair_words(source.casefold(), language)
     revised = _repair_words(revision, language)
     for prefix in _EXISTENTIAL_PREFIXES.get(language, ()):
         n = len(prefix)
         if tuple(revised[:n]) == prefix and tuple(original[:n]) != prefix:
-            # An existential frame can turn a list or nominal fragment into a
-            # sentence without inventing an actor, place, or specific action.
+            determiners = _EXISTENTIAL_DETERMINERS[language]
+            if len(revised) <= n or revised[n] not in determiners:
+                return False
+            # A bare, capitalized English opening may be an entity in a
+            # caption rather than a common noun (e.g. "John in Paris").
+            first = _WORDS.search(source)
+            if language == "en" and first and first.group()[0].isupper() and first.group().casefold() not in determiners:
+                return False
             revised = revised[n:]
             break
 
-    movable = _REPAIR_AUXILIARIES.get(language, frozenset())
-    original_aux = Counter(word for word in original if word in movable)
-    revised_aux = Counter(word for word in revised if word in movable)
-    if original_aux - revised_aux:
-        return False  # Do not silently drop or change tense or auxiliaries.
-
-    original = [word for word in original if word not in movable]
+    # Apart from the exact present-tense existential frame above, every
+    # source verb (including its auxiliary) stays in order. Never supply
+    # a copula, tense, voice, or action that was not already present.
     additions = _REPAIR_ADDITIONS.get(language, frozenset())
     cursor = 0
     for word in revised:
-        if word in movable:
-            continue
         if cursor < len(original) and word == original[cursor]:
             cursor += 1
         elif word not in additions:
@@ -407,7 +403,8 @@ def validated_selected_study_sentence(
     clean = validated_phrase_study_sentence(value, language, forms, source_text=source_text)
     if clean is None:
         return None
-    original_text = _normalize(source_text).casefold()
+    source = _normalize(source_text)
+    original_text = source.casefold()
     revised_text = _normalize(clean).casefold()
     base_language = language.lower().partition("-")[0]
     if base_language == "de":
@@ -424,4 +421,4 @@ def validated_selected_study_sentence(
     negation = _NEGATION.get(base_language, frozenset())
     if [token for token in original if token in negation] != [token for token in revised if token in negation]:
         return None
-    return clean if _is_source_preserving_completion(original_text, revised_text, base_language) else None
+    return clean if _is_source_preserving_completion(source, revised_text, base_language) else None

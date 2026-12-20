@@ -3029,8 +3029,8 @@ def test_reading_selected_repair_reaches_mixed_review_before_output(test_config,
     from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
 
     original = "Das Fahrrad hat einen Bordcomputer."
-    fragment = "mit eingebauter Lupe"
-    fixed = "Es ist mit eingebauter Lupe."
+    fragment = "eingebaute Lupe für die genaue Arbeit"
+    fixed = "Es gibt eine eingebaute Lupe für die genaue Arbeit."
     entries = [(0.0, 0.0, original), (1.0, 1.0, fragment)]
     words = [
         replace(_word(form, int(start)), sentence=text, surface_start=text.index(form),
