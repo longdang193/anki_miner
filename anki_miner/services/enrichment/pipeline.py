@@ -37,6 +37,7 @@ from anki_miner.services.enrichment.service import (
     _summarize_run_state,
     enrich_sentences,
     repair_phrase_study_sentences,
+    translate_study_examples,
 )
 from anki_miner.services.secondary_subtitles import match_secondary_line
 from anki_miner.services.word_filter import CUE_JOINER, merge_cue_window
@@ -645,6 +646,35 @@ def enrich_subtitle_entries(
             if id(candidate) in candidate_cue_evidence:
                 by_id.setdefault(candidate.candidate_id, []).append(candidate)
         result.candidates = [_merge_candidate_evidence(group, candidate_cue_evidence) for group in by_id.values()]
+        if getattr(config, "ai_sentence_translation_enabled", False) and not retry_study_sentences and not cancelled():
+            proposed_by_candidate: list[tuple[LearningCandidate, list[str]]] = []
+            for candidate in result.candidates:
+                proposals: list[str] = []
+                if (
+                    candidate.study_sentence_source in {"ai", "source_excerpt"}
+                    and candidate.study_sentence and candidate.study_sentence != candidate.source_sentence
+                ):
+                    proposals.append(candidate.study_sentence)
+                proposals.extend(
+                    learning.study_example
+                    for occ in candidate.occurrences
+                    for learning in occ.learning_options()
+                    if learning.study_example_source in {"ai", "source_excerpt"}
+                    and learning.study_example and learning.study_example != occ.source_sentence
+                )
+                if proposals:
+                    proposed_by_candidate.append((candidate, proposals))
+            translations = translate_study_examples(
+                [text for _, texts in proposed_by_candidate for text in texts],
+                options=options, cache=cache, cancelled=cancelled,
+            )
+            for candidate, texts in proposed_by_candidate:
+                candidate.study_translations = {text: translations[text] for text in texts if text in translations}
+            if not cancelled() and any(
+                text not in translations for _, texts in proposed_by_candidate for text in texts
+            ):
+                result.warning_codes.append("study_translation_unavailable")
+
         for item in run.sentences:
             result.sentence_counts[item.cache_state] = result.sentence_counts.get(item.cache_state, 0) + 1
             if item.error_code:

@@ -141,6 +141,11 @@ def merge_occurrence_group(
     merged = replace(
         first,
         extraction_method=method,
+        study_translations={
+            text: translation
+            for item in reversed(candidates)
+            for text, translation in item.study_translations.items()
+        },
         occurrences=deduplicate_occurrences(occurrences),
         review_flags={flag for item in candidates for flag in item.review_flags},
     )

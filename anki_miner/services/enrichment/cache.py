@@ -484,6 +484,34 @@ class EnrichmentCache:
             )
 
 
+    def get_ai_translations(self, keys: Sequence[str]) -> dict[str, str]:
+        found: dict[str, str] = {}
+        if not keys:
+            return found
+        try:
+            with closing(sqlite3.connect(self.path, timeout=5)) as db:
+                for start in range(0, len(keys), 500):
+                    chunk = keys[start : start + 500]
+                    placeholders = ",".join("?" for _ in chunk)
+                    found.update(db.execute(
+                        f"SELECT translation_key, translation FROM ai_translations WHERE translation_key IN ({placeholders})",
+                        chunk,
+                    ))
+            return found
+        except (OSError, sqlite3.Error) as exc:
+            raise EnrichmentCacheError("could not read translation cache") from exc
+
+    def put_ai_translations(self, translations: Mapping[str, str]) -> None:
+        if any(not value.strip() for value in translations.values()):
+            raise ValueError("translations must be non-empty")
+        if translations:
+            with self._write() as db:
+                db.executemany(
+                    "INSERT OR IGNORE INTO ai_translations (translation_key, translation) VALUES (?, ?)",
+                    ((key, value.strip()) for key, value in translations.items()),
+                )
+
+
     def get_study_sentences(self, study_keys: Sequence[str]) -> dict[str, str]:
         if not study_keys:
             return {}
