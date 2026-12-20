@@ -58,6 +58,14 @@ def _heading_prefix(prefix: str) -> bool:
     return not any(char in prefix for char in ".,;!?") and _GERMAN_HEADLINE_CLAUSE.search(prefix) is None
 
 
+def _german_heading_question_seam(text: str) -> int | None:
+    if _SENTENCE_END.search(text) and "?" in text:
+        for match in _GERMAN_QUESTION_START.finditer(text):
+            if match.start() and _heading_prefix(text[: match.start()]):
+                return match.start()
+    return None
+
+
 def _german_flattened_ranges(text: str) -> Iterator[tuple[int, int]]:
     """Recognize only strongly signaled seams in flattened German reading units."""
     for match in _CATALOG_RESTART.finditer(text):
@@ -67,11 +75,10 @@ def _german_flattened_ranges(text: str) -> Iterator[tuple[int, int]]:
             # following sale line can still be an authentic example.
             yield marker_end, len(text)
             return
-    if _SENTENCE_END.search(text) and "?" in text:
-        for match in _GERMAN_QUESTION_START.finditer(text):
-            if match.start() and _heading_prefix(text[: match.start()]):
-                yield match.start(), len(text)
-                return
+    seam = _german_heading_question_seam(text)
+    if seam is not None:
+        yield seam, len(text)
+        return
     yield 0, len(text)
 
 
@@ -135,6 +142,22 @@ def usable_source_sentence_span(
             ):
                 return left, right
     return None
+
+
+def is_detached_heading_target(text: str, target_start: int, target_end: int, language: str) -> bool:
+    """True only for exact evidence wholly before a recognized German question seam."""
+    if language != "de" or "?" not in text or not 0 <= target_start < target_end <= len(text) <= _MAX_SOURCE_CHARS:
+        return False
+    rules = _language_rules(language)
+    for begin, end in _sentence_ranges(text, rules):
+        if begin <= target_start < target_end <= end:
+            seam = _german_heading_question_seam(text[begin:end])
+            return (
+                seam is not None
+                and target_end <= begin + seam
+                and _eligible(text[begin + seam:end], language, rules)
+            )
+    return False
 
 
 def is_usable_single_sentence(text: str, language: str, *, max_chars: int = 300) -> bool:

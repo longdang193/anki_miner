@@ -18,7 +18,11 @@ from anki_miner.services.enrichment.study_sentence import (
     validated_phrase_study_sentence,
     validated_study_sentence,
 )
-from anki_miner.services.reading.example_sentence import is_usable_single_sentence, usable_source_sentence_span
+from anki_miner.services.reading.example_sentence import (
+    is_detached_heading_target,
+    is_usable_single_sentence,
+    usable_source_sentence_span,
+)
 
 _GRAMMAR_CATEGORIES = {"grammar_pattern", "sentence_structure", "modal_particle_usage"}
 _NEEDS_REVIEW = "study_example_needs_review"
@@ -90,11 +94,17 @@ def learning_candidates(
         start, end = timings.get(result.sentence_id, (None, None))
         for item in result.items:
             spans = tuple((evidence.start, evidence.end) for evidence in item.evidence)
-            example, example_source, needs_review = (
-                _study_example(item, sentence.text, source_language)
-                if prefer_ai_study_examples and source_language and item.evidence
-                else (None, None, False)
+            heading_only = bool(
+                prefer_ai_study_examples
+                and source_language
+                and item.evidence
+                and is_detached_heading_target(
+                    sentence.text, item.evidence[0].char_start, item.evidence[-1].char_end + 1, source_language,
+                )
             )
+            example, example_source, needs_review = None, None, heading_only
+            if not heading_only and prefer_ai_study_examples and source_language and item.evidence:
+                example, example_source, needs_review = _study_example(item, sentence.text, source_language)
             flags = {flag.code for flag in (*result.flags, *item.flags)}
             if needs_review:
                 flags.add(_NEEDS_REVIEW)
@@ -103,7 +113,8 @@ def learning_candidates(
                 category=item.category,
                 definition=item.meaning,
                 grammar_pattern=item.grammar_pattern,
-                example=item.example_sentence,
+                # The supplemental field can also become a card example.
+                example=None if heading_only else item.example_sentence,
                 cefr=item.cefr,
                 reason=item.learning_reason,
                 study_example=example,
@@ -173,6 +184,8 @@ def repair_missing_phrase_examples(
             continue
         left, right = sentence.tokens[start].start, sentence.tokens[end].end + 1
         if sentence.text[left:right] != candidate.surface:
+            continue
+        if is_detached_heading_target(sentence.text, left, right, language):
             continue
         # The study-only record identifies a literal form, not its occurrence
         # index. Don't ask the provider to choose between repeated uses.

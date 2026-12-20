@@ -32,24 +32,27 @@ def harness(tmp_path, monkeypatch):
     def extraction(sentences, *_args, **_kwargs):
         outcomes = []
         for source in sentences:
-            start = next(i for i, t in enumerate(source.tokens) if t.text == "angenehm")
+            form = "Einsatz f\u00fcr Vereine" if source.text.startswith("Einsatz") else "angenehm leise"
+            words = form.split()
+            start = next(i for i, t in enumerate(source.tokens) if t.text == words[0])
+            end = start + len(words) - 1
             response = {
                 "sentences": [
                     {
                         "sentence_id": source.sentence_id,
                         "items": [
                             {
-                                "expression": "angenehm leise",
+                                "expression": form,
                                 "category": "collocation",
                                 "meaning": "pleasantly quiet",
                                 "example_sentence": examples.get(source.text),
-                                "evidence_ranges": [{"start": start, "end": start + 1}],
+                                "evidence_ranges": [{"start": start, "end": end}],
                             },
                             {
                                 "expression": "ein Haus kaufen",
                                 "category": "collocation",
                                 "meaning": "buy a house",
-                                "evidence_ranges": [{"start": start, "end": start + 1}],
+                                "evidence_ranges": [{"start": start, "end": end}],
                             },
                         ],
                     }
@@ -220,6 +223,36 @@ def test_missing_examples_respect_the_configured_batch_size(harness):
     run, calls = harness
     run(_AD, _AD.replace("leistungsstark", "innovativ"), batch_size=1)
     assert [len(batch) for batch in calls] == [1, 1]
+
+
+def test_detached_heading_does_not_invent_an_example(harness):
+    run, calls = harness
+    source = "Einsatz f\u00fcr Vereine Wie kann man die Kosten senken?"
+    initial = "Einsatz f\u00fcr Vereine ist wichtig."
+    [bare] = run(source, reply=initial).candidates
+    [with_initial] = run(source, initial_example=initial).candidates
+    for candidate in (bare, with_initial):
+        assert candidate.study_sentence is None
+        assert candidate.example is None
+        assert candidate.source_sentence == source
+        assert candidate.source_spans == ((0, 2),)
+        assert candidate.occurrences[0].learning.study_example_needs_review
+        assert "study_example_needs_review" in candidate.review_flags
+    assert calls == []
+    [without_default] = run(source, initial_example=initial, opt_in=False).candidates
+    assert without_default.example == initial
+    assert without_default.study_sentence is None
+    assert "study_example_needs_review" not in without_default.review_flags
+
+
+def test_target_in_question_below_heading_uses_exact_excerpt(harness):
+    run, calls = harness
+    excerpt = "Wie kann der Motor angenehm leise laufen?"
+    [candidate] = run("Motoren f\u00fcr Boote " + excerpt).candidates
+    assert candidate.study_sentence == excerpt
+    assert candidate.study_sentence_source == "source_excerpt"
+    assert candidate.source_sentence == "Motoren f\u00fcr Boote " + excerpt
+    assert calls == []
 
 
 def test_repeated_literal_in_same_block_is_not_guessed(harness):
