@@ -25,7 +25,7 @@ def _word(entry, surface):
 def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
     end = 0.0 if mode == "reading" else 4.0
     source = (0.0, end, "Ich habe keine Ahnung und er steht unter Druck.")
-    fragment = (5.0, 5 + end, "eingebaute Lupe für die genaue Arbeit")
+    fragment = (5.0, 5 + end, "eine eingebaute Lupe für die genaue Arbeit")
     unselected = (10.0, 10 + end, "Ein nicht ausgewählter Satz.")
     selected = [_word(source, "Ahnung"), _word(fragment, "Lupe")]
     entries = [source, fragment, unselected]
@@ -75,7 +75,7 @@ def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
 
 def test_cancelling_repair_keeps_completed_discovery(tmp_path, monkeypatch):
     source = (0.0, 4.0, "Ich habe keine Ahnung.")
-    fragment = (5.0, 9.0, "eingebaute Lupe für die genaue Arbeit")
+    fragment = (5.0, 9.0, "eine eingebaute Lupe für die genaue Arbeit")
     plan = build_selected_word_plan(
         [_word(source, "Ahnung"), _word(fragment, "Lupe")], [source, fragment], "de",
     )
@@ -127,5 +127,7 @@ def test_repair_keeps_the_condition_but_not_adjacent_listing_fields():
     assert not plan.pattern_examples
     assert repair.text == "Rückerstattung des Kaufpreises, wenn Sie unzufrieden sind"
     corrected = plan.apply(words, {repair.sentence_id: "Es gibt eine Rückerstattung des Kaufpreises, wenn Sie unzufrieden sind."})
-    assert corrected[0].study_sentence is not None
+    # The scoped offer has no source determiner. Do not turn it into
+    # a default existential statement by inventing the article.
+    assert corrected == words
     assert plan.apply(words, {repair.sentence_id: "Es gibt eine Rückerstattung des Kaufpreises."}) == words

@@ -139,10 +139,10 @@ def test_selected_repair_leaves_original_when_meaning_changes(
 
 def test_repair_does_not_make_fragment_usable_by_adding_a_period():
     assert validated_selected_study_sentence(
-        "Eingebaute Lupe für die genaue Arbeit.", "de", ("Lupe",), source_text="eingebaute Lupe für die genaue Arbeit",
+        "Eine eingebaute Lupe für die genaue Arbeit.", "de", ("Lupe",), source_text="eine eingebaute Lupe für die genaue Arbeit",
     ) is None
     assert validated_selected_study_sentence(
-        "Es gibt eine eingebaute Lupe für die genaue Arbeit.", "de", ("Lupe",), source_text="eingebaute Lupe für die genaue Arbeit",
+        "Es gibt eine eingebaute Lupe für die genaue Arbeit.", "de", ("Lupe",), source_text="eine eingebaute Lupe für die genaue Arbeit",
     )
 
 
@@ -268,7 +268,7 @@ def test_selected_repairs_do_not_replace_or_invent_lexical_content(source, propo
 
 
 def test_selected_repair_can_use_neutral_existential_frame_without_changing_conditions():
-    source = "R\u00fcckerstattung des Kaufpreises, wenn Sie unzufrieden sind"
+    source = "eine R\u00fcckerstattung des Kaufpreises, wenn Sie unzufrieden sind"
     good = "Es gibt eine R\u00fcckerstattung des Kaufpreises, wenn Sie unzufrieden sind."
     bad = "Sie erhalten eine R\u00fcckerstattung des Kaufpreises, wenn Sie unzufrieden sind."
     assert validated_selected_study_sentence(good, "de", ("Kaufpreises",), source_text=source) == good
@@ -296,3 +296,21 @@ def test_selected_repair_can_neutrally_complete_a_common_noun_phrase():
     assert validated_selected_study_sentence(
         proposed, "en", ("refund",), source_text="a refund if you qualify for the offer",
     ) == proposed
+
+
+@pytest.mark.parametrize(
+    ("language", "source", "proposal"),
+    [
+        ("de", "Hans in Paris mit seinem Bruder", "Es gibt einen Hans in Paris mit seinem Bruder."),
+        ("de", "hans in Paris mit seinem Bruder", "Es gibt einen Hans in Paris mit seinem Bruder."),
+        ("en", "john in Paris with his brother", "There is a John in Paris with his brother."),
+    ],
+)
+def test_selected_repair_cannot_invent_nominal_evidence_for_bare_caption(language, source, proposal):
+    offset = source.index("Paris")
+    word = TokenizedWord("Paris", "paris", "", source, 0.0, 0.0, 0.0,
+                         surface_start=offset, surface_end=offset + len("Paris"))
+    plan = build_selected_word_plan([word], [(0.0, 0.0, source)], language)
+    [request] = plan.repair_inputs
+    assert validated_selected_study_sentence(proposal, language, ("Paris",), source_text=source) is None
+    assert plan.apply([word], {request.sentence_id: proposal}) == [word]

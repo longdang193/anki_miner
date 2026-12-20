@@ -1586,8 +1586,9 @@ def _request_study_only(
                     '"study_sentence":"<repaired sentence or null>"}]}. Include an object for every input ID. '
                     "Write one complete grammatical sentence in the source language. For a heading, phrase, "
                     "or fragment, do not just add punctuation. Keep all original words in order, including verbs "
-                    "and auxiliaries. An article may be added. For a genuinely existential nominal fragment, use "
-                    "a present-tense frame such as 'Es gibt eine ...' or 'There is a ...'. Do not infer tense, voice, "
+                    "and auxiliaries. An article may be added. Only if the source already starts with an indefinite "
+                    "determiner may you prepend 'Es gibt' or 'There is/are' without changing the source words. "
+                    "Do not infer tense, voice, "
                     "or a copula for a caption or named subject. "
                     "Keep any condition, quantity, or negation. Do not invent a person, action, or fact. "
                     "Return null if the fragment requires a broader rewrite."
