@@ -416,3 +416,60 @@ def test_double_click_selected_native_sentence_prefills_and_preserves_source(qtb
     assert dialog.table.item(row, TRANSLATION_COLUMN).text() == base.sentence_translation
     choose_study(dialog, "manual")
     assert dialog.get_selected_words() == [edited]
+
+
+def test_enrichment_search_clears_hidden_row_actions_and_preview(qtbot):
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+
+    row = _discovery("etwas umfassen")
+    dialog = WordCurationDialog([row], enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}))
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.table.setCurrentCell(0, 4)
+    dialog._on_row_focus_changed()
+    dialog._focus_timer.stop()
+    dialog._on_focus_timer_fired()
+    assert dialog.study_example_button.isEnabled()
+
+    dialog.search_input.setText("no match here")
+    dialog._apply_search()
+    assert dialog.table.isRowHidden(0)
+    assert dialog._focused_word() == (None, None)
+    assert not dialog.study_example_button.isEnabled()
+    assert not dialog.chosen_sentence_label.text()
+    assert not dialog.definition_view.toPlainText()
+    dialog.study_example_button.click()
+    assert dialog._candidate_editor is None
+    assert len(dialog.get_selected_words()) == 1
+
+    dialog.search_input.clear()
+    dialog._apply_search()
+    if dialog._focus_timer.isActive():
+        dialog._focus_timer.stop()
+        dialog._on_focus_timer_fired()
+    assert dialog._focused_word()[1] == 0
+    assert dialog.study_example_button.isEnabled()
+    assert dialog.chosen_sentence_label.text() == row.source_sentence
+
+
+def test_enrichment_search_moves_focus_to_a_matching_row_without_changing_inclusion(qtbot):
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+
+    first = _discovery("etwas umfassen")
+    second = _discovery("klarer Treffer")
+    dialog = WordCurationDialog([first, second], enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}))
+    qtbot.addWidget(dialog)
+    dialog.table.setCurrentCell(_row(dialog, 0), 4)
+    dialog.table.item(_row(dialog, 1), 0).setCheckState(Qt.CheckState.Unchecked)
+    dialog._on_row_focus_changed()
+    dialog._focus_timer.stop()
+    dialog._on_focus_timer_fired()
+
+    dialog.search_input.setText("klarer Treffer")
+    dialog._apply_search()
+    assert dialog._focused_word()[1] == 1
+    assert dialog.table.item(_row(dialog, 0), 0).checkState() == Qt.CheckState.Checked
+    assert dialog.table.item(_row(dialog, 1), 0).checkState() == Qt.CheckState.Unchecked
+    dialog._focus_timer.stop()
+    dialog._on_focus_timer_fired()
+    assert "klarer Treffer" in dialog.definition_view.toPlainText()

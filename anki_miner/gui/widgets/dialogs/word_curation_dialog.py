@@ -4101,9 +4101,40 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                     break
             self.table.setRowHidden(row, not visible)
 
+        if self._enrichment_review is not None:
+            current = self.table.currentRow()
+            if current < 0 or self.table.isRowHidden(current):
+                first_visible = next(iter(self._visible_rows()), None)
+                if first_visible is None:
+                    with QSignalBlocker(self.table):
+                        self.table.setCurrentCell(-1, -1)
+                    self._clear_enrichment_focus()
+                else:
+                    # Move only the cursor; filtering must not change card inclusion.
+                    self.table.setCurrentCell(first_visible, 1, QItemSelectionModel.SelectionFlag.NoUpdate)
+                    self._on_row_focus_changed()
+
         # The filter is what "visible" means, so both the bulk target and the
         # counter change under it.
         self._refresh_summary()
+
+    def _clear_enrichment_focus(self) -> None:
+        """Invalidate the old panes and any queued lookup when no result is visible."""
+        self._focus_timer.stop()
+        self._pending_word = None
+        self._pending_index = None
+        self._candidate_list_index = None
+        self._definition_index = None
+        self._preview_request_gen += 1
+        self._lookup_gen += 1
+        self._pending_lookup = None
+        self._shown_definition = None
+        self._refresh_chosen_sentence()
+        self.sentence_list.hide()
+        self.sentence_pager.hide()
+        self._set_sentence_pane_count(0)
+        if hasattr(self, "definition_view"):
+            self.definition_view.clear()
 
     # ------------------------------------------------------------------
     # Signal handlers — row focus → player + dictionary
@@ -4146,7 +4177,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         Resolves through :meth:`_index_for_row` (the col-0 ``UserRole`` index)
         because the table is sortable, so the visual row is not the word's index.
         """
-        original_index = self._index_for_row(self.table.currentRow())
+        row = self.table.currentRow()
+        if self._enrichment_review is not None and row >= 0 and self.table.isRowHidden(row):
+            return None, None
+        original_index = self._index_for_row(row)
         if original_index is None:
             return None, None
         return self._words[original_index], original_index
