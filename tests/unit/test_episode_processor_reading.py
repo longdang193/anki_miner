@@ -2902,3 +2902,61 @@ def test_reading_study_uses_exact_local_excerpt_without_requesting_clean_native_
     assert cards["Kleinwagen"].study_sentence is None
     assert cards["Bauarbeiten"].study_sentence is None
     assert cards["Straße"].study_sentence is None
+@pytest.mark.parametrize("accepted", [False, True])
+def test_reading_continuation_retains_review_and_new_occurrence(test_config, tmp_path, monkeypatch, accepted):
+    from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate, OccurrenceLearning
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+    doc = _document([_unit(4), _unit(5)], kind="book")
+    parser = MagicMock()
+    parser.parse_text_units.return_value = ([_word("Hallo", 4)], None, collections.Counter({"Hallo": 1}))
+    parser.reading_entries.return_value = [(4., 4., "Einsatz zeigen"), (5., 5., "Sie muss Einsatz zeigen.")]
+    proc = _make_processor(replace(test_config, ai_enabled=True), subtitle_parser=parser)
+    proc._READING_AI_UNIT_LIMIT = 1
+    reviews = []
+
+    def enrich(ctx, _document, _words, batch, *_args, **_kwargs):
+        [(start, _, text)] = batch
+        occurrence = CandidateOccurrence(
+            source=f"unit {start}", sentence_id=str(start), source_sentence=text,
+            learning=OccurrenceLearning(
+                surface="Einsatz zeigen", category="collocation",
+                study_example=f"Study at unit {start}.", study_example_source="ai",
+            ),
+        )
+        ctx.learning_candidates = [LearningCandidate(
+            kind="phrase", canonical_expression="Einsatz zeigen", surface="Einsatz zeigen",
+            category="collocation", source=occurrence.source, sentence_id=occurrence.sentence_id,
+            source_sentence=text, occurrences=[occurrence],
+            study_sentence=occurrence.learning.study_example, study_sentence_source="ai",
+        )]
+        return 0, EpisodeEnrichment()
+
+    def review(_words, *, candidates):
+        [candidate] = candidates
+        reviews.append(candidate.sentence_id)
+        return [replace(candidate, study_sentence="Manual example.", study_sentence_source="manual",
+                        curation_state="accepted")] if accepted else []
+
+    def choose(context):
+        if context.stage == "post_native":
+            return PostCurationHandoffDecision(run_ai_enrichment=True, ai_sentence_scope="all")
+        if context.remaining_ai_units:
+            return PostCurationHandoffDecision(continue_reading_ai=True, output_selected=False)
+        return PostCurationHandoffDecision("export_only", "json", tmp_path / "output.json")
+
+    review.curates_learning_candidates = True
+    monkeypatch.setattr(proc, "_enrich_reading_entries", enrich)
+    result = proc.process_reading(doc, handoff_callback=choose, ai_review_callback=review)
+
+    assert result.success, result.errors
+    assert reviews == ["4.0"]
+    if accepted:
+        [row] = result.learning_candidates
+        assert row.sentence_id == "4.0"
+        assert row.study_sentence == "Manual example."
+        assert row.study_sentence_source == "manual"
+        assert [o.sentence_id for o in row.occurrences] == ["4.0", "5.0"]
+        assert row.occurrences[1].learning.study_example == "Study at unit 5.0."
+    else:
+        assert not result.learning_candidates

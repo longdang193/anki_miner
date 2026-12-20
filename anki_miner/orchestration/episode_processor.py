@@ -6470,6 +6470,7 @@ class EpisodeProcessor:
         owner = curation_callback_owner(review) or curation_callback_owner(handoff)
         document_key: str | None = None
         unresolved_by_chunk: list[int] = []
+        reviewed_ids: set[str] = set()
         retries: list[tuple[int, list[tuple[float, float, str]], _NativeStudyPlan, EpisodeEnrichment]] = []
         if self.config.ai_enabled:
             entries = [
@@ -6506,7 +6507,7 @@ class EpisodeProcessor:
                 progress_callback, QCoreApplication.translate("EpisodeProcessor", "Running AI sentence enrichment")
             )
             previous_candidates = ctx.learning_candidates
-            previous_ids = {candidate.candidate_id for candidate in previous_candidates}
+            previous_index = {candidate.candidate_id: i for i, candidate in enumerate(previous_candidates)}
             previous_counts = ctx.ai_sentence_counts
             plan = _NativeStudyPlan() if document.kind == "book" else None
             unresolved, enrichment = self._enrich_reading_entries(
@@ -6521,9 +6522,19 @@ class EpisodeProcessor:
             if plan is not None and plan.retry_keys(enrichment):
                 retries.append((len(unresolved_by_chunk), batch, plan, enrichment))
             unresolved_by_chunk.append(unresolved)
-            ctx.learning_candidates = [
-                candidate for candidate in ctx.learning_candidates if candidate.candidate_id not in previous_ids
-            ]
+            pending = []
+            for candidate in ctx.learning_candidates:
+                candidate_id = candidate.candidate_id
+                if (index := previous_index.get(candidate_id)) is not None:
+                    prior = previous_candidates[index]
+                    # Append observations without rebuilding the curated row:
+                    # its representative, manual text, and choices stay put.
+                    occurrences = list(dict.fromkeys((*prior.occurrences, *candidate.occurrences)))
+                    previous_candidates[index] = replace(prior, occurrences=occurrences)
+                elif candidate_id not in reviewed_ids:
+                    pending.append(candidate)
+            ctx.learning_candidates = pending
+            reviewed_ids.update(candidate.candidate_id for candidate in pending)
             if ctx.learning_candidates:
                 if review is None:
                     ctx.learning_candidates = self._accept_pending_candidates(ctx.learning_candidates)
