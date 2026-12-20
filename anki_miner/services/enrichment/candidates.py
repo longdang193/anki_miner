@@ -243,7 +243,11 @@ def repair_missing_phrase_examples(
             text, forms = projected
         if forms:
             sid = f"phrase-study:{index}"
-            pending[sid] = (candidate, SentenceInput(sid, text, (), study_sentence_forms=forms), inferred_spelling)
+            pending[sid] = (
+                candidate,
+                SentenceInput(sid, text, (), study_sentence_forms=forms, cache_scope=sentence.cache_scope),
+                inferred_spelling,
+            )
     if not pending:
         return
     proposals = request([sentence for _, sentence, _ in pending.values()])

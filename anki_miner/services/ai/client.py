@@ -19,6 +19,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
+DEFAULT_COMPLETION_OUTPUT_TOKENS = 1024
+
 
 class Provider(StrEnum):
     OPENAI = "openai"
@@ -37,6 +39,10 @@ PROVIDER_PRESETS: dict[Provider, str] = {
 
 class AIError(Exception):
     """Actionable provider/client failure without remote body or credential data."""
+
+
+class ProviderTimeout(AIError):
+    """The provider timed out; callers may have bounded batch-local recovery."""
 
 
 class CancelledError(AIError):
@@ -115,7 +121,13 @@ class AIClient:
         return [model["id"] for model in models if isinstance(model, dict) and isinstance(model.get("id"), str)]
 
     def complete(self, connection: ConnectionData, messages: Sequence[Mapping[str, Any]]) -> Completion:
-        return self._complete(connection, messages, max_tokens=1024)
+        return self._complete(connection, messages, max_tokens=DEFAULT_COMPLETION_OUTPUT_TOKENS)
+
+    def complete_with_output_budget(
+        self, connection: ConnectionData, messages: Sequence[Mapping[str, Any]], *, max_tokens: int,
+    ) -> Completion:
+        """Use a caller-planned response allowance without changing generic completion."""
+        return self._complete(connection, messages, max_tokens=max_tokens)
 
     def _complete(
         self, connection: ConnectionData, messages: Sequence[Mapping[str, Any]], *, max_tokens: int
@@ -187,9 +199,10 @@ class AIClient:
                     headers=headers or self._headers(connection),
                     timeout=self.timeout,
                 )
-            except (requests.Timeout, requests.ConnectionError):
+            except (requests.Timeout, requests.ConnectionError) as exc:
                 if attempt >= self.max_retries:
-                    raise AIError("The provider could not be reached before the retry limit.") from None
+                    error = ProviderTimeout if isinstance(exc, requests.Timeout) else AIError
+                    raise error("The provider could not be reached before the retry limit.") from None
                 self._wait(attempt, None)
                 continue
             status = response.status_code

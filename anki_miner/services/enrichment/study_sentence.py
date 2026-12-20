@@ -11,7 +11,7 @@ from anki_miner.languages.registry import get_profile
 from anki_miner.services.reading.example_sentence import is_usable_single_sentence
 from anki_miner.services.reading.sentence_splitter import split_sentences
 
-_MAX_SENTENCE_CHARS = 300
+MAX_STUDY_SENTENCE_CHARS = 300
 _MAX_SOURCE_CHARS = 4000
 _MAX_FORMS = 24
 _MAX_FORM_CHARS = 120
@@ -253,7 +253,7 @@ def validated_study_sentence(
     text = value.strip()
     if (
         not text
-        or len(text) > _MAX_SENTENCE_CHARS
+        or len(text) > MAX_STUDY_SENTENCE_CHARS
         or any(unicodedata.category(char).startswith("C") for char in text)
         or any(marker in text for marker in ("<", ">", "[", "]", "\x60", "**", "__", "://"))
         or _END.search(text) is None

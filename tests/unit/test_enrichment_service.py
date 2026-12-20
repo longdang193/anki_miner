@@ -5,6 +5,7 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -64,6 +65,88 @@ def options(**overrides: Any) -> EnrichmentRunOptions:
 def reply(messages, records):
     payload = json.loads(messages[1]["content"])
     return json.dumps({"sentences": records(payload["sentences"])})
+
+
+@pytest.mark.parametrize("unsupported", [-1, 11, 100, True])
+def test_extraction_options_reject_item_limits_outside_supported_range(unsupported):
+    with pytest.raises(ValueError, match="max_items must be an integer from 0 to 10"):
+        options(max_items=unsupported)
+
+
+def test_largest_supported_singleton_fits_extraction_output_ceiling():
+    from anki_miner.services.enrichment import service
+
+    caps = service._EXTRACTION_OUTPUT_ENVELOPE + service._estimate_extraction_output(
+        {
+            "sentence_id": "reading-" + "x" * 91, "text": "a" * 10_000,
+            "request_sentence_translation": True, "study_sentence_forms": ("a",),
+        },
+        options(max_items=10).max_items, item_reply_units=service.DEFAULT_ITEM_REPLY_UNITS,
+    )
+    assert caps <= service._MAX_EXTRACTION_OUTPUT_TOKENS
+    assert options(max_items=0).max_items == 0
+
+
+def test_output_aware_extraction_avoids_truncated_wire_replies(monkeypatch, cache):
+    from anki_miner.services.ai.client import AIClient
+    from anki_miner.services.enrichment import service
+
+    requests = []
+
+    class Response:
+        status_code = 200
+        headers = {}
+
+        def __init__(self, content):
+            self.content = content
+
+        def json(self):
+            return {"choices": [{"message": {"content": self.content}}]}
+
+    def request(method, url, **kwargs):
+        del method, url
+        body = kwargs["json"]
+        payload = json.loads(body["messages"][-1]["content"])
+        ids = [row["sentence_id"] for row in payload["sentences"]]
+        requests.append((ids, body["max_tokens"], "correction_request" in payload))
+        rows = [
+            {
+                "sentence_id": row["sentence_id"],
+                "items": [],
+                **({"sentence_translation": "A useful translation. " * 22}
+                   if row.get("request_sentence_translation") else {}),
+            }
+            for row in payload["sentences"]
+        ]
+        content = json.dumps({"sentences": rows}, ensure_ascii=False)
+        return Response(content[: body["max_tokens"] * 3])  # Deterministic reply truncation.
+
+    class WireClient(AIClient):
+        def __init__(self, **kwargs):
+            super().__init__(request=request, **kwargs)
+
+    monkeypatch.setattr(service, "AIClient", WireClient)
+    sentences = [
+        replace(make_sentence(str(i), f"This is the source sentence for row {i}."), translation_requested=i < 3)
+        for i in range(10)
+    ]
+    result = enrich_sentences(sentences, options(batch_size=10, max_items=10), cache)
+    assert 1 < len(requests) < len(sentences)
+    assert [sid for ids, _, _ in requests for sid in ids] == [sentence.sentence_id for sentence in sentences]
+    assert all(1024 < budget <= 4096 and not repair for _, budget, repair in requests)
+    assert all(item.result.state == "success" for item in result.sentences)
+    assert [item.result.sentence_translation is not None for item in result.sentences] == [True] * 3 + [False] * 7
+
+    requests.clear()
+    cached = enrich_sentences(sentences, options(batch_size=10, max_items=10), cache)
+    assert not requests
+    assert [item.result.sentence_translation for item in cached.sentences] == [
+        item.result.sentence_translation for item in result.sentences
+    ]
+
+    light = [replace(sentence, translation_requested=False) for sentence in sentences]
+    enrich_sentences(light, options(batch_size=10, max_items=1, cache_enabled=False), None)
+    assert len(requests) == 1
 
 
 def valid_record(sentence, expression="test phrase"):
@@ -567,7 +650,7 @@ def test_response_isolation_keeps_valid_siblings_and_unknown_ids_create_no_cache
         make_sentence("s2", "second sentence here"),
         make_sentence("s3", "missing sentence here"),
     ]
-    result = enrich_sentences(sentences, options(batch_size=3), cache)
+    result = enrich_sentences(sentences, options(batch_size=3, max_items=2), cache)
 
     # Known invalid and missing sentences receive one correction; valid siblings and unknown IDs do not.
     assert calls[0] == ["s1", "s2", "s3"]
@@ -1555,7 +1638,7 @@ def test_bulk_study_sentence_uses_same_batch_and_separate_versioned_cache(fake_c
     eligible = replace(make_sentence("eligible", original), study_sentence_forms=("Preisen",))
     ordinary = make_sentence("ordinary", "Wir liefern gute Ware.")
     suggestion = "Wir liefern neue Gerate zu gunstigen Preisen."
-    run_options = options(source_language="de", batch_size=2)
+    run_options = options(source_language="de", batch_size=2, max_items=2)
     calls = []
 
     def handler(_connection, messages, _cancelled):
@@ -1882,3 +1965,394 @@ def test_success_cache_revalidates_legacy_german_citations(fake_client, cache, c
         assert outcome.cache_state == "partial"
         assert not outcome.result.items
         assert [flag.code for flag in result.diagnostics] == ["ungrounded_expression"]
+
+def test_complete_only_override_buckets_extraction_and_correction_to_actual_wire_limit(monkeypatch, cache):
+    from anki_miner.services.ai.client import DEFAULT_COMPLETION_OUTPUT_TOKENS, AIClient
+    from anki_miner.services.enrichment import service
+
+    requests = []
+    overridden = []
+
+    def request(method, url, **kwargs):
+        del method, url
+        wire = kwargs["json"]
+        payload = json.loads(wire["messages"][-1]["content"])
+        records = payload["sentences"]
+        repair = "correction_request" in payload
+        estimate = service._EXTRACTION_OUTPUT_ENVELOPE + sum(
+            service._estimate_extraction_output(record, 3) for record in records
+        )
+        assert wire["max_tokens"] == DEFAULT_COMPLETION_OUTPUT_TOKENS
+        assert estimate <= wire["max_tokens"]
+        requests.append(([record["sentence_id"] for record in records], repair))
+        rows = [valid_record(record, "phrase one") for record in records if repair or record["sentence_id"] != "1"]
+        return SimpleNamespace(
+            status_code=200, headers={}, json=lambda: {
+                "choices": [{"message": {"content": json.dumps({"sentences": rows})}}]
+            },
+        )
+
+    class LegacyOverride(AIClient):
+        def __init__(self, **kwargs):
+            super().__init__(request=request, **kwargs)
+
+        def complete(self, connection, messages):
+            overridden.append(True)
+            return super().complete(connection, messages)
+
+    monkeypatch.setattr(service, "AIClient", LegacyOverride)
+    sentences = [make_sentence(str(idx), "The source has words") for idx in range(6)]
+    result = enrich_sentences(sentences, options(batch_size=10, max_items=3, concurrency=1), cache)
+    batch_ids = [sid for ids, repair in requests if not repair for sid in ids]
+    assert batch_ids == [sentence.sentence_id for sentence in sentences]
+    assert [(ids, repair) for ids, repair in requests if repair] == [(["1"], True)]
+    assert len(requests) == len(overridden) == 4
+    assert all(item.result.state == "success" for item in result.sentences)
+
+
+def test_complete_only_singleton_beyond_output_capacity_is_reported_without_sending(cache):
+    from anki_miner.services.enrichment import service
+
+    class LegacyOnly:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _connection, messages):
+            payload = json.loads(messages[-1]["content"])
+            assert [record["sentence_id"] for record in payload["sentences"]] == ["fits"]
+            return SimpleNamespace(text=json.dumps({
+                "sentences": [valid_record(payload["sentences"][0], "two words")],
+            }))
+
+    results = []
+    run_options = options(max_items=7, batch_size=10, concurrency=1)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(service, "AIClient", LegacyOnly)
+        outgoing = [
+            replace(make_sentence("reply-overflow", "word " * 120), translation_requested=True),
+            make_sentence("input-overflow", "word " * 8000),
+            make_sentence("fits", "two words"),
+        ]
+        run = enrich_sentences(outgoing, run_options, cache, progress_callback=results.append)
+    reply, incoming, fits = run.sentences
+    assert reply.error_code == "sentence_output_budget_exceeded"
+    assert reply.diagnostics[0].code == reply.error_code
+    assert not reply.correction_attempted
+    assert incoming.error_code == "sentence_payload_too_large"
+    assert fits.result.state == "success"
+    assert results[0].state == "queued"
+    assert results[0].failed_sentences == 2
+    assert set(results[0].error_codes) == {"sentence_output_budget_exceeded", "sentence_payload_too_large"}
+
+    class BudgetCapable(LegacyOnly):
+        def complete_with_output_budget(self, _connection, messages, *, max_tokens):
+            payload = json.loads(messages[-1]["content"])
+            [record] = payload["sentences"]
+            assert record["sentence_id"] == "reply-overflow"
+            assert max_tokens > 1024
+            row = {**valid_record(record, "two words"), "sentence_translation": "A translation."}
+            return SimpleNamespace(text=json.dumps({"sentences": [row]}))
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(service, "AIClient", BudgetCapable)
+        retry = enrich_sentences(outgoing, run_options, cache)
+    assert retry.sentences[0].result.sentence_translation == "A translation."
+    assert retry.sentences[0].cache_state == "succeeded"
+    assert retry.sentences[1].error_code == "sentence_payload_too_large"
+    assert retry.sentences[2].cache_state == "succeeded"
+
+
+def test_dynamic_mock_attributes_do_not_advertise_extraction_transport_support():
+    from unittest.mock import MagicMock
+
+    from anki_miner.services.ai.client import AIClient
+    from anki_miner.services.enrichment import service
+
+    client = MagicMock(spec=AIClient)
+    assert service._budgeted_completion(client) is None
+    client.complete_with_output_budget = lambda *_args, **_kwargs: None
+    assert service._budgeted_completion(client) is client
+
+def _max_length_study_sentence():
+    return "We sell used laptops " + "in town " * 34 + "abroad."
+
+
+@pytest.mark.parametrize("stage", ["native-retry", "phrase-recovery"])
+@pytest.mark.parametrize("legacy", [True, False])
+def test_study_only_uses_wire_output_budget_before_claiming(monkeypatch, cache, stage, legacy):
+    from anki_miner.services.ai.client import DEFAULT_COMPLETION_OUTPUT_TOKENS, AIClient
+    from anki_miner.services.enrichment import service
+    from anki_miner.services.enrichment.study_sentence import MAX_STUDY_SENTENCE_CHARS
+
+    generated = _max_length_study_sentence()
+    assert len(generated) == MAX_STUDY_SENTENCE_CHARS
+    sentences = [
+        replace(
+            make_sentence(str(idx), f"Section {chr(65 + idx)}: " + ("Offers " * 18) + generated),
+            study_sentence_forms=("used laptops",),
+        )
+        for idx in range(10)
+    ]
+    requests = []
+    ordinary_dispatch = []
+    per_run_options = options(batch_size=20, max_items=0, categories=())
+    seeding = stage == "native-retry"
+
+    def request(method, url, **kwargs):
+        del method, url
+        wire = kwargs["json"]
+        records = json.loads(wire["messages"][-1]["content"])["sentences"]
+        if seeding:
+            rows = [{"sentence_id": record["sentence_id"], "items": []} for record in records]
+        else:
+            assert "study sentence only" in wire["messages"][0]["content"]
+            assert all("tokens" not in record for record in records)
+            minimum = service._EXTRACTION_OUTPUT_ENVELOPE + sum(
+                service._estimate_extraction_output(record, 0) for record in records
+            )
+            assert minimum <= wire["max_tokens"]
+            if legacy:
+                assert wire["max_tokens"] == DEFAULT_COMPLETION_OUTPUT_TOKENS
+            requests.append((wire["max_tokens"], [record["sentence_id"] for record in records]))
+            rows = [{
+                "sentence_id": record["sentence_id"], "items": [], "study_sentence": generated,
+            } for record in records]
+        content = json.dumps({"sentences": rows}, ensure_ascii=False)[:wire["max_tokens"]]
+        return SimpleNamespace(
+            status_code=200, headers={}, json=lambda: {"choices": [{"message": {"content": content}}]},
+        )
+
+    class FakeHttpClient(AIClient):
+        def __init__(self, **kwargs):
+            super().__init__(request=request, **kwargs)
+
+    class LegacyOverride(FakeHttpClient):
+        def complete(self, connection, messages):
+            if not seeding:
+                ordinary_dispatch.append(True)
+            return super().complete(connection, messages)
+
+    monkeypatch.setattr(service, "AIClient", LegacyOverride if legacy else FakeHttpClient)
+
+    def invoke():
+        if stage == "native-retry":
+            result = enrich_sentences(sentences, per_run_options, cache, retry_study_sentences=True)
+            assert all(entry.study_retry_attempted and not entry.study_retry_available for entry in result.sentences)
+            return {entry.sentence_id: entry.result.study_sentence for entry in result.sentences}
+        return service.repair_phrase_study_sentences(sentences, per_run_options, cache, cancelled=lambda: False)
+
+    if seeding:
+        result = enrich_sentences(sentences, per_run_options, cache)
+        assert all(entry.study_retry_available for entry in result.sentences)
+        seeding = False
+
+    expected = {sentence.sentence_id: generated for sentence in sentences}
+    assert invoke() == expected
+    assert [sid for _, batch in requests for sid in batch] == list(expected)
+    if legacy:
+        assert len(requests) == len(ordinary_dispatch) == 5
+    else:
+        assert len(requests) == 1
+        assert requests[0][0] > DEFAULT_COMPLETION_OUTPUT_TOKENS
+        assert not ordinary_dispatch
+
+    prior_requests = requests.copy()
+    assert invoke() == expected
+    assert requests == prior_requests
+
+
+@pytest.mark.parametrize("stage", ["translation-only", "mixed-extraction", "mixed-correction"])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_translation_reply_allowance_uses_supported_bound(monkeypatch, cache, stage, legacy):
+    from anki_miner.services.ai.client import DEFAULT_COMPLETION_OUTPUT_TOKENS, AIClient
+    from anki_miner.services.enrichment import service
+    from anki_miner.services.enrichment.schemas import MAX_SENTENCE_TRANSLATION_CHARS
+
+    requests = []
+    generated = _max_length_study_sentence()
+    source = replace(
+        make_sentence("limits", "Heading: " + generated),
+        translation_requested=True,
+        study_sentence_forms=("used laptops",) if stage != "translation-only" else (),
+    )
+
+    def request(method, url, **kwargs):
+        del method, url
+        wire = kwargs["json"]
+        payload = json.loads(wire["messages"][-1]["content"])
+        [record] = payload["sentences"]
+        correction = "correction_request" in payload
+        advertised = record.get("max_sentence_translation_chars")
+        if legacy:
+            assert 0 < advertised < MAX_SENTENCE_TRANSLATION_CHARS
+            assert wire["max_tokens"] == DEFAULT_COMPLETION_OUTPUT_TOKENS
+            assert "rather than truncating" in wire["messages"][0]["content"]
+        else:
+            assert advertised is None
+            assert wire["max_tokens"] > MAX_SENTENCE_TRANSLATION_CHARS
+        limit = advertised if legacy else MAX_SENTENCE_TRANSLATION_CHARS
+        translation = "\u6f22" * limit
+        requests.append((correction, translation))
+        rows = []
+        if stage != "mixed-correction" or correction:
+            row = {
+                "sentence_id": record["sentence_id"], "items": [], "sentence_translation": translation,
+            }
+            if stage != "translation-only":
+                row["study_sentence"] = generated
+            rows.append(row)
+        content = json.dumps({"sentences": rows}, ensure_ascii=False)
+        # One token per character in deterministic fake transport. This is
+        # not a promise about any real model's tokenization.
+        content = content[:wire["max_tokens"]]
+        return SimpleNamespace(
+            status_code=200, headers={}, json=lambda: {
+                "choices": [{"message": {"content": content}}]
+            },
+        )
+
+    class FakeHttpClient(AIClient):
+        def __init__(self, **kwargs):
+            super().__init__(request=request, **kwargs)
+
+    class LegacyOverride(FakeHttpClient):
+        def complete(self, connection, messages):
+            return super().complete(connection, messages)
+
+    monkeypatch.setattr(service, "AIClient", LegacyOverride if legacy else FakeHttpClient)
+    run_options = options(max_items=1 if stage != "translation-only" else 0)
+    first = enrich_sentences([source], run_options, cache).sentences[0]
+    assert first.result.state == "success"
+    assert first.result.sentence_translation == requests[-1][1]
+    if stage != "translation-only":
+        assert first.result.study_sentence == generated
+    assert [correction for correction, _ in requests] == (
+        [False, True] if stage == "mixed-correction" else [False]
+    )
+    saved = requests.copy()
+    replay = enrich_sentences([source], run_options, cache).sentences[0]
+    assert replay.result.sentence_translation == first.result.sentence_translation
+    assert requests == saved
+
+
+def test_legacy_translation_over_requested_limit_does_not_replace_valid_extraction(cache, monkeypatch):
+    from anki_miner.services.enrichment import service
+
+    requests = []
+
+    class LegacyOnly:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _connection, messages):
+            [record] = json.loads(messages[-1]["content"])["sentences"]
+            requests.append(record)
+            row = {
+                **valid_record(record, "two words"),
+                "sentence_translation": "x" * (record["max_sentence_translation_chars"] + 1),
+            }
+            return SimpleNamespace(text=json.dumps({"sentences": [row]}))
+
+    monkeypatch.setattr(service, "AIClient", LegacyOnly)
+    source = replace(make_sentence("cap", "two words"), translation_requested=True)
+    [result] = enrich_sentences([source], options(max_items=1), cache).sentences
+    assert len(requests) == 1
+    assert result.result.state == "success" and result.result.items
+    assert not result.correction_attempted
+    assert result.result.sentence_translation is None
+    assert "translation_unavailable" in result.warning_codes
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_full_item_envelopes_batch_without_truncating_discontinuous_evidence(monkeypatch, cache, legacy):
+    from anki_miner.services.ai.client import AIClient
+    from anki_miner.services.enrichment import service
+    from anki_miner.services.enrichment.schemas import (
+        DEFAULT_ITEM_REPLY_UNITS,
+        LEGACY_ITEM_REPLY_UNITS,
+        compact_reply_units,
+    )
+
+    requests = []
+    budget_per_item = LEGACY_ITEM_REPLY_UNITS if legacy else DEFAULT_ITEM_REPLY_UNITS
+
+    def boundary_item(start, expression):
+        item = {
+            "expression": expression, "category": "collocation",
+            "evidence_ranges": [{"start": start, "end": start}, {"start": start + 2, "end": start + 2}],
+            "meaning": "fits ", "grammar_pattern": "two distinct source parts",
+            "example_sentence": "A compact example.", "cefr": "B1", "learning_reason": "Useful in replies",
+        }
+        remaining = budget_per_item * 3 - len(json.dumps(item, separators=(",", ":")))
+        item["meaning"] += "x" * remaining
+        assert compact_reply_units(item) == budget_per_item
+        return item
+
+    items = [boundary_item(start, expression) for start, expression in (
+        (0, "Alpha beta"), (3, "gamma delta"), (6, "epsilon zeta"),
+    )]
+
+    def request(method, url, **kwargs):
+        del method, url
+        wire = kwargs["json"]
+        payload = json.loads(wire["messages"][-1]["content"])
+        ids = [row["sentence_id"] for row in payload["sentences"]]
+        requests.append((ids, wire["max_tokens"], "correction_request" in payload))
+        rows = [{"sentence_id": sid, "items": items} for sid in ids]
+        content = json.dumps({"sentences": rows}, separators=(",", ":"))
+        content = content[:wire["max_tokens"] * 3]
+        return SimpleNamespace(status_code=200, headers={}, json=lambda: {
+            "choices": [{"message": {"content": content}}],
+        })
+
+    class FakeHttpClient(AIClient):
+        def __init__(self, **kwargs):
+            super().__init__(request=request, **kwargs)
+
+    class LegacyOverride(FakeHttpClient):
+        def complete(self, connection, messages):
+            return super().complete(connection, messages)
+
+    monkeypatch.setattr(service, "AIClient", LegacyOverride if legacy else FakeHttpClient)
+    sentences = [
+        make_sentence(str(idx), f"Alpha and beta gamma and delta epsilon and zeta {idx}.")
+        for idx in range(10)
+    ]
+    first = enrich_sentences(sentences, options(batch_size=10, max_items=3), cache)
+    assert [len(ids) for ids, _, _ in requests] == ([2] * 5 if legacy else [8, 2])
+    assert all(not repair and budget <= 4096 for _, budget, repair in requests)
+    assert all(len(entry.result.items) == 3 and entry.result.state == "success" for entry in first.sentences)
+    assert all(len(item.evidence) == 2 for entry in first.sentences for item in entry.result.items)
+    requests.clear()
+    replay = enrich_sentences(sentences, options(batch_size=10, max_items=3), cache)
+    for reused, original in zip(replay.sentences, first.sentences, strict=True):
+        assert {item.expression: item for item in reused.result.items} == {
+            item.expression: item for item in original.result.items
+        }
+    assert requests == []
+
+
+def test_provider_item_over_budget_preserves_good_sibling_and_uses_one_correction(fake_client, cache):
+    calls = []
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[-1]["content"])
+        calls.append(payload)
+        short = valid_record(payload["sentences"][0], "two words")["items"][0]
+        if "correction_request" in payload:
+            items = [short]
+        else:
+            long = {**short, "meaning": "x" * 2000}
+            poisoned = {**short, "evidence_ranges": [{"start": 0, "end": 1}] * 100}
+            items = [long, poisoned, short]
+        return json.dumps({"sentences": [{"sentence_id": "s1", "items": items}]})
+
+    fake_client.handler = handler
+    source = make_sentence("s1", "two words")
+    outcome = enrich_sentences([source], options(max_items=3), cache).sentences[0]
+    assert outcome.result.state == "success" and len(outcome.result.items) == 1
+    assert outcome.result.items[0].meaning == "meaning"
+    assert outcome.correction_attempted and len(calls) == 2
+    assert [error["code"] for error in calls[-1]["correction_request"]["validation_errors"]] == [
+        "invalid_item", "invalid_item",
+    ]

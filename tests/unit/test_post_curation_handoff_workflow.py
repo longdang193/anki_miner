@@ -221,8 +221,8 @@ class TestPostCurationHandoffDialog:
         assert dialog.start_ai_button.isEnabled()
         assert "your AI provider" in dialog.ai_description_label.text()
         dialog.all_sentences_scope_radio.click()
-        assert not dialog.start_ai_button.isEnabled()
-        assert "limit: 300" in dialog.ai_status_label.text()
+        assert dialog.start_ai_button.isEnabled()
+        assert "start with 300" in dialog.ai_status_label.text()
         dialog.selected_words_scope_radio.click()
         assert dialog.start_ai_button.isEnabled()
         dialog.continue_without_ai_button.click()
@@ -2232,6 +2232,29 @@ def test_output_study_rows_default_to_study_and_allow_individual_original_overri
     second.setCheckState(Qt.CheckState.Unchecked)
     dialog.confirm_output_button.click()
     assert dialog.decision().native_use_original_units == (9,)
+
+
+def test_output_reading_continuation_keeps_draft_without_confirming_output(qtbot, tmp_path):
+    from anki_miner.gui.widgets.enhanced import ModernButton
+
+    context = PostCurationHandoffContext(
+        native_selected_count=1, native_total_count=1, episode_name="Novel", subtitle_file=None,
+        stage="output", ai_unit_limit=300, remaining_ai_units=1,
+    )
+    dialog = PostCurationHandoffDialog(context, AnkiMinerConfig(ai_enabled=True))
+    qtbot.addWidget(dialog)
+    dialog.set_output_mode("export_only")
+    destination = tmp_path / "study.md"
+    dialog.rich_export_path_edit.setText(str(destination))
+    dialog.show()
+    more = dialog.findChild(ModernButton, "continue-reading-ai")
+    assert more is not None and more.isVisible()
+    assert "next 1" in more.text()
+    more.click()
+    draft = dialog.decision()
+    assert draft.continue_reading_ai and not draft.output_selected and not draft.run_ai_enrichment
+    assert draft.rich_export_path == destination
+    assert draft.output_mode == "export_only"
 
 
 def test_output_native_study_retry_keeps_draft_options_and_original_choices(qtbot, tmp_path):

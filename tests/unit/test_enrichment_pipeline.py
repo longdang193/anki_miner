@@ -718,3 +718,42 @@ def test_german_context_uses_only_selected_nearby_cleaned_subtitle_turns(tmp_pat
         assert "raw text" not in repr(inputs)
     else:
         assert all(not any(sentence.dialogue_context) for sentence in inputs)
+def test_reading_cache_hits_are_independent_of_window_and_distinguish_repeated_text(tmp_path, monkeypatch):
+    import json
+
+    from anki_miner.services.enrichment import service
+
+    requests = []
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _connection, messages):
+            records = json.loads(messages[-1]["content"])["sentences"]
+            assert all("cache_scope" not in record for record in records)
+            requests.extend(record["sentence_id"] for record in records)
+            return SimpleNamespace(text=json.dumps({
+                "sentences": [{"sentence_id": record["sentence_id"], "items": []} for record in records],
+            }))
+
+    monkeypatch.setattr(service, "AIClient", Client)
+    cfg = replace(configured(tmp_path), ai_cache_enabled=True)
+    repeated_text = "Ein identischer Satz."
+    first = (0., 0., repeated_text)
+    second = (9., 9., repeated_text)
+
+    def run(entries, source_key="reading-unit/v1:document"):
+        return pipeline.enrich_subtitle_entries(
+            cfg, entries=entries, source_key=source_key, episode="book", source_language="de",
+            reading_units=True, merge_cues=False, credential_backend=CredentialBackend(),
+        )
+
+    [initial] = run([second]).sentences
+    assert len(requests) == 1
+    a, b = run([first, second]).sentences
+    assert a.sentence_id != b.sentence_id == initial.sentence_id
+    assert requests == [b.sentence_id, a.sentence_id]
+    assert b.cache_state == "succeeded"
+    run([second], source_key="reading-unit/v1:another-document")
+    assert len(requests) == 3

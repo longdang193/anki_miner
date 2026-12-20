@@ -4,6 +4,7 @@ import pytest
 
 from anki_miner.services.enrichment.schemas import (
     ALLOWED_CATEGORIES,
+    LEGACY_ITEM_REPLY_UNITS,
     MAX_DIAGNOSTIC_MESSAGE_LENGTH,
     MAX_DIAGNOSTICS_PER_SENTENCE,
     SentenceDiagnostic,
@@ -570,3 +571,51 @@ def test_german_inflected_construction_repairs_only_attested_price_boundary(text
     (span,) = item.evidence
     assert span.surface_text == expected
     assert span.surface_text == text[span.char_start:span.char_end + 1]
+
+
+def test_strict_provider_rejects_duplicate_json_fields_and_oversized_raw_body():
+    from anki_miner.services.enrichment.schemas import MAX_PROVIDER_REPLY_CHARS
+
+    sentence = make_sentence("s1", "two words")
+    ordinary = _response({"sentence_id": "s1", "items": [_item()]})
+    for raw in (
+        ordinary.replace('"expression":', '"expression": "shadow", "expression":'),
+        " " * MAX_PROVIDER_REPLY_CHARS + ordinary,
+        ordinary.replace('"category":', '"unknown": NaN, "category":'),
+    ):
+        result = validate_enrichment_response(raw, [sentence], provider_item_reply_units=LEGACY_ITEM_REPLY_UNITS)
+        assert [flag.code for flag in result.flags] == ["invalid_json"]
+        assert result.sentences[0].state == "missing"
+
+
+def test_provider_shape_salvage_does_not_make_unsupported_fields_or_excess_items_valid():
+    sentence = make_sentence("s1", "two words")
+    ordinary = _item(expression="two words")
+    unknown = _item(expression="two words", evidence=[{"start": 0, "end": 1}])
+    response = {
+        "sentences": [{"sentence_id": "s1", "items": [ordinary, unknown, ordinary, ordinary, ordinary], "notes": "extra"}],
+        "notes": "extra",
+    }
+    result = validate_enrichment_response(
+        json.dumps(response), [sentence], max_items=2, provider_item_reply_units=LEGACY_ITEM_REPLY_UNITS,
+    )
+    assert [flag.code for flag in result.flags] == ["unexpected_response_fields"]
+    assert [flag.code for flag in result.sentences[0].flags] == [
+        "unexpected_response_fields", "invalid_item", "excess_items",
+    ]
+    assert len(result.sentences[0].items) == 2
+
+
+def test_previously_accepted_cached_item_is_not_rewritten_by_provider_limits():
+    sentence = make_sentence("s1", "two words")
+    item = _item(expression="two words", meaning="long cache " * 120)
+    item["evidence_ranges"] = [{"start": 0, "end": 1}] * 20
+    record = {"sentences": [{"sentence_id": "s1", "items": [item]}]}
+    original = validate_enrichment_response(record, [sentence])
+    assert len(original.sentences[0].items) == 1
+    assert original.sentences[0].items[0].meaning == item["meaning"].strip()
+    fresh = validate_enrichment_response(
+        json.dumps(record), [sentence], provider_item_reply_units=LEGACY_ITEM_REPLY_UNITS,
+    )
+    assert fresh.sentences[0].state == "partial"
+    assert fresh.sentences[0].items == ()

@@ -2232,7 +2232,10 @@ def test_reading_ai_only_reviews_then_delivers_source_backed_candidate(
         assert payload.extra_fields["source"] == "vol01 @ ch.1"
 
 
-def test_reading_enrichment_scope_is_opt_in_and_limited(test_config, tmp_path):
+@pytest.mark.parametrize("continue_ai", [False, True])
+def test_reading_enrichment_scope_is_opt_in_and_limited(test_config, tmp_path, continue_ai):
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
     native = _word("Hallo", 4)
     doc = _document([_unit(4), _unit(5)], kind="book")
     parser = MagicMock()
@@ -2240,19 +2243,24 @@ def test_reading_enrichment_scope_is_opt_in_and_limited(test_config, tmp_path):
     parser.reading_entries.return_value = [(4.0, 4.0, "Hallo."), (5.0, 5.0, "Nicht senden.")]
     proc = _make_processor(replace(test_config, ai_enabled=True), subtitle_parser=parser)
     proc._READING_AI_UNIT_LIMIT = 1
+    remaining = []
 
     def choose(context):
         assert context.ai_eligible_sentences == 2
         assert context.ai_selected_word_sentences == 1
         if context.stage == "post_native":
             return PostCurationHandoffDecision(run_ai_enrichment=True, ai_sentence_scope="all")
+        remaining.append(context.remaining_ai_units)
+        if context.remaining_ai_units and continue_ai:
+            return PostCurationHandoffDecision(output_selected=False, continue_reading_ai=True)
         return PostCurationHandoffDecision("export_only", "json", tmp_path / "native.json")
 
-    with patch.object(proc, "_enrich_reading_entries") as enrich:
+    with patch.object(proc, "_enrich_reading_entries", return_value=(0, EpisodeEnrichment())) as enrich:
         result = proc.process_reading(doc, handoff_callback=choose)
         assert result.success, result.errors
         assert result.exported_count == 1
-        enrich.assert_not_called()
+        assert [call.args[3][0][0] for call in enrich.call_args_list] == ([4.0, 5.0] if continue_ai else [4.0])
+        assert remaining == ([1, 0] if continue_ai else [1])
 
     def skip(_context):
         return PostCurationHandoffDecision("export_only", "json", tmp_path / "skip.json")
@@ -2894,3 +2902,123 @@ def test_reading_study_uses_exact_local_excerpt_without_requesting_clean_native_
     assert cards["Kleinwagen"].study_sentence is None
     assert cards["Bauarbeiten"].study_sentence is None
     assert cards["Straße"].study_sentence is None
+@pytest.mark.parametrize("accepted", [False, True])
+def test_reading_continuation_retains_review_and_new_occurrence(test_config, tmp_path, monkeypatch, accepted):
+    from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate, OccurrenceLearning
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+    doc = _document([_unit(4), _unit(5)], kind="book")
+    parser = MagicMock()
+    parser.parse_text_units.return_value = ([_word("Hallo", 4)], None, collections.Counter({"Hallo": 1}))
+    parser.reading_entries.return_value = [(4., 4., "Einsatz zeigen"), (5., 5., "Sie muss Einsatz zeigen.")]
+    proc = _make_processor(replace(test_config, ai_enabled=True), subtitle_parser=parser)
+    proc._READING_AI_UNIT_LIMIT = 1
+    reviews = []
+
+    def enrich(ctx, _document, _words, batch, *_args, **_kwargs):
+        [(start, _, text)] = batch
+        occurrence = CandidateOccurrence(
+            source=f"unit {start}", sentence_id=str(start), source_sentence=text,
+            learning=OccurrenceLearning(
+                surface="Einsatz zeigen", category="collocation",
+                study_example=f"Study at unit {start}.", study_example_source="ai",
+            ),
+        )
+        ctx.learning_candidates = [LearningCandidate(
+            kind="phrase", canonical_expression="Einsatz zeigen", surface="Einsatz zeigen",
+            category="collocation", source=occurrence.source, sentence_id=occurrence.sentence_id,
+            source_sentence=text, occurrences=[occurrence],
+            study_sentence=occurrence.learning.study_example, study_sentence_source="ai",
+        )]
+        return 0, EpisodeEnrichment()
+
+    def review(_words, *, candidates):
+        [candidate] = candidates
+        reviews.append(candidate.sentence_id)
+        return [replace(candidate, study_sentence="Manual example.", study_sentence_source="manual",
+                        curation_state="accepted")] if accepted else []
+
+    def choose(context):
+        if context.stage == "post_native":
+            return PostCurationHandoffDecision(run_ai_enrichment=True, ai_sentence_scope="all")
+        if context.remaining_ai_units:
+            return PostCurationHandoffDecision(continue_reading_ai=True, output_selected=False)
+        return PostCurationHandoffDecision("export_only", "json", tmp_path / "output.json")
+
+    review.curates_learning_candidates = True
+    monkeypatch.setattr(proc, "_enrich_reading_entries", enrich)
+    result = proc.process_reading(doc, handoff_callback=choose, ai_review_callback=review)
+
+    assert result.success, result.errors
+    assert reviews == ["4.0"]
+    if accepted:
+        [row] = result.learning_candidates
+        assert row.sentence_id == "4.0"
+        assert row.study_sentence == "Manual example."
+        assert row.study_sentence_source == "manual"
+        assert [o.sentence_id for o in row.occurrences] == ["4.0", "5.0"]
+        assert row.occurrences[1].learning.study_example == "Study at unit 5.0."
+    else:
+        assert not result.learning_candidates
+def test_reading_activity_distinguishes_two_chunks_and_study_retry(test_config, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from anki_miner.gui.widgets._mining_tab_base import MiningTabBase
+    from anki_miner.orchestration import episode_processor as processor_module
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+    from anki_miner.services.enrichment.schemas import SentenceResult
+
+    source = "Elegantes Design und intuitive Bedienung"
+    clean = "Hilfe ist verfügbar."
+    entries = [(3., 3., source), (4., 4., clean)]
+    doc = _document([ReadingUnit(text, int(start), "ch.1") for start, _, text in entries], kind="book")
+    words = [replace(_word("Design", 3), sentence=source), replace(_word("Hilfe", 4), sentence=clean)]
+    parser = MagicMock()
+    parser.reading_entries.return_value = entries
+    parser.parse_text_units.return_value = (words, [], collections.Counter(w.mined_form for w in words))
+    proc = _make_processor(replace(test_config, ai_enabled=True, language="de"), subtitle_parser=parser)
+    proc._READING_AI_UNIT_LIMIT = 1
+
+    def enrich(_config, **kwargs):
+        [entry] = kwargs["entries"]
+        sid = str(entry[0])
+        outcome = SentenceEnrichment(sid, SentenceResult(sid, "success", (), ()), "succeeded")
+        if kwargs["retry_study_sentences"]:
+            assert entry == entries[0]
+            return EpisodeEnrichment(
+                sentences=(outcome,), sentence_counts={"succeeded": 1},
+                study_sentences={entry: "Es bietet elegantes Design und intuitive Bedienung."},
+            )
+        return EpisodeEnrichment(
+            sentences=(outcome,), sentence_counts={"succeeded": 1},
+            study_retryable_entries={entry} if entry == entries[0] else set(),
+        )
+
+    log = MagicMock()
+    gui = SimpleNamespace(log_widget=log, _ai_cancel_requested=False, _ai_task_handle=None)
+    payloads = []
+
+    class Handoff:
+        def on_ai_enrichment_finished(self, **payload):
+            payloads.append(payload["reading_activity"])
+            MiningTabBase._gui_on_ai_finished(gui, payload)
+
+        def choose(self, context):
+            if context.stage == "post_native":
+                return PostCurationHandoffDecision(run_ai_enrichment=True, ai_sentence_scope="all")
+            if context.remaining_ai_units:
+                return PostCurationHandoffDecision(continue_reading_ai=True, output_selected=False)
+            if context.retryable_native_study_units:
+                return PostCurationHandoffDecision(retry_native_study_sentences=True, output_selected=False)
+            return PostCurationHandoffDecision("export_only", "json", tmp_path / "output.json")
+
+    monkeypatch.setattr(processor_module, "enrich_subtitle_entries", enrich)
+    result = proc.process_reading(doc, handoff_callback=Handoff().choose)
+    assert result.success, result.errors
+    assert result.ai_sentence_counts == {"succeeded": 2}
+    assert [activity.extracted_total for activity in payloads] == [1, 2, 2]
+    first, second, retry = [call.args[0] for call in log.append_success.call_args_list]
+    assert "Current Reading chunk: 1/1" in first and "Reading extraction total: 1/1" in first
+    assert "Current Reading chunk: 1/1" in second and "Reading extraction total: 2/2" in second
+    assert "Reading study retry: 1/1" in retry and "Reading extraction total: 2/2" in retry
+    assert "candidate" not in retry
