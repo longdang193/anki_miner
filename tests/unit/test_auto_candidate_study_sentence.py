@@ -20,6 +20,7 @@ from anki_miner.services.enrichment.candidates import learning_candidates, repai
 from anki_miner.services.enrichment.schemas import EnrichmentItem, EvidenceRange, SentenceResult, make_sentence
 from anki_miner.services.reading.example_sentence import usable_source_sentence_span
 from anki_miner.services.rich_export import write_rich_export
+from tests.unit._curation_harness import choose_study, current_study, study_keys
 
 _TARGET = "zu günstigen Preisen"
 _SOURCE = f"Der Händler verkauft gebrauchte Laptops {_TARGET}."
@@ -168,7 +169,7 @@ def test_merge_keeps_study_review_status_on_the_retained_interpretation(qtbot):
     dialog._on_focus_timer_fired()
     assert dialog.study_review_label.isVisible()
     assert "verify this study example" in dialog.study_review_label.text()
-    dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("original"))
+    choose_study(dialog, "original")
     assert "verify the original" in dialog.study_review_label.text()
 
     first_occ = first.occurrences[0]
@@ -192,7 +193,7 @@ def test_switch_to_occurrence_without_suggestion_explains_original_and_can_switc
     dialog._on_row_focus_changed()
     dialog._on_focus_timer_fired()
 
-    assert dialog.study_choice_combo.currentData() == "suggested"
+    assert current_study(dialog) == "suggested"
     dialog.sentence_list.setCurrentRow(1)
     effective = dialog.get_curation_decisions().candidates[0]
     assert effective.source_sentence == other_source
@@ -202,7 +203,7 @@ def test_switch_to_occurrence_without_suggestion_explains_original_and_can_switc
 
     dialog.sentence_list.setCurrentRow(0)
     assert dialog.get_curation_decisions().candidates[0].study_sentence == _SUGGESTION
-    assert dialog.study_choice_combo.currentData() == "suggested"
+    assert current_study(dialog) == "suggested"
     assert not dialog.study_review_label.isVisible()
 
 
@@ -219,18 +220,18 @@ def test_word_curator_global_and_per_row_study_choice_keep_provider_and_manual_f
         return dialog.get_curation_decisions().candidates[0]
 
     assert accepted().study_sentence == _SUGGESTION
-    assert dialog.study_choice_combo.currentData() == "suggested"
-    assert dialog.study_choice_combo.findData("original") != -1
+    assert current_study(dialog) == "suggested"
+    assert "original" in study_keys(dialog)
 
     dialog.prefer_study_examples_checkbox.setChecked(False)
     assert accepted().study_sentence is None
-    assert dialog.study_choice_combo.currentData() == "original"
+    assert current_study(dialog) == "original"
     assert _SOURCE in dialog.chosen_sentence_label.text()
     dialog.prefer_study_examples_checkbox.setChecked(True)
     assert accepted().study_sentence == _SUGGESTION
-    assert dialog.study_choice_combo.currentData() == "suggested"
+    assert current_study(dialog) == "suggested"
 
-    dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("original"))
+    choose_study(dialog, "original")
     assert accepted().study_sentence is None
     dialog._edit_word(0, focus_example=True)
     editor = dialog._candidate_editor
@@ -240,10 +241,10 @@ def test_word_curator_global_and_per_row_study_choice_keep_provider_and_manual_f
     editor.accept()
     assert (accepted().example, accepted().study_sentence) == (_SUGGESTION, _MANUAL)
 
-    dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("suggested"))
+    choose_study(dialog, "suggested")
     assert accepted().study_sentence == _SUGGESTION
     dialog.prefer_study_examples_checkbox.setChecked(False)
-    dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("manual"))
+    choose_study(dialog, "manual")
     assert accepted().study_sentence == _MANUAL
     assert accepted().source_sentence == _SOURCE
 

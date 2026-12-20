@@ -23,6 +23,7 @@ from anki_miner.services.mining_sessions import (
     native_curation_stage,
     session_key,
 )
+from tests.unit._curation_harness import choose_study
 
 
 def test_matching_content_and_policy_only(tmp_path):
@@ -275,7 +276,7 @@ def test_pausing_enrichment_review_restores_mixed_choices(qtbot, tmp_path):
     first._on_row_focus_changed()
     first._focus_timer.stop()
     first._on_focus_timer_fired()
-    first.study_choice_combo.setCurrentIndex(first.study_choice_combo.findData("original"))
+    choose_study(first, "original")
     first._candidate_edits[1] = CandidateEdit(definition="My gloss")
     unchecked = first._visual_row_for_index(2)
     assert unchecked is not None

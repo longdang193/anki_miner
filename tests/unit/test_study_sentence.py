@@ -64,9 +64,9 @@ def test_select_or_enter_a_study_example_in_actual_curator(qtbot, already_sugges
     assert editor is not None
     assert not editor.use_example_checkbox.isChecked()
 
-    if not already_suggested:
-        assert not editor.use_example_checkbox.isEnabled()
-        editor.study_sentence_edit.setText(_EXAMPLE)
+    assert editor.study_sentence_edit.text() == _SOURCE
+    assert editor.use_example_checkbox.isEnabled()
+    editor.study_sentence_edit.setText(_EXAMPLE)
     editor.use_example_checkbox.setChecked(True)
     editor.accept()
 
@@ -132,7 +132,8 @@ def test_edit_study_sentence_without_replacing_provider_example(qtbot):
         return item
 
     editor = open_editor()
-    assert editor.study_sentence_edit.text() == editor.example_edit.text() == _EXAMPLE
+    assert editor.study_sentence_edit.text() == _SOURCE
+    assert editor.example_edit.text() == _EXAMPLE
     editor.study_sentence_edit.setText(own)
     editor.use_example_checkbox.setChecked(True)
     editor.accept()
@@ -204,3 +205,34 @@ def test_export_distinguishes_selected_study_sentence_and_original_evidence(tmp_
     assert payload["source_sentence"] == _SOURCE
     assert payload["audio"] == "source.mp3"
     assert payload["occurrences"][0]["source_sentence"] == _SOURCE
+
+
+@pytest.mark.parametrize("use_draft", [False, True])
+def test_double_click_prefills_candidate_and_keeps_other_fields_editable(qtbot, use_draft):
+    from PyQt6.QtCore import Qt
+
+    phrase = _phrase()
+    if use_draft:
+        phrase = replace(phrase, study_sentence=_EXAMPLE, study_sentence_source="ai")
+    review = WordCurationDialog([phrase], content_style=get_profile("de").content_style)
+    qtbot.addWidget(review)
+    review.show()
+    review.table.setCurrentCell(0, 4)
+    review._on_row_focus_changed()
+    review._focus_timer.stop()
+    review._on_focus_timer_fired()
+
+    qtbot.mouseDClick(review.chosen_sentence_label, Qt.MouseButton.LeftButton)
+    editor = review._candidate_editor
+    assert editor is not None
+    assert editor.study_sentence_edit.text() == (_EXAMPLE if use_draft else _SOURCE)
+    revised = _EXAMPLE.replace("gebrauchte", "günstige")
+    editor.study_sentence_edit.setText(revised)
+    editor.study_sentence_edit.textEdited.emit(revised)
+    editor.meaning_edit.setPlainText("At reasonable prices.")
+    editor.accept()
+    [accepted] = review.get_curation_decisions().accepted
+    assert accepted.study_sentence == revised
+    assert accepted.definition == "At reasonable prices."
+    assert accepted.source_sentence == _SOURCE
+    assert accepted.source_spans == phrase.source_spans

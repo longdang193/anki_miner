@@ -24,6 +24,7 @@ from anki_miner.services.enrichment.study_sentence import (
 )
 from anki_miner.services.reading.example_sentence import german_feature_field_span, is_usable_single_sentence
 from anki_miner.services.rich_export import write_rich_export
+from tests.unit._curation_harness import choose_study, current_study, study_keys
 from tests.unit.test_enrichment_pipeline import CredentialBackend, configured
 from tests.unit.test_enrichment_service import options
 
@@ -214,10 +215,10 @@ def test_repaired_example_is_default_in_the_real_curation_dialog(harness, qtbot)
     dialog.table.setCurrentCell(0, 4)
     dialog._on_row_focus_changed()
     dialog._on_focus_timer_fired()
-    assert dialog.study_choice_combo.currentData() == "suggested"
+    assert current_study(dialog) == "suggested"
     [chosen] = dialog.get_curation_decisions().candidates
     assert chosen.study_sentence == _EXAMPLE
-    dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("original"))
+    choose_study(dialog, "original")
     [chosen] = dialog.get_curation_decisions().candidates
     assert chosen.study_sentence is None
     assert chosen.source_sentence == _AD
@@ -347,7 +348,7 @@ def test_reading_window_keeps_local_excerpt_and_repairs_only_the_unresolved_neig
     dialog.table.setCurrentCell(0, 4)
     dialog._on_row_focus_changed()
     dialog._on_focus_timer_fired()
-    assert dialog.study_choice_combo.currentData() == "suggested"
+    assert current_study(dialog) == "suggested"
     [chosen] = dialog.get_curation_decisions().candidates
     assert chosen.study_sentence == exact and chosen.source_sentence == listing
 
@@ -624,12 +625,12 @@ def test_remote_ocr_repair_keeps_review_flag_through_selection_and_export(tmp_pa
     assert record["study_sentence"] == proposal and record["source_sentence"] == source
     assert "study_example_inferred_spelling" in record["review_flags"]
 
-    dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("original"))
+    choose_study(dialog, "original")
     [chosen_original] = dialog.get_curation_decisions().candidates
     assert chosen_original.study_sentence is None and chosen_original.source_sentence == source
     assert "inferred" in dialog.study_review_label.text().lower()
     assert "no safe" not in dialog.study_review_label.text().lower()
-    dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("suggested"))
+    choose_study(dialog, "suggested")
     [chosen_again] = dialog.get_curation_decisions().candidates
     assert (chosen_again.study_sentence, chosen_again.source_sentence) == (proposal, source)
     assert "study_example_inferred_spelling" in chosen_again.review_flags
@@ -780,7 +781,7 @@ def test_german_dropped_quantity_limit_is_not_offered_in_the_actual_curator(qtbo
     [selected] = dialog.get_curation_decisions().candidates
     assert selected.study_sentence is None
     assert selected.source_sentence == source
-    assert dialog.study_choice_combo.findData("suggested") == -1
+    assert "suggested" not in study_keys(dialog)
 
 
 @pytest.mark.parametrize(("original_unit", "new_unit", "accepted"), [
@@ -844,4 +845,4 @@ def test_german_currency_unit_change_is_not_offered_in_the_actual_curator(qtbot)
     [selected] = dialog.get_curation_decisions().candidates
     assert selected.study_sentence is None
     assert selected.source_sentence == source
-    assert dialog.study_choice_combo.findData("suggested") == -1
+    assert "suggested" not in study_keys(dialog)

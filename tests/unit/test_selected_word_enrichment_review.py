@@ -22,7 +22,7 @@ from anki_miner.gui.widgets.dialogs.word_curation_dialog import (
 from anki_miner.gui.workers._queue_worker_base import _MemoizedCuration
 from anki_miner.models import TokenizedWord
 from anki_miner.models.learning_candidate import LearningCandidate
-from tests.unit._curation_harness import drain_until
+from tests.unit._curation_harness import choose_study, current_study, drain_until
 
 
 def _word(term: str) -> TokenizedWord:
@@ -100,32 +100,32 @@ def test_shared_review_gate_keeps_all_selected_and_distinguishes_discoveries(qtb
         dialog._on_row_focus_changed()
         dialog._focus_timer.stop()
         dialog._on_focus_timer_fired()
-        assert dialog.study_choice_combo.currentData() == "suggested"
-        assert dialog.study_choice_combo.currentText() == "Repaired study example"
+        assert current_study(dialog) == "suggested"
+        assert dialog.study_choice_list.currentItem().text().startswith("AI study example:")
         preference = dialog.prefer_study_examples_checkbox
         assert preference.isVisible() and preference.isChecked()
         preference.click()
-        assert dialog.study_choice_combo.currentData() == "original"
+        assert current_study(dialog) == "original"
         assert confirmed.sentence in dialog.chosen_sentence_label.text()
         assert dialog.table.item(_row(dialog, 0), TRANSLATION_COLUMN).text() == "Translation of Original"
         assert dialog.get_selected_words()[0].study_sentence_source == "original"
         preference.click()
-        assert dialog.study_choice_combo.currentData() == "suggested"
+        assert current_study(dialog) == "suggested"
         assert confirmed.study_sentence in dialog.chosen_sentence_label.text()
         assert dialog.table.item(_row(dialog, 0), TRANSLATION_COLUMN).text() == ""
         assert dialog.get_selected_words()[0] == confirmed
 
         # An explicit suggestion overrides the global Original default.
         preference.click()
-        dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("suggested"))
+        choose_study(dialog, "suggested")
         assert dialog.get_selected_words()[0] == confirmed
         preference.click()
         preference.click()
-        assert dialog.study_choice_combo.currentData() == "suggested"
+        assert current_study(dialog) == "suggested"
 
-        dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("original"))
+        choose_study(dialog, "original")
         preference.click()
-        assert dialog.study_choice_combo.currentData() == "original"
+        assert current_study(dialog) == "original"
         assert dialog.table.item(_row(dialog, 0), 4).text() == confirmed.sentence
         assert dialog.table.item(_row(dialog, 0), TRANSLATION_COLUMN).text() == "Translation of Original"
         assert dialog.table.item(_row(dialog, 0), METHOD_COLUMN).text() == "Selected word"
@@ -135,7 +135,7 @@ def test_shared_review_gate_keeps_all_selected_and_distinguishes_discoveries(qtb
         dialog._focus_timer.stop()
         dialog._on_focus_timer_fired()
         assert preference.isVisible()
-        assert dialog.study_choice_combo.isHidden()
+        assert dialog.study_choice_list.isHidden()
         assert words[1].sentence in dialog.chosen_sentence_label.text()
         preference.click()
         assert words[1].sentence in dialog.chosen_sentence_label.text()
@@ -294,7 +294,7 @@ def test_study_choices_round_trip_in_review_draft(qtbot):
 
     def choose(dialog, index, choice):
         focus(dialog, index)
-        dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData(choice))
+        choose_study(dialog, choice)
 
     initial = curator()
     choose(initial, 2, "original")
@@ -312,7 +312,7 @@ def test_study_choices_round_trip_in_review_draft(qtbot):
         word = words[index]
         suggested = choice == "suggested"
         sentence = word.study_sentence if suggested else word.sentence
-        assert reopened.study_choice_combo.currentData() == choice
+        assert current_study(reopened) == choice
         assert reopened.chosen_sentence_label.text() == sentence
         assert reopened.table.item(row, 4).text() == sentence
         assert reopened.table.item(row, TRANSLATION_COLUMN).text() == ("" if suggested else word.sentence_translation)
@@ -353,9 +353,9 @@ def test_review_does_not_offer_locked_source_occurrences(qtbot, with_draft):
     dialog._on_row_focus_changed()
     dialog._focus_timer.stop()
     dialog._on_focus_timer_fired()
-    assert dialog.study_choice_combo.isHidden() is not with_draft
+    assert dialog.study_choice_list.isHidden() is not with_draft
     if with_draft:
-        assert dialog.study_choice_combo.count() == 2
+        assert dialog.study_choice_list.count() == 2
 
     before_enrichment = WordCurationDialog([word])
     qtbot.addWidget(before_enrichment)
@@ -363,3 +363,56 @@ def test_review_does_not_offer_locked_source_occurrences(qtbot, with_draft):
     assert normal_cell.text().endswith("(2)")
     assert "2 example sentences to pick from" in normal_cell.toolTip()
     assert before_enrichment._has_candidates
+
+
+@pytest.mark.parametrize("with_draft", [True, False])
+def test_double_click_selected_native_sentence_prefills_and_preserves_source(qtbot, with_draft):
+    import json
+
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+    from anki_miner.models.learning_candidate import from_tokenized_word
+
+    base = replace(_word("Kleinwagen"), sentence="Preiswerte Kleinwagen, geräumige Kleinbusse",
+                   sentence_translation="Inexpensive compact cars, spacious minibuses", clip_override=(1.1, 1.8))
+    proposal = "Wir vermiten preiswerte Kleinwagen." if with_draft else None
+    word = replace(base, study_sentence=proposal, study_sentence_source="ai" if with_draft else None,
+                   study_sentence_needs_review=with_draft)
+    review = EnrichmentReview(frozenset() if with_draft else frozenset({0}), frozenset(), {})
+    dialog = WordCurationDialog([word], enrichment_review=review)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    row = _row(dialog, 0)
+    dialog.table.setCurrentCell(row, 4)
+    dialog._on_row_focus_changed()
+    dialog._focus_timer.stop()
+    dialog._on_focus_timer_fired()
+
+    assert dialog.study_example_button.isEnabled()
+    if with_draft:
+        assert dialog.study_choice_list.currentItem().text().startswith("AI draft (needs review):")
+    qtbot.mouseDClick(dialog.chosen_sentence_label, Qt.MouseButton.LeftButton)
+    editor = dialog._native_study_editor
+    assert editor is not None
+    assert editor.textValue() == (proposal or base.sentence)
+    revised = "Wir vermieten preiswerte Kleinwagen."
+    editor.setTextValue(revised)
+    editor.accept()
+
+    [edited] = dialog.get_selected_words()
+    assert edited.sentence == base.sentence and edited.clip_override == base.clip_override
+    assert edited.study_sentence == revised and edited.study_sentence_source == "manual"
+    assert not edited.study_sentence_needs_review
+    assert from_tokenized_word(edited).study_sentence_source == "manual"
+    assert dialog.table.item(row, TRANSLATION_COLUMN).text() == ""
+    assert dialog.chosen_sentence_label.text() == revised
+    assert current_study(dialog) == "manual"
+
+    reopened = WordCurationDialog([word], enrichment_review=review)
+    qtbot.addWidget(reopened)
+    reopened.restore_native_session_draft(json.loads(json.dumps(dialog.native_session_draft())))
+    assert reopened.get_selected_words() == [edited]
+    choose_study(dialog, "original")
+    assert dialog.chosen_sentence_label.text() == base.sentence
+    assert dialog.table.item(row, TRANSLATION_COLUMN).text() == base.sentence_translation
+    choose_study(dialog, "manual")
+    assert dialog.get_selected_words() == [edited]

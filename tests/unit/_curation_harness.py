@@ -74,3 +74,17 @@ def park_worker_at_gate(tab, words: Iterable[str] = ("w1",)) -> CurationWorker:
     park_at_gate(tab, worker.start)
     assert not worker.isFinished(), "worker should be parked at the curation gate"
     return worker
+
+
+def study_keys(dialog):
+    widget = dialog.study_choice_list
+    return [widget.item(row).data(Qt.ItemDataRole.UserRole) for row in range(widget.count())]
+
+
+def choose_study(dialog, key):
+    dialog.study_choice_list.setCurrentRow(study_keys(dialog).index(key))
+
+
+def current_study(dialog):
+    item = dialog.study_choice_list.currentItem()
+    return item.data(Qt.ItemDataRole.UserRole) if item else None

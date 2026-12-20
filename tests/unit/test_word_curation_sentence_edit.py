@@ -397,3 +397,52 @@ class TestTeardown:
         dlg.reject()
         assert dlg._sentence_editor is None
         assert editor.result() == QDialog.DialogCode.Rejected
+
+
+def test_double_click_selected_source_list_seeds_visible_sentence(qtbot, sync_off_thread):
+    from dataclasses import replace
+
+    original = _make_word()
+    alternative = replace(original, sentence=EDITED, start_time=20.0)
+    word = replace(original, sentence_candidates=[original, alternative])
+    dialog = _dialog(qtbot, [word])
+    dialog.show()
+    _focus(dialog, 0)
+    dialog.sentence_list.setCurrentRow(1)
+    item = dialog.sentence_list.currentItem()
+    dialog.sentence_list.scrollToItem(item)
+    qtbot.waitUntil(lambda: dialog.sentence_list.viewport().rect().contains(
+        dialog.sentence_list.visualItemRect(item).center()
+    ))
+    pos = dialog.sentence_list.visualItemRect(item).center()
+    qtbot.mouseClick(dialog.sentence_list.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+    qtbot.mouseDClick(dialog.sentence_list.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+    assert dialog._sentence_editor is not None
+    assert dialog._sentence_editor.sentence_edit.toPlainText() == EDITED
+    dialog._sentence_editor.reject()
+
+
+def test_edit_generated_mining_option_keeps_its_origin_and_no_media(qtbot, sync_off_thread):
+    from dataclasses import replace
+
+    original = _make_word()
+    generated = replace(original, example_is_generated=True, video_file=None, clip_override=None)
+    picked = replace(original, sentence_candidates=[original, generated])
+    dialog = _dialog(qtbot, [picked])
+    dialog.show()
+    _focus(dialog, 0)
+    assert dialog.sentence_list.item(1).toolTip().startswith("AI-generated:")
+    dialog.sentence_list.setCurrentRow(1)
+    assert dialog.study_example_button.isEnabled()
+    dialog.study_example_button.click()
+    editor = dialog._sentence_editor
+    assert editor is not None and editor.sentence_edit.toPlainText() == generated.sentence
+    revised = generated.sentence + "。"
+    editor.sentence_edit.setPlainText(revised)
+    editor._request_parse()
+    assert editor.result_word() is not None
+    editor.accept()
+    [accepted] = dialog.get_selected_words()
+    assert accepted.sentence == revised and accepted.example_is_generated
+    assert accepted.video_file is None and accepted.clip_override is None
+    assert accepted.sentence_edit is None
