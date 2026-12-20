@@ -103,3 +103,31 @@ def test_reuses_online_subtitle_and_word_timings_across_workspaces(tmp_path, tes
     assert word_timing_path(restored.subtitle_file).read_bytes() == b"fake timings"
     media.write_bytes(b"other media")
     assert resumed.online_subtitle_key(fetched, stage="transcribe", sub_mode="transcribe") != key
+
+
+def test_phase_one_uses_indexed_counts_without_replaying_subtitle(tmp_path, test_config):
+    from anki_miner.services.subtitle_parser import SubtitleMiningStats
+
+    subtitle = tmp_path / "example.srt"
+    subtitle.write_text("test data", encoding="utf-8")
+    config = replace(test_config, known_words_db_path=tmp_path / "known.sqlite3")
+    word = TokenizedWord("Hund", "Hund", "", "Hund Hund.", 0.0, 1.0, 1.0)
+    line = LineLemmas("Hund Hund.", frozenset({"Hund"}), 0.0, 1.0, 1.0)
+    parser = Mock(
+        parse_subtitle_file_with_index=Mock(return_value=([word], [line])),
+        parse_raw_entries=Mock(side_effect=AssertionError("do not read again for the log")),
+        count_lemmas=Mock(side_effect=AssertionError("do not count again for the log")),
+        count_fronts=Mock(side_effect=AssertionError("do not count again for the checkpoint")),
+        last_subtitle_mining_stats=SubtitleMiningStats(lines=1, tokens=2, fronts=Counter(Hund=2)),
+    )
+    proc = SimpleNamespace(
+        config=config, cancelled=False, presenter=Mock(), subtitle_parser=parser, _announce_stage=Mock(),
+        _wants_line_index=lambda: True, _parse_rejects=dict, _report_ambiguous_readings=Mock(),
+    )
+    session = MediaMiningSession(config)
+    ctx = _EpisodeContext(0.0, "", str(subtitle), "episode", "", "episode")
+
+    assert EpisodeProcessor._phase1_parse(proc, ctx, subtitle, saved_session=session) == ([word], [line])
+    assert ctx.saved_front_counts == {"Hund": 2}
+    saved = session.load_parse(_stage_key(session, subtitle))
+    assert saved is not None and saved.front_counts == {"Hund": 2}

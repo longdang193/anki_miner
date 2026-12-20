@@ -6,6 +6,7 @@ import logging
 import re
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -716,6 +717,15 @@ def _apply_sami_timing(subs: pysubs2.SSAFile) -> None:
     subs.events = cues
 
 
+@dataclass
+class SubtitleMiningStats:
+    """Counts from the same subtitle pass that produced the mined rows."""
+
+    lines: int = 0
+    tokens: int = 0
+    fronts: collections.Counter[str] | None = None
+
+
 class SubtitleParserService:
     """Parse subtitles and extract Japanese vocabulary words (stateless service)."""
 
@@ -1193,6 +1203,7 @@ class SubtitleParserService:
         # Replaced by every parse_* call, including the curator's one-sentence
         # parses, so EpisodeProcessor reads it straight after phase 1.
         self.last_parse_rejects: dict[str, NotMinedReason] = {}
+        self.last_subtitle_mining_stats: SubtitleMiningStats | None = None
         self._reset_perf_counters()
         self._takes_suru_memo = {}
         self._variant_headword_memo = {}
@@ -3302,6 +3313,7 @@ class SubtitleParserService:
         collect_index: bool,
         rejects: dict[str, NotMinedReason] | None = None,
         remember_display: bool = False,
+        mining_stats: SubtitleMiningStats | None = None,
     ) -> tuple[list[TokenizedWord], LineLemmas | None]:
         """Emit one line's deduped words plus its optional per-line lemma index.
 
@@ -3330,6 +3342,9 @@ class SubtitleParserService:
         # FIRST occurrence of each content lemma — the i+1 filter uses this to
         # re-bold against the swapped-in line.
         included_tokens, included_spans = self._included_tokens(text, raw_tokens, merged_tokens, rejects)
+        if mining_stats is not None:
+            mining_stats.lines += 1
+            mining_stats.tokens += len(included_tokens)
         line_lemmas: set[str] = set()
         lemma_first_span: dict[str, tuple[str, int, int, int]] = {}
         for word_token, (tok_start, tok_end, highlight_end) in zip(included_tokens, included_spans, strict=True):
@@ -3363,6 +3378,7 @@ class SubtitleParserService:
             # line by (UniDic folds 撮る onto 取る's lemma). Synthetic compounds
             # resolve here too; the attestation batch above skips them.
             front_first_span: dict[str, tuple[str, int, int, int]] = {}
+            front_counts = mining_stats.fronts if mining_stats is not None else None
             for word_token, prefetched, (tok_start, tok_end, highlight_end) in zip(
                 included_tokens, mined_forms, included_spans, strict=True
             ):
@@ -3370,6 +3386,8 @@ class SubtitleParserService:
                     _, _, front, _ = self._resolve_word_identity(word_token, text, tok_start, highlight_end)
                 else:
                     front = prefetched
+                if front_counts is not None:
+                    front_counts[front] += 1
                 front_first_span.setdefault(front, (sentence[tok_start:tok_end], tok_start, tok_end, highlight_end))
             line_lemmas_entry = LineLemmas(
                 line_text=sentence,
@@ -3502,28 +3520,8 @@ class SubtitleParserService:
         Raises:
             SubtitleParseError: If subtitle file cannot be parsed
         """
-        self._require_engine()
-        # Reset per-parse memo caches so a second call on the same instance
-        # does not serve entries from a previous parse run.
-        self._reset_caches()
-
-        all_words: list[TokenizedWord] = []
-        seen_mined_forms: set[str] = set()  # Track unique words by card-front mined_form.
-        rejects: dict[str, NotMinedReason] = {}
-
-        for line_state in self._iter_parsed_lines(subtitle_file, subtitle_offset):
-            line_words, _ = self._emit_line_words_and_index(
-                line_state,
-                seen_mined_forms,
-                collect_index=False,
-                rejects=rejects,
-            )
-            all_words.extend(line_words)
-
-        self.last_parse_rejects = _unmined_rejects(rejects, seen_mined_forms)
-        self._log_parse_probe_timing(subtitle_file)
-        self._warn_if_nothing_mined(subtitle_file, all_words, subtitle_offset)
-        return all_words
+        words, _ = self._parse_mining_subtitles(subtitle_file, subtitle_offset, collect_index=False)
+        return words
 
     def parse_subtitle_file_with_index(
         self, subtitle_file: Path, subtitle_offset: float | None = None
@@ -3554,18 +3552,26 @@ class SubtitleParserService:
         Raises:
             SubtitleParseError: If subtitle file cannot be parsed
         """
+        return self._parse_mining_subtitles(subtitle_file, subtitle_offset, collect_index=True)
+
+    def _parse_mining_subtitles(
+        self, subtitle_file: Path, subtitle_offset: float | None, *, collect_index: bool,
+    ) -> tuple[list[TokenizedWord], list[LineLemmas]]:
+        self.last_subtitle_mining_stats = None
         self._require_engine()
-        # Reset per-parse memo caches; see parse_subtitle_file for rationale.
         self._reset_caches()
 
         all_words: list[TokenizedWord] = []
         line_index: list[LineLemmas] = []
         seen_mined_forms: set[str] = set()
         rejects: dict[str, NotMinedReason] = {}
+        # Counters are local to the pass. Do not retain a second token or cue list.
+        stats = SubtitleMiningStats(fronts=collections.Counter() if collect_index else None)
 
         for line_state in self._iter_parsed_lines(subtitle_file, subtitle_offset):
             line_words, line_lemmas_entry = self._emit_line_words_and_index(
-                line_state, seen_mined_forms, collect_index=True, rejects=rejects
+                line_state, seen_mined_forms, collect_index=collect_index, rejects=rejects,
+                mining_stats=stats,
             )
             if line_lemmas_entry is not None:
                 line_index.append(line_lemmas_entry)
@@ -3574,6 +3580,7 @@ class SubtitleParserService:
         self.last_parse_rejects = _unmined_rejects(rejects, seen_mined_forms)
         self._log_parse_probe_timing(subtitle_file)
         self._warn_if_nothing_mined(subtitle_file, all_words, subtitle_offset)
+        self.last_subtitle_mining_stats = stats
         return all_words, line_index
 
     def reading_sentence(self, text: str, *, subtitle_cleanup: bool = False) -> str:

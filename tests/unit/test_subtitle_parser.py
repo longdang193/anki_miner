@@ -7597,3 +7597,26 @@ def test_real_fugashi_kana_front_reads_as_itself(tmp_path):
     # A kana-only noun is mined only with a dictionary attesting it; its line's
     # sentence reading shows the same rule without one.
     assert words["悪い"].sentence_reading == "かんぞうがわるい"
+
+
+@pytest.mark.skipif(not _fugashi_available(), reason="fugashi/unidic-lite not installed")
+def test_same_pass_subtitle_stats_match_standalone_counts(tmp_path):
+    subtitle = tmp_path / "repeat.srt"
+    subtitle.write_text(
+        "1\n00:00:01,000 --> 00:00:03,000\n猫と猫が走った。\n\n"
+        "2\n00:00:04,000 --> 00:00:06,000\n犬と猫は食べている。\n",
+        encoding="utf-8",
+    )
+    service = SubtitleParserService(AnkiMinerConfig(media_temp_folder=tmp_path / "media"))
+    words, lines = service.parse_subtitle_file_with_index(subtitle, 1.5)
+    stats = service.last_subtitle_mining_stats
+    assert stats is not None
+    assert stats.lines == len(service.parse_raw_entries(subtitle, 1.5)) == 2
+    assert stats.tokens == sum(service.count_lemmas(subtitle).values())
+    assert stats.fronts == service.count_fronts(subtitle)
+    assert stats.fronts["猫"] == 3
+    assert service.parse_subtitle_file(subtitle, 1.5) == words
+    unindexed = service.last_subtitle_mining_stats
+    assert unindexed is not None
+    assert (unindexed.lines, unindexed.tokens, unindexed.fronts) == (stats.lines, stats.tokens, None)
+    assert len(lines) == 2

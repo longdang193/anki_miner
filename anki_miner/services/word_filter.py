@@ -1352,7 +1352,7 @@ class WordFilterService:
             max_unknown: The most unknown words an offered line may hold
                 (``0`` = no limit). An i+1 run passes ``1``.
         """
-        if not line_index:
+        if not words or not line_index:
             return
         lines_by_front, lines_by_lemma = self._index_lines(line_index)
         lemmas = (unknown_lemmas or set()) | {word.lemma for word in words}

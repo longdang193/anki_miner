@@ -113,7 +113,7 @@ from anki_miner.services.rich_export_media import export_with_selected_media, us
 from anki_miner.services.secondary_subtitles import attach_translations, load_auto_translation, match_secondary_line
 from anki_miner.services.sentence_edit import resolve_sentence_edit
 from anki_miner.services.subtitle_cleaner import op_ed_skip_ranges
-from anki_miner.services.subtitle_parser import _differs_by_okurigana_only
+from anki_miner.services.subtitle_parser import SubtitleMiningStats, _differs_by_okurigana_only
 from anki_miner.services.word_filter import (
     MergedLineWindow,
     enabled_script_options,
@@ -1491,11 +1491,19 @@ class EpisodeProcessor:
             QCoreApplication.translate("EpisodeProcessor", "Found %n unique word(s)", "", len(all_words))
         )
         ctx.total_words_found = len(all_words)
-        represented_lines = len(self.subtitle_parser.parse_raw_entries(subtitle_file, subtitle_offset))
-        produced_tokens = sum(self.subtitle_parser.count_lemmas(subtitle_file).values())
+        stats = getattr(self.subtitle_parser, "last_subtitle_mining_stats", None)
+        front_counts = None
+        if isinstance(stats, SubtitleMiningStats):
+            represented_lines, produced_tokens = stats.lines, stats.tokens
+            front_counts = ctx.saved_front_counts = stats.fronts
+        else:
+            # Injected parsers may not expose same-pass statistics.
+            represented_lines = len(self.subtitle_parser.parse_raw_entries(subtitle_file, subtitle_offset))
+            produced_tokens = sum(self.subtitle_parser.count_lemmas(subtitle_file).values())
         if saved_session is not None and key is not None and not self.cancelled:
-            front_counts = self.subtitle_parser.count_fronts(subtitle_file)
-            ctx.saved_front_counts = front_counts
+            if front_counts is None:
+                front_counts = self.subtitle_parser.count_fronts(subtitle_file)
+                ctx.saved_front_counts = front_counts
             # Do not publish a result when the source was replaced during parse.
             if key == saved_session.parse_key(subtitle_file, offset=offset, ranges=chapter_ranges, line_index=need_index):
                 saved_session.save_parse(key, MediaParseCheckpoint(all_words, line_index, front_counts, rejects))
@@ -4755,7 +4763,7 @@ class EpisodeProcessor:
             if native_review is not None and fixed_subset is None and (
                 unknown_words or ctx.learning_candidates or makes_words
             ):
-                # count_fronts reuses the phase-1 parse cache, so no second MeCab pass.
+                # Indexed parses already counted occurrences during their first pass.
                 outcome = self._run_curation(
                     ctx,
                     unknown_words,
