@@ -236,7 +236,7 @@ def test_word_curator_global_and_per_row_study_choice_keep_provider_and_manual_f
     dialog._edit_word(0, focus_example=True)
     editor = dialog._candidate_editor
     assert editor is not None
-    editor.study_sentence_edit.setText(_MANUAL)
+    editor.study_sentence_edit.setPlainText(_MANUAL)
     editor.use_example_checkbox.setChecked(True)
     editor.accept()
     assert (accepted().example, accepted().study_sentence) == (_SUGGESTION, _MANUAL)
