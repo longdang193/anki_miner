@@ -422,6 +422,38 @@ _CITATION_EDGES = ".,;:!?…()«»‹›„“”\""
 _CITATION_DECIMAL = re.compile(r"[0-9]+(?:[.,][0-9]+)?")
 
 
+GERMAN_LABELED_PRICE_FIELD = re.compile(r"(?<!\S)(?:Mein|Unser)\s+Preis:\s*[0-9]")
+_GERMAN_DATIVE_PRONOUNS = frozenset({"mir", "dir", "ihm", "ihr", "uns", "euch", "ihnen"})
+_GERMAN_PRESENT_SEIN = frozenset({"bin", "bist", "ist", "sind", "seid", "sein"})
+
+
+def _trim_inflected_citation_at_price(
+    item: EnrichmentItem, sentence: SentenceInput, words: list[str],
+) -> EnrichmentItem:
+    """Recover a local 'mit jemandem … sein' frame cited into a labeled price."""
+    if len(words) != 4 or words[:2] != ["mit", "jemandem"] or words[-1] != "sein" or len(item.evidence) != 1:
+        return item
+    span = item.evidence[0]
+    # The citation must already include the dative pronoun, exact predicate,
+    # and copula, and end on the price label (not arbitrary trailing words).
+    start, end = span.end - 5, span.end - 2
+    if start < 0 or span.start not in (start, start + 1):
+        return item
+    tokens = sentence.tokens
+    label = tokens[end + 1]
+    if tokens[end + 2].text != "Preis:" or not GERMAN_LABELED_PRICE_FIELD.match(sentence.text, label.start):
+        return item
+    preposition, pronoun, predicate, verb = (
+        unicodedata.normalize("NFC", token.text).lower() for token in tokens[start:end + 1]
+    )
+    if preposition != "mit" or pronoun not in _GERMAN_DATIVE_PRONOUNS or predicate != words[2]:
+        return item
+    if verb not in _GERMAN_PRESENT_SEIN:
+        return item
+    left, right = tokens[start].start, tokens[end].end
+    return replace(item, evidence=(EvidenceRange(start, end, left, right, sentence.text[left:right + 1]),))
+
+
 def _bind_german_literal_citation(item: EnrichmentItem, sentence: SentenceInput) -> EnrichmentItem | None:
     expression = unicodedata.normalize("NFC", item.expression).lower().strip(_CITATION_EDGES)
     words = expression.split()
@@ -466,7 +498,9 @@ def _bind_german_literal_citation(item: EnrichmentItem, sentence: SentenceInput)
     if matched is None:
         # Multi-range evidence elsewhere can be a valid discontinuous or
         # inflected use, even when the literal form also occurs in the source.
-        return item if len(evidence) > 1 or not found_literal else None
+        if not found_literal:
+            return _trim_inflected_citation_at_price(item, sentence, words)
+        return item if len(evidence) > 1 else None
     start, end = matched
     if not all(overlaps(span, start, end) for span in evidence):
         return None  # Do not silently drop a stray range or borrow from another occurrence.

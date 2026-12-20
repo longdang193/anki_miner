@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 
@@ -12,7 +11,12 @@ from anki_miner.models.learning_candidate import (
     OccurrenceLearning,
     StudyExampleSource,
 )
-from anki_miner.services.enrichment.schemas import EnrichmentItem, SentenceInput, SentenceResult
+from anki_miner.services.enrichment.schemas import (
+    GERMAN_LABELED_PRICE_FIELD,
+    EnrichmentItem,
+    SentenceInput,
+    SentenceResult,
+)
 from anki_miner.services.enrichment.study_sentence import (
     study_request_forms,
     validated_phrase_study_sentence,
@@ -27,9 +31,6 @@ from anki_miner.services.reading.example_sentence import (
 
 _GRAMMAR_CATEGORIES = {"grammar_pattern", "sentence_structure", "modal_particle_usage"}
 _NEEDS_REVIEW = "study_example_needs_review"
-# A labeled price is a separate field in a flattened German product listing.
-# Never infer a clause boundary from an arbitrary comma or numeric token.
-_GERMAN_PRICE_FIELD = re.compile(r"(?<!\S)(?:Mein|Unser)\s+Preis:\s*[0-9]")
 
 
 def _phrase_context(text: str, start: int, end: int, language: str) -> tuple[int, int]:
@@ -37,7 +38,7 @@ def _phrase_context(text: str, start: int, end: int, language: str) -> tuple[int
     if language == "de":
         if field := german_feature_field_span(text, start, end):
             return field
-        label = next((match for match in _GERMAN_PRICE_FIELD.finditer(text) if match.start() >= end), None)
+        label = next((match for match in GERMAN_LABELED_PRICE_FIELD.finditer(text) if match.start() >= end), None)
         if label is not None:
             return 0, len(text[:label.start()].rstrip())
     return 0, len(text)
