@@ -10,12 +10,20 @@ import pytest
 from anki_miner.gui.widgets.dialogs.word_curation_dialog import WordCurationDialog
 from anki_miner.languages.registry import get_profile
 from anki_miner.models.curation import resolve_candidate
+from anki_miner.models.export import RichExportPolicy
+from anki_miner.services.candidate_matching import merge_occurrence_group
 from anki_miner.services.ai.client import AIError, CancelledError, ProviderTimeout
 from anki_miner.services.enrichment import cache as cache_module
 from anki_miner.services.enrichment import pipeline, service
 from anki_miner.services.enrichment.candidates import learning_candidates, repair_missing_phrase_examples
 from anki_miner.services.enrichment.schemas import make_sentence, validate_enrichment_response
+from anki_miner.services.enrichment.study_sentence import (
+    project_phrase_study_target,
+    validated_phrase_study_sentence,
+    validated_study_sentence,
+)
 from anki_miner.services.reading.example_sentence import german_feature_field_span, is_usable_single_sentence
+from anki_miner.services.rich_export import write_rich_export
 from tests.unit.test_enrichment_pipeline import CredentialBackend, configured
 from tests.unit.test_enrichment_service import options
 
@@ -497,3 +505,299 @@ def test_photo_repair_keeps_claimed_duration_and_negation_inside_the_field():
 def test_feature_boundaries_do_not_strip_related_qualifiers_or_slice_natural_prose(source):
     start = source.index(_DURATION)
     assert german_feature_field_span(source, start, start + len(_DURATION)) is None
+
+
+def _one_cached_phrase(source, expression, citation, proposal=None):
+    sentence = make_sentence("semantics", source)
+    begin = source.index(citation)
+    end = begin + len(citation) - 1
+    first = next(i for i, t in enumerate(sentence.tokens) if t.start == begin)
+    last = next(i for i, t in enumerate(sentence.tokens) if t.end == end)
+    result = service._cached_result(
+        sentence, {"item": {
+            "expression": expression, "category": "collocation", "meaning": "Learning gloss",
+            "example_sentence": proposal,
+            "evidence": [{"start": first, "end": last}],
+        }},
+        source_language="de",
+    )
+    [candidate] = learning_candidates(
+        [sentence], [result], source="exercise", episode="sample", timings={},
+        source_language="de", prefer_ai_study_examples=True,
+    )
+    return sentence, candidate
+
+
+def test_checked_local_ocr_repair_keeps_original_and_citable_surface():
+    source = "Der Reiniger ist auch für stark verschmutzte Flächen gooignet."
+    expression = "für stark verschmutzte Flächen geeignet sein"
+    citation = "für stark verschmutzte Flächen gooignet."
+    _, candidate = _one_cached_phrase(source, expression, citation)
+    assert candidate.surface == citation
+    assert candidate.study_sentence == source.replace("gooignet", "geeignet")
+    assert "study_example_needs_review" in candidate.review_flags
+    assert "study_example_inferred_spelling" in candidate.review_flags
+    assert "study_example_inferred_spelling" in resolve_candidate(candidate).review_flags
+    assert candidate.source_sentence == candidate.occurrences[0].source_sentence == source
+    assert resolve_candidate(candidate, study_choice="original").study_sentence is None
+
+
+def test_remote_ocr_repair_keeps_review_flag_through_selection_and_export(tmp_path, qtbot):
+    expression = "für stark verschmutzte Flächen geeignet sein"
+    source = "Der Reiniger ist auch für stark verschmutzte Flächen gooignet"
+    sentence, candidate = _one_cached_phrase(source, expression, "für stark verschmutzte Flächen gooignet")
+    proposal = "Der Reiniger ist auch für stark verschmutzte Flächen geeignet."
+
+    def answer(records):
+        [record] = records
+        assert record.text == source.replace("gooignet", "geeignet")
+        return {record.sentence_id: proposal}
+
+    old_spans = candidate.source_spans
+    repair_missing_phrase_examples([candidate], [sentence], "de", answer)
+    assert candidate.study_sentence == proposal
+    assert "study_example_needs_review" in candidate.review_flags
+    assert "study_example_inferred_spelling" in candidate.review_flags
+    assert candidate.source_spans == old_spans
+
+    dialog = WordCurationDialog([candidate], content_style=get_profile("de").content_style)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.table.setCurrentCell(0, 4)
+    dialog._on_row_focus_changed()
+    dialog._on_focus_timer_fired()
+    assert "inferred spelling" in dialog.study_review_label.text().lower()
+    [accepted] = dialog.get_curation_decisions().candidates
+    assert accepted.study_sentence == proposal
+    assert accepted.source_sentence == source
+
+    output = tmp_path / "study.json"
+    write_rich_export(
+        output, [accepted], "json", ("study_sentence", "source_sentence"),
+        policy=RichExportPolicy(json_scope="full_provenance"),
+    )
+    [record] = json.loads(output.read_text(encoding="utf-8"))["records"]
+    assert record["study_sentence"] == proposal and record["source_sentence"] == source
+    assert "study_example_inferred_spelling" in record["review_flags"]
+
+    dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("original"))
+    [chosen_original] = dialog.get_curation_decisions().candidates
+    assert chosen_original.study_sentence is None and chosen_original.source_sentence == source
+    assert "inferred" in dialog.study_review_label.text().lower()
+    assert "no safe" not in dialog.study_review_label.text().lower()
+    dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("suggested"))
+    [chosen_again] = dialog.get_curation_decisions().candidates
+    assert (chosen_again.study_sentence, chosen_again.source_sentence) == (proposal, source)
+    assert "study_example_inferred_spelling" in chosen_again.review_flags
+
+    verified_source = "Der Reiniger ist für stark verschmutzte Flächen geeignet."
+    _, verified = _one_cached_phrase(verified_source, expression, "für stark verschmutzte Flächen geeignet.")
+    joined = merge_occurrence_group([verified, candidate])
+    assert "study_example_inferred_spelling" not in joined.review_flags
+    assert "study_example_needs_review" not in joined.review_flags
+    assert "study_example_inferred_spelling" not in resolve_candidate(joined, occurrence_index=0).review_flags
+    inferred = resolve_candidate(joined, occurrence_index=1, study_choice="suggested")
+    assert inferred.study_sentence == proposal
+    assert "study_example_inferred_spelling" in inferred.review_flags
+
+
+def test_checked_ocr_projection_cannot_drop_the_dangling_qualified_alternatives():
+    source = (
+        "Reinigt überall gooignet auch für stark verschmutzte Flächen ob Haare oder Staub "
+        "Rückerstattung, wenn Sie unzufrieden sind Mein Preis: 70 Euro Bestellen Sie online."
+    )
+    sentence, candidate = _one_cached_phrase(
+        source, "für stark verschmutzte Flächen geeignet sein", "gooignet auch für stark verschmutzte Flächen ob",
+    )
+
+    def request(records):
+        [record] = records
+        assert record.study_sentence_forms == ("für stark verschmutzte Flächen", "geeignet")
+        assert "ob Haare oder Staub" in record.text and "wenn Sie unzufrieden sind" in record.text
+        assert "gooignet" not in record.text and "geeignet" in record.text
+        return {record.sentence_id: "Der Reiniger ist auch für stark verschmutzte Flächen geeignet."}
+
+    repair_missing_phrase_examples([candidate], [sentence], "de", request)
+    assert candidate.study_sentence is None
+    assert "study_example_needs_review" in candidate.review_flags
+    assert candidate.source_sentence == source
+
+
+@pytest.mark.parametrize("typo", ["reinigt", "verwendet", "gooiqnet", "geeigneten"])
+def test_do_not_guess_a_new_word_or_inflection_from_weak_overlap(typo):
+    source = f"Der Reiniger ist auch für stark verschmutzte Flächen {typo}."
+    assert project_phrase_study_target(
+        source, 0, len(source), "für stark verschmutzte Flächen geeignet sein", "de",
+    ) is None
+
+
+def test_plausible_word_with_doubled_vowel_is_not_an_ocr_correction():
+    source = "Sie wohnen weit unten bei vielen Moortieren."
+    assert project_phrase_study_target(
+        source, 0, len(source), "weit unten bei vielen Meertieren", "de",
+    ) is None
+
+
+def test_displaced_idiom_uses_exact_anchors_without_requiring_heading_or_quote_punctuation():
+    source = 'REISEN UND MUSIK Fahren Sie mit uns von Hamburg "ins Blaue"'
+    sentence, candidate = _one_cached_phrase(
+        source, "ins Blaue fahren", 'Fahren Sie mit uns von Hamburg "ins Blaue"',
+    )
+    proposal = "Fahren Sie mit uns von Hamburg ins Blaue!"
+
+    def request(records):
+        [record] = records
+        assert record.study_sentence_forms == ("ins Blaue", "Fahren")
+        return {record.sentence_id: proposal}
+
+    old_surfaces = candidate.source_spans
+    repair_missing_phrase_examples([candidate], [sentence], "de", request)
+    assert candidate.study_sentence == proposal
+    assert "study_example_needs_review" not in candidate.review_flags
+    assert "study_example_inferred_spelling" not in candidate.review_flags
+    assert candidate.source_spans == old_surfaces
+    assert candidate.source_sentence == source
+
+
+@pytest.mark.parametrize(("language", "source", "proposal", "required"), [
+    ("en", "You can book a room if you pay today.", "You can book a room unless you pay today.", "book a room"),
+    ("de", "Sie können nur heute günstige Karten buchen.", "Sie können heute günstige Karten buchen.", "günstige Karten"),
+    ("de", "Nur heute liefern wir das Gerät.", "Heute liefern wir das Gerät.", "liefern wir das Gerät"),
+    ("de", "Die Öffnungszeiten gelten außer sonntags für alle Gäste.",
+     "Die Öffnungszeiten gelten sonntags für alle Gäste.", "Öffnungszeiten"),
+    ("de", "Sie darf den Kurs nur buchen, wenn er beginnt.", "Sie darf den Kurs buchen, wenn er nur beginnt.", "den Kurs"),
+    ("de", "Sie darf nur morgen den Kurs buchen.", "Sie darf morgen nur den Kurs buchen.", "den Kurs"),
+])
+def test_study_rewrite_keeps_condition_and_focus_operators(language, source, proposal, required):
+    assert validated_phrase_study_sentence(proposal, language, (required,), source_text=source) is None
+    assert validated_study_sentence(proposal, language, (required,), source_text=source) is None
+
+
+def test_exact_complete_source_excerpt_can_leave_unrelated_condition_behind():
+    source = "Nur heute liefern wir kostenlos. Die Bücher sind schon verpackt."
+    excerpt = "Die Bücher sind schon verpackt."
+    assert validated_study_sentence(excerpt, "de", ("Bücher",), source_text=source) == excerpt
+
+
+@pytest.mark.parametrize(("qualifier", "replacement", "accepted"), [
+    ("bis zu", "bis zu ", True),
+    ("mehr als", "mehr als ", True),
+    ("weniger als", "weniger als ", True),
+    ("bis zu", "", False),
+    ("mehr als", "", False),
+    ("weniger als", "", False),
+    ("bis zu", "mehr als ", False),
+    ("mehr als", "weniger als ", False),
+])
+def test_german_quantity_qualifier_stays_attached_in_candidate_curation(qualifier, replacement, accepted):
+    source = f"Auf diese Ware gibt es {qualifier} 50 Prozent Rabatt."
+    proposal = f"Heute gibt es auf diese Ware {replacement}50 Prozent Rabatt."
+    _, candidate = _one_cached_phrase(source, "Prozent Rabatt", "Prozent Rabatt.", proposal)
+    selected = resolve_candidate(candidate)
+    assert selected.study_sentence == (proposal if accepted else None)
+    assert selected.source_sentence == source
+
+
+@pytest.mark.parametrize(("proposal", "accepted"), [
+    ("Die Aktion gilt bis zu 12 Tage und gewährt 50 Prozent Rabatt.", True),
+    ("Die Aktion gilt 12 Tage und gewährt bis zu 50 Prozent Rabatt.", False),
+    ("Die Aktion gilt bis zu 12 Tage und gewährt mehr als 50 Prozent Rabatt.", False),
+])
+def test_german_numeric_qualifier_cannot_move_to_the_other_number(proposal, accepted):
+    source = "Die Aktion läuft bis zu 12 Tage und gewährt 50 Prozent Rabatt."
+    _, candidate = _one_cached_phrase(source, "Prozent Rabatt", "Prozent Rabatt.", proposal)
+    assert resolve_candidate(candidate).study_sentence == (proposal if accepted else None)
+
+
+def test_german_qualifier_in_an_independent_sentence_may_be_left_out_of_exact_excerpt():
+    source = "Auf ausgewählte Ware gibt es bis zu 50 Prozent Rabatt. Die Bücher sind schon verpackt."
+    excerpt = "Die Bücher sind schon verpackt."
+    assert validated_study_sentence(excerpt, "de", ("Bücher",), source_text=source) == excerpt
+
+
+def test_german_numeric_qualifier_stays_on_the_same_occurrence_of_a_repeated_number():
+    source = "Die Aktion läuft bis zu 12 Tage und gewährt 12 Prozent Rabatt."
+    proposal = "Die Aktion gilt 12 Tage und gewährt bis zu 12 Prozent Rabatt."
+    _, candidate = _one_cached_phrase(source, "Prozent Rabatt", "Prozent Rabatt.", proposal)
+    assert resolve_candidate(candidate).study_sentence is None
+
+
+def test_german_dropped_quantity_limit_is_not_offered_in_the_actual_curator(qtbot):
+    source = "Für diese Reise gibt es bis zu 50 Prozent Rabatt."
+    proposal = "Bei dieser Reise gibt es 50 Prozent Rabatt."
+    _, candidate = _one_cached_phrase(source, "Prozent Rabatt", "Prozent Rabatt.", proposal)
+    dialog = WordCurationDialog([candidate], content_style=get_profile("de").content_style)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.table.setCurrentCell(0, 4)
+    dialog._on_row_focus_changed()
+    dialog._on_focus_timer_fired()
+
+    [selected] = dialog.get_curation_decisions().candidates
+    assert selected.study_sentence is None
+    assert selected.source_sentence == source
+    assert dialog.study_choice_combo.findData("suggested") == -1
+
+
+@pytest.mark.parametrize(("original_unit", "new_unit", "accepted"), [
+    (" Euro", " Prozent", False),
+    (" Euro", "", False),
+    ("%", " Prozentpunkte", False),
+    (" Euro", " €", True),
+    (" EUR", " Euro", True),
+    ("%", " Prozent", True),
+])
+def test_german_qualified_quantity_preserves_recognized_unit_through_curation(original_unit, new_unit, accepted):
+    source = f"Mit dieser Karte erhalten Sie bei der Buchung bis zu 50{original_unit} Rabatt."
+    proposal = f"Mit dieser Karte erhalten Sie bei der Buchung jetzt bis zu 50{new_unit} Rabatt."
+    _, candidate = _one_cached_phrase(source, "bei der Buchung", "bei der Buchung", proposal)
+    selected = resolve_candidate(candidate)
+    assert selected.study_sentence == (proposal if accepted else None)
+    assert selected.source_sentence == source
+
+
+def test_german_qualified_time_unit_accepts_normal_inflection_but_not_a_different_unit():
+    source = "Sie erhalten bei der Buchung einen Aufschub von bis zu 50 Tagen."
+    harmless = "Bei der Buchung erhalten Sie bis zu 50 Tage Aufschub."
+    changed = "Sie erhalten bei der Buchung einen Aufschub von bis zu 50 Wochen."
+    for proposal, accepted in [(harmless, True), (changed, False)]:
+        _, candidate = _one_cached_phrase(source, "bei der Buchung", "bei der Buchung", proposal)
+        assert resolve_candidate(candidate).study_sentence == (proposal if accepted else None)
+
+
+def test_german_unit_signature_does_not_fingerprint_ordinary_following_words():
+    source = "Für den Besuch kommen bis zu 50 Gäste zur Führung."
+    proposal = "Für den Besuch kommen bis zu 50 Besucher zur Führung."
+    _, candidate = _one_cached_phrase(source, "zur Führung", "zur Führung.", proposal)
+    assert resolve_candidate(candidate).study_sentence == proposal
+
+
+def test_german_qualified_value_cannot_be_truncated_to_another_mentioned_number():
+    source = "Mit diesem Tarif sparen Sie bis zu 50.000 Euro und erhalten 50 Euro zurück."
+    proposal = "Mit diesem Tarif sparen Sie bis zu 50."
+    _, candidate = _one_cached_phrase(source, "mit diesem Tarif", "Mit diesem Tarif", proposal)
+    assert resolve_candidate(candidate).study_sentence is None
+
+
+def test_german_ordinary_rewrite_already_cannot_borrow_a_different_mentioned_value():
+    source = "Für Sie sind bis zu 50 Euro Rabatt möglich und das kostet regulär 75 Euro."
+    proposal = "Für Sie sind bis zu 75 Euro Rabatt möglich."
+    _, candidate = _one_cached_phrase(source, "Euro Rabatt", "Euro Rabatt", proposal)
+    assert resolve_candidate(candidate).study_sentence is None
+
+
+def test_german_currency_unit_change_is_not_offered_in_the_actual_curator(qtbot):
+    source = "Mit dieser Karte erhalten Sie bei der Buchung bis zu 50 Euro Rabatt."
+    proposal = "Mit dieser Karte erhalten Sie bei der Buchung jetzt bis zu 50 Prozent Rabatt."
+    _, candidate = _one_cached_phrase(source, "bei der Buchung", "bei der Buchung", proposal)
+    dialog = WordCurationDialog([candidate], content_style=get_profile("de").content_style)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.table.setCurrentCell(0, 4)
+    dialog._on_row_focus_changed()
+    dialog._on_focus_timer_fired()
+
+    [selected] = dialog.get_curation_decisions().candidates
+    assert selected.study_sentence is None
+    assert selected.source_sentence == source
+    assert dialog.study_choice_combo.findData("suggested") == -1

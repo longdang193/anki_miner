@@ -113,7 +113,12 @@ from anki_miner.models.curation import (
     resolve_candidate,
     study_suggestion,
 )
-from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
+from anki_miner.models.learning_candidate import (
+    STUDY_INFERRED_SPELLING_FLAG,
+    STUDY_NEEDS_REVIEW_FLAG,
+    CandidateOccurrence,
+    LearningCandidate,
+)
 from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seconds
 from anki_miner.services.dictionary.preview_html import PREVIEW_CSS, to_preview_html
 from anki_miner.services.media_extractor import resolve_screenshot_time
@@ -2584,7 +2589,13 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             )
             self.study_choice_combo.setCurrentIndex(max(0, self.study_choice_combo.findData(selected)))
         self.study_choice_combo.setVisible(self.study_choice_combo.count() > 1)
-        if "study_example_needs_review" in effective.review_flags:
+        if STUDY_INFERRED_SPELLING_FLAG in effective.review_flags and suggestion:
+            if effective.study_sentence:
+                self.study_review_label.setText(self.tr("Needs review: verify the inferred spelling in this study example."))
+            else:
+                self.study_review_label.setText(self.tr("Original kept. The suggested spelling is inferred and needs review."))
+            self.study_review_label.show()
+        elif STUDY_NEEDS_REVIEW_FLAG in effective.review_flags:
             if effective.study_sentence:
                 self.study_review_label.setText(self.tr("Needs review: verify this study example against the source."))
             elif suggestion:

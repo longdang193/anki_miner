@@ -1730,7 +1730,7 @@ def test_study_unicode_anchors_and_numeric_guards():
     from anki_miner.services.enrichment.study_sentence import validated_study_sentence
 
     target = ("Preisen",)
-    original = "Kategorie 9: Die Firma bietet 30 Geräte zu günstigen Preisen an. Nur auf Bestellung."
+    original = "Kategorie 9: Die Firma bietet 30 Geräte zu günstigen Preisen an. Kontakt telefonisch."
     assert validated_study_sentence(
         "Die Firma bietet 30 Geräte zu günstigen Preisen an.", "de", target, source_text=original,
     )

@@ -6,6 +6,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 
 from anki_miner.models.learning_candidate import (
+    STUDY_INFERRED_SPELLING_FLAG,
+    STUDY_NEEDS_REVIEW_FLAG,
     CandidateOccurrence,
     LearningCandidate,
     OccurrenceLearning,
@@ -18,6 +20,7 @@ from anki_miner.services.enrichment.schemas import (
     SentenceResult,
 )
 from anki_miner.services.enrichment.study_sentence import (
+    project_phrase_study_target,
     study_request_forms,
     validated_phrase_study_sentence,
     validated_study_sentence,
@@ -30,7 +33,6 @@ from anki_miner.services.reading.example_sentence import (
 )
 
 _GRAMMAR_CATEGORIES = {"grammar_pattern", "sentence_structure", "modal_particle_usage"}
-_NEEDS_REVIEW = "study_example_needs_review"
 
 
 def _phrase_context(text: str, start: int, end: int, language: str) -> tuple[int, int]:
@@ -46,7 +48,7 @@ def _phrase_context(text: str, start: int, end: int, language: str) -> tuple[int
 
 def _study_example(
     item: EnrichmentItem, text: str, language: str,
-) -> tuple[str | None, StudyExampleSource | None, bool]:
+) -> tuple[str | None, StudyExampleSource | None, bool, bool]:
     """Accept only a bounded example anchored on the attested use; never replace source evidence."""
     first, last = item.evidence[0], item.evidence[-1]
     # A short flattened listing can otherwise look complete only because
@@ -55,7 +57,20 @@ def _study_example(
     left, right = _phrase_context(text, first.char_start, last.char_end + 1, language)
     scoped_text = text[left:right]
     span = usable_source_sentence_span(scoped_text, first.char_start - left, last.char_end + 1 - left, language)
-    source_context = scoped_text[span[0]:span[1]] if span is not None else scoped_text
+    context_left, context_right = (left + span[0], left + span[1]) if span is not None else (left, right)
+    source_context = text[context_left:context_right]
+    projected = project_phrase_study_target(
+        source_context, first.char_start - context_left, last.char_end + 1 - context_left, item.expression, language,
+    ) if len(item.evidence) == 1 else None
+    if projected is not None and projected[0] != source_context:
+        corrected, corrected_forms = projected
+        # A complete one-token correction can be selected locally. Its
+        # spelling is inferred from the validated canonical rather than
+        # attested in the source, so retain the review warning.
+        clean = validated_phrase_study_sentence(
+            item.example_sentence, language, corrected_forms, source_text=source_context,
+        ) or validated_phrase_study_sentence(corrected, language, corrected_forms, source_text=source_context)
+        return (clean, "ai", True, True) if clean else (None, None, True, False)
     # The shared validator checks whole target forms. Discontinuous, placeholder
     # or grammar examples cannot borrow an unrelated substring as their proof.
     forms = [first.surface_text] if len(item.evidence) == 1 else []
@@ -71,15 +86,21 @@ def _study_example(
             if clean and not is_usable_single_sentence(clean, language):
                 clean = None
         if clean:
-            return clean, "ai", span is None
+            return clean, "ai", span is None, False
 
+    if projected is not None:
+        study_context, study_forms = projected
+        if clean := validated_phrase_study_sentence(
+            item.example_sentence, language, study_forms, source_text=study_context,
+        ):
+            return clean, "ai", span is None, False
     if span is None:
-        return None, None, True
+        return None, None, True, False
     start, end = span
     excerpt = scoped_text[start:end]
     if excerpt.strip() != text.strip():
-        return excerpt, "source_excerpt", False
-    return None, None, False
+        return excerpt, "source_excerpt", False, False
+    return None, None, False, False
 
 
 def learning_candidates(
@@ -110,12 +131,16 @@ def learning_candidates(
                     sentence.text, item.evidence[0].char_start, item.evidence[-1].char_end + 1, source_language,
                 )
             )
-            example, example_source, needs_review = None, None, heading_only
+            example, example_source, needs_review, inferred_spelling = None, None, heading_only, False
             if not heading_only and prefer_ai_study_examples and source_language and item.evidence:
-                example, example_source, needs_review = _study_example(item, sentence.text, source_language)
+                example, example_source, needs_review, inferred_spelling = _study_example(
+                    item, sentence.text, source_language,
+                )
             flags = {flag.code for flag in (*result.flags, *item.flags)}
             if needs_review:
-                flags.add(_NEEDS_REVIEW)
+                flags.add(STUDY_NEEDS_REVIEW_FLAG)
+            if inferred_spelling:
+                flags.add(STUDY_INFERRED_SPELLING_FLAG)
             learning = OccurrenceLearning(
                 surface=" \u2026 ".join(evidence.surface_text for evidence in item.evidence),
                 category=item.category,
@@ -128,6 +153,7 @@ def learning_candidates(
                 study_example=example,
                 study_example_source=example_source,
                 study_example_needs_review=needs_review,
+                study_example_inferred_spelling=inferred_spelling,
             )
             occurrence = CandidateOccurrence(
                 source=source,
@@ -177,7 +203,7 @@ def repair_missing_phrase_examples(
     if language not in {"de", "en"}:  # These are the languages with rewrite/polarity checks.
         return
     by_id = {sentence.sentence_id: sentence for sentence in sentences}
-    pending: dict[str, tuple[LearningCandidate, SentenceInput]] = {}
+    pending: dict[str, tuple[LearningCandidate, SentenceInput, bool]] = {}
     for index, candidate in enumerate(candidates):
         # A provider may classify the same attested phrase as a grammar
         # construction. Its exact contiguous citation (checked below), not
@@ -187,7 +213,7 @@ def repair_missing_phrase_examples(
         )
         if (
             not eligible or not candidate.definition or candidate.study_sentence
-            or _NEEDS_REVIEW not in candidate.review_flags or len(candidate.source_spans) != 1
+            or STUDY_NEEDS_REVIEW_FLAG not in candidate.review_flags or len(candidate.source_spans) != 1
             or candidate.sentence_id is None or len(candidate.occurrences) != 1
             or candidate.occurrences[0].learning is None
         ):
@@ -207,16 +233,25 @@ def repair_missing_phrase_examples(
             continue
         context_start, context_end = _phrase_context(sentence.text, left, right, language)
         text = sentence.text[context_start:context_end]
-        forms = study_request_forms(text, (candidate.surface,), language)
+        projected = project_phrase_study_target(
+            text, left - context_start, right - context_start, candidate.canonical_expression, language,
+        )
+        inferred_spelling = projected is not None and projected[0] != text
+        if projected is None:
+            forms = study_request_forms(text, (candidate.surface,), language)
+        else:
+            text, forms = projected
         if forms:
             sid = f"phrase-study:{index}"
             pending[sid] = (
-                candidate, SentenceInput(sid, text, (), study_sentence_forms=forms, cache_scope=sentence.cache_scope),
+                candidate,
+                SentenceInput(sid, text, (), study_sentence_forms=forms, cache_scope=sentence.cache_scope),
+                inferred_spelling,
             )
     if not pending:
         return
-    proposals = request([sentence for _, sentence in pending.values()])
-    for sid, (candidate, sentence) in pending.items():
+    proposals = request([sentence for _, sentence, _ in pending.values()])
+    for sid, (candidate, sentence, inferred_spelling) in pending.items():
         suggestion = validated_phrase_study_sentence(
             proposals.get(sid), language, sentence.study_sentence_forms, source_text=sentence.text,
         )
@@ -228,9 +263,13 @@ def repair_missing_phrase_examples(
         candidate.occurrences = [replace(
             occurrence,
             learning=replace(
-                learning, study_example=suggestion, study_example_source="ai", study_example_needs_review=False,
+                learning, study_example=suggestion, study_example_source="ai",
+                study_example_needs_review=inferred_spelling, study_example_inferred_spelling=inferred_spelling,
             ),
         )]
         candidate.study_sentence = suggestion
         candidate.study_sentence_source = "ai"
-        candidate.review_flags.discard(_NEEDS_REVIEW)
+        if inferred_spelling:
+            candidate.review_flags.update((STUDY_NEEDS_REVIEW_FLAG, STUDY_INFERRED_SPELLING_FLAG))
+        else:
+            candidate.review_flags.difference_update((STUDY_NEEDS_REVIEW_FLAG, STUDY_INFERRED_SPELLING_FLAG))

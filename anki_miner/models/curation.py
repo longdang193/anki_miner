@@ -10,10 +10,12 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, NamedTuple, cast
 
 from anki_miner.models.export import RichExportPolicy
 from anki_miner.models.learning_candidate import (
+    STUDY_INFERRED_SPELLING_FLAG,
+    STUDY_NEEDS_REVIEW_FLAG,
     CandidateKind,
     CandidateOccurrence,
     CurationStatus,
@@ -33,7 +35,6 @@ from anki_miner.models.word import TokenizedWord
 CurationItem = TokenizedWord | LearningCandidate
 OccurrenceChoice = int | tuple[int, int]  # source index, or (source index, interpretation index)
 StudySentenceChoice = Literal["original", "suggested", "manual"]
-_STUDY_NEEDS_REVIEW = "study_example_needs_review"
 
 
 def _source_matches(candidate: LearningCandidate, occurrence: CandidateOccurrence) -> bool:
@@ -63,9 +64,24 @@ def _learning_matches(candidate: LearningCandidate, learning: OccurrenceLearning
     )
 
 
+class StudySuggestionDetails(NamedTuple):
+    text: str | None
+    source: StudySentenceSource | None
+    needs_review: bool
+    inferred_spelling: bool
+
+
 def study_suggestion(
     candidate: LearningCandidate, occurrence_index: OccurrenceChoice | None = None,
 ) -> tuple[str | None, StudySentenceSource | None, bool]:
+    """Get the selected suggestion, without changing the existing picker API."""
+    proposal = study_suggestion_details(candidate, occurrence_index)
+    return proposal.text, proposal.source, proposal.needs_review
+
+
+def study_suggestion_details(
+    candidate: LearningCandidate, occurrence_index: OccurrenceChoice | None = None,
+) -> StudySuggestionDetails:
     """Get only the suggestion belonging to this occurrence and interpretation."""
     source_index, variant = occurrence_index if isinstance(occurrence_index, tuple) else (occurrence_index, 0)
     occurrence = (
@@ -77,7 +93,7 @@ def study_suggestion(
     if occurrence is not None and occurrence_index is None and not exact_source:
         # The candidate still displays its projected source when there is no
         # explicit selection. Do not borrow the fallback occurrence's text.
-        return None, None, False
+        return StudySuggestionDetails(None, None, False, False)
     matches = (
         [index for index, option in enumerate(options) if _learning_matches(candidate, option)]
         if exact_source else []
@@ -89,7 +105,10 @@ def study_suggestion(
     active_index = variant if 0 <= variant < len(options) else 0
     learning = options[active_index] if options else None
     if learning is not None and learning.study_example is not None:
-        return learning.study_example, learning.study_example_source, learning.study_example_needs_review
+        return StudySuggestionDetails(
+            learning.study_example, learning.study_example_source, learning.study_example_needs_review,
+            learning.study_example_inferred_spelling,
+        )
 
     # Legacy data can carry only the projected study sentence. Reuse it for
     # the exact source and its uniquely matching interpretation, never when
@@ -102,21 +121,24 @@ def study_suggestion(
             and ((not options and variant == 0) or matches == [active_index])
         )
     )
-    source_needs_review = _STUDY_NEEDS_REVIEW in candidate.review_flags if same_flat_origin else False
+    source_needs_review = STUDY_NEEDS_REVIEW_FLAG in candidate.review_flags if same_flat_origin else False
     if learning is not None:
         source_needs_review = learning.study_example_needs_review or source_needs_review
     if same_flat_origin and candidate.study_sentence_source in {"ai", "source_excerpt"}:
-        return candidate.study_sentence, candidate.study_sentence_source, source_needs_review
-    return None, None, source_needs_review
+        return StudySuggestionDetails(
+            candidate.study_sentence, candidate.study_sentence_source, source_needs_review,
+            bool(candidate.study_sentence and STUDY_INFERRED_SPELLING_FLAG in candidate.review_flags),
+        )
+    return StudySuggestionDetails(None, None, source_needs_review, False)
 
 
 def _resolve_study_sentence(
     candidate: LearningCandidate,
     edit: CandidateEdit | None,
-    suggestion: tuple[str | None, StudySentenceSource | None, bool],
+    suggestion: StudySuggestionDetails,
     choice: StudySentenceChoice | None,
 ) -> tuple[str | None, StudySentenceSource | None, str | None]:
-    proposed, proposed_source, _ = suggestion
+    proposed, proposed_source = suggestion.text, suggestion.source
     manual = candidate.manual_study_sentence
     if manual is None and candidate.study_sentence_source in {None, "manual"}:
         manual = candidate.study_sentence  # Older explicitly curated records.
@@ -586,14 +608,17 @@ def resolve_candidate(
     example = _clean_optional_text(edit.example) if edit is not None and edit.example is not None else learning.example
     cefr = _clean_optional_text(edit.cefr) if edit is not None and edit.cefr is not None else learning.cefr
     reason = _clean_optional_text(edit.reason) if edit is not None and edit.reason is not None else learning.reason
-    suggestion = study_suggestion(candidate, occurrence_index)
+    suggestion = study_suggestion_details(candidate, occurrence_index)
     study_sentence, study_source, manual_study_sentence = _resolve_study_sentence(
         candidate, edit, suggestion, study_choice,
     )
     flags = set(candidate.review_flags)
-    flags.discard(_STUDY_NEEDS_REVIEW)
-    if suggestion[2] and study_source != "manual":
-        flags.add(_STUDY_NEEDS_REVIEW)
+    flags.difference_update((STUDY_NEEDS_REVIEW_FLAG, STUDY_INFERRED_SPELLING_FLAG))
+    if study_source != "manual":
+        if suggestion.needs_review:
+            flags.add(STUDY_NEEDS_REVIEW_FLAG)
+        if suggestion.inferred_spelling:
+            flags.add(STUDY_INFERRED_SPELLING_FLAG)
     if example or study_sentence:
         flags.discard("missing_example_sentence")
 
