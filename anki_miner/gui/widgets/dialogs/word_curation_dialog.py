@@ -3853,7 +3853,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if bounds.active:
                 check = self.table.item(row, 0)
                 index = check.data(Qt.ItemDataRole.UserRole) if check is not None else None
-                if not bounds.accepts(self._corpus_evidence.get(index, no_evidence)):
+                evidence = self._corpus_evidence.get(index, no_evidence) if isinstance(index, int) else no_evidence
+                if not bounds.accepts(evidence):
                     self.table.setRowHidden(row, True)
                     continue
             if not text:
