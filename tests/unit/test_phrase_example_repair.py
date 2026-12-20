@@ -419,7 +419,7 @@ def test_feature_boundaries_do_not_strip_related_qualifiers_or_slice_natural_pro
     assert german_feature_field_span(source, start, start + len(_DURATION)) is None
 
 
-def _one_cached_phrase(source, expression, citation):
+def _one_cached_phrase(source, expression, citation, proposal=None):
     sentence = make_sentence("semantics", source)
     begin = source.index(citation)
     end = begin + len(citation) - 1
@@ -428,6 +428,7 @@ def _one_cached_phrase(source, expression, citation):
     result = service._cached_result(
         sentence, {"item": {
             "expression": expression, "category": "collocation", "meaning": "Learning gloss",
+            "example_sentence": proposal,
             "evidence": [{"start": first, "end": last}],
         }},
         source_language="de",
@@ -588,3 +589,63 @@ def test_exact_complete_source_excerpt_can_leave_unrelated_condition_behind():
     source = "Nur heute liefern wir kostenlos. Die Bücher sind schon verpackt."
     excerpt = "Die Bücher sind schon verpackt."
     assert validated_study_sentence(excerpt, "de", ("Bücher",), source_text=source) == excerpt
+
+
+@pytest.mark.parametrize(("qualifier", "replacement", "accepted"), [
+    ("bis zu", "bis zu ", True),
+    ("mehr als", "mehr als ", True),
+    ("weniger als", "weniger als ", True),
+    ("bis zu", "", False),
+    ("mehr als", "", False),
+    ("weniger als", "", False),
+    ("bis zu", "mehr als ", False),
+    ("mehr als", "weniger als ", False),
+])
+def test_german_quantity_qualifier_stays_attached_in_candidate_curation(qualifier, replacement, accepted):
+    source = f"Auf diese Ware gibt es {qualifier} 50 Prozent Rabatt."
+    proposal = f"Heute gibt es auf diese Ware {replacement}50 Prozent Rabatt."
+    _, candidate = _one_cached_phrase(source, "Prozent Rabatt", "Prozent Rabatt.", proposal)
+    selected = resolve_candidate(candidate)
+    assert selected.study_sentence == (proposal if accepted else None)
+    assert selected.source_sentence == source
+
+
+@pytest.mark.parametrize(("proposal", "accepted"), [
+    ("Die Aktion gilt bis zu 12 Tage und gewährt 50 Prozent Rabatt.", True),
+    ("Die Aktion gilt 12 Tage und gewährt bis zu 50 Prozent Rabatt.", False),
+    ("Die Aktion gilt bis zu 12 Tage und gewährt mehr als 50 Prozent Rabatt.", False),
+])
+def test_german_numeric_qualifier_cannot_move_to_the_other_number(proposal, accepted):
+    source = "Die Aktion läuft bis zu 12 Tage und gewährt 50 Prozent Rabatt."
+    _, candidate = _one_cached_phrase(source, "Prozent Rabatt", "Prozent Rabatt.", proposal)
+    assert resolve_candidate(candidate).study_sentence == (proposal if accepted else None)
+
+
+def test_german_qualifier_in_an_independent_sentence_may_be_left_out_of_exact_excerpt():
+    source = "Auf ausgewählte Ware gibt es bis zu 50 Prozent Rabatt. Die Bücher sind schon verpackt."
+    excerpt = "Die Bücher sind schon verpackt."
+    assert validated_study_sentence(excerpt, "de", ("Bücher",), source_text=source) == excerpt
+
+
+def test_german_numeric_qualifier_stays_on_the_same_occurrence_of_a_repeated_number():
+    source = "Die Aktion läuft bis zu 12 Tage und gewährt 12 Prozent Rabatt."
+    proposal = "Die Aktion gilt 12 Tage und gewährt bis zu 12 Prozent Rabatt."
+    _, candidate = _one_cached_phrase(source, "Prozent Rabatt", "Prozent Rabatt.", proposal)
+    assert resolve_candidate(candidate).study_sentence is None
+
+
+def test_german_dropped_quantity_limit_is_not_offered_in_the_actual_curator(qtbot):
+    source = "Für diese Reise gibt es bis zu 50 Prozent Rabatt."
+    proposal = "Bei dieser Reise gibt es 50 Prozent Rabatt."
+    _, candidate = _one_cached_phrase(source, "Prozent Rabatt", "Prozent Rabatt.", proposal)
+    dialog = WordCurationDialog([candidate], content_style=get_profile("de").content_style)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.table.setCurrentCell(0, 4)
+    dialog._on_row_focus_changed()
+    dialog._on_focus_timer_fired()
+
+    [selected] = dialog.get_curation_decisions().candidates
+    assert selected.study_sentence is None
+    assert selected.source_sentence == source
+    assert dialog.study_choice_combo.findData("suggested") == -1

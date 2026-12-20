@@ -18,6 +18,10 @@ _MAX_FORM_CHARS = 120
 _END = re.compile(r"[.!?\u3002\uff01\uff1f\u061f][\x22'\u2019\u201c\u201d\u00bb\u300d\u300f)]*\Z")
 _WORDS = re.compile(r"[^\W_]+")
 _NUMBERS = re.compile(r"\d+(?:[.,:/-]\d+)*")
+_GERMAN_QUANTITY_OPERATORS = r"bis zu|mehr als|weniger als"
+_GERMAN_QUALIFIED_NUMBER = re.compile(
+    rf"\b(?P<qualifier>{_GERMAN_QUANTITY_OPERATORS})\s+(?P<number>{_NUMBERS.pattern})"
+)
 _NEGATION = {
     "de": frozenset({"nicht", "nie", "niemals", "kein", "keine", "keinen", "keinem", "keiner", "keines", "ohne"}),
     "en": frozenset({"no", "not", "never", "without"}),
@@ -27,7 +31,7 @@ _NEGATION = {
 _OPERATORS = {
     "de": re.compile(
         r"\b(?:es sei denn|unter der voraussetzung|im falle|wenn|falls|sofern|soweit|solange|ob|oder|entweder|"
-        r"ausser|ausgenommen|nur|ausschliesslich|lediglich|erst|mindestens|höchstens)\b"
+        rf"ausser|ausgenommen|nur|ausschliesslich|lediglich|erst|mindestens|höchstens|{_GERMAN_QUANTITY_OPERATORS})\b"
     ),
     "en": re.compile(
         r"\b(?:provided that|on condition that|as long as|if|unless|except|until|only|whether|or|"
@@ -45,6 +49,21 @@ def _operator_signature(text: str, pattern: re.Pattern[str]) -> tuple[tuple[str,
         focused = _WORDS.search(text, match.end()) if operator in _FOCUS_OPERATORS else None
         signature.append((operator, focused.group() if focused is not None else ""))
     return tuple(signature)
+
+
+def _german_quantity_signature(text: str) -> tuple[tuple[int, str], ...]:
+    """Bind each qualifier to its adjacent number's ordinal, even for equal numbers."""
+    qualifiers = {
+        match.start("number"): match.group("qualifier")
+        for match in _GERMAN_QUALIFIED_NUMBER.finditer(text)
+    }
+    if not qualifiers:
+        return ()
+    return tuple(
+        (index, qualifier)
+        for index, number in enumerate(_NUMBERS.finditer(text))
+        if (qualifier := qualifiers.get(number.start())) is not None
+    )
 
 
 def _normalize(text: str) -> str:
@@ -235,11 +254,19 @@ def validated_study_sentence(
         language = (source_language or "").lower().partition("-")[0]
         negation = _NEGATION.get(language)
         operators = _OPERATORS.get(language)
-        # A substring is not enough: "nur" or a condition may govern it
-        # from just outside the trimmed text. Only a splitter-attested whole
-        # sentence may omit operators belonging to other sentences.
+        operators_changed = (
+            operators is not None
+            and _operator_signature(normalized_text, operators) != _operator_signature(normalized_source, operators)
+        )
+        quantity_scope_changed = (
+            language == "de"
+            and _german_quantity_signature(normalized_text) != _german_quantity_signature(normalized_source)
+        )
+        # A substring is not enough: a limit, condition, or focus operator
+        # may govern it from just outside the trimmed text. Only a splitter-
+        # attested whole sentence may omit operators from other sentences.
         if (
-            operators is not None and _operator_signature(normalized_text, operators) != _operator_signature(normalized_source, operators)
+            (operators_changed or quantity_scope_changed)
             and (not verbatim or not any(
                 _normalize(part) == _normalize(text) for part in split_sentences(source_text, rules=rules)
             ))
