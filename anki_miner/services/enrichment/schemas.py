@@ -280,9 +280,10 @@ def validate_enrichment_response(
                     "disallowed_category", "Response used a category outside this run's selection", item_index
                 ))
             elif not _is_low_value_standalone_item(item, sentence, source_language=source_language):
-                if german and item.category in _GERMAN_LEXICAL_CATEGORIES:
+                lexical = item.category in _GERMAN_LEXICAL_CATEGORIES
+                if german and (lexical or item.category in {"grammar_pattern", "sentence_structure"}):
                     grounded = _bind_german_literal_citation(item, sentence)
-                    if grounded is None or not _has_german_lexical_anchor(grounded):
+                    if grounded is None or (lexical and not _has_german_lexical_anchor(grounded)):
                         flag = ValidationFlag(
                             "ungrounded_expression", "Cited German words do not support this expression", item_index
                         )
@@ -291,7 +292,7 @@ def validate_enrichment_response(
                         flags.append(flag)
                         continue
                     item = grounded
-                    if not item.meaning:
+                    if lexical and not item.meaning:
                         flags.append(ValidationFlag(
                             "missing_meaning", "German expression needs a meaning in this use", item_index
                         ))

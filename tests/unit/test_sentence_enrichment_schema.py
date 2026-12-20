@@ -524,3 +524,21 @@ def test_german_multi_range_citation_preserves_discontinuous_evidence_but_checks
     (item,) = record.items
     assert [(span.start, span.end) for span in item.evidence] == expected
     assert all(span.surface_text == text[span.char_start:span.char_end + 1] for span in item.evidence)
+
+
+@pytest.mark.parametrize("category", ["grammar_pattern", "sentence_structure"])
+def test_german_literal_construction_drops_unrelated_price_field_from_citation(category) -> None:
+    text = "Erstattung, wenn Sie mit uns unzufrieden sind Mein Preis: 99 Euro."
+    sentence = make_sentence("s1", text)
+    (record,) = validate_enrichment_response(
+        _response({"sentence_id": "s1", "items": [
+            _item(3, 8, expression="wenn Sie mit uns unzufrieden sind", category=category, meaning="refund condition"),
+        ]}),
+        [sentence],
+        source_language="de",
+    ).sentences
+
+    (item,) = record.items
+    (span,) = item.evidence
+    assert span.surface_text == "wenn Sie mit uns unzufrieden sind"
+    assert (span.start, span.end) == (1, 6)

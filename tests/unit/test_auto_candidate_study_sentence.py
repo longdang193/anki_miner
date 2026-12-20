@@ -16,7 +16,7 @@ from anki_miner.models.curation import CandidateEdit, resolve_candidate, study_s
 from anki_miner.models.media import MediaData
 from anki_miner.services.anki_note_builder import build_note
 from anki_miner.services.candidate_matching import merge_occurrences
-from anki_miner.services.enrichment.candidates import learning_candidates
+from anki_miner.services.enrichment.candidates import learning_candidates, repair_missing_phrase_examples
 from anki_miner.services.enrichment.schemas import EnrichmentItem, EvidenceRange, SentenceResult, make_sentence
 from anki_miner.services.reading.example_sentence import usable_source_sentence_span
 from anki_miner.services.rich_export import write_rich_export
@@ -340,3 +340,43 @@ def test_rental_boundary_does_not_move_existing_evidence_or_split_an_unlabeled_p
     ordinary = "Für Preise ab 680 € im Monat " + clause
     target = ordinary.index("hinzugebucht")
     assert usable_source_sentence_span(ordinary, target, target + len("hinzugebucht"), "de") == (0, len(ordinary))
+
+
+@pytest.mark.parametrize(("category", "should_repair"), [
+    ("grammar_pattern", True),
+    ("sentence_structure", True),
+    ("modal_particle_usage", False),
+])
+def test_grounded_study_repair_is_not_blocked_by_grammar_classification(category, should_repair):
+    surface = "mit uns unzufrieden sind"
+    source = (
+        "Kompaktes Gerät Leichte Bedienung Vollständige Rückerstattung des Kaufpreises, "
+        f"wenn Sie {surface} Mein Preis: 99 Euro."
+    )
+    candidate = _candidate(source, None, target=surface)
+    occurrence = candidate.occurrences[0]
+    assert occurrence.learning is not None
+    candidate = replace(candidate, kind="grammar", category=category, occurrences=[
+        replace(occurrence, learning=replace(occurrence.learning, category=category)),
+    ])
+    assert "study_example_needs_review" in candidate.review_flags
+    requests = []
+    example = f"Sie erhalten eine Rückerstattung des Kaufpreises, wenn Sie {surface}."
+
+    def provide(inputs):
+        requests.extend(inputs)
+        return {entry.sentence_id: example for entry in inputs}
+
+    sentence = make_sentence("a", source)
+    repair_missing_phrase_examples([candidate], [sentence], "de", provide)
+    assert bool(requests) is should_repair
+    if should_repair:
+        assert requests[0].study_sentence_forms == (surface,)
+        assert "Mein Preis" not in requests[0].text
+        assert candidate.study_sentence == example
+        assert "study_example_needs_review" not in candidate.review_flags
+    else:
+        assert candidate.study_sentence is None
+    assert candidate.source_sentence == source
+    assert candidate.source_spans == occurrence.source_spans
+    assert resolve_candidate(candidate, study_choice="original").study_sentence is None
