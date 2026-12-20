@@ -2405,3 +2405,35 @@ def test_provider_item_over_budget_preserves_good_sibling_and_uses_one_correctio
     assert [error["code"] for error in calls[-1]["correction_request"]["validation_errors"]] == [
         "invalid_item", "invalid_item",
     ]
+
+
+@pytest.mark.parametrize("repair_succeeds", [True, False])
+def test_incomplete_batch_keeps_valid_prefix_and_retries_only_missing_row(fake_client, cache, repair_succeeds):
+    sentences = [make_sentence("a", "gute Preise"), make_sentence("b", "breite Auswahl")]
+    calls = []
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[-1]["content"])
+        ids = [row["sentence_id"] for row in payload["sentences"]]
+        calls.append(ids)
+        if "correction_request" in payload:
+            return reply(messages, lambda rows: [valid_record(row, "breite Auswahl") for row in rows]) if repair_succeeds else "{}"
+        first = json.dumps(valid_record(payload["sentences"][0], "gute Preise"))
+        return '{"sentences":[' + first + ',{"sentence_id":"b","items":[{"expression":"breite'
+
+    fake_client.handler = handler
+    result = enrich_sentences(sentences, options(source_language="de", batch_size=2), cache)
+    assert calls == [["a", "b"], ["b"]]
+    kept, retried = result.sentences
+    assert kept.cache_state == "succeeded"
+    assert [item.expression for item in kept.result.items] == ["gute Preise"]
+    if not repair_succeeds:
+        assert result.state == "partial"
+        assert not retried.result.items
+        return
+    assert retried.cache_state == "succeeded"
+    assert [item.expression for item in retried.result.items] == ["breite Auswahl"]
+
+    fake_client.handler = lambda *_: pytest.fail("Do not resend recovered or corrected rows")
+    reused = enrich_sentences(sentences, options(source_language="de", batch_size=2), cache)
+    assert [entry.cache_state for entry in reused.sentences] == ["succeeded", "succeeded"]

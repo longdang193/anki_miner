@@ -619,3 +619,31 @@ def test_previously_accepted_cached_item_is_not_rewritten_by_provider_limits():
     )
     assert fresh.sentences[0].state == "partial"
     assert fresh.sentences[0].items == ()
+
+
+@pytest.mark.parametrize("suffix", ["", "]", ',{"sentence_id":"s2","items":['])
+def test_incomplete_provider_envelope_preserves_only_complete_rows(suffix):
+    sentences = [make_sentence("s1", "two words"), make_sentence("s2", "more words")]
+    first = json.dumps({"sentence_id": "s1", "items": [_item(expression="two words")]})
+    result = validate_enrichment_response(
+        '{"sentences":[' + first + suffix, sentences, provider_item_reply_units=LEGACY_ITEM_REPLY_UNITS,
+    )
+    assert [flag.code for flag in result.flags] == ["invalid_json"]
+    assert [row.state for row in result.sentences] == ["success", "missing"]
+    assert result.sentences[0].items[0].expression == "two words"
+
+
+@pytest.mark.parametrize("invalid", [
+    '{"sentence_id":"unknown","items":[]}',
+    '{"sentence_id":"s1","sentence_id":"s2","items":[]}',
+    '{"sentence_id":"s1","items":[]}',
+    'not_json',
+])
+def test_incomplete_provider_envelope_cannot_salvage_misdirected_or_malformed_rows(invalid):
+    sentences = [make_sentence("s1", "two words"), make_sentence("s2", "more words")]
+    first = json.dumps({"sentence_id": "s1", "items": [_item(expression="two words")]})
+    result = validate_enrichment_response(
+        '{"sentences":[' + first + ',' + invalid + ',{"unfinished":"',
+        sentences, provider_item_reply_units=LEGACY_ITEM_REPLY_UNITS,
+    )
+    assert [row.state for row in result.sentences] == ["missing", "missing"]
