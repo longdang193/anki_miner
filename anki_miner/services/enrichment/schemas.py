@@ -77,6 +77,7 @@ class SentenceInput:
     study_sentence_forms: tuple[str, ...] = ()  # Opt-in and exact selected source forms.
     cache_scope: str = ""  # Internal occurrence identity; never sent to providers.
     study_body_start: int = 0  # Local layout only; not part of extraction identity or provider payload.
+    pattern_target_ranges: tuple[tuple[int, int], ...] = ()  # Inclusive token ranges within an attested example.
 
 
 @dataclass(frozen=True)
@@ -341,6 +342,14 @@ def validate_enrichment_response(
                             "missing_meaning", "German expression needs a meaning in this use", item_index
                         ))
                         continue
+                # A word elsewhere in the example is not enough: at least
+                # one cited range must cover a selected target occurrence.
+                if sentence.pattern_target_ranges and not any(
+                    evidence.start <= target_end and target_start <= evidence.end
+                    for evidence in item.evidence
+                    for target_start, target_end in sentence.pattern_target_ranges
+                ):
+                    continue
                 valid.append(item)
         if len(valid) > max_items or (bounded_wire and len(raw_items) > item_limit):
             flags.append(ValidationFlag("excess_items", f"Only the first {max_items} valid items are retained"))

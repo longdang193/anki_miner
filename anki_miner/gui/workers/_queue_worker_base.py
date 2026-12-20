@@ -52,7 +52,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Generic, TypeVar, cast
@@ -79,6 +79,7 @@ from anki_miner.utils.logging_ext import capped, log_summary
 
 if TYPE_CHECKING:
     from anki_miner.config import AnkiMinerConfig
+    from anki_miner.models import TokenizedWord
     from anki_miner.models.curation import PostCurationHandoffContext, PostCurationHandoffDecision
     from anki_miner.models.learning_candidate import LearningCandidate
     from anki_miner.orchestration import EpisodeProcessor
@@ -296,11 +297,12 @@ class _MemoizedCuration:
         self._handoff = resolve_curation_handoff(self._post_callback)
         self.handoff_started = False
         self._selections: dict[bool, list | None] = {}
+        self._enrichment_cancelled = False
 
     @property
     def is_terminal(self) -> bool:
         """True once the user cancelled curation for this item."""
-        return any(selection is None for selection in self._selections.values())
+        return self._enrichment_cancelled or any(selection is None for selection in self._selections.values())
 
     def __call__(self, words: list, *, candidates: Sequence[LearningCandidate] = ()) -> list | None:
         """Ask once per kind of review; a native answer cannot stand in for AI candidates."""
@@ -312,6 +314,30 @@ class _MemoizedCuration:
             )
             self._selections[candidate_review] = answer
         return self._selections[candidate_review]
+
+    def enrichment_curation_callback(
+        self,
+        words: list[TokenizedWord],
+        *,
+        candidates: Sequence[LearningCandidate] = (),
+        needing_example: Collection[int] = (),
+        enriched: Mapping[int, LearningCandidate] | None = None,
+        no_discovery: Collection[int] = (),
+    ) -> list | None:
+        """Never reuse an initial or earlier batch's selection for new AI review."""
+        if self.is_terminal:
+            return None
+        review = getattr(self.curation_owner, "enrichment_curation_callback", None)
+        if callable(review):
+            answer = cast(Callable[..., list | None], review)(
+                words, candidates=candidates, needing_example=needing_example, enriched=enriched, no_discovery=no_discovery
+            )
+        elif candidates:
+            answer = cast(Callable[..., list | None], self._post_callback)(words, candidates=candidates)
+        else:
+            answer = self._post_callback(words)
+        self._enrichment_cancelled = answer is None
+        return answer
 
     def curation_handoff(self, context: PostCurationHandoffContext) -> PostCurationHandoffDecision | None:
         assert self._handoff is not None

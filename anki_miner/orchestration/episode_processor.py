@@ -89,7 +89,9 @@ from anki_miner.services.enrichment.pipeline import (
     enrich_subtitle_entries,
     merge_dialogue_entries,
     select_sentence_entries,
+    selected_media_cue_bindings,
 )
+from anki_miner.services.enrichment.selected_words import build_selected_word_plan
 from anki_miner.services.enrichment.service import EnrichmentProgress, SentenceEnrichment
 from anki_miner.services.frequency.multi_frequency_service import harmonic_rank, min_rank
 from anki_miner.services.frequency.render import render_frequency_html
@@ -3951,6 +3953,88 @@ class EpisodeProcessor:
         return selected_words
 
     @staticmethod
+    def _mixed_enrichment_callback(callback: object) -> Callable[..., list | None] | None:
+        for holder in (callback, curation_callback_owner(callback)):
+            method = getattr(holder, "enrichment_curation_callback", None)
+            if callable(method):
+                return method
+        return None
+
+    def _review_enrichment_selection(
+        self,
+        ctx: _EpisodeContext,
+        words: list[TokenizedWord],
+        enrichment: EpisodeEnrichment,
+        callback: Callable[[list], list | None] | None,
+        *,
+        prior_needing: set[tuple[float, float, str, int]] | None = None,
+    ) -> list[TokenizedWord] | ProcessingResult | None:
+        """Review the same selected native rows alongside genuine discoveries."""
+        if callback is None:
+            return None
+        mixed_review = self._mixed_enrichment_callback(callback)
+        if mixed_review is None:
+            return None  # Custom/headless callers retain their existing contract.
+        if not words and not ctx.learning_candidates:
+            return []
+        def word_key(word: TokenizedWord) -> tuple[float, float, str, int]:
+            return word.start_time, word.end_time, word.mined_form, word.surface_start
+
+        needing = prior_needing if prior_needing is not None else set()
+        if enrichment.selected_word_plan is not None:
+            for row in enrichment.selected_word_plan.rows:
+                word = words[row.index]
+                key = word_key(word)
+                if row.state in {"repair", "unresolved"} and not word.study_sentence:
+                    needing.add(key)
+                else:
+                    needing.discard(key)
+        needing_example = {index for index, word in enumerate(words) if word_key(word) in needing}
+        # Only fold into a native row when the expression and exact source
+        # occurrence agree. Other meanings/locations remain discoveries.
+        native_rows: dict[tuple[str, str], list[int]] = {}
+        fold = self.profile.dedup_fold or str.casefold
+        for index, word in enumerate(words):
+            for form in {word.mined_form, word.lemma}:
+                native_rows.setdefault((fold(form), word.sentence), []).append(index)
+        enriched: dict[int, LearningCandidate] = {}
+        discoveries = []
+        matched_rows: set[int] = set()
+        for candidate in ctx.learning_candidates:
+            linked: set[int] = set()
+            for occurrence in candidate.occurrences:
+                text = occurrence.source_sentence or ""
+                for index in native_rows.get((fold(candidate.canonical_expression), text), ()):
+                    word = words[index]
+                    positions = ctx.reading_units_by_occurrence.get((occurrence.sentence_id or "", text), ())
+                    if (
+                        (word.start_time, word.end_time) == (occurrence.cue_start, occurrence.cue_end)
+                        or word.start_time == word.end_time and word.start_time in positions
+                    ):
+                        linked.add(index)
+            if len(linked) == 1 and not (linked & enriched.keys()):
+                enriched[linked.pop()] = candidate
+            else:
+                discoveries.append(candidate)
+            if candidate.sentence_id is not None:
+                matched_rows.update(enrichment.selected_pattern_rows.get(candidate.sentence_id, ()))
+        successful = {
+            index for sentence in enrichment.sentences
+            if sentence.result.state == "success" and sentence.error_code is None and not sentence.result.items
+            for index in enrichment.selected_pattern_rows.get(sentence.sentence_id, ())
+        }
+        curated = mixed_review(
+            words, candidates=discoveries, needing_example=needing_example, enriched=enriched,
+            no_discovery=successful - matched_rows - enriched.keys(),
+        )
+        if curated is None:
+            return self._cancelled_result_from_ctx(ctx)
+        ctx.learning_candidates = [
+            item for item in curated if isinstance(item, LearningCandidate) and item.curation_state != "rejected"
+        ]
+        return [item for item in curated if isinstance(item, TokenizedWord)]
+
+    @staticmethod
     def _accept_pending_candidates(candidates: Sequence[LearningCandidate]) -> list[LearningCandidate]:
         """Treat unreviewed candidates as selected when no candidate curator is available."""
         return [
@@ -4768,6 +4852,10 @@ class EpisodeProcessor:
                         run_id=prior_run_id,
                         prefer_ai_study_examples=True,
                         native_studies=native_studies,
+                        selected_workflow=(
+                            handoff_scope == "with_unknown"
+                            and self._mixed_enrichment_callback(ai_curation_callback) is not None
+                        ),
                     )
                     if callable(ai_done_fn) and first_pass is not None:
                         resolved_handoff_decision = (
@@ -4793,7 +4881,19 @@ class EpisodeProcessor:
                     if self.cancelled:
                         return self._cancelled_result_from_ctx(ctx)
 
-                    if ctx.learning_candidates:
+                    mixed_outcome = self._review_enrichment_selection(
+                        ctx, confirmed_native_words, first_pass, ai_curation_callback,
+                    ) if first_pass is not None else None
+                    if isinstance(mixed_outcome, ProcessingResult):
+                        return mixed_outcome
+                    if mixed_outcome is not None:
+                        confirmed_native_words = mixed_outcome
+                        decisions_fn = getattr(handoff_owner, "last_curation_decisions", None)
+                        if callable(decisions_fn):
+                            maybe_decisions = decisions_fn()
+                            if isinstance(maybe_decisions, CurationDecisions):
+                                curation_decisions = maybe_decisions
+                    elif ctx.learning_candidates:
                         if ai_curation_callback is not None:
                             cb_owner = curation_callback_owner(ai_curation_callback)
                             supports_candidates = bool(
@@ -4904,7 +5004,10 @@ class EpisodeProcessor:
                         regular_count = len(ctx.learning_candidates)
                         ctx.learning_candidates = review_candidates[:regular_count]
                         reviewed_anki_candidates = review_candidates[regular_count:]
-                    reviewed_native_examples = native_studies.suggestions.keys()
+                    reviewed_native_examples = set(native_studies.suggestions) | {
+                        (word.start_time, word.end_time, word.sentence) for word in unknown_words
+                        if word.study_sentence or word.study_sentence_source == "original"
+                    }
                 else:
                     output_decision = handoff_decision
 
@@ -5709,6 +5812,7 @@ class EpisodeProcessor:
         prefer_ai_study_examples: bool = False,
         native_studies: _MediaNativeStudies | None = None,
         study_retry: tuple[EpisodeEnrichment, list[tuple[float, float, str] | tuple[float, float, str, str]]] | None = None,
+        selected_workflow: bool = False,
     ) -> tuple[EpisodeEnrichment | None, list[tuple[float, float, str] | tuple[float, float, str, str]]]:
         """Run the optional AI branch on cleaned source cues, independently of mined words."""
         selected_entries: list[tuple[float, float, str] | tuple[float, float, str, str]] = []
@@ -5745,7 +5849,18 @@ class EpisodeProcessor:
                     ]
                 else:
                     selected_entries = selected_dialogue_entries
-                if native_studies is not None and unknown_words:
+                if selected_workflow:
+                    language = config_language(self.config)
+                    eligible = {(entry[0], entry[1], entry[2]) for entry in (*selected_entries, *selected_dialogue_entries)}
+                    bindings = selected_media_cue_bindings(
+                        selected_entries, source_language=language, audio_padding=self.config.audio_padding,
+                    ) if self.config.merge_incomplete_cues else None
+                    enrich_kwargs["selected_word_plan"] = build_selected_word_plan(
+                        unknown_words, eligible, language, bindings=bindings,
+                    )
+                    # Existing prior results are reusable only at exact selected
+                    # example IDs; the service's durable cache is already keyed.
+                elif native_studies is not None and unknown_words:
                     eligible = {(entry[0], entry[1], entry[2]) for entry in selected_dialogue_entries}
                     language = config_language(self.config)
                     planner = native_studies
@@ -5784,8 +5899,11 @@ class EpisodeProcessor:
                 cancelled=lambda: self.cancelled or (ai_cancel_check() if ai_cancel_check is not None else False),
                 **enrich_kwargs,
             )
+            selected_plan = enrichment.selected_word_plan
             if native_studies is not None:
                 native_studies.accept(enrichment.study_sentences, config_language(self.config))
+            if selected_plan is not None and isinstance(unknown_words, list):
+                unknown_words[:] = selected_plan.apply(unknown_words, enrichment.selected_word_repairs)
             if study_retry is not None:
                 ctx.ai_warning_codes.extend(enrichment.warning_codes)
                 return enrichment, selected_entries
@@ -6474,6 +6592,8 @@ class EpisodeProcessor:
         document_key: str | None = None
         unresolved_by_chunk: list[int] = []
         reviewed_ids: set[str] = set()
+        needing_examples: set[tuple[float, float, str, int]] = set()
+        selected_workflow = False
         retries: list[tuple[int, list[tuple[float, float, str]], _NativeStudyPlan, EpisodeEnrichment]] = []
         if self.config.ai_enabled:
             entries = [
@@ -6502,7 +6622,9 @@ class EpisodeProcessor:
 
         def run_next() -> ProcessingResult | None:
             nonlocal cursor, document_key
-            batch = chosen[cursor:cursor + self._READING_AI_UNIT_LIMIT]
+            # A confirmed selection is one review; the transport still uses
+            # bounded batches. Only an unbounded whole-source scan paginates.
+            batch = chosen[cursor:] if selected_workflow else chosen[cursor:cursor + self._READING_AI_UNIT_LIMIT]
             cursor += len(batch)
             if document_key is None:
                 document_key = self._reading_enrichment_key(document)
@@ -6511,9 +6633,10 @@ class EpisodeProcessor:
             )
             previous_candidates = ctx.learning_candidates
             previous_index = {candidate.candidate_id: i for i, candidate in enumerate(previous_candidates)}
-            plan = _NativeStudyPlan() if document.kind == "book" else None
+            plan = _NativeStudyPlan() if document.kind == "book" and not selected_workflow else None
             unresolved, enrichment = self._enrich_reading_entries(
                 ctx, document, words, batch, owner, native_studies=plan, document_key=document_key,
+                selected_workflow=selected_workflow,
             )
             if self.cancelled:
                 return self._cancelled_result_from_ctx(ctx)
@@ -6533,7 +6656,14 @@ class EpisodeProcessor:
                     pending.append(candidate)
             ctx.learning_candidates = pending
             reviewed_ids.update(candidate.candidate_id for candidate in pending)
-            if ctx.learning_candidates:
+            mixed_outcome = self._review_enrichment_selection(
+                ctx, words, enrichment, review, prior_needing=needing_examples,
+            ) if selected_workflow else None
+            if isinstance(mixed_outcome, ProcessingResult):
+                return mixed_outcome
+            if mixed_outcome is not None:
+                words[:] = mixed_outcome
+            elif ctx.learning_candidates:
                 if review is None:
                     ctx.learning_candidates = self._accept_pending_candidates(ctx.learning_candidates)
                 else:
@@ -6548,8 +6678,9 @@ class EpisodeProcessor:
 
         if decision.run_ai_enrichment and self.config.ai_enabled:
             scope = resolve_handoff_ai_sentence_scope(decision.ai_sentence_scope, has_selected_native_words=bool(words))
+            selected_workflow = scope == "with_unknown" and self._mixed_enrichment_callback(review) is not None
             chosen = selected_entries if scope == "with_unknown" else entries
-            if chosen:
+            if chosen or (selected_workflow and words):
                 if (outcome := run_next()) is not None:
                     return outcome
             else:
@@ -6668,6 +6799,7 @@ class EpisodeProcessor:
         native_studies: _NativeStudyPlan | None = None,
         retry_of: EpisodeEnrichment | None = None,
         document_key: str | None = None,
+        selected_workflow: bool = False,
     ) -> tuple[int, EpisodeEnrichment]:
         # Keep document positions inside the enrichment adapter; they are not audio timestamps.
         begin = getattr(owner, "on_ai_enrichment_started", None)
@@ -6689,6 +6821,11 @@ class EpisodeProcessor:
                 language,
                 skip_usable_originals=True,
             )
+        selected_plan_kwargs: dict[str, Any] = {}
+        if selected_workflow:
+            selected_plan_kwargs["selected_word_plan"] = build_selected_word_plan(
+                words, set(entries), language, body_starts=body_starts,
+            )
         enrichment = enrich_subtitle_entries(
             self.config,
             source_key=document_key,
@@ -6705,8 +6842,16 @@ class EpisodeProcessor:
             prior_sentences=retry_of.sentences if retry_of is not None else None,
             retry_study_sentences=retry_of is not None,
             study_sentence_forms=(native_studies.forms or None) if native_studies is not None else None,
+            **selected_plan_kwargs,
         )
         unresolved_native = 0
+        if enrichment.selected_word_plan is not None:
+            selected_plan = enrichment.selected_word_plan
+            words[:] = selected_plan.apply(words, enrichment.selected_word_repairs)
+            unresolved_native = sum(
+                row.state in {"unresolved", "repair"} and not words[row.index].study_sentence
+                for row in selected_plan.rows
+            )
         if native_studies is not None:
             native_studies.accept(enrichment.study_sentences, language)
             unresolved_native = len(native_studies.suspect_units - native_studies.suggestions.keys())

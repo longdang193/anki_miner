@@ -47,7 +47,7 @@ _LISTING_CONNECTED_PREFIX = re.compile(r"[,;:.!?]\s*$")
 _LISTING_DEPENDENT_START = re.compile(r"^(?:und|oder|aber|wenn|falls|weil|dass|ob)\b", re.IGNORECASE)
 
 
-def _german_choice_field(
+def _german_listing_field(
     text: str, target_start: int, target_end: int, price_start: int,
 ) -> tuple[int, int] | None:
     if len(text) > 4000:
@@ -59,34 +59,35 @@ def _german_choice_field(
     refund_tail = text[refund.end():price_start].strip()
     if not 1 <= len(refund_tail.split()) <= 16 or re.search(r"[;.!?]", refund_tail.rstrip(".!?")):
         return None
+    refund_end = len(text[:price_start].rstrip())
     right = len(text[:refund.start()].rstrip())
-    if target_end > right:
-        return None
     choices = tuple(_LISTING_CHOICE_START.finditer(text, 0, right))
     if len(choices) != 1:
         return None
     choice = choices[0]
     clause = text[choice.end():right]
     if (
-        target_start < choice.start()
-        or _LISTING_CONNECTED_PREFIX.search(text[:choice.start()]) is not None
+        _LISTING_CONNECTED_PREFIX.search(text[:choice.start()]) is not None
         or not 3 <= len(clause.split()) <= 24
         or re.search(r"[;.!?]", clause.rstrip(".!?"))
         or _LISTING_DEPENDENT_START.match(clause)
     ):
         return None
-    return choice.start(), right
+    if refund.start() <= target_start < target_end <= refund_end:
+        # Keep the entire condition attached to the refund, but the
+        # adjacent labeled price and product claims are separate fields.
+        return refund.start(), refund_end
+    return (choice.start(), right) if choice.start() <= target_start < target_end <= right else None
 
 
-
-def _phrase_context(text: str, start: int, end: int, language: str) -> tuple[int, int]:
+def source_example_context(text: str, start: int, end: int, language: str) -> tuple[int, int]:
     """Bound a citation's context only at an explicitly attested listing boundary."""
     if language == "de":
         if field := german_feature_field_span(text, start, end):
             return field
         label = next((match for match in GERMAN_LABELED_PRICE_FIELD.finditer(text) if match.start() >= end), None)
         if label is not None:
-            if choice := _german_choice_field(text, start, end, label.start()):
+            if choice := _german_listing_field(text, start, end, label.start()):
                 return choice
             return 0, len(text[:label.start()].rstrip())
     return 0, len(text)
@@ -100,7 +101,7 @@ def _study_example(
     # A short flattened listing can otherwise look complete only because
     # a detached price or ordering field ends in punctuation. Scope before
     # testing completeness, using the same boundary as the repair request.
-    left, right = _phrase_context(text, first.char_start, last.char_end + 1, language)
+    left, right = source_example_context(text, first.char_start, last.char_end + 1, language)
     left = max(left, study_body_start)
     scoped_text = text[left:right]
     span = usable_source_sentence_span(scoped_text, first.char_start - left, last.char_end + 1 - left, language)
@@ -281,7 +282,7 @@ def repair_missing_phrase_examples(
         # index. Don't ask the provider to choose between repeated uses.
         if sentence.text.casefold().count(candidate.surface.casefold()) != 1:
             continue
-        context_start, context_end = _phrase_context(sentence.text, left, right, language)
+        context_start, context_end = source_example_context(sentence.text, left, right, language)
         context_start = max(context_start, sentence.study_body_start)
         text = sentence.text[context_start:context_end]
         projected = project_phrase_study_target(

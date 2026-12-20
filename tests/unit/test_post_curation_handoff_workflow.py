@@ -219,7 +219,7 @@ class TestPostCurationHandoffDialog:
         dialog.show()
 
         assert dialog.start_ai_button.isEnabled()
-        assert "your AI provider" in dialog.ai_description_label.text()
+        assert "only for repair" in dialog.ai_description_label.text()
         dialog.all_sentences_scope_radio.click()
         assert dialog.start_ai_button.isEnabled()
         assert "start with 300" in dialog.ai_status_label.text()
@@ -369,7 +369,7 @@ class TestPostCurationHandoffDialog:
         assert dlg.selected_words_scope_radio.isChecked()
         assert dlg.selected_ai_sentence_scope() == "with_unknown"
         assert "2 of 5 eligible unit(s) (selected native words)" in dlg.ai_status_label.text()
-        assert "selected native word" in dlg.ai_description_label.text().lower()
+        assert "selected examples locally" in dlg.ai_description_label.text().lower()
 
         dlg.all_sentences_scope_radio.click()
         assert dlg.selected_ai_sentence_scope() == "all"
@@ -1625,8 +1625,9 @@ class TestProgressStageTransitions:
 
 
 class TestPostAIOutputAndAIOnlyReviewRegressions:
-    def test_gui_bridge_ai_review_excludes_confirmed_native_words_and_output_follows_review(
-        self, processor, mock_services, tmp_path: Path, qtbot, monkeypatch
+    @pytest.mark.parametrize("audio_only", [False, True], ids=["video", "audiobook"])
+    def test_gui_bridge_ai_review_includes_confirmed_native_words_and_output_follows_review(
+        self, processor, mock_services, tmp_path: Path, qtbot, monkeypatch, audio_only
     ) -> None:
         sub = tmp_path / "ep01.srt"
         vid = tmp_path / "ep01.mkv"
@@ -1691,6 +1692,7 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
                 vid,
                 sub,
                 curation_callback=tab._curation_bridge,
+                audio_only=audio_only,
             )
             run_results.append(res)
 
@@ -1722,11 +1724,11 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
                 assert ai_handoff_dlg.start_ai_button.isEnabled()
                 ai_handoff_dlg.start_ai_button.click()
 
-                # 3) Post-AI review dialog: must display ONLY AI candidates, never confirmed native w1.
+                # 3) Post-AI review dialog: keep confirmed w1 next to both AI discoveries.
                 qtbot.waitUntil(lambda: tab._active_curation_dialog is not None, timeout=5000)
                 ai_dlg = tab._active_curation_dialog
                 assert ai_dlg is not None
-                ai_dlg.table.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
+                ai_dlg.table.item(2, 0).setCheckState(Qt.CheckState.Unchecked)
                 assert not out_json.exists(), "export must not write before output selection"
                 ai_dlg.accept()
 
@@ -1758,8 +1760,9 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
 
         assert len(dialog_payloads) == 2
         assert [getattr(item, "lemma", None) for item in dialog_payloads[0]] == ["Ahnung", "Fehler"]
-        assert all(isinstance(item, LearningCandidate) for item in dialog_payloads[1])
-        assert [c.canonical_expression for c in dialog_payloads[1]] == ["keine Ahnung haben", "sich irren"]
+        assert dialog_payloads[1][0].lemma == "Ahnung"
+        assert all(isinstance(item, LearningCandidate) for item in dialog_payloads[1][1:])
+        assert [c.canonical_expression for c in dialog_payloads[1][1:]] == ["keine Ahnung haben", "sich irren"]
 
         assert handoff_stages == [
             ("post_native", 1, 0, False, True),

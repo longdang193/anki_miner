@@ -615,18 +615,14 @@ class PostCurationHandoffDialog(EnhancedDialog):
                 return
 
     def _ai_description_text(self, scope: HandoffAISentenceScope) -> str:
-        if self._context.ai_unit_limit is not None:
-            return (
-                self.tr("Send only text units containing confirmed words to your AI provider.")
-                if scope == "with_unknown"
-                else self.tr("Send all eligible text units in this reading item to your AI provider.")
-            )
         if scope == "with_unknown":
             return self.tr(
-                "Analyze full subtitle sentences overlapping your confirmed selected native word occurrences "
-                "to extract additional expressions and grammar. Unselected dialogue is skipped. "
-                "Results open for AI review before output selection."
+                "Check selected examples locally. Send usable source examples to find linguistic patterns, "
+                "and send unusable examples only for repair. Review all selected words and discoveries before "
+                "choosing output."
             )
+        if self._context.ai_unit_limit is not None:
+            return self.tr("Scan all eligible text units in this reading item, including unselected text.")
         if self._context.native_selected_count > 0:
             return self.tr(
                 "Broad pass: analyze all eligible subtitle dialogue—including sentences without selected "
@@ -659,12 +655,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
         parts = [summary]
         scope = self.selected_ai_sentence_scope()
         limit = self._context.ai_unit_limit
-        if limit is not None:
-            count = (
-                (self._context.ai_selected_word_sentences or 0)
-                if scope == "with_unknown"
-                else self._context.ai_eligible_sentences
-            )
+        if limit is not None and scope == "all":
+            count = self._context.ai_eligible_sentences
             if count == 0:
                 return False, self.tr("There is no eligible text in this scope.")
             if count > limit:

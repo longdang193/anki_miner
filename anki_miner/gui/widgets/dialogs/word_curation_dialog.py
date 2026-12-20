@@ -554,6 +554,15 @@ class _WordFamilyLoadResult:
     can_fallback: bool = False
 
 
+@dataclass(frozen=True)
+class EnrichmentReview:
+    """Row annotations for the final mixed selected-word/AI review."""
+
+    needing_example: frozenset[int]
+    no_discovery: frozenset[int]
+    enriched: Mapping[int, LearningCandidate]
+
+
 class WordCurationDialog(ScreenIssueHost, QDialog):
     """Dialog for selecting which words to include in card creation.
 
@@ -589,13 +598,18 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         example_suggestion_fn: Callable[[TokenizedWord, Callable[[], bool] | None], ExamplePickerResult] | None = None,
         word_family_index_path: Callable[[], Path] | None = None,
         timed_source_language: str | None = None,
+        enrichment_review: EnrichmentReview | None = None,
     ):
         super().__init__(parent)
         items: list[CurationItem] = list(words)
         if candidates:
             items.extend(candidates)
         self._words: list[CurationItem] = items
-        self._has_learning_candidates = any(isinstance(item, LearningCandidate) for item in items)
+        self._enrichment_review = enrichment_review
+        self._native_use_original: set[int] = set()
+        self._has_learning_candidates = enrichment_review is not None or any(
+            isinstance(item, LearningCandidate) for item in items
+        )
         self._word_family_index_path = word_family_index_path if not self._has_learning_candidates else None
         self._word_family_column: int | None = None
         self._word_family_sort: tuple[int, Qt.SortOrder] | None = None
@@ -695,7 +709,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._example_worker: SingleCallWorker | None = None
         self._example_cancelling = False
         self._has_candidates = example_suggestion_fn is not None or any(
-            (isinstance(item, TokenizedWord) and len(item.sentence_candidates) > 1)
+            (enrichment_review is None and isinstance(item, TokenizedWord) and len(item.sentence_candidates) > 1)
             or (
                 isinstance(item, LearningCandidate)
                 and (len(item.occurrences) > 1 or any(occ.learning_alternatives for occ in item.occurrences))
@@ -877,7 +891,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
     # ------------------------------------------------------------------
 
     def _setup_ui(self) -> None:
-        self.setWindowTitle(self.tr("Word Curation"))
+        self.setWindowTitle(self.tr("AI Enrichment") if self._enrichment_review is not None else self.tr("Word Curation"))
         # The width floor is the toolbar row's own minimum, which the layout
         # enforces on its own. The row spans the dialog: a longer locale widens
         # the window instead of starving the media column, which is what it did
@@ -911,8 +925,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # because it is chrome; the counter does not, because it is the only
         # statement of position/included/shown on the screen (D32).
         header_text = (
-            self.tr("Select items for card creation and export")
-            if self._has_learning_candidates
+            self.tr("Review selected words and AI discoveries") if self._enrichment_review is not None
+            else self.tr("Select items for card creation and export") if self._has_learning_candidates
             else self.tr("Select words for card creation")
         )
         header = ElidingLabel(header_text)
@@ -1102,7 +1116,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                     self.tr("Position"),
                     self.tr("Kind"),
                     self.tr("Meaning"),
-                    self.tr("Source / Flags"),
+                    self.tr("Source / Status") if self._enrichment_review is not None else self.tr("Source / Flags"),
                 ]
             )
             kind_header = self.table.horizontalHeaderItem(KIND_COLUMN)
@@ -1113,7 +1127,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 meaning_header.setToolTip(self.tr("Candidate meaning or grammar pattern."))
             method_header = self.table.horizontalHeaderItem(METHOD_COLUMN)
             if method_header is not None:
-                method_header.setToolTip(self.tr("Extraction method (native, ai, both) and any review flags."))
+                method_header.setToolTip(self.tr("Selected word or AI discovery, with example and discovery status.")
+                                         if self._enrichment_review is not None else
+                                         self.tr("Extraction method (native, ai, both) and any review flags."))
         else:
             self.table.setColumnCount(_LEGACY_COLUMN_COUNT)
             self.table.setHorizontalHeaderLabels(
@@ -1216,6 +1232,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             or any(
                 isinstance(item, LearningCandidate)
                 and (item.study_translations or item.sentence_translation or any(occ.sentence_translation for occ in item.occurrences))
+                or self._enrichment_review is not None and isinstance(item, TokenizedWord) and item.sentence_translation
                 for item in self._words
             )
         )
@@ -2387,7 +2404,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.sentence_pane_label = QLabel(self.tr("Sentences"))
         self.sentence_pane_label.setFont(self._make_font(12, QFont.Weight.Medium))
         vbox.addWidget(self.sentence_pane_label)
-        if any(isinstance(item, LearningCandidate) and item.extraction_method in ("ai", "both") for item in self._words):
+        if self._enrichment_review is not None or any(
+            isinstance(item, LearningCandidate) and item.extraction_method in ("ai", "both") for item in self._words
+        ):
             self.study_example_button = ModernButton(self.tr("Choose or enter study example"), variant="secondary")
             self.study_example_button.setToolTip(self.tr(
                 "Use the supplied example or enter your own. This does not call an AI provider."
@@ -2559,6 +2578,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.study_choice_combo.setVisible(present)
         self.prefer_study_examples_checkbox.setVisible(present)
         self.study_review_label.hide()
+        if self._enrichment_review is not None and idx is not None and isinstance(word, TokenizedWord):
+            self._refresh_native_study_control(idx, word)
+            return
         if not present or idx is None or not isinstance(word, LearningCandidate):
             return
         effective = self._effective_candidate(idx)
@@ -2610,11 +2632,41 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self.study_review_label.setText(self.tr("This occurrence has no compatible study example. Original kept."))
             self.study_review_label.show()
 
+    def _refresh_native_study_control(self, idx: int, word: TokenizedWord) -> None:
+        """Show Original and the validated study alternative without changing evidence."""
+        assert self._enrichment_review is not None
+        suggestion = word.study_sentence
+        if suggestion and suggestion != word.sentence:
+            with QSignalBlocker(self.study_choice_combo):
+                self.study_choice_combo.clear()
+                self.study_choice_combo.addItem(self.tr("Original source"), "original")
+                self.study_choice_combo.setItemData(0, word.sentence, Qt.ItemDataRole.ToolTipRole)
+                label = (self.tr("Repaired study example") if word.study_sentence_source == "ai"
+                         else self.tr("Clean source excerpt"))
+                self.study_choice_combo.addItem(label, "suggested")
+                self.study_choice_combo.setItemData(1, suggestion, Qt.ItemDataRole.ToolTipRole)
+                self.study_choice_combo.setCurrentIndex(0 if idx in self._native_use_original else 1)
+            self.study_choice_combo.show()
+        if idx in self._enrichment_review.needing_example:
+            self.study_review_label.setText(self.tr("Needs example: no usable replacement was found. Original kept."))
+            self.study_review_label.show()
+
     def _select_candidate_study(self, position: int) -> None:
         word, idx = self._focused_word()
-        if idx is None or not isinstance(word, LearningCandidate) or position < 0:
+        if idx is None or position < 0:
             return
         choice: StudySentenceChoice = self.study_choice_combo.itemData(position)
+        if isinstance(word, TokenizedWord) and self._enrichment_review is not None and word.study_sentence:
+            if choice == "original":
+                self._native_use_original.add(idx)
+            elif choice == "suggested":
+                self._native_use_original.discard(idx)
+            else:
+                return
+            self._apply_pick_to_row(idx, word)
+            return
+        if not isinstance(word, LearningCandidate):
+            return
         if choice not in {"original", "suggested", "manual"}:
             return
         self._candidate_study_choices[idx] = choice
@@ -2726,6 +2778,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         """Render a candidate's meaning and read-only source evidence in the selected-item view."""
         if self._closing or not hasattr(self, "definition_view"):
             return
+        # A previous native row can still have an offline lookup in flight.
+        self._lookup_gen += 1
+        self._pending_lookup = None
         header = f"<b>{html.escape(candidate.canonical_expression)}</b> <i>({html.escape(candidate.kind)})</i>"
         if candidate.cefr:
             header += f" · <b>CEFR:</b> {html.escape(candidate.cefr)}"
@@ -3133,12 +3188,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
         if self._has_learning_candidates:
             self.table.setItem(row, KIND_COLUMN, self._make_readonly_item("word", tooltip=self.tr("Native word")))
-            self.table.setItem(row, MEANING_COLUMN, self._make_readonly_item("-"))
-            self.table.setItem(
-                row,
-                METHOD_COLUMN,
-                self._make_readonly_item("native", tooltip=self.tr("Native morphological extraction")),
-            )
+            method, details = self._native_enrichment_status(idx, word)
+            matched = self._enrichment_review.enriched.get(idx) if self._enrichment_review is not None else None
+            meaning = (matched.definition or matched.grammar_pattern or "-") if matched is not None else "-"
+            self.table.setItem(row, MEANING_COLUMN, self._make_readonly_item(meaning, tooltip=meaning))
+            self.table.setItem(row, METHOD_COLUMN, self._make_readonly_item(method, tooltip=details))
 
     def _populate_candidate_row(self, row: int, idx: int, candidate: LearningCandidate) -> None:
         """Populate one table row for a ``LearningCandidate``."""
@@ -3230,6 +3284,21 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         label = candidate.sentence_id or candidate.episode or ""
         return label or "-", float("inf"), tip
 
+    def _native_enrichment_status(self, idx: int, word: TokenizedWord) -> tuple[str, str]:
+        review = self._enrichment_review
+        if review is None:
+            return "native", self.tr("Native morphological extraction")
+        status = [self.tr("Selected word")]
+        if idx in review.needing_example:
+            status.append(self.tr("Needs example"))
+        elif word.study_sentence and word.study_sentence_source == "ai" and idx not in self._native_use_original:
+            status.append(self.tr("Repaired study example"))
+        if idx in review.enriched:
+            status.append(self.tr("Pattern found"))
+        elif idx in review.no_discovery:
+            status.append(self.tr("No pattern found"))
+        return " · ".join(status), "\n".join(status)
+
     def _candidate_extra_cell_values(self, candidate: LearningCandidate) -> tuple[tuple[int, str, str, str], ...]:
         kind_tip_parts = [f"Kind: {candidate.kind}"]
         if candidate.cefr:
@@ -3243,6 +3312,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
         flags = sorted(candidate.review_flags)
         method_display = f"{candidate.extraction_method} · ⚑ {len(flags)}" if flags else candidate.extraction_method
+        if self._enrichment_review is not None:
+            label = self.tr("AI discovery")
+            method_display = f"{label} · ? {len(flags)}" if flags else label
         method_tip_lines = [f"Method: {candidate.extraction_method}"]
         if candidate.source:
             method_tip_lines.append(f"Source: {candidate.source}")
@@ -3467,6 +3539,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             )
             return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)
 
+        if self._enrichment_review is not None:
+            # A source translation must never be shown as the translation of
+            # a different (possibly AI-generated) study sentence.
+            use_study = item.study_sentence and item.study_sentence != item.sentence and idx not in self._native_use_original
+            text = "" if use_study else item.sentence_translation
+            return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)
         ctx = self._media_context
         if ctx is None or not self._has_translations:
             return ((TRANSLATION_COLUMN, "", "", ""),)
@@ -3483,6 +3561,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)
 
     def _timed_example_preview(self, word: TokenizedWord, idx: int) -> str | None:
+        if self._enrichment_review is not None:
+            return (word.study_sentence if idx not in self._native_use_original else None) or word.sentence
         language = self._timed_source_language
         if (
             language is None
@@ -3547,7 +3627,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 4,
                 display,
                 tooltip,
-                chosen.sentence,
+                (preview or chosen.sentence) if self._enrichment_review is not None else chosen.sentence,
             ),
         )
 
@@ -4113,7 +4193,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._definition_index = idx
         if not hasattr(self, "definition_view"):
             return
-        if self._show_dict:
+        matched = self._enrichment_review.enriched.get(idx) if self._enrichment_review is not None and idx is not None else None
+        if matched is not None:
+            # Show finding details, not a second implied study choice.
+            self._render_candidate_definition(dataclasses.replace(matched, study_sentence=None, example=None))
+        elif self._show_dict:
             self._lookup_and_render(word.mined_form, word.lemma, word.pos or None)
         else:
             self._render_native_summary(word)
@@ -4490,6 +4574,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._candidate_multi_episode = self._has_multiple_sources(
                 self._occurrence_source(occ) for occ in occurrences
             )
+        elif self._enrichment_review is not None:
+            # Native source selection was confirmed before AI. Changing it
+            # here would disconnect a finding from the occurrence it used.
+            self._candidate_list_words = ()
+            self._candidate_multi_episode = False
         else:
             prepared = self._prepare_native_sentences(word, idx)
             self._candidate_list_words = prepared.candidates
@@ -4810,6 +4899,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if item is not None:
                 update_table_item(item, text, tooltip=tooltip, copy_text=copy_text)
         self._stamp_word_form(row, chosen)
+        if self._enrichment_review is not None:
+            cell = self.table.item(row, METHOD_COLUMN)
+            if cell is not None:
+                method, details = self._native_enrichment_status(idx, word)
+                update_table_item(cell, method, tooltip=details)
         # The sort indicator may sit on a signal column too, and these describe
         # the sentence the pick just changed.
         for column, text, sort_value in self._signal_cell_values(chosen):
@@ -5367,7 +5461,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             # being mined (Issue #107).
             clipboard.setText(shown.mined_form)
         elif action == copy_sentence_action:
-            clipboard.setText(shown.sentence)
+            text = self._timed_example_preview(shown, original_index) if self._enrichment_review is not None else shown.sentence
+            clipboard.setText(text or shown.sentence)
 
     # ------------------------------------------------------------------
     # Bulk-action helpers
@@ -5813,6 +5908,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         """Return ``original_index``'s ``TokenizedWord`` with all curator edits applied."""
         base = self._words[original_index]
         assert isinstance(base, TokenizedWord)
+        if self._enrichment_review is not None:
+            # Keep the confirmed occurrence and all native mining choices.
+            if original_index in self._native_use_original:
+                return dataclasses.replace(base, study_sentence=None, study_sentence_source="original")
+            return base
         word = self._chosen.get(original_index, base)
         override = self._clip_overrides.get(original_index)
         expansion = self._line_expansions.get(original_index, (0, 0))

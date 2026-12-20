@@ -19,7 +19,7 @@ import logging
 import threading
 import weakref
 from collections import deque
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -62,6 +62,7 @@ from anki_miner.gui.widgets.base import (
 from anki_miner.gui.widgets.dialogs.post_curation_handoff_dialog import PostCurationHandoffDialog
 from anki_miner.gui.widgets.dialogs.word_curation_dialog import (
     CurationMediaContext,
+    EnrichmentReview,
     ExamplePickerResult,
     WordCurationDialog,
 )
@@ -195,6 +196,7 @@ logger = logging.getLogger(__name__)
 
 class _TimedSourceOptions(TypedDict, total=False):
     timed_source_language: str
+    enrichment_review: EnrichmentReview
 
 # Bounded join for a lingering worker before a rerun. A stuck worker must not
 # freeze the GUI forever, so the join is capped; on timeout we deliberately
@@ -1419,6 +1421,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             log_widget.append_warning(QCoreApplication.translate("MiningTabBase", "[AI] Cancelling AI enrichment…"))
 
     def _gui_on_ai_started(self, _subtitle_file: object, episode_name: str) -> None:
+        # Keep a stale whole-source resume from being used by a new selected run.
+        self._retained_ai_run = None
         self._bind_ai_console_signals()
         registry = self._task_registry
         if registry is not None and self.TASK_OWNER is not None:
@@ -1465,7 +1469,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 batches_done=progress.completed_batches,
                 batches_total=progress.total_batches,
                 error=progress.error_detail,
-                can_resume=progress.state in {"partial", "failed", "cancelled"} and progress.pending_sentences > 0,
+                # A resumable payload is published only on the finish signal.
+                can_resume=False,
             )
 
     def _gui_on_ai_finished(self, payload: object) -> None:
@@ -1502,8 +1507,10 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
 
         subtitle_file = payload.get("subtitle_file")
         handoff_decision = payload.get("handoff_decision")
+        selected_path = getattr(enrichment, "selected_word_plan", None) is not None
         can_resume = (
-            pending_or_retryable > 0
+            not selected_path
+            and pending_or_retryable > 0
             and state in {"partial", "failed", "cancelled"}
             and isinstance(subtitle_file, Path)
             and isinstance(handoff_decision, PostCurationHandoffDecision)
@@ -1538,7 +1545,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 error_detail=enrichment.error_detail,
                 warning_codes=tuple(enrichment.warning_codes),
             )
-        elif not can_resume and reading is None:
+        elif selected_path or (not can_resume and reading is None):
             self._retained_ai_run = None
 
         diag_summaries: list[str] = []
@@ -2110,11 +2117,27 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         """Full accept/reject/edit decisions from the most recent resolved curation."""
         return getattr(self, "_last_curation_decisions", None)
 
+    def enrichment_curation_callback(
+        self,
+        words: list[TokenizedWord],
+        *,
+        candidates: Sequence[LearningCandidate] = (),
+        needing_example: Collection[int] = (),
+        enriched: Mapping[int, LearningCandidate] | None = None,
+        no_discovery: Collection[int] = (),
+    ) -> list | None:
+        """Review the confirmed native selection and AI results through the same gate."""
+        return self._curation_bridge(
+            words, candidates=candidates,
+            enrichment_review=EnrichmentReview(frozenset(needing_example), frozenset(no_discovery), dict(enriched or {})),
+        )
+
     def _curation_bridge(
         self,
         words: list,
         *,
         candidates: Sequence[LearningCandidate] | None = None,
+        enrichment_review: EnrichmentReview | None = None,
     ) -> list | None:
         """Called ON THE WORKER THREAD: emit to the GUI thread, block until the dialog completes.
 
@@ -2138,6 +2161,10 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         if self._curation_gate_poisoned:
             return None
         payload = list(words) + list(candidates) if candidates else words
+        if enrichment_review is not None:
+            # One queued Qt message carries the metadata and the associated
+            # rows. It cannot be accidentally reused by a later item/run.
+            payload = [enrichment_review, *payload]
         # Stamp this run's identity and record the emission's token so the GUI
         # slot pops exactly the token for this emit (FIFO, one producer at a time
         # — teardown joins the predecessor before the next run's bridge runs).
@@ -2389,6 +2416,14 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             self._curation_event.set()
             return
 
+        if words and isinstance(words[0], EnrichmentReview):
+            # Selected cues already have fixed evidence. The second review
+            # neither rebinds source media nor fetches audio for a rewrite.
+            worker = getattr(self, "worker_thread", None)
+            lookup_fn = getattr(getattr(worker, "curation_processor", None), "offline_lookup_fn", None)
+            self._show_curation_dialog(words[1:], None, lookup_fn, token, enrichment_review=words[0])
+            return
+
         def _on_built(result: object) -> None:
             media_context, lookup_fn = cast(
                 "tuple[CurationMediaContext | None, Callable[[str], list[tuple[str, str]]] | None]",
@@ -2412,6 +2447,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         media_context: CurationMediaContext | None,
         lookup_fn: Callable[[str], list[tuple[str, str]]] | None,
         token: int | None = None,
+        *,
+        enrichment_review: EnrichmentReview | None = None,
     ) -> None:
         """GUI-thread: present the curator as a non-modal window (D33).
 
@@ -2462,14 +2499,17 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             resuming = getattr(worker, "curation_session_resuming", False) is True
             stage = (
                 native_curation_stage(words, source if isinstance(source, str) else "")
-                if isinstance(store, MiningSessionStore) and isinstance(key, str)
+                if enrichment_review is None and isinstance(store, MiningSessionStore) and isinstance(key, str)
                 else None
             )
-            # Reopening local review must never start a network audio fetch.
-            audio_fetch_fn = None if resuming else self._curation_audio_fetch_fn()
-            example_suggestion_fn = self._curation_example_suggestion_fn()
+            # Reopening local review and reviewing AI output must never start
+            # an automatic network audio fetch.
+            audio_fetch_fn = None if resuming or enrichment_review is not None else self._curation_audio_fetch_fn()
+            example_suggestion_fn = self._curation_example_suggestion_fn() if enrichment_review is None else None
             timed_source_options: _TimedSourceOptions = {}
-            if self.TIMED_SOURCE_PREVIEW and not any(isinstance(word, LearningCandidate) for word in words):
+            if enrichment_review is not None:
+                timed_source_options["enrichment_review"] = enrichment_review
+            elif self.TIMED_SOURCE_PREVIEW and not any(isinstance(word, LearningCandidate) for word in words):
                 processor = getattr(worker, "curation_processor", None)
                 active_config = getattr(processor, "config", self.config)
                 timed_source_options["timed_source_language"] = config_language(active_config)
@@ -2480,7 +2520,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 media_context=media_context,
                 lookup_fn=lookup_fn,
                 content_style=get_profile(config_language(self.config)).content_style,
-                parse_sentence_fn=self._curation_parse_fn(),
+                parse_sentence_fn=self._curation_parse_fn() if enrichment_review is None else None,
                 expression_audio_fetch_fn=audio_fetch_fn,
                 example_suggestion_fn=example_suggestion_fn,
                 word_family_index_path=self._curation_word_family_index_path(),

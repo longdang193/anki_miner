@@ -800,6 +800,13 @@ def enrich_sentences(
             prompt += _GERMAN_DIALOGUE_GUIDANCE
         if any(record.get("study_sentence_forms") for record in payload):
             prompt += _STUDY_SENTENCE_GUIDANCE
+        if any(record.get("pattern_target_ranges") for record in payload):
+            prompt += (
+                "\nFor records with pattern_target_ranges, find useful idioms, collocations or grammar patterns "
+                "in the given example involving a target at those inclusive token ranges. Cite the target as "
+                "part of the evidence. Return no item if there is no useful pattern. Do not repair or rewrite "
+                "the given example."
+            )
         return prompt
 
     def _complete_extraction(records: Sequence[Mapping[str, object]], content: str) -> str:
@@ -1557,6 +1564,7 @@ def _request_study_only(
     requested: Sequence[SentenceInput],
     *,
     phrase: bool = False,
+    selected_words: bool = False,
 ) -> dict[str, str]:
     records = [_study_only_payload(sentence) for sentence in requested]
     response = _complete_with_planned_output(
@@ -1571,6 +1579,15 @@ def _request_study_only(
                     " These records are for already-grounded phrases missing a usable example. "
                     "When the sense is clear, return a complete sentence for the phrase."
                     if phrase else ""
+                )
+                + (
+                    '\nRespond with {"sentences":[{"sentence_id":"<exact ID>","items":[],'
+                    '"study_sentence":"<repaired sentence or null>"}]}. Include an object for every input ID. '
+                    "Write one complete grammatical sentence in the source language. For a heading, phrase, "
+                    "or fragment, add the minimum subject or finite verb needed; do not just add punctuation. "
+                    "Keep the exact selected term and the original meaning, including any condition, number, "
+                    "or negation. Return null only if the sense cannot safely be recovered."
+                    if selected_words else ""
                 )
             )},
             {"role": "user", "content": _encode_payload({"sentences": records})},
@@ -1591,13 +1608,15 @@ def repair_phrase_study_sentences(
     *,
     cancelled: Callable[[], bool],
     repair_counts: dict[str, int] | None = None,
+    selected_words: bool = False,
 ) -> dict[str, str]:
     """One bounded study-only pass for already accepted phrases, independent of extraction state."""
     if not sentences:
         return {}
     endpoint = normalize_base_url(options.connection.provider, options.connection.base_url)
+    version = "selected-word-repair/v2" if selected_words else "phrase-study/v1"
     keys = {
-        sentence.sentence_id: _study_sentence_cache_key(sentence, options, endpoint, version="phrase-study/v1")
+        sentence.sentence_id: _study_sentence_cache_key(sentence, options, endpoint, version=version)
         for sentence in sentences
     }
     unique: dict[str, SentenceInput] = {}
@@ -1677,7 +1696,9 @@ def repair_phrase_study_sentences(
         counts["attempted"] += len(requested)
         assert client is not None
         try:
-            proposals = _request_study_only(client, options, requested, phrase=True)
+            proposals = _request_study_only(
+                client, options, requested, phrase=True, **({"selected_words": True} if selected_words else {}),
+            )
             consecutive_transients = 0
         except CancelledError:
             failure = "cancelled_after_dispatch"
@@ -1837,6 +1858,10 @@ def _provider_sentence_payload(
         "tokens": [{"text": t.text, "start": t.start, "end": t.end} for t in sentence.tokens],
         "request_sentence_translation": request_translation,
     }
+    if sentence.pattern_target_ranges:
+        payload["pattern_target_ranges"] = [
+            {"start": start, "end": end} for start, end in sentence.pattern_target_ranges
+        ]
     if request_translation and sentence.translation_context:
         payload["translation_context"] = sentence.translation_context
     if request_study and sentence.study_sentence_forms:
@@ -1960,6 +1985,7 @@ def _cache_key(sentence: SentenceInput, options: EnrichmentRunOptions, endpoint:
             "explanation_language": options.explanation_language,
             "categories": list(options.categories),
             "max_items": options.max_items,
+            **({"selected_pattern_ranges": sentence.pattern_target_ranges} if sentence.pattern_target_ranges else {}),
             **({"reading_unit": sentence.cache_scope, "provider": options.connection.provider}
                if sentence.cache_scope else {}),
             **({"study_sentence": _study_sentence_cache_key(sentence, options, endpoint)}

@@ -44,6 +44,7 @@ from anki_miner.services.word_filter import CUE_JOINER, merge_cue_window
 
 if TYPE_CHECKING:
     from anki_miner.config.config import AnkiMinerConfig
+    from anki_miner.services.enrichment.selected_words import PatternExample, SelectedWordPlan
 
 logger = logging.getLogger(__name__)
 SubtitleEntry = tuple[float, float, str]
@@ -93,6 +94,9 @@ class EpisodeEnrichment:
     study_sentences: dict[tuple[float, float, str], str] = field(default_factory=dict)
     phrase_repair_counts: dict[str, int] = field(default_factory=dict)
     study_retryable_entries: set[tuple[float, float, str]] = field(default_factory=set)
+    selected_word_plan: SelectedWordPlan | None = None
+    selected_word_repairs: dict[str, str] = field(default_factory=dict)
+    selected_pattern_rows: dict[str, tuple[int, ...]] = field(default_factory=dict)
 
 
 def _sentence_rules(source_language: str):
@@ -178,6 +182,19 @@ def _exact_study_cue_bindings(
             else:
                 bindings[cue] = (unit, start)
     return {cue: binding for cue, binding in bindings.items() if cue not in ambiguous}
+
+
+def selected_media_cue_bindings(
+    entries: Sequence[SubtitleEntry | SourceSubtitleEntry],
+    *,
+    source_language: str,
+    audio_padding: float,
+) -> StudyCueBindings:
+    """Bind exact original cues to verified merged continuations for selected-word planning."""
+    units = _build_dialogue_units(
+        entries, merge_incomplete_cues=True, source_language=source_language, audio_padding=audio_padding,
+    )
+    return _exact_study_cue_bindings(entries, units)
 
 
 def merge_dialogue_entries(
@@ -388,6 +405,7 @@ def enrich_subtitle_entries(
     prefer_ai_study_examples: bool = False,
     reading_units: bool = False,
     reading_study_body_starts: Mapping[SubtitleEntry, int] | None = None,
+    selected_word_plan: SelectedWordPlan | None = None,
 ) -> EpisodeEnrichment:
     """Enrich source text with caller-supplied windows (times or document positions)."""
     if source_key is None:
@@ -395,7 +413,7 @@ def enrich_subtitle_entries(
             raise ValueError("Enrichment requires a source identity")
         source_key = str(subtitle_file.resolve()).casefold()
     active_run_id = run_id or str(uuid.uuid4())
-    result = EpisodeEnrichment(run_id=active_run_id)
+    result = EpisodeEnrichment(run_id=active_run_id, selected_word_plan=selected_word_plan)
     provider_name = config.ai_provider
     model = config.ai_batch_model or config.ai_default_model or config.ai_provider_models.get(provider_name, "")
     base_url = config.ai_provider_base_urls.get(provider_name, "").strip()
@@ -426,15 +444,21 @@ def enrich_subtitle_entries(
             result.warning_codes.append("ai_credential_unavailable")
             result.state = "failed"
             return result
-        units = planned_units if planned_units is not None else build_units()
+        if selected_word_plan is None:
+            units = planned_units if planned_units is not None else build_units()
+            examples: Sequence[PatternExample] = ()
+        else:
+            examples = selected_word_plan.pattern_examples
+            units = [((ex.source[0], ex.source[1], ex.text, ex.source[2]), None) for ex in examples]
         # Document offsets are not timestamps; only the selected subtitle units
         # may supply neighboring German dialogue (never reread the source).
-        use_dialogue_context = subtitle_file is not None and source_language == "de"
+        use_dialogue_context = subtitle_file is not None and source_language == "de" and selected_word_plan is None
         source_hash = hashlib.sha256(source_key.encode("utf-8")).hexdigest()[:16]
         sentences = []
         timings: dict[str, tuple[float | None, float | None]] = {}
         source_texts: dict[str, str] = {}
         analysis_texts: dict[str, str] = {}
+        selected_source_offsets: dict[str, int] = {}
         cue_ranges_by_id: dict[str, tuple[_CueCharRange, ...] | None] = {}
         subtitle_translations: dict[str, str] = {}
         requested_studies: dict[str, tuple[float, float, str]] = {}
@@ -442,7 +466,32 @@ def enrich_subtitle_entries(
             start, end, text = entry[:3]
             if not any(char.isalnum() for char in text):
                 continue
-            if reading_units:
+            if selected_word_plan is not None:
+                ex = examples[index]
+                # Stable across selection order and batches, but different for
+                # distinct excerpts or targets from the same source position.
+                identity = repr((ex.source, ex.start, ex.end, tuple(sorted(set(ex.target_spans)))))
+                digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
+                sentence_id = f"{episode}:{source_hash}:selected:{digest}"
+                sentence = make_sentence(sentence_id, text)
+                ranges = {
+                    (first, last)
+                    for left, right in ex.target_spans
+                    for indices in [tuple(
+                        i for i, t in enumerate(sentence.tokens) if t.start < right and left <= t.end
+                    )]
+                    if indices
+                    for first, last in [(indices[0], indices[-1])]
+                }
+                if not ranges:
+                    continue
+                sentence = replace(
+                    sentence, pattern_target_ranges=tuple(sorted(ranges)),
+                    cache_scope=f"{source_key}:selected:{digest}",
+                )
+                selected_source_offsets[sentence_id] = ex.start
+                result.selected_pattern_rows[sentence_id] = ex.word_indices
+            elif reading_units:
                 # Reading positions are document-global integers, not local
                 # indices in the selected window or actual audio timestamps.
                 unit = f"{source_hash}:unit:{int(start)}"
@@ -454,7 +503,9 @@ def enrich_subtitle_entries(
             entry_key = (start, end, text)
             if reading_units and reading_study_body_starts and (offset := reading_study_body_starts.get(entry_key)):
                 sentence = replace(sentence, study_body_start=offset)
-            if forms := (study_sentence_forms.get(entry_key) if study_sentence_forms is not None else None):
+            if selected_word_plan is None and (
+                forms := (study_sentence_forms.get(entry_key) if study_sentence_forms is not None else None)
+            ):
                 # The caller binds corrections to one already eligible, selected
                 # native source unit. The same existing request carries the work.
                 sentence = replace(sentence, study_sentence_forms=forms)
@@ -483,6 +534,7 @@ def enrich_subtitle_entries(
                 sentence,
                 translation_requested=(
                     bool(getattr(config, "ai_sentence_translation_enabled", False)) and not subtitle_translation
+                    and (selected_word_plan is None or text == examples[index].source[2])
                 ),
                 translation_context="",
                 dialogue_context=_adjacent_dialogue_context(units, index) if use_dialogue_context else ("", ""),
@@ -492,7 +544,7 @@ def enrich_subtitle_entries(
             source_texts[sentence_id] = entry[3] if len(entry) == 4 else text
             analysis_texts[sentence_id] = text
             cue_ranges_by_id[sentence_id] = cue_ranges
-        if not sentences:
+        if not sentences and (selected_word_plan is None or not selected_word_plan.repair_inputs):
             return result
         cache: EnrichmentCache | None = None
         if config.ai_cache_enabled:
@@ -514,6 +566,18 @@ def enrich_subtitle_entries(
             cache_enabled=config.ai_cache_enabled,
             run_id=active_run_id,
         )
+        if selected_word_plan is not None and selected_word_plan.repair_inputs and not cancelled():
+            try:
+                result.selected_word_repairs = dict(repair_phrase_study_sentences(
+                    selected_word_plan.repair_inputs, options=options, cache=cache, cancelled=cancelled,
+                    repair_counts=result.phrase_repair_counts, selected_words=True,
+                ))
+            except AIError:
+                result.warning_codes.append("study_repair_unavailable")
+        if not sentences or selected_word_plan is not None and cancelled():
+            if cancelled():
+                result.state = "cancelled"
+            return result
         run_kwargs: dict[str, Any] = {"cancelled": cancelled}
         if progress_callback is not None:
             run_kwargs["progress_callback"] = progress_callback
@@ -554,9 +618,9 @@ def enrich_subtitle_entries(
             episode=episode,
             timings=timings,
             source_language=source_language,
-            prefer_ai_study_examples=prefer_ai_study_examples,
+            prefer_ai_study_examples=prefer_ai_study_examples and selected_word_plan is None,
         )
-        if prefer_ai_study_examples and not retry_study_sentences and not cancelled():
+        if prefer_ai_study_examples and selected_word_plan is None and not retry_study_sentences and not cancelled():
             repair_missing_phrase_examples(
                 additions,
                 sentences,
@@ -616,11 +680,27 @@ def enrich_subtitle_entries(
             if source_text == candidate.source_sentence:
                 candidate_cue_evidence[id(candidate)] = cue_evidence
                 continue
-            mapped_char_spans = _map_source_character_spans(
-                analysis_text,
-                source_text,
-                analysis_char_spans,
-            )
+            if candidate_sentence_id in selected_source_offsets:
+                offset = selected_source_offsets[candidate_sentence_id]
+                mapped_char_spans = (
+                    tuple((start + offset, end + offset) for start, end in analysis_char_spans)
+                    if source_text[offset:offset + len(analysis_text)] == analysis_text else None
+                )
+                if mapped_char_spans is not None:
+                    candidate.study_sentence = analysis_text
+                    candidate.study_sentence_source = "source_excerpt"
+                    candidate.occurrences = [
+                        replace(occ, learning=replace(
+                            occ.learning, study_example=analysis_text, study_example_source="source_excerpt",
+                        )) if occ.learning is not None else occ
+                        for occ in candidate.occurrences
+                    ]
+            else:
+                mapped_char_spans = _map_source_character_spans(
+                    analysis_text,
+                    source_text,
+                    analysis_char_spans,
+                )
             if mapped_char_spans is None:
                 result.warning_codes.append("source_mapping_unavailable")
                 continue

@@ -3022,3 +3022,60 @@ def test_reading_activity_distinguishes_two_chunks_and_study_retry(test_config, 
     assert "Current Reading chunk: 1/1" in second and "Reading extraction total: 2/2" in second
     assert "Reading study retry: 1/1" in retry and "Reading extraction total: 2/2" in retry
     assert "candidate" not in retry
+
+
+def test_reading_selected_repair_reaches_mixed_review_before_output(test_config, tmp_path, monkeypatch):
+    from anki_miner.orchestration import episode_processor as processor_module
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+    original = "Das Fahrrad hat einen Bordcomputer."
+    fragment = "mit eingebauter Lupe"
+    fixed = "Mit eingebauter Lupe klappt es."
+    entries = [(0.0, 0.0, original), (1.0, 1.0, fragment)]
+    words = [
+        replace(_word(form, int(start)), sentence=text, surface_start=text.index(form),
+                surface_end=text.index(form) + len(form))
+        for (start, _, text), form in zip(entries, ("Fahrrad", "Lupe"), strict=True)
+    ]
+    doc = _document(
+        [ReadingUnit(text, int(start), "p.1") for start, _, text in entries], kind="book",
+    )
+    parser = MagicMock()
+    parser.reading_entries.return_value = entries
+    parser.parse_text_units.return_value = (words, [], collections.Counter(w.mined_form for w in words))
+    processor = _make_processor(replace(test_config, ai_enabled=True, language="de"), subtitle_parser=parser)
+    destination = tmp_path / "reading.json"
+    steps = []
+
+    def enrich(_config, **kwargs):
+        steps.append("provider")
+        plan = kwargs["selected_word_plan"]
+        assert [ex.text for ex in plan.pattern_examples] == [original]
+        [repair] = plan.repair_inputs
+        assert repair.text == fragment
+        return EpisodeEnrichment(selected_word_plan=plan, selected_word_repairs={repair.sentence_id: fixed})
+
+    class Review:
+        def __call__(self, _words):
+            raise AssertionError("Do not drop back to an AI-only table")
+
+        def enrichment_curation_callback(self, shown, **kwargs):
+            steps.append("review")
+            assert [w.sentence for w in shown] == [original, fragment]
+            assert shown[1].study_sentence == fixed
+            assert not kwargs["candidates"] and not kwargs["needing_example"]
+            assert not destination.exists()
+            return shown
+
+    def handoff(context):
+        if context.stage == "post_native":
+            steps.append("choice")
+            return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
+        steps.append("output")
+        return PostCurationHandoffDecision("export_only", "json", destination)
+
+    monkeypatch.setattr(processor_module, "enrich_subtitle_entries", enrich)
+    result = processor.process_reading(doc, handoff_callback=handoff, ai_review_callback=Review())
+    assert result.success, result.errors
+    assert result.exported_count == 2 and result.cards_created == 0
+    assert steps == ["choice", "provider", "review", "output"]
