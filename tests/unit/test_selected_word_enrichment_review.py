@@ -102,10 +102,44 @@ def test_shared_review_gate_keeps_all_selected_and_distinguishes_discoveries(qtb
         dialog._on_focus_timer_fired()
         assert dialog.study_choice_combo.currentData() == "suggested"
         assert dialog.study_choice_combo.currentText() == "Repaired study example"
+        preference = dialog.prefer_study_examples_checkbox
+        assert preference.isVisible() and preference.isChecked()
+        preference.click()
+        assert dialog.study_choice_combo.currentData() == "original"
+        assert confirmed.sentence in dialog.chosen_sentence_label.text()
+        assert dialog.table.item(_row(dialog, 0), TRANSLATION_COLUMN).text() == "Translation of Original"
+        assert dialog.get_selected_words()[0].study_sentence_source == "original"
+        preference.click()
+        assert dialog.study_choice_combo.currentData() == "suggested"
+        assert confirmed.study_sentence in dialog.chosen_sentence_label.text()
+        assert dialog.table.item(_row(dialog, 0), TRANSLATION_COLUMN).text() == ""
+        assert dialog.get_selected_words()[0] == confirmed
+
+        # An explicit suggestion overrides the global Original default.
+        preference.click()
+        dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("suggested"))
+        assert dialog.get_selected_words()[0] == confirmed
+        preference.click()
+        preference.click()
+        assert dialog.study_choice_combo.currentData() == "suggested"
+
         dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("original"))
+        preference.click()
+        assert dialog.study_choice_combo.currentData() == "original"
         assert dialog.table.item(_row(dialog, 0), 4).text() == confirmed.sentence
         assert dialog.table.item(_row(dialog, 0), TRANSLATION_COLUMN).text() == "Translation of Original"
         assert dialog.table.item(_row(dialog, 0), METHOD_COLUMN).text() == "Selected word"
+
+        dialog.table.setCurrentCell(_row(dialog, 1), 1)
+        dialog._on_row_focus_changed()
+        dialog._focus_timer.stop()
+        dialog._on_focus_timer_fired()
+        assert preference.isVisible()
+        assert dialog.study_choice_combo.isHidden()
+        assert words[1].sentence in dialog.chosen_sentence_label.text()
+        preference.click()
+        assert words[1].sentence in dialog.chosen_sentence_label.text()
+        assert dialog.get_selected_words()[1] == words[1]
 
         dialog.table.item(_row(dialog, 4), 0).setCheckState(Qt.CheckState.Unchecked)
         dialog.accept()
@@ -233,3 +267,63 @@ def test_mixed_review_links_finding_to_selected_token_in_wider_cue(qtbot, tmp_pa
             opened.accept()
         tab._poison_curation_gate()
         assert worker.wait(3000)
+
+
+def test_study_choices_round_trip_in_review_draft(qtbot):
+    import json
+
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+
+    words = [
+        replace(_word(term), study_sentence=f"Use {term}.", study_sentence_source="ai",
+                sentence_translation=f"Original translation: {term}")
+        for term in ("default", "explicit", "original")
+    ]
+    review = EnrichmentReview(frozenset(), frozenset(), {})
+
+    def curator():
+        dialog = WordCurationDialog(words, enrichment_review=review)
+        qtbot.addWidget(dialog)
+        return dialog
+
+    def focus(dialog, index):
+        dialog.table.setCurrentCell(_row(dialog, index), 1)
+        dialog._on_row_focus_changed()
+        dialog._focus_timer.stop()
+        dialog._on_focus_timer_fired()
+
+    def choose(dialog, index, choice):
+        focus(dialog, index)
+        dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData(choice))
+
+    initial = curator()
+    choose(initial, 2, "original")
+    initial.prefer_study_examples_checkbox.setChecked(False)
+    choose(initial, 1, "suggested")
+    draft = json.loads(json.dumps(initial.native_session_draft()))
+    initial.close()
+
+    reopened = curator()
+    reopened.restore_native_session_draft(draft)
+    assert not reopened.prefer_study_examples_checkbox.isChecked()
+    for index, choice in enumerate(("original", "suggested", "original")):
+        row = _row(reopened, index)
+        focus(reopened, index)
+        word = words[index]
+        suggested = choice == "suggested"
+        sentence = word.study_sentence if suggested else word.sentence
+        assert reopened.study_choice_combo.currentData() == choice
+        assert reopened.chosen_sentence_label.text() == sentence
+        assert reopened.table.item(row, 4).text() == sentence
+        assert reopened.table.item(row, TRANSLATION_COLUMN).text() == ("" if suggested else word.sentence_translation)
+    assert [w.study_sentence for w in reopened.get_selected_words()] == [None, words[1].study_sentence, None]
+
+    reopened.prefer_study_examples_checkbox.setChecked(True)
+    assert [w.study_sentence for w in reopened.get_selected_words()] == [
+        words[0].study_sentence, words[1].study_sentence, None,
+    ]
+
+    older = curator()
+    older.restore_native_session_draft({"excluded": [1]})
+    assert older.prefer_study_examples_checkbox.isChecked()
+    assert older.get_selected_words() == [words[0], words[2]]
