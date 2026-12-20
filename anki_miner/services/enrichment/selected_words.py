@@ -9,17 +9,24 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from anki_miner.models.word import TokenizedWord
 from anki_miner.services.enrichment.candidates import source_example_context
-from anki_miner.services.enrichment.schemas import SentenceInput
+from anki_miner.services.enrichment.schemas import SentenceInput, tokenize_whitespace
 from anki_miner.services.enrichment.study_sentence import (
     study_request_forms,
     validated_phrase_study_sentence,
     validated_study_sentence,
 )
 from anki_miner.services.reading.example_sentence import usable_source_sentence_span
+
+if TYPE_CHECKING:
+    from anki_miner.models.learning_candidate import CandidateOccurrence
+
+# Whitespace tokens may include punctuation around the selected form.
+# Do not strip hyphens or internal punctuation that changes the word.
+_CITATION_WRAPPERS = ".,;:!?…()«»‹›„“”\""
 
 SourceEntry = tuple[float, float, str]
 SourceBindings = Mapping[SourceEntry, tuple[SourceEntry, int]]
@@ -62,6 +69,31 @@ class PatternExample:
         return self.source[0], self.source[1], self.text
 
 
+    def exact_target_rows(self, citation: CandidateOccurrence) -> tuple[int, ...]:
+        """Only link citations covering a whole selected occurrence in this example."""
+        if citation.source_sentence != self.source[2] or len(citation.source_spans) != 1:
+            return ()
+        if (citation.cue_start, citation.cue_end) != self.source[:2] and not (
+            citation.cue_start is None and citation.cue_end is None and self.source[0] == self.source[1]
+        ):
+            return ()
+        start, end = citation.source_spans[0]
+        tokens = tokenize_whitespace(self.source[2])
+        if not 0 <= start <= end < len(tokens):
+            return ()
+        left, right = tokens[start].start, tokens[end].end + 1
+        if not self.start <= left < right <= self.end:
+            return ()
+        text = self.source[2]
+        return tuple(
+            index
+            for index, (span_left, span_right) in zip(self.word_indices, self.target_spans, strict=True)
+            if left <= (target_left := self.start + span_left) < (target_right := self.start + span_right) <= right
+            and not text[left:target_left].strip(_CITATION_WRAPPERS)
+            and not text[target_right:right].strip(_CITATION_WRAPPERS)
+        )
+
+
 @dataclass(frozen=True)
 class SelectedExampleRow:
     index: int
@@ -72,6 +104,15 @@ class SelectedExampleRow:
     state: RowState
     source_example: str | None = None
     repair_id: str | None = None
+
+    def matches(self, word: TokenizedWord) -> bool:
+        """Confirm the native source and selected token were not changed after planning."""
+        return (
+            _word_source(word) == self.original
+            and (word.surface, word.surface_start, word.surface_end)
+            == (self.target, self.target_start, self.target_end)
+            and not _rewritten(word)
+        )
 
 
 @dataclass(frozen=True)
@@ -102,12 +143,7 @@ class SelectedWordPlan:
             if row.index >= len(result):
                 continue
             word = result[row.index]
-            if (
-                _word_source(word) != row.original
-                or (word.surface, word.surface_start, word.surface_end)
-                != (row.target, row.target_start, row.target_end)
-                or _rewritten(word)
-            ):
+            if not row.matches(word):
                 continue
             if row.index in originals:
                 result[row.index] = replace(word, study_sentence=None, study_sentence_source="original")

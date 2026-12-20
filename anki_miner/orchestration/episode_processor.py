@@ -3981,8 +3981,9 @@ class EpisodeProcessor:
             return word.start_time, word.end_time, word.mined_form, word.surface_start
 
         needing = prior_needing if prior_needing is not None else set()
-        if enrichment.selected_word_plan is not None:
-            for row in enrichment.selected_word_plan.rows:
+        plan = enrichment.selected_word_plan
+        if plan is not None:
+            for row in plan.rows:
                 word = words[row.index]
                 key = word_key(word)
                 if row.state in {"repair", "unresolved"} and not word.study_sentence:
@@ -3990,38 +3991,58 @@ class EpisodeProcessor:
                 else:
                     needing.discard(key)
         needing_example = {index for index, word in enumerate(words) if word_key(word) in needing}
-        # Only fold into a native row when the expression and exact source
-        # occurrence agree. Other meanings/locations remain discoveries.
-        native_rows: dict[tuple[str, str], list[int]] = {}
+        # Match the returned evidence to the selected occurrence in the
+        # exact example we sent. A verified merged example can be wider than
+        # the user's original cue; never replace the native source or clip.
         fold = self.profile.dedup_fold or str.casefold
-        for index, word in enumerate(words):
-            for form in {word.mined_form, word.lemma}:
-                native_rows.setdefault((fold(form), word.sentence), []).append(index)
+        pattern_examples = enrichment.selected_pattern_examples
+        native_rows: dict[tuple[str, str], list[int]] = {}
+        if plan is None:
+            # Whole-source scans do not carry selected-example lineage.
+            for index, word in enumerate(words):
+                for form in {word.mined_form, word.lemma}:
+                    native_rows.setdefault((fold(form), word.sentence), []).append(index)
         enriched: dict[int, LearningCandidate] = {}
         discoveries = []
         matched_rows: set[int] = set()
         for candidate in ctx.learning_candidates:
+            expression = fold(candidate.canonical_expression)
             linked: set[int] = set()
-            for occurrence in candidate.occurrences:
-                text = occurrence.source_sentence or ""
-                for index in native_rows.get((fold(candidate.canonical_expression), text), ()):
-                    word = words[index]
-                    positions = ctx.reading_units_by_occurrence.get((occurrence.sentence_id or "", text), ())
-                    if (
-                        (word.start_time, word.end_time) == (occurrence.cue_start, occurrence.cue_end)
-                        or word.start_time == word.end_time and word.start_time in positions
-                    ):
-                        linked.add(index)
-            if len(linked) == 1 and not (linked & enriched.keys()):
+            complete_link = bool(candidate.occurrences) and plan is not None
+            if plan is not None:
+                for occurrence in candidate.occurrences:
+                    example = pattern_examples.get(occurrence.sentence_id or "")
+                    matches = {
+                        index for index in example.exact_target_rows(occurrence)
+                        if 0 <= index < len(words) and plan.rows[index].matches(words[index])
+                        and expression in {fold(words[index].mined_form), fold(words[index].lemma)}
+                    } if example is not None else set()
+                    # Keep distinct or ambiguous observations as a discovery;
+                    # one matching occurrence cannot absorb unrelated evidence.
+                    complete_link &= len(matches) == 1
+                    linked.update(matches)
+            else:
+                for occurrence in candidate.occurrences:
+                    text = occurrence.source_sentence or ""
+                    for index in native_rows.get((expression, text), ()):
+                        word = words[index]
+                        positions = ctx.reading_units_by_occurrence.get((occurrence.sentence_id or "", text), ())
+                        if (
+                            (word.start_time, word.end_time) == (occurrence.cue_start, occurrence.cue_end)
+                            or word.start_time == word.end_time and word.start_time in positions
+                        ):
+                            linked.add(index)
+            if (plan is None or complete_link) and len(linked) == 1 and not (linked & enriched.keys()):
                 enriched[linked.pop()] = candidate
             else:
                 discoveries.append(candidate)
-            if candidate.sentence_id is not None:
-                matched_rows.update(enrichment.selected_pattern_rows.get(candidate.sentence_id, ()))
+            if candidate.sentence_id is not None and (example := pattern_examples.get(candidate.sentence_id)):
+                matched_rows.update(example.word_indices)
         successful = {
             index for sentence in enrichment.sentences
             if sentence.result.state == "success" and sentence.error_code is None and not sentence.result.items
-            for index in enrichment.selected_pattern_rows.get(sentence.sentence_id, ())
+            and (example := pattern_examples.get(sentence.sentence_id)) is not None
+            for index in example.word_indices
         }
         curated = mixed_review(
             words, candidates=discoveries, needing_example=needing_example, enriched=enriched,

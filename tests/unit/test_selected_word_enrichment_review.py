@@ -146,3 +146,90 @@ def test_mixed_review_memo_never_reuses_previous_word_or_batch_answer():
     assert memo.is_terminal
     assert memo.enrichment_curation_callback(words, candidates=[_discovery("fourth")]) is None
     assert post.call_count == 3
+
+@pytest.mark.parametrize("lineage", ["exact", "other occurrence", "other window", "broader citation"])
+def test_mixed_review_links_finding_to_selected_token_in_wider_cue(qtbot, tmp_path, monkeypatch, lineage):
+    import json
+    from types import SimpleNamespace
+
+    from anki_miner.languages.registry import get_profile
+    from anki_miner.orchestration.episode_processor import EpisodeProcessor
+    from anki_miner.services.enrichment import pipeline, service
+    from anki_miner.services.enrichment.selected_words import build_selected_word_plan
+    from tests.unit.test_enrichment_pipeline import CredentialBackend, configured
+
+    cues = [(1.0, 2.0, "Wir hatten"), (2.1, 4.0, "keine Ahnung und haben bis heute keine Ahnung.")]
+    token = "keine Ahnung"
+    left = cues[1][2].index(token)
+    native = TokenizedWord(
+        token, token, "", cues[1][2], 2.1, 4.0, 1.9,
+        mined_form_override=token, surface_start=left, surface_end=left + len(token), clip_override=(2.2, 3.9),
+    )
+    bindings = pipeline.selected_media_cue_bindings(cues, source_language="de", audio_padding=0.0)
+    plan = build_selected_word_plan([native], cues, "de", bindings=bindings)
+    [example] = plan.pattern_examples
+    assert example.source[:2] == (1.0, 4.0) and example.text == "Wir hatten keine Ahnung und haben bis heute keine Ahnung."
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _conn, messages, **_kwargs):
+            [record] = json.loads(messages[-1]["content"])["sentences"]
+            return SimpleNamespace(text=json.dumps({"sentences": [{
+                "sentence_id": record["sentence_id"], "items": [
+                    {"expression": expr, "category": "collocation",
+                     "evidence_ranges": [{"start": first, "end": 3}], "meaning": "Learning detail."}
+                    for expr, first in [(token, 2), ("hatten keine Ahnung", 1)]
+                ],
+            }]}))
+
+    monkeypatch.setattr(service, "AIClient", Client)
+    result = pipeline.enrich_subtitle_entries(
+        configured(tmp_path), source_key="source", episode="Media", source_language="de",
+        entries=cues, selected_word_plan=plan, credential_backend=CredentialBackend(),
+    )
+    assert {candidate.canonical_expression for candidate in result.candidates} == {token, "hatten keine Ahnung"}
+    exact = next(candidate for candidate in result.candidates if candidate.canonical_expression == token)
+    [occurrence] = exact.occurrences
+    assert (occurrence.cue_start, occurrence.cue_end) == (1.0, 4.0)
+    if lineage != "exact":
+        # Separate the review guard from provider validation: even a finding
+        # carrying the expected sentence ID must cite the selected occurrence.
+        overrides = {
+            "other occurrence": {"source_spans": ((8, 9),)},
+            "other window": {"cue_start": 0.9},
+            "broader citation": {"source_spans": ((1, 3),)},
+        }
+        exact.occurrences = [replace(occurrence, **overrides[lineage])]
+
+    confirmed = plan.apply([native], {})
+    tab = _MiningTab()
+    qtbot.addWidget(tab)
+    tab._init_curation_bridge()
+    processor = object.__new__(EpisodeProcessor)
+    processor.profile = get_profile("de")
+    ctx = SimpleNamespace(learning_candidates=result.candidates, reading_units_by_occurrence={})
+    worker = _Worker(
+        lambda words: processor._review_enrichment_selection(ctx, words, result, tab._curation_bridge),
+        confirmed,
+    )
+    worker.start()
+    try:
+        assert drain_until(lambda: tab._active_curation_dialog is not None)
+        dialog = tab._active_curation_dialog
+        assert dialog.table.rowCount() == (2 if lineage == "exact" else 3)
+        method = dialog.table.item(_row(dialog, 0), METHOD_COLUMN).text()
+        assert ("Pattern found" in method) is (lineage == "exact")
+        assert "hatten keine Ahnung" in [dialog.table.item(row, 1).text() for row in range(dialog.table.rowCount())]
+        dialog.accept()
+        assert drain_until(worker.isFinished)
+        assert worker.result == confirmed
+        assert worker.result[0].sentence == cues[1][2]
+        assert worker.result[0].clip_override == native.clip_override
+        assert worker.result[0].start_time == native.start_time
+    finally:
+        if (opened := tab._active_curation_dialog) is not None:
+            opened.accept()
+        tab._poison_curation_gate()
+        assert worker.wait(3000)

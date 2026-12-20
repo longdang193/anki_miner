@@ -96,7 +96,7 @@ class EpisodeEnrichment:
     study_retryable_entries: set[tuple[float, float, str]] = field(default_factory=set)
     selected_word_plan: SelectedWordPlan | None = None
     selected_word_repairs: dict[str, str] = field(default_factory=dict)
-    selected_pattern_rows: dict[str, tuple[int, ...]] = field(default_factory=dict)
+    selected_pattern_examples: dict[str, PatternExample] = field(default_factory=dict)
 
 
 def _sentence_rules(source_language: str):
@@ -490,7 +490,7 @@ def enrich_subtitle_entries(
                     cache_scope=f"{source_key}:selected:{digest}",
                 )
                 selected_source_offsets[sentence_id] = ex.start
-                result.selected_pattern_rows[sentence_id] = ex.word_indices
+                result.selected_pattern_examples[sentence_id] = ex
             elif reading_units:
                 # Reading positions are document-global integers, not local
                 # indices in the selected window or actual audio timestamps.
