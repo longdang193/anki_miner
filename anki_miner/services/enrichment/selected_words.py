@@ -16,7 +16,7 @@ from anki_miner.services.enrichment.candidates import source_example_context
 from anki_miner.services.enrichment.schemas import SentenceInput, tokenize_whitespace
 from anki_miner.services.enrichment.study_sentence import (
     study_request_forms,
-    validated_phrase_study_sentence,
+    validated_selected_study_sentence,
     validated_study_sentence,
 )
 from anki_miner.services.reading.example_sentence import usable_source_sentence_span
@@ -133,7 +133,7 @@ class SelectedWordPlan:
         repairs = {
             request.sentence_id: study
             for request in self.repair_inputs
-            if (study := validated_phrase_study_sentence(
+            if (study := validated_selected_study_sentence(
                 returned.get(request.sentence_id), self.language,
                 request.study_sentence_forms, source_text=request.text,
             ))

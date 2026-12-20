@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Sequence
 from difflib import SequenceMatcher
 
@@ -96,10 +97,13 @@ def _german_quantity_signature(text: str) -> tuple[tuple[int, str, str, str], ..
     for index, number in enumerate(_NUMBERS.finditer(text)):
         if (qualifier := qualifiers.get(number.start())) is None:
             continue
-        token = _GERMAN_UNIT_TOKEN.match(text, number.end())
-        unit = _GERMAN_UNIT_ALIASES.get(token.group(1), "") if token else ""
-        result.append((index, qualifier, number.group(), unit))
+        result.append((index, qualifier, number.group(), _german_quantity_unit(text, number.end())))
     return tuple(result)
+
+
+def _german_quantity_unit(text: str, offset: int) -> str:
+    token = _GERMAN_UNIT_TOKEN.match(text, offset)
+    return _GERMAN_UNIT_ALIASES.get(token.group(1), "") if token else ""
 
 
 def _normalize(text: str) -> str:
@@ -335,3 +339,49 @@ def validated_phrase_study_sentence(
         value, language, forms, source_text=source_text, allow_verbatim_substring=False,
     )
     return clean if clean and is_usable_single_sentence(clean, language) else None
+
+
+# Common function words may move when a fragment becomes a complete sentence.
+# This is intentionally a small list, not a part-of-speech dictionary.
+_REPAIR_FUNCTION_WORDS = frozenset({
+    "aber", "also", "auch", "eine", "einen", "einem", "einer", "eines",
+    "dieser", "diese", "diesem", "diesen", "dieses",
+    "sind", "sein", "wird", "werden", "wurde", "wurden", "haben", "hatte", "hatten", "hätte", "hätten",
+    "kann", "können", "konnte", "konnten", "muss", "müssen", "musste", "mussten",
+    "soll", "sollen", "sollte", "sollten", "möchte", "möchten", "will", "wollen", "würde", "würden",
+    "with", "from", "this", "that", "these", "those", "have", "been", "were", "would",
+    "shall", "should", "could", "might", "your", "their",
+})
+
+
+def validated_selected_study_sentence(
+    value: object, language: str, forms: Sequence[str], *, source_text: str,
+) -> str | None:
+    """Reject clear lexical rearrangements before defaulting to a selected-word repair.
+
+    Preserving shared anchors is necessary for our conservative auto-apply path,
+    not proof of semantic equivalence. Added grammar does not affect that order.
+    """
+    clean = validated_phrase_study_sentence(value, language, forms, source_text=source_text)
+    if clean is None:
+        return None
+    original_text = _normalize(source_text).casefold()
+    revised_text = _normalize(clean).casefold()
+    if language.lower().partition("-")[0] == "de":
+        original_units = tuple(_german_quantity_unit(original_text, n.end()) for n in _NUMBERS.finditer(original_text))
+        revised_units = tuple(_german_quantity_unit(revised_text, n.end()) for n in _NUMBERS.finditer(revised_text))
+        if original_units != revised_units:
+            return None
+    original = _WORDS.findall(original_text)
+    revised = _WORDS.findall(revised_text)
+    negation = _NEGATION.get(language.lower().partition("-")[0], frozenset())
+    if [token for token in original if token in negation] != [token for token in revised if token in negation]:
+        return None
+    revised_counts = Counter(revised)
+    anchors = {
+        token for token, count in Counter(original).items()
+        if len(token) >= 4 and count == revised_counts[token] == 1 and token not in _REPAIR_FUNCTION_WORDS
+    }
+    if [token for token in original if token in anchors] != [token for token in revised if token in anchors]:
+        return None
+    return clean
