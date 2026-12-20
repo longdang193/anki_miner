@@ -11,8 +11,8 @@ from anki_miner.gui.widgets.dialogs.word_curation_dialog import WordCurationDial
 from anki_miner.languages.registry import get_profile
 from anki_miner.models.curation import resolve_candidate
 from anki_miner.models.export import RichExportPolicy
-from anki_miner.services.candidate_matching import merge_occurrence_group
 from anki_miner.services.ai.client import AIError, CancelledError, ProviderTimeout
+from anki_miner.services.candidate_matching import merge_occurrence_group
 from anki_miner.services.enrichment import cache as cache_module
 from anki_miner.services.enrichment import pipeline, service
 from anki_miner.services.enrichment.candidates import learning_candidates, repair_missing_phrase_examples
@@ -46,7 +46,8 @@ def harness(tmp_path, monkeypatch):
         outcomes = []
         for source in sentences:
             heading = source.text.startswith("Einsatz")
-            form = "Einsatz f\u00fcr Vereine" if heading else "angenehm leise"
+            catalog = "Buchen Sie noch heute" in source.text
+            form = "Buchen Sie noch heute" if catalog else "Einsatz f\u00fcr Vereine" if heading else "angenehm leise"
             words = form.split()
             start = next(i for i, t in enumerate(source.tokens) if t.text == words[0])
             end = start + len(words) - 1
@@ -58,7 +59,7 @@ def harness(tmp_path, monkeypatch):
                             {
                                 "expression": form,
                                 "category": "collocation",
-                                "meaning": "commitment to clubs" if heading else "pleasantly quiet",
+                                "meaning": "book today" if catalog else "commitment to clubs" if heading else "pleasantly quiet",
                                 "example_sentence": examples.get(source.text),
                                 "evidence_ranges": [{"start": start, "end": end}],
                             },
@@ -96,6 +97,7 @@ def harness(tmp_path, monkeypatch):
         cancelled=lambda: False,
         initial_example=None,
         malformed=False,
+        reading_units=False,
     ):
         examples.update(dict.fromkeys(sources, initial_example))
 
@@ -124,6 +126,7 @@ def harness(tmp_path, monkeypatch):
             entries=[(float(i), float(i), text) for i, text in enumerate(sources)],
             credential_backend=CredentialBackend(),
             prefer_ai_study_examples=opt_in,
+            reading_units=reading_units,
             retry_study_sentences=retry_native,
             cancelled=cancelled,
         )
@@ -324,6 +327,47 @@ def test_a_later_opt_in_can_recover_after_an_unusable_initial_reply(harness, mal
     [cached] = run(_AD, reply=AIError("unexpected extra request")).candidates
     assert cached.study_sentence == _EXAMPLE
     assert len(calls) == 2
+
+
+def test_reading_window_keeps_local_excerpt_and_repairs_only_the_unresolved_neighbor(harness, qtbot):
+    run, calls = harness
+    listing = "günstige Flitzer moderne Kombis u.v.m. Buchen Sie noch heute Ihr Mietauto bequem online!"
+    exact = "Buchen Sie noch heute Ihr Mietauto bequem online!"
+    result = run(listing, _AD, reading_units=True)
+    by_expression = {candidate.canonical_expression: candidate for candidate in result.candidates}
+    assert by_expression["Buchen Sie noch heute"].study_sentence == exact
+    assert by_expression["angenehm leise"].study_sentence == _EXAMPLE
+    assert result.phrase_repair_counts["attempted"] == 1
+    [[attempt]] = calls
+    assert attempt["study_sentence_forms"] == ["angenehm leise"]
+
+    dialog = WordCurationDialog([by_expression["Buchen Sie noch heute"]], content_style=get_profile("de").content_style)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.table.setCurrentCell(0, 4)
+    dialog._on_row_focus_changed()
+    dialog._on_focus_timer_fired()
+    assert dialog.study_choice_combo.currentData() == "suggested"
+    [chosen] = dialog.get_curation_decisions().candidates
+    assert chosen.study_sentence == exact and chosen.source_sentence == listing
+
+
+def test_study_repair_still_honors_a_legacy_spent_recovery(tmp_path, monkeypatch):
+    cache = cache_module.EnrichmentCache(tmp_path / "cache.sqlite3")
+    config = options(source_language="de")
+    sentence = replace(make_sentence("target", "Saugt angenehm leise"), study_sentence_forms=("angenehm leise",))
+    endpoint = service.normalize_base_url(config.connection.provider, config.connection.base_url)
+    key = service._study_sentence_cache_key(sentence, config, endpoint, version="phrase-study/v1")
+    assert cache.try_consume_study_retries([f"phrase-recovery:{key}"])
+    automatic_request = Mock(side_effect=AssertionError("spent recovery must not call the provider"))
+    monkeypatch.setattr(service, "_request_study_only", automatic_request)
+
+    counts = {}
+    assert service.repair_phrase_study_sentences(
+        [sentence], config, cache, cancelled=lambda: False, repair_counts=counts,
+    ) == {}
+    automatic_request.assert_not_called()
+    assert counts["attempted"] == 0 and counts["not_attempted"] == 1
 
 
 def test_phrase_recovery_cannot_race_the_initial_attempt(tmp_path):
