@@ -72,6 +72,7 @@ class ReadingUnit:
     audio_ref: Path | None = None
     translation: str = ""
     ruby: tuple[tuple[str, str], ...] = ()
+    study_body_start: int = 0  # Attested end of a separate leading title line, if any.
 
 
 @dataclass(frozen=True)

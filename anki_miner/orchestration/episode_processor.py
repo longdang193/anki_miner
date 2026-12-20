@@ -6681,6 +6681,7 @@ class EpisodeProcessor:
             document_key = self._reading_enrichment_key(document)
         unit_translations = {float(unit.index): unit.translation for unit in document.units if unit.translation}
         language = config_language(self.config)
+        body_starts = self._reading_study_body_starts(document, entries)
         if native_studies is not None and retry_of is None:
             native_studies.select(
                 words,
@@ -6692,6 +6693,7 @@ class EpisodeProcessor:
             self.config,
             source_key=document_key,
             reading_units=True,
+            reading_study_body_starts=body_starts or None,
             episode=ctx.episode_name,
             source_language=language,
             entries=entries,
@@ -6796,6 +6798,25 @@ class EpisodeProcessor:
                 ),
             )
         return unresolved_native, enrichment
+
+    def _reading_study_body_starts(
+        self, document: ReadingDocument, entries: Sequence[tuple[float, float, str]],
+    ) -> dict[tuple[float, float, str], int]:
+        # Bind the original layout hint only if both normalized parts still
+        # reconstruct the exact selected entry. Never shift evidence offsets.
+        offsets: dict[tuple[float, float, str], int] = {}
+        for entry in entries:
+            start, end, text = entry
+            if start != end or not 0 <= start < len(document.units) or int(start) != start:
+                continue
+            unit = document.units[int(start)]
+            if unit.index != start or not 0 < unit.study_body_start < len(unit.text):
+                continue
+            prefix = self.subtitle_parser.reading_sentence(unit.text[:unit.study_body_start]).strip()
+            body = self.subtitle_parser.reading_sentence(unit.text[unit.study_body_start:]).strip()
+            if prefix and body and text == f"{prefix} {body}":
+                offsets[entry] = len(prefix) + 1
+        return offsets
 
     @staticmethod
     def _reading_enrichment_key(document: ReadingDocument) -> str:

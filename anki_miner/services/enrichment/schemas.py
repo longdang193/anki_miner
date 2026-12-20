@@ -76,6 +76,7 @@ class SentenceInput:
     dialogue_context: tuple[str, str] = ("", "")  # Previous and next turns, never evidence.
     study_sentence_forms: tuple[str, ...] = ()  # Opt-in and exact selected source forms.
     cache_scope: str = ""  # Internal occurrence identity; never sent to providers.
+    study_body_start: int = 0  # Local layout only; not part of extraction identity or provider payload.
 
 
 @dataclass(frozen=True)

@@ -163,9 +163,28 @@ def _is_contact_line(line: str) -> bool:
     )
 
 
+def _joined_run(lines: list[str], rules: SentenceRules | None) -> tuple[str, int]:
+    text = "\n".join(join_hard_wraps(lines, rules)).strip()
+    if len(lines) < 2:
+        return text, 0
+    title, following = lines[0].strip(), lines[1].strip()
+    # OCR/copy-paste often leaves a styled title on its own physical line
+    # without Markdown heading syntax. Keep original text/token order intact.
+    # Require a multiword display line with a title divider and a mixed-case restart;
+    # neither inline acronyms nor a lowercase wrap constitute layout evidence.
+    if (
+        2 <= len(title.split()) <= 14 and len(title) <= 120 and title.isupper()
+        and re.search(r"\w [\-\u2013\u2014] \w", title) and not re.search(r"[.!?,;:]", title)
+        and following[:1].isupper() and any(ch.islower() for ch in following)
+        and text.startswith(title + " ")
+    ):
+        return text, len(title) + 1
+    return text, 0
+
+
 def _prose_runs(
     visible: str, rules: SentenceRules | None, explicit_fields: frozenset[str],
-) -> Iterator[str]:
+) -> Iterator[tuple[str, int]]:
     """Keep structural line boundaries without turning ordinary wraps into cards."""
     lines = visible.splitlines()
     field_labels = _KNOWN_FIELDS | explicit_fields
@@ -194,20 +213,20 @@ def _prose_runs(
                 )
             )
         ):
-            yield "\n".join(join_hard_wraps(run, rules)).strip()
+            yield _joined_run(run, rules)
             run = []
         run.append(raw)
         previous, previous_field, previous_contact = line, field, contact
     if run:
-        yield "\n".join(join_hard_wraps(run, rules)).strip()
+        yield _joined_run(run, rules)
 
 
 def _text_blocks(
     markup: str, rules: SentenceRules | None, parser: _VisibleHtml, explicit_fields: frozenset[str],
-) -> Iterator[tuple[str, ...]]:
+) -> Iterator[tuple[tuple[str, int], ...]]:
     parser.feed(markup)
     for visible in parser.take_blocks():
-        runs = tuple(run for run in _prose_runs(visible, rules, explicit_fields) if run)
+        runs = tuple(run for run in _prose_runs(visible, rules, explicit_fields) if run[0])
         if runs:
             yield runs
 
@@ -259,7 +278,7 @@ def _parse_blocks(
     *,
     rules: SentenceRules | None,
     cancel_check: Callable[[], bool] | None,
-) -> Iterator[tuple[tuple[str, ...], str]]:
+) -> Iterator[tuple[tuple[tuple[str, int], ...], str]]:
     try:
         parser = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
         # Parse the document as a whole, then release tokens during conversion
@@ -294,7 +313,7 @@ def _parse_blocks(
         content_blocks = _text_blocks(markup, rules, visible_html, explicit_fields)
         if heading_level is not None:
             content = " ".join(
-                line.strip() for runs in content_blocks for run in runs for line in run.splitlines() if line.strip()
+                line.strip() for runs in content_blocks for run, _ in runs for line in run.splitlines() if line.strip()
             )
             if content:
                 while len(headings) < heading_level:
@@ -303,11 +322,11 @@ def _parse_blocks(
                 del headings[heading_level:]
             continue
 
-        for content in content_blocks:
+        for runs in content_blocks:
             paragraph_number += 1
             location = " > ".join(heading for heading in headings if heading)
             location = f"{location} · ¶{paragraph_number}" if location else f"¶{paragraph_number}"
-            yield content, location
+            yield runs, location
 
 
 def load(
@@ -354,10 +373,13 @@ def load(
     for runs, location in _parse_blocks(text, rules=rules, cancel_check=cancel_check):
         paragraph_count += 1
         raise_if_cancelled(cancel_check, READING_CANCELLED)
-        for run in runs:
-            for sentence in split_sentences(run, rules=rules):
+        for run, body_start in runs:
+            for index, sentence in enumerate(split_sentences(run, rules=rules)):
                 raise_if_cancelled(cancel_check, READING_CANCELLED)
-                units.append(ReadingUnit(text=sentence, index=len(units), location_label=location))
+                offset = body_start if index == 0 and body_start < len(sentence) and run.startswith(sentence) else 0
+                units.append(ReadingUnit(
+                    text=sentence, index=len(units), location_label=location, study_body_start=offset,
+                ))
 
     raise_if_cancelled(cancel_check, READING_CANCELLED)
     document = ReadingDocument(title=title, kind="book", series="Books", episode=title, units=units)

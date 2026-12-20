@@ -177,7 +177,10 @@ class NovelSession:
             "content": identity[1],
             "part": ref.byte_range,
         }
-        self.document_key = session_key("novel-source", inputs, base)
+        # Refresh only the loaded Markdown document, not its tokenization:
+        # older document checkpoints lack layout but the text is unchanged.
+        document_policy = {**base, "markdown_layout": 1} if ref.kind == "markdown" else base
+        self.document_key = session_key("novel-source", inputs, document_policy)
         self.key = session_key(
             "novel",
             inputs,
