@@ -218,6 +218,16 @@ class NativeStudyExample:
 
 
 @dataclass(frozen=True)
+class ReadingEnrichmentActivity:
+    """Reading extraction roll-up with an optional, separately counted study retry."""
+
+    extracted_total: int
+    extracted_success: int
+    retry_eligible: int | None = None
+    retry_proposed: int = 0
+
+
+@dataclass(frozen=True)
 class PostCurationHandoffContext:
     """Confirmed curation state handed to the post-curation or post-AI handoff UI."""
 
@@ -238,6 +248,7 @@ class PostCurationHandoffContext:
     retryable_native_study_units: int = 0
     prior_output_decision: PostCurationHandoffDecision | None = None
     audio_only: bool = False
+    remaining_ai_units: int = 0
 
 
 @dataclass(frozen=True)
@@ -254,6 +265,7 @@ class PostCurationHandoffDecision:
     rich_export_policy: RichExportPolicy = RichExportPolicy()
     native_use_original_units: tuple[NativeStudyUnit, ...] = ()
     retry_native_study_sentences: bool = False
+    continue_reading_ai: bool = False
 
 
 HandoffCallback = Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None]

@@ -77,6 +77,7 @@ from anki_miner.models.curation import (
     CurationDecisions,
     PostCurationHandoffContext,
     PostCurationHandoffDecision,
+    ReadingEnrichmentActivity,
 )
 from anki_miner.models.export import RichExportPolicy
 from anki_miner.models.learning_candidate import LearningCandidate
@@ -1473,6 +1474,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         enrichment = payload.get("enrichment")
         if not isinstance(enrichment, EpisodeEnrichment):
             return
+        reading = payload.get("reading_activity")
+        reading = reading if isinstance(reading, ReadingEnrichmentActivity) else None
         sentences = enrichment.sentences
         total = len(sentences)
         succeeded = sum(1 for item in sentences if item.result.state == "success" and item.error_code is None)
@@ -1487,6 +1490,15 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 state = "partial"
         if self._ai_cancel_requested and state not in ("completed",):
             state = "cancelled"
+        reading_retry = reading is not None and reading.retry_eligible is not None
+        if reading_retry and reading is not None:
+            total = reading.retry_eligible or 0
+            succeeded = reading.retry_proposed
+            pending_or_retryable = 0  # This is the bounded retry, not a new extraction backlog.
+            if self._ai_cancel_requested or state == "cancelled":
+                state = "cancelled"
+            elif state != "failed":
+                state = "partial" if succeeded < total else "completed"
 
         subtitle_file = payload.get("subtitle_file")
         handoff_decision = payload.get("handoff_decision")
@@ -1526,7 +1538,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 error_detail=enrichment.error_detail,
                 warning_codes=tuple(enrichment.warning_codes),
             )
-        elif not can_resume:
+        elif not can_resume and reading is None:
             self._retained_ai_run = None
 
         diag_summaries: list[str] = []
@@ -1566,6 +1578,26 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         log_widget = getattr(self, "log_widget", None)
         if log_widget is not None:
             detail = tr_format(QCoreApplication.translate("MiningTabBase", "%1 candidate(s)"), len(enrichment.candidates))
+            if reading is not None:
+                cumulative = tr_format(
+                    QCoreApplication.translate("MiningTabBase", "Reading extraction total: %1/%2 units succeeded."),
+                    reading.extracted_success, reading.extracted_total,
+                )
+                if reading_retry:
+                    summary = tr_format(
+                        QCoreApplication.translate(
+                            "MiningTabBase", "Reading study retry: %1/%2 eligible units gained a suggestion."
+                        ),
+                        succeeded, total,
+                    )
+                else:
+                    summary = tr_format(
+                        QCoreApplication.translate(
+                            "MiningTabBase", "Current Reading chunk: %1/%2 units succeeded; %3 candidate(s)."
+                        ),
+                        succeeded, total, len(enrichment.candidates),
+                    )
+                detail = f"{summary} {cumulative}"
             log_widget.update_ai_activity(
                 state,
                 completed=succeeded,
@@ -1576,7 +1608,14 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 error=error_text if state in {"partial", "failed"} else "",
                 can_resume=can_resume,
             )
-            if state == "completed":
+            if reading is not None:
+                if state == "completed":
+                    log_widget.append_success(f"[AI] {detail}")
+                elif state == "cancelled":
+                    log_widget.append_warning(f"[AI] {detail}")
+                else:
+                    log_widget.append_error(f"[AI] {detail} {error_text}".rstrip())
+            elif state == "completed":
                 log_widget.append_success(
                     tr_format(
                         QCoreApplication.translate("MiningTabBase", "[AI] Completed: %1 candidate(s) from %2/%3 sentences."),

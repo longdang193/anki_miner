@@ -385,6 +385,7 @@ def enrich_subtitle_entries(
     retry_study_sentences: bool = False,
     unit_translations: Mapping[float, str] | None = None,
     prefer_ai_study_examples: bool = False,
+    reading_units: bool = False,
 ) -> EpisodeEnrichment:
     """Enrich source text with caller-supplied windows (times or document positions)."""
     if source_key is None:
@@ -439,8 +440,15 @@ def enrich_subtitle_entries(
             start, end, text = entry[:3]
             if not any(char.isalnum() for char in text):
                 continue
-            sentence_id = f"{episode}:{source_hash}:{index}"
-            sentence = make_sentence(sentence_id, text)
+            if reading_units:
+                # Reading positions are document-global integers, not local
+                # indices in the selected window or actual audio timestamps.
+                unit = f"{source_hash}:unit:{int(start)}"
+                sentence_id = f"{episode}:{unit}"
+                sentence = replace(make_sentence(sentence_id, text), cache_scope=f"{source_key}:{int(start)}")
+            else:
+                sentence_id = f"{episode}:{source_hash}:{index}"
+                sentence = make_sentence(sentence_id, text)
             entry_key = (start, end, text)
             if forms := (study_sentence_forms.get(entry_key) if study_sentence_forms is not None else None):
                 # The caller binds corrections to one already eligible, selected

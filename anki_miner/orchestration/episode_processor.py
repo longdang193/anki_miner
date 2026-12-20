@@ -53,6 +53,7 @@ from anki_miner.models.curation import (
     NativeStudyUnit,
     PostCurationHandoffContext,
     PostCurationHandoffDecision,
+    ReadingEnrichmentActivity,
     curation_callback_owner,
     find_anki_target_collisions,
     resolve_curation_handoff,
@@ -745,6 +746,8 @@ class _EpisodeContext:
     reading_units_by_occurrence: dict[tuple[str, str], set[int]] = field(default_factory=dict)
     ai_warning_codes: list[str] = field(default_factory=list)
     ai_sentence_counts: dict[str, int] = field(default_factory=dict)
+    reading_ai_extracted_total: int = 0
+    reading_ai_extracted_success: int = 0
     anki_check_incomplete: bool = False
     anki_destination_error: str | None = None
     defer_destination_preflight: bool = False
@@ -6465,11 +6468,13 @@ class EpisodeProcessor:
     ) -> PostCurationHandoffDecision | ProcessingResult:
         entries: list[tuple[float, float, str]] = []
         selected_entries: list[tuple[float, float, str]] = []
-        unresolved_native = 0
         chosen: list[tuple[float, float, str]] = []
-        owner = None
-        first_pass: EpisodeEnrichment | None = None
-        native_studies = _NativeStudyPlan() if document.kind == "book" else None
+        cursor = 0
+        owner = curation_callback_owner(review) or curation_callback_owner(handoff)
+        document_key: str | None = None
+        unresolved_by_chunk: list[int] = []
+        reviewed_ids: set[str] = set()
+        retries: list[tuple[int, list[tuple[float, float, str]], _NativeStudyPlan, EpisodeEnrichment]] = []
         if self.config.ai_enabled:
             entries = [
                 entry
@@ -6495,49 +6500,68 @@ class EpisodeProcessor:
         if decision is None or self.cancelled:
             return self._cancelled_result_from_ctx(ctx)
 
+        def run_next() -> ProcessingResult | None:
+            nonlocal cursor, document_key
+            batch = chosen[cursor:cursor + self._READING_AI_UNIT_LIMIT]
+            cursor += len(batch)
+            if document_key is None:
+                document_key = self._reading_enrichment_key(document)
+            self._announce_operation(
+                progress_callback, QCoreApplication.translate("EpisodeProcessor", "Running AI sentence enrichment")
+            )
+            previous_candidates = ctx.learning_candidates
+            previous_index = {candidate.candidate_id: i for i, candidate in enumerate(previous_candidates)}
+            plan = _NativeStudyPlan() if document.kind == "book" else None
+            unresolved, enrichment = self._enrich_reading_entries(
+                ctx, document, words, batch, owner, native_studies=plan, document_key=document_key,
+            )
+            if self.cancelled:
+                return self._cancelled_result_from_ctx(ctx)
+            if plan is not None and plan.retry_keys(enrichment):
+                retries.append((len(unresolved_by_chunk), batch, plan, enrichment))
+            unresolved_by_chunk.append(unresolved)
+            pending = []
+            for candidate in ctx.learning_candidates:
+                candidate_id = candidate.candidate_id
+                if (index := previous_index.get(candidate_id)) is not None:
+                    prior = previous_candidates[index]
+                    # Append observations without rebuilding the curated row:
+                    # its representative, manual text, and choices stay put.
+                    occurrences = list(dict.fromkeys((*prior.occurrences, *candidate.occurrences)))
+                    previous_candidates[index] = replace(prior, occurrences=occurrences)
+                elif candidate_id not in reviewed_ids:
+                    pending.append(candidate)
+            ctx.learning_candidates = pending
+            reviewed_ids.update(candidate.candidate_id for candidate in pending)
+            if ctx.learning_candidates:
+                if review is None:
+                    ctx.learning_candidates = self._accept_pending_candidates(ctx.learning_candidates)
+                else:
+                    outcome = self._run_curation(
+                        ctx, [], line_index, counts, review,
+                        candidates=ctx.learning_candidates, allow_empty_selection=True,
+                    )
+                    if isinstance(outcome, ProcessingResult):
+                        return outcome
+            ctx.learning_candidates = previous_candidates + ctx.learning_candidates
+            return None
+
         if decision.run_ai_enrichment and self.config.ai_enabled:
             scope = resolve_handoff_ai_sentence_scope(decision.ai_sentence_scope, has_selected_native_words=bool(words))
             chosen = selected_entries if scope == "with_unknown" else entries
-            if 0 < len(chosen) <= self._READING_AI_UNIT_LIMIT:
-                self._announce_operation(
-                    progress_callback, QCoreApplication.translate("EpisodeProcessor", "Running AI sentence enrichment")
-                )
-                owner = curation_callback_owner(review) or curation_callback_owner(handoff)
-                unresolved_native, first_pass = self._enrich_reading_entries(
-                    ctx,
-                    document,
-                    words,
-                    chosen,
-                    owner,
-                    native_studies=native_studies,
-                )
-                if self.cancelled:
-                    return self._cancelled_result_from_ctx(ctx)
-                if ctx.learning_candidates:
-                    if review is None:
-                        ctx.learning_candidates = self._accept_pending_candidates(ctx.learning_candidates)
-                    else:
-                        outcome = self._run_curation(
-                            ctx, [], line_index, counts, review,
-                            candidates=ctx.learning_candidates, allow_empty_selection=True,
-                        )
-                        if isinstance(outcome, ProcessingResult):
-                            return outcome
+            if chosen:
+                if (outcome := run_next()) is not None:
+                    return outcome
             else:
                 ctx.ai_warning_codes.append("reading_ai_scope_unavailable")
                 self.presenter.show_warning(QCoreApplication.translate(
-                    "EpisodeProcessor", "No text was sent to AI: select a nonempty, shorter reading excerpt."
+                    "EpisodeProcessor", "No text was sent to AI: select a nonempty reading scope."
                 ))
 
-        if not words and not ctx.learning_candidates:
+        if not words and not ctx.learning_candidates and cursor == len(chosen) and not retries:
             return ctx.build_result(new_words_found=0, cards_created=0)
         if decision.run_ai_enrichment or not decision.output_selected:
             prior_output = None
-            retryable = (
-                len(native_studies.retry_keys(first_pass))
-                if first_pass is not None and native_studies is not None
-                else 0
-            )
             while True:
                 self._announce_operation(
                     progress_callback, QCoreApplication.translate("EpisodeProcessor", "Choosing output options")
@@ -6553,37 +6577,38 @@ class EpisodeProcessor:
                         stage="output",
                         ai_selected_count=len(ctx.learning_candidates),
                         native_study_examples=tuple(studies.values()),
-                        unresolved_native_study_units=unresolved_native,
-                        retryable_native_study_units=retryable,
+                        unresolved_native_study_units=sum(unresolved_by_chunk),
+                        retryable_native_study_units=len(retries[0][2].retry_keys(retries[0][3])) if retries else 0,
                         prior_output_decision=prior_output,
+                        remaining_ai_units=len(chosen) - cursor,
                     )
                 )
                 if decision is None or self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
                 if context.export_only_required and decision.output_mode != "export_only":
                     return self._cancelled_result_from_ctx(ctx)
+                if decision.continue_reading_ai:
+                    if cursor >= len(chosen) or decision.retry_native_study_sentences:
+                        return self._cancelled_result_from_ctx(ctx)
+                    prior_output = decision
+                    if (outcome := run_next()) is not None:
+                        return outcome
+                    continue
                 if not decision.retry_native_study_sentences:
                     if not decision.output_selected:
                         return self._cancelled_result_from_ctx(ctx)
                     break
-                if not retryable or first_pass is None:
+                if not retries:
                     return self._cancelled_result_from_ctx(ctx)
-                # Same authorized source scope and policy. Keep reviewed AI
-                # candidates and output draft intact; output is not approved.
                 prior_output = decision
-                retryable = 0
+                number, batch, plan, first_pass = retries.pop(0)
                 self._announce_operation(
                     progress_callback,
                     QCoreApplication.translate("EpisodeProcessor", "Retrying missing study sentences"),
                 )
-                unresolved_native, _ = self._enrich_reading_entries(
-                    ctx,
-                    document,
-                    words,
-                    chosen,
-                    owner,
-                    native_studies=native_studies,
-                    retry_of=first_pass,
+                unresolved_by_chunk[number], _ = self._enrich_reading_entries(
+                    ctx, document, words, batch, owner,
+                    native_studies=plan, retry_of=first_pass, document_key=document_key,
                 )
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
@@ -6642,18 +6667,18 @@ class EpisodeProcessor:
         *,
         native_studies: _NativeStudyPlan | None = None,
         retry_of: EpisodeEnrichment | None = None,
+        document_key: str | None = None,
     ) -> tuple[int, EpisodeEnrichment]:
         # Keep document positions inside the enrichment adapter; they are not audio timestamps.
         begin = getattr(owner, "on_ai_enrichment_started", None)
         progress = getattr(owner, "on_ai_enrichment_progress", None)
         cancelled = getattr(owner, "is_ai_enrichment_cancelled", None)
         done = getattr(owner, "on_ai_enrichment_finished", None)
+        retry_keys = native_studies.retry_keys(retry_of) if native_studies is not None and retry_of is not None else set()
         if callable(begin):
             begin(None, ctx.episode_name)
-        digest = hashlib.sha256()
-        for index, _, text in entries:
-            digest.update(f"{index}:{len(text)}:".encode("ascii"))
-            digest.update(text.encode("utf-8"))
+        if document_key is None:
+            document_key = self._reading_enrichment_key(document)
         unit_translations = {float(unit.index): unit.translation for unit in document.units if unit.translation}
         language = config_language(self.config)
         if native_studies is not None and retry_of is None:
@@ -6665,13 +6690,14 @@ class EpisodeProcessor:
             )
         enrichment = enrich_subtitle_entries(
             self.config,
-            source_key=f"reading:{document.kind}:{digest.hexdigest()}",
+            source_key=document_key,
+            reading_units=True,
             episode=ctx.episode_name,
             source_language=language,
             entries=entries,
             merge_cues=False,
             cancelled=lambda: self.cancelled or (callable(cancelled) and cancelled()),
-            progress_callback=progress if callable(progress) else None,
+            progress_callback=progress if callable(progress) and retry_of is None else None,
             unit_translations=unit_translations or None,
             prefer_ai_study_examples=True,
             prior_sentences=retry_of.sentences if retry_of is not None else None,
@@ -6684,7 +6710,12 @@ class EpisodeProcessor:
             unresolved_native = len(native_studies.suspect_units - native_studies.suggestions.keys())
         ctx.ai_warning_codes.extend(enrichment.warning_codes)
         if retry_of is None:
-            ctx.ai_sentence_counts = enrichment.sentence_counts
+            for name, count in enrichment.sentence_counts.items():
+                ctx.ai_sentence_counts[name] = ctx.ai_sentence_counts.get(name, 0) + count
+            ctx.reading_ai_extracted_total += len(enrichment.sentences)
+            ctx.reading_ai_extracted_success += sum(
+                item.result.state == "success" and item.error_code is None for item in enrichment.sentences
+            )
         source_texts = {start: text for start, _, text in entries}
         translations = {
             start: (text, source)
@@ -6754,8 +6785,27 @@ class EpisodeProcessor:
             ctx.learning_candidates = enrichment.candidates
         if callable(done):
             # Do not route Reading failures into the subtitle-only resume worker.
-            done(enrichment=enrichment)
+            done(
+                enrichment=enrichment,
+                reading_activity=ReadingEnrichmentActivity(
+                    extracted_total=ctx.reading_ai_extracted_total,
+                    extracted_success=ctx.reading_ai_extracted_success,
+                    retry_eligible=len(retry_keys) if retry_of is not None else None,
+                    retry_proposed=len(retry_keys.intersection(native_studies.suggestions))
+                    if native_studies is not None else 0,
+                ),
+            )
         return unresolved_native, enrichment
+
+    @staticmethod
+    def _reading_enrichment_key(document: ReadingDocument) -> str:
+        # Use the loaded document, not a selection, window, or display page.
+        # Version the new namespace rather than reusing ambiguous legacy rows.
+        digest = hashlib.sha256()
+        digest.update(repr((document.kind, document.title, document.series, document.episode)).encode("utf-8"))
+        for unit in document.units:
+            digest.update(repr((unit.index, unit.text, unit.translation, unit.location_label)).encode("utf-8"))
+        return "reading-unit/v1:" + digest.hexdigest()
 
     def process_reading(
         self,

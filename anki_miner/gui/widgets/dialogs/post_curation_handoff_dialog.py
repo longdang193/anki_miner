@@ -451,6 +451,23 @@ class PostCurationHandoffDialog(EnhancedDialog):
             label.setObjectName("helper-text")
             label.setWordWrap(True)
             layout.addWidget(label)
+        remaining = self._context.remaining_ai_units
+        limit = self._context.ai_unit_limit
+        if remaining and limit and self._context.stage == "output" and self._config.ai_enabled:
+            status = QLabel(tr_format(
+                self.tr("%1 text unit(s) remain. You can finish now or send the next group to your AI provider."),
+                remaining,
+            ))
+            status.setObjectName("helper-text")
+            status.setWordWrap(True)
+            layout.addWidget(status)
+            more = ModernButton(
+                tr_format(self.tr("Enrich next %1 text unit(s)"), min(remaining, limit)), variant="secondary",
+            )
+            more.setObjectName("continue-reading-ai")
+            more.setToolTip(self.tr("No cards or files are created until you confirm output."))
+            more.clicked.connect(self._on_continue_reading_ai)
+            layout.addWidget(more)
         retry_count = self._context.retryable_native_study_units
         if retry_count > 0 and self._context.stage == "output" and self._config.ai_enabled:
             retry = ModernButton(self.tr("Retry missing study sentences"), variant="secondary")
@@ -651,11 +668,11 @@ class PostCurationHandoffDialog(EnhancedDialog):
             if count == 0:
                 return False, self.tr("There is no eligible text in this scope.")
             if count > limit:
-                return False, tr_format(
-                    self.tr("This scope has %1 text units (limit: %2). Select fewer words or mine a shorter excerpt."),
+                parts.append(tr_format(
+                    self.tr("%1 total; start with %2. More text requires a separate AI action."),
                     count,
                     limit,
-                )
+                ))
         if scope == "with_unknown":
             selected_count = self._context.ai_selected_word_sentences
             if selected_count is not None and (selected_count > 0 or self._context.ai_eligible_sentences > 0):
@@ -927,6 +944,14 @@ class PostCurationHandoffDialog(EnhancedDialog):
             self._build_decision(output_selected=False),
             run_ai_enrichment=False,
             retry_native_study_sentences=True,
+        )
+        self.accept()
+
+    def _on_continue_reading_ai(self) -> None:
+        if self._step != "output" or not self._context.remaining_ai_units or not self._config.ai_enabled:
+            return
+        self._decision = replace(
+            self._build_decision(output_selected=False), run_ai_enrichment=False, continue_reading_ai=True,
         )
         self.accept()
 

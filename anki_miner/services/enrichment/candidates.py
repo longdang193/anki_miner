@@ -210,7 +210,9 @@ def repair_missing_phrase_examples(
         forms = study_request_forms(text, (candidate.surface,), language)
         if forms:
             sid = f"phrase-study:{index}"
-            pending[sid] = (candidate, SentenceInput(sid, text, (), study_sentence_forms=forms))
+            pending[sid] = (
+                candidate, SentenceInput(sid, text, (), study_sentence_forms=forms, cache_scope=sentence.cache_scope),
+            )
     if not pending:
         return
     proposals = request([sentence for _, sentence in pending.values()])
