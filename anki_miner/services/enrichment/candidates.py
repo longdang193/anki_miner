@@ -41,10 +41,12 @@ def _study_example(
 ) -> tuple[str | None, StudyExampleSource | None, bool]:
     """Accept only a bounded example anchored on the attested use; never replace source evidence."""
     first, last = item.evidence[0], item.evidence[-1]
-    span = usable_source_sentence_span(text, first.char_start, last.char_end + 1, language)
-    source_context = (
-        text[span[0]:span[1]] if span is not None else _phrase_context(text, last.char_end + 1, language)
-    )
+    # A short flattened listing can otherwise look complete only because
+    # a detached price or ordering field ends in punctuation. Scope before
+    # testing completeness, using the same boundary as the repair request.
+    scoped_text = _phrase_context(text, last.char_end + 1, language)
+    span = usable_source_sentence_span(scoped_text, first.char_start, last.char_end + 1, language)
+    source_context = scoped_text[span[0]:span[1]] if span is not None else scoped_text
     # The shared validator checks whole target forms. Discontinuous, placeholder
     # or grammar examples cannot borrow an unrelated substring as their proof.
     forms = [first.surface_text] if len(item.evidence) == 1 else []

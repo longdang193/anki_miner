@@ -208,6 +208,39 @@ def test_an_existing_valid_example_does_not_trigger_a_second_request(harness):
     assert calls == []
 
 
+@pytest.mark.parametrize("price_label", ["Mein Preis:", "Unser Preis:"])
+@pytest.mark.parametrize("has_initial", [False, True])
+def test_short_flattened_ad_does_not_make_detached_price_part_of_a_sentence(harness, price_label, has_initial):
+    run, calls = harness
+    context = "angenehm leise reinigt der Staubsaugroboter den verschmutzten Boden"
+    source = f"{context} {price_label} 329,90 Euro Sie erhalten das Gerät in unserem Shop."
+    expected = "Angenehm leise reinigt der Staubsaugroboter den Boden."
+    fixed = expected if has_initial else None
+    [candidate] = run(source, initial_example=fixed, reply=expected).candidates
+    assert candidate.study_sentence == expected
+    assert candidate.study_sentence_source == "ai"
+    original = resolve_candidate(candidate, study_choice="original")
+    assert original.study_sentence is None
+    assert original.source_sentence == source
+    assert original.source_spans == ((0, 1),)
+    if has_initial:
+        assert calls == []
+    else:
+        [[requested]] = calls
+        assert requested["text"] == context
+
+
+def test_complete_sentence_before_price_label_is_used_without_repair(harness):
+    run, calls = harness
+    text = "Der Staubsaugroboter reinigt angenehm leise."
+    source = f"{text} Mein Preis: 329,90 Euro."
+    [candidate] = run(source).candidates
+    assert candidate.study_sentence == text
+    assert candidate.study_sentence_source == "source_excerpt"
+    assert candidate.source_sentence == source
+    assert calls == []
+
+
 def test_an_unlabeled_price_inside_the_phrase_context_is_not_discarded(harness):
     run, calls = harness
     source = "angenehm leise reinigt der Staubsaugroboter zum Preis: 499,90 Euro"
