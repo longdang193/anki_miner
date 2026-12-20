@@ -19,6 +19,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
+DEFAULT_COMPLETION_OUTPUT_TOKENS = 1024
+
 
 class Provider(StrEnum):
     OPENAI = "openai"
@@ -119,7 +121,13 @@ class AIClient:
         return [model["id"] for model in models if isinstance(model, dict) and isinstance(model.get("id"), str)]
 
     def complete(self, connection: ConnectionData, messages: Sequence[Mapping[str, Any]]) -> Completion:
-        return self._complete(connection, messages, max_tokens=1024)
+        return self._complete(connection, messages, max_tokens=DEFAULT_COMPLETION_OUTPUT_TOKENS)
+
+    def complete_with_output_budget(
+        self, connection: ConnectionData, messages: Sequence[Mapping[str, Any]], *, max_tokens: int,
+    ) -> Completion:
+        """Use a caller-planned response allowance without changing generic completion."""
+        return self._complete(connection, messages, max_tokens=max_tokens)
 
     def _complete(
         self, connection: ConnectionData, messages: Sequence[Mapping[str, Any]], *, max_tokens: int
