@@ -220,7 +220,7 @@ class TestRecording:
         dlg = _dialog(qtbot, words)
         assert _cell(dlg, 0, 5) == "4200"
         _edit(dlg, 0)
-        assert _cell(dlg, 0, 5) == "-"
+        assert _cell(dlg, 0, 5) == "Unknown"
 
     def test_definition_pane_follows_the_edit(self, qtbot, words, sync_off_thread):
         dlg = _dialog(qtbot, words)

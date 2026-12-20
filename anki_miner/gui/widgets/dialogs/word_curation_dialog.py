@@ -94,6 +94,7 @@ from anki_miner.gui.widgets.base import ScreenIssue, ScreenIssueHost
 from anki_miner.gui.widgets.base.eliding_label import ElidingLabel
 from anki_miner.gui.widgets.base.sizing import metric_row_height
 from anki_miner.gui.widgets.clip_audio_player import ClipAudioPlayer
+from anki_miner.gui.widgets.dialogs._corpus_filters import CorpusBounds, CorpusEvidence, CorpusFilterBar
 from anki_miner.gui.widgets.dialogs.sentence_edit_dialog import SentenceEditDialog
 from anki_miner.gui.widgets.enhanced import ModernButton
 from anki_miner.gui.widgets.page_image_view import PageImageView, load_page_qimage
@@ -607,6 +608,15 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # soft-wrap both come from the mining language's profile. None keeps
         # today's Japanese face and BudouX phrase wrapping.
         self._content_style = content_style or get_profile("ja").content_style
+        self._corpus_evidence = {
+            index: CorpusEvidence.from_word(word) for index, word in enumerate(items) if isinstance(word, TokenizedWord)
+        }
+        self._corpus_outside: set[int] = set()
+        self._explicit_corpus_includes: set[int] = set()
+        self._has_corpus_levels = any(evidence.levels for evidence in self._corpus_evidence.values())
+        self._has_corpus_ranks = any(evidence.rank is not None for evidence in self._corpus_evidence.values())
+        self._corpus_level_column: int | None = None
+        self.corpus_filters: CorpusFilterBar | None = None
         # Keys from Settings -> Keyboard (config.key_bindings, overrides only),
         # resolved ONCE: the curator is rebuilt for every queue item, so a
         # rebinding applies from the next one and an open window keeps the keys
@@ -933,6 +943,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # window size. The floor is font-sized, not screen-sized, which is why
         # maximising never widened the media column. Keep this row out here.
         layout.addLayout(self._build_toolbar_row())
+        if self._corpus_evidence and getattr(self, "_enrichment_review", None) is None:
+            self.corpus_filters = CorpusFilterBar(
+                has_levels=self._has_corpus_levels, has_ranks=self._has_corpus_ranks, parent=self,
+            )
+            self.corpus_filters.changed.connect(self._apply_search)
+            layout.addWidget(self.corpus_filters)
 
         # Build the left pane (table + key hints)
         left_pane = self._build_left_pane()
@@ -1132,6 +1148,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                     self.tr("Position"),
                 ]
             )
+        if self._has_corpus_levels:
+            self._corpus_level_column = self.table.columnCount()
+            self.table.insertColumn(self._corpus_level_column)
+            label = QTableWidgetItem(self.tr("CEFR"))
+            label.setToolTip(self.tr("Explicit levels from the loaded corpus; hover a value for its source."))
+            self.table.setHorizontalHeaderItem(self._corpus_level_column, label)
         # Occurrences and the Sentences picker count different things, and a user
         # who reads the first as "example sentences I can pick" reports the gap as
         # a bug. Occurrences counts every appearance, including several on one
@@ -3097,8 +3119,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             )
         self._stamp_word_form(row, shown)
 
-        for column, text, sort_value in self._rank_cell_values(word):
-            self.table.setItem(row, column, self._make_readonly_item(text, role=CellRole.NUMBER, sort_value=sort_value))
+        self._write_corpus_cells(row, idx, self._corpus_evidence[idx])
 
         occ = word.occurrence_count
         self.table.setItem(
@@ -3334,15 +3355,33 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             item.setFont(content_cell_font(self._content_style))
         return item
 
-    @staticmethod
-    def _rank_cell_values(chosen: TokenizedWord) -> tuple[tuple[int, str, float], ...]:
-        """``(column, text, sort_value)`` for Freq. Rank (issue #6: numeric sort;
-        unranked carries inf so it stays last ascending). One spec for
-        :meth:`_populate_table` and :meth:`_apply_pick_to_row`, so an edited row
-        — whose parsed token carries no rank until the processor re-ranks it —
-        prints "-" the way every unranked word does."""
-        rank = chosen.frequency_rank
-        return ((5, "-" if rank is None else str(rank), float("inf") if rank is None else float(rank)),)
+    def _write_corpus_cells(self, row: int, idx: int, evidence: CorpusEvidence) -> None:
+        """Show and filter on the same local values, never an AI estimate."""
+        self._corpus_evidence[idx] = evidence
+        rank = evidence.rank
+        unknown = self.tr("Unknown")
+        rank_text = str(rank) if rank is not None else unknown if self._has_corpus_ranks else "-"
+        rank_tip = ", ".join(evidence.rank_sources) or self.tr("Corpus source unknown")
+        rank_sort = float("inf") if rank is None else float(rank)
+        rank_cell = self.table.item(row, 5)
+        if rank_cell is None:
+            self.table.setItem(
+                row, 5, self._make_readonly_item(rank_text, role=CellRole.NUMBER, sort_value=rank_sort, tooltip=rank_tip),
+            )
+        else:
+            update_table_item(rank_cell, rank_text, sort_value=rank_sort, tooltip=rank_tip)
+
+        column = self._corpus_level_column
+        if column is not None:
+            level_text = evidence.level_label or unknown
+            level_tip = "\n".join(f"{level}: {source}" for level, source in evidence.levels) or self.tr(
+                "No explicit CEFR label from the loaded corpus."
+            )
+            level_cell = self.table.item(row, column)
+            if level_cell is None:
+                self.table.setItem(row, column, self._make_readonly_item(level_text, tooltip=level_tip))
+            else:
+                update_table_item(level_cell, level_text, tooltip=level_tip)
 
     def _signal_cell_values(self, chosen: TokenizedWord) -> tuple[tuple[int, str, float], ...]:
         """``(column, text, sort_value)`` for the two sentence-signal columns.
@@ -3580,7 +3619,19 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
         """Called when any table item changes (e.g. checkbox toggled)."""
         if item.column() == 0:
+            self._remember_corpus_selection(item)
             self._refresh_summary()
+
+    def _remember_corpus_selection(self, item: QTableWidgetItem) -> None:
+        index = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(index, int) and index in self._corpus_evidence:
+            if item.checkState() == Qt.CheckState.Checked:
+                self._explicit_corpus_includes.add(index)
+            else:
+                self._explicit_corpus_includes.discard(index)
+
+    def _corpus_selection_eligible(self, index: int) -> bool:
+        return index not in self._corpus_outside or index in self._explicit_corpus_includes
 
     def _on_search_changed(self, _text: str) -> None:
         """Restart the debounce timer on each keystroke.
@@ -3810,7 +3861,16 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         """
         text = self.search_input.text()
         text_lower = text.lower()
+        bounds = self.corpus_filters.bounds() if self.corpus_filters is not None else CorpusBounds()
+        self._corpus_outside = {
+            index for index, evidence in self._corpus_evidence.items() if not bounds.accepts(evidence)
+        } if bounds.active else set()
         for row in range(self.table.rowCount()):
+            check = self.table.item(row, 0)
+            index = check.data(Qt.ItemDataRole.UserRole) if check is not None else None
+            if isinstance(index, int) and index in self._corpus_outside:
+                self.table.setRowHidden(row, True)
+                continue
             if not text:
                 self.table.setRowHidden(row, False)
                 continue
@@ -3822,6 +3882,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 (1, 2, 3, 4)
                 + ((TRANSLATION_COLUMN,) if self._has_translations else ())
                 + ((KIND_COLUMN, MEANING_COLUMN, METHOD_COLUMN) if self._has_learning_candidates else ())
+                + ((self._corpus_level_column,) if self._corpus_level_column is not None else ())
             )
             visible = False
             for col in columns:
@@ -4822,10 +4883,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 update_table_item(item, text, tooltip=tooltip, copy_text=copy_text)
         # A candidate variant inherits the primary's rank, so this is a
         # no-op for a sentence pick; an edited row's token has none yet.
-        for column, text, sort_value in self._rank_cell_values(chosen):
-            item = self.table.item(row, column)
-            if item is not None:
-                update_table_item(item, text, sort_value=sort_value)
+        self._write_corpus_cells(row, idx, CorpusEvidence.from_word(chosen))
         for column, text, sort_value, episode in self._position_cell_values(word, chosen):
             item = self.table.item(row, column)
             if item is not None:
@@ -5417,6 +5475,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             item = self.table.item(row, 0)
             if item and self._is_checkable(item):
                 item.setCheckState(state)
+                self._remember_corpus_selection(item)
         self.table.blockSignals(False)
         self._refresh_summary()
 
@@ -5453,6 +5512,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.table.blockSignals(True)
         for item in items:
             item.setCheckState(new_state)
+            self._remember_corpus_selection(item)
         self.table.blockSignals(False)
         self._refresh_summary()
 
@@ -5786,6 +5846,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             1
             for row in range(self.table.rowCount())
             if (item := self.table.item(row, 0)) and item.checkState() == Qt.CheckState.Checked
+            and self._corpus_selection_eligible(item.data(Qt.ItemDataRole.UserRole))
         )
         total = len(self._words)
         visible = self._visible_rows()
@@ -5867,7 +5928,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             # A staged Known Words action remains intentionally unsaved.
             # Keep the checkbox as it was before that temporary mark.
             state = self._known_prior_check.get(idx, cell.checkState())
-            checked[str(idx)] = state == Qt.CheckState.Checked
+            checked[str(idx)] = state == Qt.CheckState.Checked and self._corpus_selection_eligible(idx)
 
         return {
             "checked": checked,
@@ -5957,7 +6018,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if original_index is None or not (0 <= original_index < len(self._words)):
                 continue
             entry = self._words[original_index]
-            is_accepted = item.checkState() == Qt.CheckState.Checked
+            is_accepted = item.checkState() == Qt.CheckState.Checked and self._corpus_selection_eligible(original_index)
             resolved: CurationItem = (
                 entry if isinstance(entry, LearningCandidate) else self._resolved_word(original_index)
             )
