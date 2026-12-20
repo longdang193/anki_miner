@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from difflib import SequenceMatcher
 
 from anki_miner.languages.registry import get_profile
+from anki_miner.services.reading.example_sentence import is_usable_single_sentence
 from anki_miner.services.reading.sentence_splitter import split_sentences
 
 _MAX_SENTENCE_CHARS = 300
@@ -74,6 +75,7 @@ def validated_study_sentence(
     required_forms: Sequence[str] = (),
     *,
     source_text: str | None = None,
+    allow_verbatim_substring: bool = True,
 ) -> str | None:
     """Reject malformed, out-of-scope, or implausibly divergent study text.
 
@@ -114,7 +116,9 @@ def validated_study_sentence(
         # A verbatim trimmed segment may omit numbers present elsewhere in
         # the source unit. A rewrite must preserve the quantities and basic
         # negative polarity it was given instead of silently changing them.
-        verbatim = contains_study_form(normalized_source, normalized_text.rstrip(".!?\u3002\uff01\uff1f"), source_language)
+        verbatim = allow_verbatim_substring and contains_study_form(
+            normalized_source, normalized_text.rstrip(".!?\u3002\uff01\uff1f"), source_language,
+        )
         words = _WORDS.findall(normalized_text)
         original = _WORDS.findall(normalized_source)
         negation = _NEGATION.get((source_language or "").lower().partition("-")[0])
@@ -135,3 +139,13 @@ def validated_study_sentence(
         if aligned * 5 < len(words) * 3:
             return None
     return text
+
+
+def validated_phrase_study_sentence(
+    value: object, language: str, forms: Sequence[str], *, source_text: str,
+) -> str | None:
+    """A fragment made into a sentence may not drop the context's quantities or polarity."""
+    clean = validated_study_sentence(
+        value, language, forms, source_text=source_text, allow_verbatim_substring=False,
+    )
+    return clean if clean and is_usable_single_sentence(clean, language) else None
