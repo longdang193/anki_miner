@@ -69,6 +69,50 @@ def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
         assert reviewed[1].study_sentence == "Mit eingebauter Lupe klappt es."
         assert reviewed[1].study_sentence_source == "ai"
     assert len(requests) == 2  # Pattern and repair were both reused on the second run.
+    assert ["pattern_target_ranges" in record for record in requests] == [True, False]
+
+
+
+def test_cancelling_repair_keeps_completed_discovery(tmp_path, monkeypatch):
+    source = (0.0, 4.0, "Ich habe keine Ahnung.")
+    fragment = (5.0, 9.0, "mit eingebauter Lupe")
+    plan = build_selected_word_plan(
+        [_word(source, "Ahnung"), _word(fragment, "Lupe")], [source, fragment], "de",
+    )
+    was_cancelled = False
+    stages = []
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _conn, messages, **_kwargs):
+            nonlocal was_cancelled
+            [record] = json.loads(messages[-1]["content"])["sentences"]
+            sid = record["sentence_id"]
+            if "study_sentence_forms" in record:
+                stages.append("repair")
+                was_cancelled = True
+                raise service.CancelledError()
+            stages.append("discovery")
+            return SimpleNamespace(text=json.dumps({"sentences": [{
+                "sentence_id": sid, "items": [{
+                    "expression": "keine Ahnung", "category": "collocation",
+                    "evidence_ranges": [{"start": 2, "end": 3}], "meaning": "No idea.",
+                }],
+            }]}))
+
+    monkeypatch.setattr(service, "AIClient", Client)
+    cfg = replace(configured(tmp_path), ai_cache_enabled=False)
+    result = pipeline.enrich_subtitle_entries(
+        cfg, source_key="selected-cancel", episode="selected", source_language="de",
+        entries=[source, fragment], merge_cues=False, selected_word_plan=plan,
+        credential_backend=CredentialBackend(), cancelled=lambda: was_cancelled,
+    )
+    assert stages == ["discovery", "repair"]
+    assert result.state == "cancelled"
+    assert [candidate.canonical_expression for candidate in result.candidates] == ["keine Ahnung"]
+    assert result.selected_word_repairs == {}
 
 
 def test_repair_keeps_the_condition_but_not_adjacent_listing_fields():
