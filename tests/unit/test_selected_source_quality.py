@@ -96,11 +96,16 @@ def test_explicit_paragraph_edges_allow_local_scan_but_not_truncated_clause():
 
 
 @pytest.mark.parametrize("full_cue", [True, False])
-def test_media_enrichment_uses_only_exact_complete_sidecar_boundaries(full_cue, tmp_path, monkeypatch):
-    cue = (2.1, 4.0, "Wir verkaufen Papier")
-    word = _word(cue, "Papier")
+@pytest.mark.parametrize(
+    ("language", "text", "target"), [("de", "Wir verkaufen Papier", "Papier"), ("en", "John is in Paris", "Paris")],
+)
+def test_media_enrichment_uses_only_exact_complete_sidecar_boundaries(
+    full_cue, language, text, target, tmp_path, monkeypatch,
+):
+    cue = (2.1, 4.0, text)
+    word = _word(cue, target)
     processor = SimpleNamespace(
-        config=replace(switch_language(configured(tmp_path), "de"), merge_incomplete_cues=False),
+        config=replace(switch_language(configured(tmp_path), language), merge_incomplete_cues=False),
         subtitle_parser=SimpleNamespace(parse_raw_entries_with_source=lambda *_: [cue]),
         cancelled=False, anki_service=None, _effective_output_mode=lambda *_: "export_only",
     )
@@ -124,6 +129,9 @@ def test_media_enrichment_uses_only_exact_complete_sidecar_boundaries(full_cue, 
     [plan] = observed
     assert outcome is not None
     assert plan.rows[0].state == ("source" if full_cue else "repair")
+    if full_cue:
+        assert plan.pattern_examples[0].text == text
+        assert not plan.repair_inputs
     assert word.sentence_audio_window is None  # Planning does not retime media.
 
 
@@ -132,3 +140,36 @@ def test_verified_timing_does_not_promote_a_turn_cut_after_a_preposition():
     plan = build_selected_word_plan([_word(cue, "morgen")], [cue], "de", timed_examples={cue})
     assert plan.rows[0].state == "repair"
     assert not plan.pattern_examples
+
+
+@pytest.mark.parametrize(
+    ("body", "target", "complete"),
+    [
+        ("John is in Paris.", "Paris", True),
+        ("Mary Jane was ready.", "ready", True),
+        ("\u00c9milie was ready.", "ready", True),
+        ("John is 42.", "John", True),
+        ("John in Paris.", "Paris", False),
+        ("When John is in Paris.", "Paris", False),
+        ("John is in.", "John", False),
+        ("John has a.", "John", False),
+        ("John May at the office.", "office", False),
+    ],
+)
+@pytest.mark.parametrize("shape", ["list", "timed"])
+def test_name_like_subject_still_requires_an_independent_clause(body, target, complete, shape):
+    text = "- " + body if shape == "list" else body.removesuffix(".")
+    entry = (1.0, 3.0, text)
+    word = _word(entry, target)
+    plan = build_selected_word_plan(
+        [word], [entry], "en", timed_examples={entry} if shape == "timed" else (),
+    )
+    if complete:
+        [example] = plan.pattern_examples
+        assert example.text == (body if shape == "list" else text)
+        assert not plan.repair_inputs
+        [reviewed] = plan.apply([word], {})
+        assert reviewed.sentence == text and reviewed.sentence_audio_window is None
+    else:
+        assert not plan.pattern_examples
+        assert plan.rows[0].state == "repair"

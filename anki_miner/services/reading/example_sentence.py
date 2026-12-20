@@ -30,6 +30,17 @@ _ENGLISH_FINITE_START = re.compile(
     r"^(?:I|You|He|She|It|We|They)\s+(?:am|is|are|has|have|was|were|had|can|could|will|would|"
     r"shall|should|must|do|does|did)\s+\S"
 )
+# A name-like subject can also start a complete clause. Capitalization is
+# only a hint: require an explicit finite form and a predicate after it.
+_ENGLISH_SUBJECT_PART = r"[^\W\d_][^\W\d_]*(?:['\u2019-][^\W\d_]+)*"
+_ENGLISH_NAMED_FINITE_START = re.compile(
+    rf"^(?P<subject>{_ENGLISH_SUBJECT_PART}(?:[ \t]+{_ENGLISH_SUBJECT_PART}){{0,2}})"
+    r"[ \t]+(?:is|are|was|were|has|have|had)[ \t]+[^\W_]"
+)
+_ENGLISH_DEPENDENT_OPENINGS = frozenset({
+    "after", "although", "as", "because", "before", "even", "if", "since",
+    "though", "unless", "until", "when", "where", "whether", "while",
+})
 _SENTENCE_END = re.compile(r"[.!?\u3002\uff01\uff1f\u061f][\x22'\u2019\u201c\u201d\u00bb\u300d\u300f)]*\Z")
 _MARKUP = re.compile(r"(?m)^\s*(?:#{1,6}\s|[>*]\s|[-+]\s|\d+[.)]\s|[\u2022\u25aa]\s)")
 _INLINE_BULLET = re.compile(r"(?:\s|^)[\u2022\u25aa](?:\s|$)")
@@ -219,7 +230,19 @@ def bounded_study_source_range(text: str, start: int, end: int) -> tuple[int, in
 def _positive_clause_start(text: str, language: str) -> bool:
     if language == "de":
         return looks_like_german_clause_restart(text, require_third_word=False) or bool(_GERMAN_PRONOUN_CLAUSE.match(text))
-    return language == "en" and bool(_ENGLISH_FINITE_START.match(text))
+    if language != "en":
+        return False
+    if _ENGLISH_FINITE_START.match(text):
+        return True
+    match = _ENGLISH_NAMED_FINITE_START.match(text)
+    if match is None:
+        return False
+    subject = match["subject"].split()
+    return (
+        all(part[0].isupper() for part in subject)
+        and subject[0].casefold() not in _ENGLISH_DEPENDENT_OPENINGS
+        and not _ends_in_unfinished_word(text, language)
+    )
 
 
 def source_list_item_span(text: str, target_start: int, target_end: int) -> tuple[int, int] | None:
@@ -258,8 +281,13 @@ def independent_list_item_span(
 # This is a conservative veto, not a completeness or grammar proof.
 _UNFINISHED_TURN_ENDS = {
     "de": frozenset({"aber", "auf", "dass", "für", "im", "in", "mit", "oder", "und", "von", "weil", "wenn", "zu"}),
-    "en": frozenset({"and", "because", "but", "for", "from", "if", "in", "of", "or", "that", "to", "with"}),
+    "en": frozenset({"a", "an", "and", "because", "but", "for", "from", "if", "in", "of", "or", "that", "the", "to", "with"}),
 }
+
+
+def _ends_in_unfinished_word(text: str, language: str) -> bool:
+    words = text.rstrip(".!?\u3002\uff01\uff1f\u061f\x22'\u2019\u201c\u201d\u00bb)]").rsplit(maxsplit=1)
+    return bool(words and words[-1].casefold() in _UNFINISHED_TURN_ENDS.get(language, ()))
 
 
 def is_usable_timed_turn(text: str, language: str, *, max_chars: int = 300) -> bool:
@@ -271,7 +299,7 @@ def is_usable_timed_turn(text: str, language: str, *, max_chars: int = 300) -> b
         or len(clean) >= max_chars
         or _SENTENCE_END.search(clean)
         or clean.endswith((",", ";", ":", "-", "\u2013", "\u2014", "\u2026"))
-        or clean.rsplit(maxsplit=1)[-1].casefold() in _UNFINISHED_TURN_ENDS.get(language, ())
+        or _ends_in_unfinished_word(clean, language)
         or not _positive_clause_start(clean, language)
         or len(split_sentences(clean, rules=rules)) != 1
     ):
