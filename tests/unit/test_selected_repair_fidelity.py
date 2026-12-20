@@ -45,6 +45,13 @@ from tests.unit.test_enrichment_service import options
         ),
         (
             "en",
+            "The refund to the customer has arrived",
+            "refund",
+            "The refund to the customer has already arrived.",
+            "The refund the customer has sent has already arrived.",
+        ),
+        (
+            "en",
             "Refund from the customer that was due on Monday",
             "refund",
             "The refund from the customer was due on Monday.",
@@ -162,15 +169,28 @@ def test_selected_repair_allows_inserting_unrelated_preposition():
     ) == revision
 
 
-def test_cached_selected_repair_is_revalidated_for_direction(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("text", "bad", "good"),
+    [
+        (
+            "Refund from the customer that was due on Monday",
+            "The refund to the customer was due on Monday.",
+            "The refund from the customer was due on Monday.",
+        ),
+        (
+            "The refund to the customer has arrived",
+            "The refund the customer has sent has already arrived.",
+            "The refund to the customer has already arrived.",
+        ),
+    ],
+)
+def test_cached_selected_repair_is_revalidated_for_direction(text, bad, good, tmp_path, monkeypatch):
     cache = EnrichmentCache(tmp_path / "cache.sqlite3")
     cfg = options(source_language="en")
-    text = "Refund from the customer that was due on Monday"
     sentence = replace(make_sentence("target", text), study_sentence_forms=("refund",))
     endpoint = service.normalize_base_url(cfg.connection.provider, cfg.connection.base_url)
     key = service._study_sentence_cache_key(sentence, cfg, endpoint, version="selected-word-repair/v2")
-    cache.put_study_sentences({key: "The refund to the customer was due on Monday."})
-    good = "The refund from the customer was due on Monday."
+    cache.put_study_sentences({key: bad})
     request = Mock(return_value={"target": good})
     monkeypatch.setattr(service, "_request_study_only", request)
 
@@ -180,3 +200,20 @@ def test_cached_selected_repair_is_revalidated_for_direction(tmp_path, monkeypat
         ) == {"target": good}
     request.assert_called_once()
     assert cache.get_study_sentences([key]) == {key: good}
+
+
+def test_selected_repair_allows_rephrasing_an_infinitive_without_a_destination():
+    revision = "The plan is a refund for the customer on Monday."
+    assert validated_selected_study_sentence(
+        revision, "en", ("refund",), source_text="The plan is to refund the customer on Monday",
+    ) == revision
+
+
+def test_selected_repair_preserves_a_german_nominal_destination():
+    source = "Die Erstattung an den H\u00e4ndler ist angekommen und wird gepr\u00fcft"
+    assert validated_selected_study_sentence(
+        "Die Erstattung, die der H\u00e4ndler geschickt hat, ist angekommen und wird gepr\u00fcft.",
+        "de", ("Erstattung",), source_text=source,
+    ) is None
+    good = "Die Erstattung an den H\u00e4ndler ist bereits angekommen und wird gepr\u00fcft."
+    assert validated_selected_study_sentence(good, "de", ("Erstattung",), source_text=source) == good

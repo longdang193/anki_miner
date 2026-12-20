@@ -362,6 +362,8 @@ _REPAIR_DESTINATIONS = {
     "en": frozenset({"to", "toward", "towards"}),
     "de": frozenset({"an", "ans", "zu", "zum", "zur"}),
 }
+# Bare "to"/"zu" can introduce an infinitive, not a destination.
+_POSSIBLE_INFINITIVE_MARKERS = frozenset({"to", "zu"})
 _REPAIR_ARTICLES = {
     "en": frozenset({"a", "an", "the", "my", "your", "his", "her", "its", "our", "their"}),
     "de": frozenset({"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einer", "einem", "eines"}),
@@ -370,12 +372,12 @@ _REPAIR_ARTICLES = {
 
 def _repair_direction_roles(
     text: str, tokens: Sequence[re.Match[str]], language: str, retained: set[str],
-) -> dict[str, str]:
-    """Record origin/destination only on the same adjacent retained dependent."""
+) -> dict[str, tuple[str, bool]]:
+    """Record a role and whether its marker identifies a nominal phrase."""
     origins = _REPAIR_ORIGINS.get(language, frozenset())
     destinations = _REPAIR_DESTINATIONS.get(language, frozenset())
     articles = _REPAIR_ARTICLES.get(language, frozenset())
-    roles: dict[str, str] = {}
+    roles: dict[str, tuple[str, bool]] = {}
     for idx, token in enumerate(tokens[:-1]):
         marker = token.group()
         if marker not in origins and marker not in destinations:
@@ -383,12 +385,16 @@ def _repair_direction_roles(
         after = idx + 1
         if not text[token.end():tokens[after].start()].isspace():
             continue
-        if tokens[after].group() in articles:
+        has_determiner = tokens[after].group() in articles
+        if has_determiner:
             after += 1
             if after == len(tokens) or not text[tokens[after - 1].end():tokens[after].start()].isspace():
                 continue
         if (dependent := tokens[after].group()) in retained:
-            roles[dependent] = "origin" if marker in origins else "destination"
+            roles[dependent] = (
+                "origin" if marker in origins else "destination",
+                has_determiner or marker not in _POSSIBLE_INFINITIVE_MARKERS,
+            )
     return roles
 
 
@@ -426,12 +432,13 @@ def validated_selected_study_sentence(
     retained = {token for token, count in Counter(original).items() if count == revised_counts[token] == 1}
     original_roles = _repair_direction_roles(original_text, original_tokens, base_language, retained)
     revised_roles = _repair_direction_roles(revised_text, revised_tokens, base_language, retained)
-    for dependent, role in original_roles.items():
+    for dependent, (role, explicit) in original_roles.items():
         revised_role = revised_roles.get(dependent)
-        # Losing an attested origin can turn the same participant into a
-        # direct-object recipient. A disappearing bare "to" is ambiguous
-        # (it can be infinitival), so require a conflict for destinations.
-        if revised_role != role and (role == "origin" or revised_role is not None):
+        # Do not silently drop a stated origin or a recognized nominal
+        # destination. Bare "to"/"zu" is not sufficient proof on its own.
+        if explicit and revised_role != (role, True):
+            return None
+        if revised_role is not None and revised_role[0] != role:
             return None
     anchors = {token for token in retained if len(token) >= 4 and token not in _REPAIR_FUNCTION_WORDS}
     if [token for token in original if token in anchors] != [token for token in revised if token in anchors]:
