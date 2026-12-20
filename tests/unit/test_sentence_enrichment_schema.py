@@ -455,3 +455,36 @@ def test_redundant_closer_does_not_bypass_item_evidence_checks() -> None:
     assert result.sentences[0].items == ()
     assert result.sentences[0].flags[0].code == "invalid_item"
     assert result.sentences[1].state == "success"
+
+
+@pytest.mark.parametrize(("text", "expression", "citation", "expected"), [
+    ("Ob Sand oder Staub, von mir bleibt nichts verschont Garantie auf alle Teile, wenn Sie",
+     "von mir bleibt nichts verschont", (8, 13), (4, 8)),
+    ("Finden Sie noch heute passende Angebote!", "noch heute", (1, 2), (2, 3)),
+    ("Finden Sie noch heute passende Angebote!", "noch heute", (3, 5), (2, 3)),
+    ("Noch heute? Buchen Sie noch heute!", "noch heute", (4, 5), (4, 5)),
+    ("Noch heute? Buchen Sie noch heute!", "noch heute", (3, 4), None),
+    ("Finden Sie noch heute passende Angebote!", "noch heute", (0, 1), None),
+    ("Hier gilt das heute noch.", "noch heute", (3, 4), (3, 4)),
+    ("Sie kann damit rechnen.", "mit etwas rechnen", (2, 3), (2, 3)),
+])
+def test_german_literal_phrase_repairs_only_unambiguous_overlapping_citation(
+    text, expression, citation, expected,
+) -> None:
+    sentence = make_sentence("s1", text)
+    (record,) = validate_enrichment_response(
+        _response({"sentence_id": "s1", "items": [
+            _item(*citation, expression=expression, meaning="meaning"),
+        ]}),
+        [sentence],
+        source_language="de",
+    ).sentences
+
+    if expected is None:
+        assert not record.items
+        assert [flag.code for flag in record.flags] == ["ungrounded_expression"]
+        return
+    (item,) = record.items
+    (span,) = item.evidence
+    assert (span.start, span.end) == expected
+    assert span.surface_text == text[span.char_start:span.char_end + 1]

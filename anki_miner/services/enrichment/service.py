@@ -519,13 +519,13 @@ def enrich_sentences(
             if entry.state == "succeeded" and (
                 retry_study_sentences or not (sentence.translation_requested and sid not in translation_by_id)
             ):
-                outcomes[sid] = SentenceEnrichment(
-                    sid,
-                    _cached_result(sentence, entry.items, source_language=options.source_language, max_items=options.max_items),
-                    "succeeded",
-                    correction_attempted=consumed_in_run,
+                outcomes[sid] = _enrichment_from_cache_entry(
+                    sentence,
+                    entry,
+                    source_language=options.source_language,
+                    max_items=options.max_items,
                     logical_run_id=logical_run_id,
-                    source_fingerprint=_source_fingerprint(sentence),
+                    correction_attempted=consumed_in_run,
                 )
                 continue
             if entry.state == "failed" and entry.error_code in NONRETRYABLE_ERROR_CODES and not effective_explicit_retry:
@@ -850,20 +850,7 @@ def enrich_sentences(
                             continue
                         if cached_entry is not None and cached_entry.token_texts == _token_texts(sentence):
                             logical_run_ids[sentence_id] = cached_entry.logical_run_id or options.run_id
-                            if cached_entry.state == "succeeded":
-                                outcomes[sentence_id] = SentenceEnrichment(
-                                    sentence_id,
-                                    _cached_result(
-                                        sentence,
-                                        cached_entry.items,
-                                        source_language=options.source_language,
-                                        max_items=options.max_items,
-                                    ),
-                                    "succeeded",
-                                    logical_run_id=logical_run_ids[sentence_id],
-                                    source_fingerprint=_source_fingerprint(by_id[sentence_id]),
-                                )
-                            elif cached_entry.state in {"failed", "cancelled"}:
+                            if cached_entry.state in {"succeeded", "failed", "cancelled"}:
                                 outcomes[sentence_id] = _enrichment_from_cache_entry(
                                     sentence,
                                     cached_entry,
@@ -1807,15 +1794,21 @@ def _enrichment_from_cache_entry(
     correction_attempted: bool = False,
 ) -> SentenceEnrichment:
     cached_res = _cached_result(sentence, entry.items, source_language=source_language, max_items=max_items)
-    diag_flags = bound_validation_flags(entry.diagnostics)
+    diag_flags = bound_validation_flags((*entry.diagnostics, *cached_res.flags))
     if not diag_flags and entry.state in {"partial", "failed", "cancelled"}:
         diag_flags = (_safe_diagnostic_flag(entry.error_code or ("partial_result" if entry.state == "partial" else "missing_response")),)
-    result_state: SentenceState = "partial" if (entry.state == "partial" or cached_res.items) else "missing"
+    result_state: SentenceState
+    if entry.state == "succeeded":
+        result_state = "partial" if diag_flags else "success"
+    else:
+        result_state = "partial" if (entry.state == "partial" or cached_res.items) else "missing"
     result = SentenceResult(sentence.sentence_id, result_state, cached_res.items, diag_flags)
     sent_diags = _to_sentence_diagnostics(sentence.sentence_id, diag_flags)
     cache_state: Literal["pending", "succeeded", "partial", "failed", "cancelled", "uncached", "in_progress"] = (
         entry.state if entry.state in {"succeeded", "partial", "failed", "cancelled"} else "failed"
     )
+    if cache_state == "succeeded" and result_state == "partial":
+        cache_state = "partial"  # Revalidation rejected at least one previously accepted row.
     warn_codes = tuple(sorted({flag.code for flag in diag_flags} | ({entry.error_code} if entry.error_code else set())))
     return SentenceEnrichment(
         sentence.sentence_id,
