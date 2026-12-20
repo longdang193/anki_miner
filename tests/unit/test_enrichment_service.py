@@ -1830,3 +1830,27 @@ def test_failed_study_claim_does_not_dispatch_or_invalidate_extraction(fake_clie
     assert retried.result == first.result
     assert not retried.study_retry_available
     assert not retried.study_retry_attempted
+
+def test_complete_enrichment_with_redundant_closing_tokens_does_not_spend_correction(fake_client, cache):
+    sentences = [make_sentence("ad", "gute Preise"), make_sentence("retail", "breite Auswahl")]
+    calls = []
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[1]["content"])
+        calls.append(payload)
+        records = [
+            valid_record(record, phrase)
+            for record, phrase in zip(payload["sentences"], ("gute Preise", "breite Auswahl"), strict=True)
+        ]
+        return json.dumps({"sentences": records}) + "]}"
+
+    fake_client.handler = handler
+    result = enrich_sentences(sentences, options(source_language="de", batch_size=2), cache)
+    assert len(calls) == 1
+    assert "correction_request" not in calls[0]
+    assert [entry.cache_state for entry in result.sentences] == ["succeeded", "succeeded"]
+    assert all(not entry.correction_attempted for entry in result.sentences)
+
+    fake_client.handler = lambda *_: pytest.fail("A validated recovered reply must be reused")
+    reused = enrich_sentences(sentences, options(source_language="de", batch_size=2), cache)
+    assert [entry.cache_state for entry in reused.sentences] == ["succeeded", "succeeded"]
