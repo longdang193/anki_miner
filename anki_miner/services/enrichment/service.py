@@ -13,7 +13,9 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from importlib.resources import files
 from inspect import getattr_static
+from threading import Event, Thread
 from typing import Literal, Protocol, runtime_checkable
+from uuid import uuid4
 
 from anki_miner.services.ai.client import (
     DEFAULT_COMPLETION_OUTPUT_TOKENS,
@@ -22,6 +24,7 @@ from anki_miner.services.ai.client import (
     CancelledError,
     Completion,
     ConnectionData,
+    ProviderTimeout,
     normalize_base_url,
 )
 from anki_miner.services.enrichment.cache import (
@@ -1587,9 +1590,10 @@ def repair_phrase_study_sentences(
     cache: EnrichmentCache | None,
     *,
     cancelled: Callable[[], bool],
+    repair_counts: dict[str, int] | None = None,
 ) -> dict[str, str]:
     """One bounded study-only pass for already accepted phrases, independent of extraction state."""
-    if not sentences or cancelled() or (options.cache_enabled and cache is None):
+    if not sentences:
         return {}
     endpoint = normalize_base_url(options.connection.provider, options.connection.base_url)
     keys = {
@@ -1599,12 +1603,17 @@ def repair_phrase_study_sentences(
     unique: dict[str, SentenceInput] = {}
     for sentence in sentences:
         unique.setdefault(keys[sentence.sentence_id], sentence)
+    counts = dict.fromkeys((
+        "cached", "attempted", "accepted", "no_usable_result",
+        "transient_failed", "provider_failed", "cancelled_after_dispatch",
+    ), 0)
+    counts.update(eligible=len(unique), not_attempted=len(unique))
+    if repair_counts is not None:
+        repair_counts.update(counts)
+    if cancelled() or (options.cache_enabled and cache is None):
+        return {}
     try:
-        if options.cache_enabled and cache is not None:
-            stored = cache.get_study_sentences(tuple(unique))
-            spent = cache.get_study_retry_attempts(tuple(f"phrase-recovery:{key}" for key in unique))
-        else:
-            stored, spent = {}, set()
+        stored = cache.get_study_sentences(tuple(unique)) if options.cache_enabled and cache is not None else {}
     except EnrichmentCacheError:
         return {}  # No durable attempt unless we can read the cache.
     accepted = {
@@ -1614,33 +1623,79 @@ def repair_phrase_study_sentences(
             stored.get(key), options.source_language, sentence.study_sentence_forms, source_text=sentence.text,
         ))
     }
+    counts["cached"] = len(accepted)
     missing = [
         sentence for key, sentence in unique.items() if key not in accepted and f"phrase-recovery:{key}" not in spent
     ]
-    client = AIClient(cancelled=cancelled, timeout=options.timeout_seconds, max_retries=0) if missing else None
+    client: AIClient | None = (
+        AIClient(cancelled=cancelled, timeout=options.timeout_seconds, max_retries=0) if missing else None
+    )
     batches, _, _ = _study_only_batches(missing, options.batch_size, _budgeted_completion(client))
+    consecutive_transients = 0
+    use_cache = options.cache_enabled and cache is not None
+    lease_seconds = max(60.0, options.timeout_seconds + 30.0)
     for batch in batches:
         if cancelled():
             break
+        owner_id = uuid4().hex
         try:
             batch_keys = [keys[sentence.sentence_id] for sentence in batch]
-            if options.cache_enabled and cache is not None:
-                initial, recovery = cache.claim_phrase_study_attempts(batch_keys)
-                claimed = initial | recovery
-            else:
-                initial, claimed = set(), set(batch_keys)
+            claimed = (
+                cache.claim_phrase_study_attempts(
+                    batch_keys, owner_id=owner_id, lease_seconds=lease_seconds, observed=stored,
+                )
+                if use_cache and cache is not None else set(batch_keys)
+            )
         except EnrichmentCacheError:
             break
         requested = [sentence for sentence in batch if keys[sentence.sentence_id] in claimed]
         if not requested:
             continue
+        if cancelled():
+            if use_cache and cache is not None:
+                with suppress(EnrichmentCacheError):
+                    cache.abandon_undispatched_phrase_study_attempts(owner_id)
+            break
+        if client is None:
+            client = AIClient(cancelled=cancelled, timeout=options.timeout_seconds, max_retries=0)
+        stopped = Event()
+        heartbeat = None
+
+        def renew_active_leases(active_cache: EnrichmentCache, owner: str, finished: Event) -> None:
+            # Request timeouts are not hard wall-clock limits for a streaming
+            # or slow response. Keep ownership while a request is still live.
+            while not finished.wait(lease_seconds / 4):
+                with suppress(EnrichmentCacheError):
+                    active_cache.renew_phrase_study_attempts(owner, lease_seconds)
+
+        if use_cache and cache is not None:
+            heartbeat = Thread(target=renew_active_leases, args=(cache, owner_id, stopped), daemon=True)
+            heartbeat.start()
+        stop_pass = False
+        failure: str | None = None
+        proposals: dict[str, str] = {}
+        counts["attempted"] += len(requested)
         assert client is not None
-        request_failed = False
         try:
             proposals = _request_study_only(client, options, requested, phrase=True)
-        except (CancelledError, AIError):
-            proposals = {}
-            request_failed = True
+            consecutive_transients = 0
+        except CancelledError:
+            failure = "cancelled_after_dispatch"
+            stop_pass = True
+        except AIError as exc:
+            if isinstance(exc, ProviderTimeout) or _extract_http_status(exc) in {408, 500, 502, 503, 504}:
+                failure = "transient_failed"
+                consecutive_transients += 1
+                stop_pass = consecutive_transients >= 2
+            else:
+                # Auth, missing model, rate limits, connection and unknown
+                # failures may affect the entire account/provider. Don't fan out.
+                failure = "provider_failed"
+                stop_pass = True
+        finally:
+            stopped.set()
+            if heartbeat is not None:
+                heartbeat.join()
         valid = {
             keys[sentence.sentence_id]: clean
             for sentence in requested
@@ -1650,14 +1705,18 @@ def repair_phrase_study_sentences(
             ))
         }
         accepted.update(valid)
-        if options.cache_enabled and cache is not None:
+        counts["accepted"] += len(valid)
+        counts[failure or "no_usable_result"] += len(requested) - len(valid)
+        if use_cache and cache is not None:
             try:
-                cache.put_study_sentences(valid, replacing=stored)
-                cache.allow_phrase_study_recovery(sorted(initial - valid.keys()))
+                cache.finish_phrase_study_attempts(sorted(claimed), owner_id=owner_id, valid=valid, observed=stored)
             except EnrichmentCacheError:
-                break  # The accepted texts are still usable in this run.
-        if request_failed:
-            break  # Stop this pass on a provider failure; no retry in the same run.
+                break  # Present valid in-memory work; expired claims remain bounded.
+        if stop_pass:
+            break
+    counts["not_attempted"] = len(unique) - counts["cached"] - counts["attempted"]
+    if repair_counts is not None:
+        repair_counts.update(counts)
     return {sid: accepted[key] for sid, key in keys.items() if key in accepted}
 
 

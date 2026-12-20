@@ -1649,6 +1649,32 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     )
                 )
 
+            without_expressions = sum(
+                1 for item in sentences
+                if item.result.state == "success" and item.error_code is None and not item.result.items
+            )
+            if without_expressions:
+                log_widget.append_info(tr_format(
+                    QCoreApplication.translate("MiningTabBase", "[AI] No expressions found in %1 processed unit(s)."),
+                    without_expressions,
+                ))
+            repair = enrichment.phrase_repair_counts
+            if repair:
+                log_widget.append_info(tr_format(
+                    QCoreApplication.translate(
+                        "MiningTabBase",
+                        "[AI] Study-example repair: %1 ready (%2 reused), %3 without a usable result, "
+                        "%4 interrupted or failed, %5 not attempted.",
+                    ),
+                    repair.get("accepted", 0) + repair.get("cached", 0),
+                    repair.get("cached", 0),
+                    repair.get("no_usable_result", 0),
+                    sum(repair.get(status, 0) for status in (
+                        "transient_failed", "provider_failed", "cancelled_after_dispatch",
+                    )),
+                    repair.get("not_attempted", 0),
+                ))
+
         handle = self._ai_task_handle
         if handle is not None:
             self._ai_task_handle = None
