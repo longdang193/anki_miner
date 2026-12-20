@@ -262,6 +262,38 @@ def _recover_incomplete_batch(
             # More records cannot be attributed to an unseen requested ID.
             return None
     return {"sentences": records} if records else None
+def covered_pattern_targets(
+    item: EnrichmentItem, target_ranges: Sequence[tuple[int, int]],
+) -> frozenset[int]:
+    """Index the targets intersected by the item's actual evidence, excluding its gaps."""
+    return frozenset(
+        i for i, (start, end) in enumerate(target_ranges)
+        if any(span.start <= end and start <= span.end for span in item.evidence)
+    )
+
+
+def select_pattern_items(
+    items: Sequence[EnrichmentItem], max_items: int, target_ranges: Sequence[tuple[int, int]],
+) -> tuple[EnrichmentItem, ...]:
+    """Prefer wider target coverage under the same cap; keep rank on ties."""
+    first = tuple(items[:max_items])
+    if max_items <= 0 or len(items) <= max_items or len(target_ranges) < 2:
+        return first
+    coverage = [covered_pattern_targets(item, target_ranges) for item in items]
+    original_coverage = {target for found in coverage[:max_items] for target in found}
+    if len(original_coverage) == len(target_ranges):
+        return first
+    covered: set[int] = set()
+    remaining = list(range(len(items)))
+    kept: list[int] = []
+    for _ in range(max_items):
+        best = max(remaining, key=lambda index: len(coverage[index] - covered))
+        covered.update(coverage[best])
+        kept.append(best)
+        remaining.remove(best)
+    if len(covered) <= len(original_coverage):
+        return first
+    return tuple(items[index] for index in sorted(kept))
 
 
 def validate_enrichment_response(
@@ -398,11 +430,7 @@ def validate_enrichment_response(
                         continue
                 # A word elsewhere in the example is not enough: at least
                 # one cited range must cover a selected target occurrence.
-                if sentence.pattern_target_ranges and not any(
-                    evidence.start <= target_end and target_start <= evidence.end
-                    for evidence in item.evidence
-                    for target_start, target_end in sentence.pattern_target_ranges
-                ):
+                if sentence.pattern_target_ranges and not covered_pattern_targets(item, sentence.pattern_target_ranges):
                     off_target = True
                     continue
                 valid.append(item)
@@ -412,14 +440,14 @@ def validate_enrichment_response(
             ))
         if len(valid) > max_items or (bounded_wire and len(raw_items) > item_limit):
             flags.append(ValidationFlag("excess_items", f"Only the first {max_items} valid items are retained"))
-        valid = valid[:max_items]
+        retained = select_pattern_items(valid, max_items, sentence.pattern_target_ranges)
         state: SentenceState = "partial" if flags else "success"
         translation, translation_warning = _parse_translation(record, sentence, bounded_wire=bounded_wire)
         output.append(
             SentenceResult(
                 sentence.sentence_id,
                 state,
-                tuple(valid),
+                retained,
                 bound_validation_flags(flags),
                 translation,
                 translation_warning,

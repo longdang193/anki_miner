@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -28,6 +29,24 @@ def _item(start: int = 0, end: int = 1, **extra: object) -> dict[str, object]:
 
 def _response(*records: dict[str, object]) -> str:
     return json.dumps({"sentences": records})
+
+
+def test_target_balance_counts_only_cited_ranges_not_their_gaps():
+    sentence = replace(
+        make_sentence("s1", "one two three four five six"),
+        pattern_target_ranges=((1, 1), (2, 2), (4, 4)),
+    )
+    items = [
+        _item(expression="two and five", evidence_ranges=[{"start": 1, "end": 1}, {"start": 4, "end": 4}]),
+        _item(3, 4, expression="four five"),
+        _item(2, 3, expression="three four"),
+    ]
+    reply = _response({"sentence_id": "s1", "items": items})
+    results = validate_enrichment_response(reply, [sentence], max_items=2)
+    assert [item.expression for item in results.sentences[0].items] == ["two and five", "three four"]
+    # Ordinary extraction still follows the provider's rank.
+    unscoped = validate_enrichment_response(reply, [replace(sentence, pattern_target_ranges=())], max_items=2)
+    assert [item.expression for item in unscoped.sentences[0].items] == ["two and five", "four five"]
 
 
 def test_whitespace_tokens_keep_exact_inclusive_character_spans_for_short_dialogue() -> None:
