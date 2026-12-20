@@ -626,8 +626,8 @@ class EnrichmentCache:
                 (time.time() + lease_seconds, owner_id),
             )
 
-    def abandon_undispatched_phrase_study_attempts(self, owner_id: str) -> None:
-        """Return reserved slots when cancellation won before provider dispatch."""
+    def refund_phrase_study_attempts(self, owner_id: str) -> None:
+        """Return reserved slots when the request could not produce a completion."""
         with self._write() as db:
             db.execute(
                 "UPDATE phrase_study_attempts SET attempts=attempts-1,"
