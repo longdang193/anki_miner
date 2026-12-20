@@ -88,6 +88,7 @@ from anki_miner.services.enrichment.service import EnrichmentProgress, SentenceE
 from anki_miner.services.mining_sessions import (
     MiningSessionError,
     MiningSessionStore,
+    enrichment_curation_stage,
     native_curation_stage,
 )
 from anki_miner.services.rich_export import DEFAULT_FIELDS, RichExportAttemptResult, export_format_label
@@ -2518,11 +2519,18 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             key = getattr(worker, "curation_session_key", None)
             source = getattr(worker, "curation_session_item", "")
             resuming = getattr(worker, "curation_session_resuming", False) is True
-            stage = (
-                native_curation_stage(words, source if isinstance(source, str) else "")
-                if enrichment_review is None and isinstance(store, MiningSessionStore) and isinstance(key, str)
-                else None
-            )
+            stage = None
+            if isinstance(store, MiningSessionStore) and isinstance(key, str):
+                source_name = source if isinstance(source, str) else ""
+                if enrichment_review is None:
+                    stage = native_curation_stage(words, source_name)
+                else:
+                    stage = enrichment_curation_stage(
+                        words, source_name,
+                        needing_example=enrichment_review.needing_example,
+                        no_discovery=enrichment_review.no_discovery,
+                        enriched=enrichment_review.enriched,
+                    )
             # Reopening local review and reviewing AI output must never start
             # an automatic network audio fetch.
             audio_fetch_fn = None if resuming or enrichment_review is not None else self._curation_audio_fetch_fn()
@@ -2553,17 +2561,28 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     try:
                         draft = store.load(key, stage)
                         if draft is not None:
-                            dialog.restore_native_session_draft(draft)
+                            if enrichment_review is None:
+                                dialog.restore_native_session_draft(draft)
+                            else:
+                                dialog.restore_enrichment_session_draft(draft)
                     except (MiningSessionError, ValueError, TypeError):
                         logger.warning("Saved mining review could not be restored.")
                 dialog.cancel_button.setText(self.tr("Pause session"))
                 dialog.cancel_button.setToolTip(self.tr("Save this review and stop the run."))
+                if enrichment_review is not None:
+                    dialog.cancel_button.setToolTip(
+                        self.tr("Save these choices. They are restored if you run enrichment again and the same results return.")
+                    )
 
                 def save_draft(_code: int, review: WordCurationDialog | None = dialog) -> None:
                     if review is None:
                         return
                     try:
-                        store.save(key, stage, review.native_session_draft())
+                        draft = (
+                            review.native_session_draft() if enrichment_review is None
+                            else review.enrichment_session_draft()
+                        )
+                        store.save(key, stage, draft)
                     except (MiningSessionError, ValueError, TypeError):
                         logger.warning("Mining review could not be saved.")
 

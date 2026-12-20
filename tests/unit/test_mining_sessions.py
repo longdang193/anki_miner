@@ -18,6 +18,7 @@ from anki_miner.services.mining_sessions import (
     MiningSessionStore,
     decode_draft_word,
     encode_draft_word,
+    enrichment_curation_stage,
     file_identity,
     native_curation_stage,
     session_key,
@@ -219,3 +220,81 @@ def test_pausing_actual_curator_restores_inclusions_and_edits_without_prefetch(q
     assert dialog.get_selected_words() == current_words
     dialog.close()
 
+
+def test_mixed_review_key_preserves_order_and_checks_annotations():
+    word = _word("Hallo", "Hallo zusammen.")
+    candidate = LearningCandidate("phrase", "Alpha Beta", "Alpha Beta", "collocation", review_flags={"one", "two"})
+
+    def key(items, **overrides):
+        annotations = {"needing_example": frozenset(), "no_discovery": frozenset(), "enriched": {}}
+        annotations.update(overrides)
+        return enrichment_curation_stage(items, "chapter", **annotations)
+
+    baseline = key([word, candidate])
+    assert baseline != key([candidate, word])
+    assert baseline != key([word, candidate], needing_example=frozenset({0}))
+    assert baseline != key([word, candidate], no_discovery=frozenset({0}))
+    assert baseline != key([word, candidate], enriched={0: candidate})
+    assert baseline == key([word, replace(candidate, review_flags={"two", "one"})])
+
+
+def test_pausing_enrichment_review_restores_mixed_choices(qtbot, tmp_path):
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+    from anki_miner.models.curation import CandidateEdit
+
+    words = [
+        replace(_word("Hallo", "Hallo zusammen."), study_sentence="Hallo alle.", study_sentence_source="ai"),
+        LearningCandidate("phrase", "Alpha Beta", "Alpha Beta", "collocation"),
+        LearningCandidate("phrase", "Gamma Delta", "Gamma Delta", "collocation"),
+    ]
+    review = EnrichmentReview(frozenset(), frozenset(), {})
+
+    def open_dialog(items, *, resuming):
+        screen = _MiningTab()
+        screen.config = create_default_config()
+        screen._init_curation_bridge()
+        screen.worker_thread = SimpleNamespace(
+            curation_session_store=MiningSessionStore(tmp_path),
+            curation_session_key="test-session",
+            curation_session_item="test-source",
+            curation_session_resuming=resuming,
+            cancel=Mock(),
+        )
+        screen._curation_audio_fetch_fn = Mock(side_effect=AssertionError("Must not start audio prefetch"))
+        qtbot.addWidget(screen)
+        screen._show_curation_dialog(items, None, None, enrichment_review=review)
+        dialog = screen._active_curation_dialog
+        assert dialog is not None
+        return dialog
+
+    first = open_dialog(words, resuming=False)
+    assert first.cancel_button.text() == "Pause session"
+    row = first._visual_row_for_index(0)
+    assert row is not None
+    first.table.setCurrentCell(row, 1)
+    first._on_row_focus_changed()
+    first._focus_timer.stop()
+    first._on_focus_timer_fired()
+    first.study_choice_combo.setCurrentIndex(first.study_choice_combo.findData("original"))
+    first._candidate_edits[1] = CandidateEdit(definition="My gloss")
+    unchecked = first._visual_row_for_index(2)
+    assert unchecked is not None
+    first._set_check_state([unchecked], Qt.CheckState.Unchecked)
+    first.table.sortItems(0, Qt.SortOrder.DescendingOrder)
+    assert first.close()
+
+    reopened = open_dialog(words, resuming=True)
+    selected = reopened.get_selected_words()
+    assert len(selected) == 2
+    native = next(item for item in selected if isinstance(item, TokenizedWord))
+    discovery = next(item for item in selected if isinstance(item, LearningCandidate))
+    assert native.study_sentence_source == "original"
+    assert discovery.definition == "My gloss"
+    reopened.close()
+
+    changed = open_dialog([*words[:2], replace(words[2], definition="Provider update")], resuming=True)
+    selected = changed.get_selected_words()
+    assert len(selected) == 3
+    assert selected[0].study_sentence == "Hallo alle."
+    assert selected[1].definition is None
+    changed.close()

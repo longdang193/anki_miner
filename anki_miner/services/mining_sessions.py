@@ -8,10 +8,11 @@ import os
 import sqlite3
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import fields
+from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.word import LineLemmas, SentenceEdit, TokenizedWord
 
 _KEY_VERSION = 1
@@ -75,17 +76,63 @@ def native_curation_stage(words: list[Any], source: str) -> str | None:
     Feed one row at a time into the digest to avoid copying a large review
     wholesale. Unserializable input may still be reviewed, just not restored.
     """
-    digest = hashlib.sha256(b"native-review-v2\n")
-    encoder = json.JSONEncoder(ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+    return _curation_stage(words, source, None)
+
+
+def enrichment_curation_stage(
+    words: list[Any],
+    source: str,
+    *,
+    needing_example: frozenset[int],
+    no_discovery: frozenset[int],
+    enriched: Mapping[int, LearningCandidate],
+) -> str | None:
+    """Identify a rebuilt mixed review, not a saved enrichment result."""
+    return _curation_stage(
+        words,
+        source,
+        {
+            "needing_example": sorted(needing_example),
+            "no_discovery": sorted(no_discovery),
+            "enriched": dict(enriched),
+        },
+    )
+
+
+def _draft_json_default(value: Any) -> object:
+    if isinstance(value, LearningCandidate):
+        return asdict(value)
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, set) and all(isinstance(item, str) for item in value):
+        return sorted(value)
+    raise TypeError("Unsupported curation draft value")
+
+
+def _curation_stage(words: list[Any], source: str, annotations: dict[str, Any] | None) -> str | None:
+    mixed = annotations is not None
+    digest = hashlib.sha256(b"enrichment-review-v1\n" if mixed else b"native-review-v2\n")
+    encoder = json.JSONEncoder(
+        ensure_ascii=True, separators=(",", ":"), allow_nan=False,
+        sort_keys=mixed, default=_draft_json_default if mixed else None,
+    )
     try:
         digest.update(encoder.encode(source).encode("ascii") + b"\n")
+        if mixed:
+            digest.update(encoder.encode(annotations).encode("ascii") + b"\n")
         for word in words:
-            if not isinstance(word, TokenizedWord):
+            if isinstance(word, TokenizedWord):
+                raw = encode_session_word(word)
+                if mixed:
+                    raw = {"word": raw}
+            elif mixed and isinstance(word, LearningCandidate):
+                raw = {"candidate": word}
+            else:
                 return None
-            digest.update(encoder.encode(encode_session_word(word)).encode("ascii") + b"\n")
+            digest.update(encoder.encode(raw).encode("ascii") + b"\n")
     except (TypeError, ValueError, RecursionError):
         return None
-    return "curation-" + digest.hexdigest()
+    return ("enrichment-curation-" if mixed else "curation-") + digest.hexdigest()
 
 
 def encode_session_word(word: TokenizedWord, *, include_examples: bool = True) -> dict[str, Any]:
