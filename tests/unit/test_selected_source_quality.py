@@ -1,10 +1,16 @@
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
+from anki_miner.languages.switching import switch_language
 from anki_miner.models.word import TokenizedWord
+from anki_miner.orchestration import episode_processor
+from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
 from anki_miner.services.enrichment.selected_words import build_selected_word_plan
 from anki_miner.services.reading.example_sentence import usable_source_sentence_span
+from anki_miner.services.word_timing import SentenceTiming
+from tests.unit.test_enrichment_pipeline import configured
 
 
 def _word(entry, target):
@@ -87,3 +93,42 @@ def test_explicit_paragraph_edges_allow_local_scan_but_not_truncated_clause():
             assert not plan.repair_inputs and not plan.pattern_examples
         else:
             assert plan.pattern_examples[0].text == expected
+
+
+@pytest.mark.parametrize("full_cue", [True, False])
+def test_media_enrichment_uses_only_exact_complete_sidecar_boundaries(full_cue, tmp_path, monkeypatch):
+    cue = (2.1, 4.0, "Wir verkaufen Papier")
+    word = _word(cue, "Papier")
+    processor = SimpleNamespace(
+        config=replace(switch_language(configured(tmp_path), "de"), merge_incomplete_cues=False),
+        subtitle_parser=SimpleNamespace(parse_raw_entries_with_source=lambda *_: [cue]),
+        cancelled=False, anki_service=None, _effective_output_mode=lambda *_: "export_only",
+    )
+    ctx = SimpleNamespace(episode_name="source", ai_warning_codes=[])
+    observed = []
+
+    def enrich(_cfg, **kwargs):
+        plan = kwargs["selected_word_plan"]
+        observed.append(plan)
+        return EpisodeEnrichment(selected_word_plan=plan)
+
+    monkeypatch.setattr(episode_processor, "enrich_subtitle_entries", enrich)
+    timing = SentenceTiming(
+        cue[2], (2.2, 3.9), 0, 0 if full_cue else 2, len(cue[2]),
+    )
+    outcome, _ = episode_processor.EpisodeProcessor._enrich_episode_sentences(
+        processor, ctx, tmp_path / "source.srt", None, [word], None, 0.0,
+        sentence_scope="with_unknown", selected_workflow=True,
+        load_sentence_audio=lambda: {cue: (timing,)},
+    )
+    [plan] = observed
+    assert outcome is not None
+    assert plan.rows[0].state == ("source" if full_cue else "repair")
+    assert word.sentence_audio_window is None  # Planning does not retime media.
+
+
+def test_verified_timing_does_not_promote_a_turn_cut_after_a_preposition():
+    cue = (2.1, 4.0, "Wir haben morgen in")
+    plan = build_selected_word_plan([_word(cue, "morgen")], [cue], "de", timed_examples={cue})
+    assert plan.rows[0].state == "repair"
+    assert not plan.pattern_examples

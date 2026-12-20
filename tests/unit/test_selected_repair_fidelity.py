@@ -92,3 +92,14 @@ def test_selected_repair_leaves_original_when_shared_meaning_anchors_move(
         assert not retried.candidates
     assert len(requests) == 2  # Failed attempt, correction, then cached reuse.
 
+
+
+def test_repair_does_not_make_fragment_usable_by_adding_a_period():
+    from anki_miner.services.enrichment.study_sentence import validated_selected_study_sentence
+
+    assert validated_selected_study_sentence(
+        "Mit eingebauter Lupe.", "de", ("Lupe",), source_text="mit eingebauter Lupe",
+    ) is None
+    assert validated_selected_study_sentence(
+        "Mit eingebauter Lupe klappt es.", "de", ("Lupe",), source_text="mit eingebauter Lupe",
+    )

@@ -254,6 +254,14 @@ def independent_list_item_span(
     return None
 
 
+# Common connectors that cannot close an independent unpunctuated turn.
+# This is a conservative veto, not a completeness or grammar proof.
+_UNFINISHED_TURN_ENDS = {
+    "de": frozenset({"aber", "auf", "dass", "für", "im", "in", "mit", "oder", "und", "von", "weil", "wenn", "zu"}),
+    "en": frozenset({"and", "because", "but", "for", "from", "if", "in", "of", "or", "that", "to", "with"}),
+}
+
+
 def is_usable_timed_turn(text: str, language: str, *, max_chars: int = 300) -> bool:
     """A timing-attested turn still needs independent clause evidence."""
     clean = text.strip()
@@ -263,6 +271,7 @@ def is_usable_timed_turn(text: str, language: str, *, max_chars: int = 300) -> b
         or len(clean) >= max_chars
         or _SENTENCE_END.search(clean)
         or clean.endswith((",", ";", ":", "-", "\u2013", "\u2014", "\u2026"))
+        or clean.rsplit(maxsplit=1)[-1].casefold() in _UNFINISHED_TURN_ENDS.get(language, ())
         or not _positive_clause_start(clean, language)
         or len(split_sentences(clean, rules=rules)) != 1
     ):

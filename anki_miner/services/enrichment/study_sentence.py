@@ -374,6 +374,10 @@ def validated_selected_study_sentence(
             return None
     original = _WORDS.findall(original_text)
     revised = _WORDS.findall(revised_text)
+    if original == revised:
+        # A repair request starts from an unusable example. Punctuation or
+        # capitalization alone cannot establish that its fragment is complete.
+        return None
     negation = _NEGATION.get(language.lower().partition("-")[0], frozenset())
     if [token for token in original if token in negation] != [token for token in revised if token in negation]:
         return None
