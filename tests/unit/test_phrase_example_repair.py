@@ -11,7 +11,9 @@ from anki_miner.languages.registry import get_profile
 from anki_miner.models.curation import resolve_candidate
 from anki_miner.services.ai.client import AIError
 from anki_miner.services.enrichment import pipeline, service
-from anki_miner.services.enrichment.schemas import validate_enrichment_response
+from anki_miner.services.enrichment.candidates import learning_candidates, repair_missing_phrase_examples
+from anki_miner.services.enrichment.schemas import make_sentence, validate_enrichment_response
+from anki_miner.services.reading.example_sentence import german_feature_field_span, is_usable_single_sentence
 from tests.unit.test_enrichment_pipeline import CredentialBackend, configured
 
 # Synthetic transcription-shaped fixture; no user book text or provider logs.
@@ -323,3 +325,87 @@ def test_phrase_recovery_cannot_race_the_initial_attempt(tmp_path):
     cache.allow_phrase_study_recovery([key])
     assert cache.claim_phrase_study_attempts([key]) == (set(), {key})
     assert cache.claim_phrase_study_attempts([key]) == (set(), set())
+
+
+# Synthetic ad with the same flattened field structure, not the user's saved text.
+_PHOTO_AD = (
+    "Leuchtende Farben und gestochen scharfe Bilder Glattes Papier und feste Umschläge "
+    "Einfache Gestaltung mit unserer App Schnelle Lieferung innerhalb von 48 Stunden "
+    "95% Zufriedenheitsgarantie und 24/7 Kundenservice Erstellen Sie heute ein Album!"
+)
+_QUALITY = "gestochen scharfe Bilder"
+_DURATION = "innerhalb von 48 Stunden"
+_QUALITY_EXAMPLE = "Die Drucke zeigen leuchtende Farben und gestochen scharfe Bilder."
+_DURATION_EXAMPLE = "Die Lieferung erfolgt innerhalb von 48 Stunden."
+
+
+def _photo_cached_candidates(source):
+    sentence = make_sentence("photo", source)
+    payloads = {}
+    for expression, extra in ((_QUALITY, 0), (_DURATION, 1)):
+        start = next(i for i, t in enumerate(sentence.tokens) if t.start == source.index(expression))
+        payloads[expression] = {
+            "expression": expression,
+            "category": "fixed_expression",
+            "meaning": "Learning gloss",
+            "evidence": [{"start": start, "end": start + len(expression.split()) - 1 + extra}],
+        }
+    restored = service._cached_result(sentence, payloads, source_language="de")
+    return sentence, learning_candidates(
+        [sentence], [restored], source="exercise", episode="photo", timings={},
+        source_language="de", prefer_ai_study_examples=True,
+    )
+
+
+def test_flattened_photo_ad_repairs_both_cached_rows_in_one_bounded_request():
+    sentence, candidates = _photo_cached_candidates(_PHOTO_AD)
+    assert [candidate.surface for candidate in candidates] == [_QUALITY, _DURATION]
+    assert not is_usable_single_sentence(_PHOTO_AD, "de")
+    assert all("study_example_needs_review" in candidate.review_flags for candidate in candidates)
+
+    def request(records):
+        assert [r.study_sentence_forms for r in records] == [(_QUALITY,), (_DURATION,)]
+        assert [r.text for r in records] == [
+            "Leuchtende Farben und gestochen scharfe Bilder",
+            "Schnelle Lieferung innerhalb von 48 Stunden",
+        ]
+        return {r.sentence_id: example for r, example in zip(records, [_QUALITY_EXAMPLE, _DURATION_EXAMPLE], strict=True)}
+
+    citations = [c.source_spans for c in candidates]
+    repair_missing_phrase_examples(candidates, [sentence], "de", request)
+    assert [c.study_sentence for c in candidates] == [_QUALITY_EXAMPLE, _DURATION_EXAMPLE]
+    assert [c.source_spans for c in candidates] == citations
+    for candidate in candidates:
+        assert candidate.study_sentence_source == "ai"
+        assert candidate.source_sentence == candidate.occurrences[0].source_sentence == _PHOTO_AD
+        assert resolve_candidate(candidate, study_choice="original").study_sentence is None
+
+
+def test_photo_repair_keeps_claimed_duration_and_negation_inside_the_field():
+    source = _PHOTO_AD.replace("Lieferung innerhalb", "Lieferung nicht innerhalb")
+    sentence, candidates = _photo_cached_candidates(source)
+    delivery = next(c for c in candidates if c.canonical_expression == _DURATION)
+
+    def request(records):
+        [record] = records
+        assert record.text == "Schnelle Lieferung nicht innerhalb von 48 Stunden"
+        return {record.sentence_id: _DURATION_EXAMPLE}
+
+    repair_missing_phrase_examples([delivery], [sentence], "de", request)
+    assert delivery.study_sentence is None
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _PHOTO_AD.replace("Stunden 95%", "Stunden nur bei 95%"),
+        (
+            "Leuchtende Farben und gestochen scharfe Bilder sind Standard. Glattes Papier und feste Umschläge "
+            "sind erhältlich. Einfache Gestaltung mit unserer App ist möglich. Schnelle Lieferung innerhalb von "
+            "48 Stunden ist optional; dazu gibt es 95% Zufriedenheitsgarantie. Erstellen Sie heute ein Album!"
+        ),
+    ],
+)
+def test_feature_boundaries_do_not_strip_related_qualifiers_or_slice_natural_prose(source):
+    start = source.index(_DURATION)
+    assert german_feature_field_span(source, start, start + len(_DURATION)) is None

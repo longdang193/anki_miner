@@ -468,6 +468,9 @@ def test_redundant_closer_does_not_bypass_item_evidence_checks() -> None:
     ("Finden Sie noch heute passende Angebote!", "noch heute", (0, 1), None),
     ("Hier gilt das heute noch.", "noch heute", (3, 4), (3, 4)),
     ("Sie kann damit rechnen.", "mit etwas rechnen", (2, 3), (2, 3)),
+    ("Lieferung innerhalb von 48 Stunden 100% garantiert.", "innerhalb von 48 Stunden", (1, 5), (1, 4)),
+    ("Innerhalb von 48 Stunden? Garantiert innerhalb von 48 Stunden.", "innerhalb von 48 Stunden", (3, 6), None),
+    ("Ab 2,5 Stunden gilt die Regel.", "ab 2,5 Stunden", (0, 3), (0, 2)),
 ])
 def test_german_literal_phrase_repairs_only_unambiguous_overlapping_citation(
     text, expression, citation, expected,

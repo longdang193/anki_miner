@@ -418,12 +418,19 @@ _GERMAN_UMLAUTS = str.maketrans("äöü", "aou")
 # the whole source tokens and their original character offsets in the result.
 _CITATION_EDGES = ".,;:!?…()«»‹›„“”\""
 
+_CITATION_DECIMAL = re.compile(r"[0-9]+(?:[.,][0-9]+)?")
+
 
 def _bind_german_literal_citation(item: EnrichmentItem, sentence: SentenceInput) -> EnrichmentItem | None:
     expression = unicodedata.normalize("NFC", item.expression).lower().strip(_CITATION_EDGES)
     words = expression.split()
-    if not 2 <= len(words) <= len(sentence.tokens) or any(
-        not word[0].isalpha() or not word[-1].isalpha() for word in words
+    if (
+        not 2 <= len(words) <= len(sentence.tokens)
+        or not any(word[0].isalpha() and word[-1].isalpha() for word in words)
+        or any(
+            not (word[0].isalpha() and word[-1].isalpha()) and not _CITATION_DECIMAL.fullmatch(word)
+            for word in words
+        )
     ):
         return item
 
