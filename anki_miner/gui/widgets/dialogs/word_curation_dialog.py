@@ -2923,6 +2923,14 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             notices.append(self.tr("Check that the original supports this expression."))
         if "missing_meaning" in flags and not candidate.definition:
             notices.append(self.tr("Add a meaning for this expression."))
+        if flags.intersection({
+            "partial_result", "invalid_item", "invalid_items", "excess_items", "disallowed_category",
+            "invalid_json", "invalid_response", "invalid_sentence_record", "duplicate_sentence_id",
+            "missing_response", "excess_sentence_records", "unknown_sentence_id", "unexpected_response_fields",
+        }):
+            notices.append(self.tr("Enrichment was incomplete. Some findings may be missing or were rejected."))
+        if flags.intersection({"connection_error", "provider_error", "cancelled", "cache_unavailable"}):
+            notices.append(self.tr("Enrichment was interrupted or could not finish. Check Details."))
         return tuple(notices)
 
     def _render_candidate_definition(self, candidate: LearningCandidate) -> None:

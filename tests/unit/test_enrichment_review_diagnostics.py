@@ -85,3 +85,26 @@ def test_review_keeps_actionable_study_warning_visible(qtbot):
     assert "Check the study example against the original." in dialog.definition_view.toPlainText()
     assert "missing_cefr" not in dialog.definition_view.toPlainText()
     assert "Needs review" in dialog.table.item(row, METHOD_COLUMN).text()
+
+
+@pytest.mark.parametrize(("flag", "notice"), [
+    ("partial_result", "Enrichment was incomplete"),
+    ("invalid_item", "Enrichment was incomplete"),
+    ("excess_items", "Enrichment was incomplete"),
+    ("provider_error", "Enrichment was interrupted"),
+    ("connection_error", "Enrichment was interrupted"),
+])
+def test_review_surfaces_incomplete_extraction_without_optional_flag_noise(qtbot, flag, notice):
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+
+    phrase = replace(_discovery("etwas umfassen"), review_flags={flag, "missing_cefr"})
+    dialog = WordCurationDialog([phrase], enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}))
+    qtbot.addWidget(dialog)
+    row = _row(dialog, 0)
+    dialog.table.setCurrentCell(row, 4)
+    dialog._on_row_focus_changed()
+    dialog._focus_timer.stop()
+    dialog._on_focus_timer_fired()
+    assert notice in dialog.definition_view.toPlainText()
+    assert "missing_cefr" not in dialog.definition_view.toPlainText()
+    assert "Needs review" in dialog.table.item(row, METHOD_COLUMN).text()
