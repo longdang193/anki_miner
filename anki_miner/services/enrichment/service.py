@@ -13,6 +13,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from importlib.resources import files
 from inspect import getattr_static
+from itertools import chain
 from threading import Event, Thread
 from typing import Literal, Protocol, runtime_checkable
 from uuid import uuid4
@@ -50,6 +51,7 @@ from anki_miner.services.enrichment.schemas import (
     bound_validation_flags,
     compact_reply_units,
     grounding_repair_identity,
+    select_pattern_items,
     validate_enrichment_response,
 )
 from anki_miner.services.enrichment.study_sentence import (
@@ -588,7 +590,7 @@ def enrich_sentences(
             if prior.result.items and prior.cache_state in {
                 "partial", "failed", "cancelled", "uncached", "succeeded",
             }:
-                prior_items[sid] = _merge_items_bounded((), prior.result.items, options.max_items)
+                prior_items[sid] = _merge_items_bounded((), prior.result.items, options.max_items, sentence.pattern_target_ranges)
             prior_diag_objs = getattr(prior, "diagnostics", ())
             if prior_diag_objs:
                 prior_diagnostics[sid] = bound_validation_flags(
@@ -823,8 +825,9 @@ def enrich_sentences(
             prompt += (
                 "\nFor records with pattern_target_ranges, find useful idioms, collocations or grammar patterns "
                 "in the given example involving a target at those inclusive token ranges. Cite the target as "
-                "part of the evidence. Return no item if there is no useful pattern. Do not repair or rewrite "
-                "the given example."
+                "part of the evidence. Spend available slots on uncovered selected targets before returning "
+                "another item for an already covered target. Stay within the item cap; never invent an item "
+                "to fill a slot. Return no item if there is no useful pattern. Do not rewrite the example."
             )
         return prompt
 
@@ -902,6 +905,7 @@ def enrich_sentences(
                     sid,
                     owner_id=options.run_id,
                     items={_item_id(item): _item_payload(item) for item in items},
+                    replace_existing=len(by_id[sid].pattern_target_ranges) > 1,
                 )
             cache.finish(
                 keys[sid],
@@ -1059,6 +1063,7 @@ def enrich_sentences(
                                         max_items=options.max_items,
                                     ).items,
                                     options.max_items,
+                                    sentence.pattern_target_ranges,
                                 )
                             if cached_entry.diagnostics:
                                 prior_diagnostics[sentence_id] = bound_validation_flags(cached_entry.diagnostics)
@@ -1128,7 +1133,7 @@ def enrich_sentences(
                         for item in validated.sentences:
                             sid = item.sentence_id
                             before = prior_items.get(sid, ())
-                            merged_items = _merge_items_bounded(before, item.items, options.max_items)
+                            merged_items = _merge_items_bounded(before, item.items, options.max_items, by_id[sid].pattern_target_ranges)
                             remaining_grounding = _unrepaired_grounding_flags(
                                 diagnostics_by_id.get(sid, ()),
                             )
@@ -1194,15 +1199,16 @@ def enrich_sentences(
                         sid = sentence.sentence_id
                         corrected = validated.sentences[0]
                         before = prior_items.get(sid, ())
-                        merged_items = _merge_items_bounded(before, corrected.items, options.max_items)
+                        merged_items = _merge_items_bounded(before, corrected.items, options.max_items, sentence.pattern_target_ranges)
                         prior_items[sid] = merged_items
                         cap_resolved = corrected.state == "partial" and bool(corrected.flags) and all(
                             flag.code == "excess_items" for flag in corrected.flags
                         )
+                        previous_ids = {_item_id(item) for item in before}
                         remaining_grounding = _unrepaired_grounding_flags(
                             diagnostics_by_id.get(sid, ()),
                             identities=grounding_repair_ids.pop(sid, {}),
-                            repaired=merged_items[len(before):],
+                            repaired=tuple(item for item in merged_items if _item_id(item) not in previous_ids),
                         )
                         if (corrected.state == "success" or cap_resolved) and not remaining_grounding:
                             results_by_id[sid] = SentenceResult(sid, "success", merged_items, ())
@@ -1346,7 +1352,7 @@ def enrich_sentences(
             diagnostics_by_id[sentence_id] = diag_flags
         old_items = prior_items.get(sentence_id, ())
         if old_items:
-            merged_items = _merge_items_bounded(old_items, enriched_result.items, options.max_items)
+            merged_items = _merge_items_bounded(old_items, enriched_result.items, options.max_items, sentence.pattern_target_ranges)
             enriched_result = SentenceResult(
                 sentence_id,
                 "partial" if enriched_result.state != "success" else "success",
@@ -2079,6 +2085,7 @@ def _cache_key(sentence: SentenceInput, options: EnrichmentRunOptions, endpoint:
                 # Old successful empty entries could also mean all items missed the target.
                 "selected_pattern_policy": 2,
             } if sentence.pattern_target_ranges else {}),
+            **({"selected_pattern_coverage": 1} if len(sentence.pattern_target_ranges) > 1 else {}),
             **({"reading_unit": sentence.cache_scope, "provider": options.connection.provider}
                if sentence.cache_scope else {}),
             **({"study_sentence": _study_sentence_cache_key(sentence, options, endpoint)}
@@ -2246,22 +2253,18 @@ def _merge_items_bounded(
     existing: Sequence[EnrichmentItem],
     incoming: Sequence[EnrichmentItem],
     max_items: int,
+    target_ranges: Sequence[tuple[int, int]] = (),
 ) -> tuple[EnrichmentItem, ...]:
-    """Keep *existing* items unchanged and append new *incoming* items up to *max_items*."""
+    """Prefer existing items, except when new evidence improves selected-target coverage."""
     if max_items <= 0:
         return ()
     merged: dict[str, EnrichmentItem] = {}
-    for item in existing:
-        if len(merged) >= max_items:
-            break
+    balance = len(target_ranges) > 1
+    for item in chain(existing, incoming):
         merged.setdefault(_item_id(item), item)
-    for item in incoming:
-        if len(merged) >= max_items:
+        if not balance and len(merged) >= max_items:
             break
-        key = _item_id(item)
-        if key not in merged:
-            merged[key] = item
-    return tuple(merged.values())
+    return select_pattern_items(tuple(merged.values()), max_items, target_ranges)
 
 
 def _enrichment_from_cache_entry(

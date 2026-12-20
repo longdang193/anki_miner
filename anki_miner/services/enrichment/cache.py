@@ -312,8 +312,9 @@ class EnrichmentCache:
         *,
         owner_id: str,
         items: Mapping[str, object],
+        replace_existing: bool = False,
     ) -> None:
-        """Idempotently upsert validated items for the current owner without marking work complete."""
+        """Write validated items for the current owner without marking work complete."""
         encoded = [(item_id, _json(payload)) for item_id, payload in items.items()]
         if any(not isinstance(item_id, str) or not item_id for item_id, _ in encoded):
             raise ValueError("item IDs must be non-empty strings")
@@ -324,6 +325,8 @@ class EnrichmentCache:
             ).fetchone()
             if row is None or row[0] not in {"running", "partial"}:
                 raise EnrichmentCacheError("sentence is not owned by this enrichment run")
+            if replace_existing:
+                db.execute("DELETE FROM items WHERE cache_key=? AND sentence_id=?", (cache_key, sentence_id))
             db.executemany(
                 "INSERT INTO items VALUES (?, ?, ?, ?) ON CONFLICT(cache_key, sentence_id, item_id) "
                 "DO UPDATE SET payload=excluded.payload",
