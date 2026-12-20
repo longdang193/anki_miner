@@ -497,8 +497,8 @@ _MediaStudyKey = tuple[float, float, str]
 
 
 @dataclass
-class _MediaNativeStudies:
-    """Interactive handoff state, bound to exact selected native source cues."""
+class _NativeStudyPlan:
+    """Plan study examples for selected native words with exact source evidence."""
 
     words: dict[_MediaStudyKey, list[int]] = field(default_factory=dict)
     suspect_units: set[_MediaStudyKey] = field(default_factory=set)
@@ -507,17 +507,14 @@ class _MediaNativeStudies:
     suggestions: dict[_MediaStudyKey, str] = field(default_factory=dict)
     origins: dict[_MediaStudyKey, StudyExampleSource] = field(default_factory=dict)
 
-    @staticmethod
-    def unit(key: _MediaStudyKey) -> str:
-        start, end, source = key
-        return "cue:" + hashlib.sha256(f"{start!r}:{end!r}:{source}".encode()).hexdigest()
-
     def select(
         self,
         words: Sequence[TokenizedWord],
         eligible: set[_MediaStudyKey],
         language: str,
         bindings: StudyCueBindings | None = None,
+        *,
+        skip_usable_originals: bool = False,
     ) -> Mapping[_MediaStudyKey, tuple[str, ...]]:
         from anki_miner.services.enrichment.study_sentence import study_request_forms, validated_study_sentence
         from anki_miner.services.reading.example_sentence import is_usable_single_sentence, usable_source_sentence_span
@@ -537,6 +534,8 @@ class _MediaNativeStudies:
         for key, group in anchors.items():
             source = key[2]
             clean = is_usable_single_sentence(source, language)
+            if clean and skip_usable_originals:
+                continue
             provider, offset = bindings[key] if bindings is not None else (key, 0)
             if not clean:
                 self.suspect_units.add(key)
@@ -594,6 +593,16 @@ class _MediaNativeStudies:
             if (study := verified.get(provider)) and study != original[2]:
                 self.suggestions.setdefault(original, study)
                 self.origins.setdefault(original, "ai")
+
+
+@dataclass
+class _MediaNativeStudies(_NativeStudyPlan):
+    """Apply selected study examples to media cards without confusing cue evidence."""
+
+    @staticmethod
+    def unit(key: _MediaStudyKey) -> str:
+        start, end, source = key
+        return "cue:" + hashlib.sha256(f"{start!r}:{end!r}:{source}".encode()).hexdigest()
 
     def apply(
         self,
@@ -6460,6 +6469,7 @@ class EpisodeProcessor:
         chosen: list[tuple[float, float, str]] = []
         owner = None
         first_pass: EpisodeEnrichment | None = None
+        native_studies = _NativeStudyPlan() if document.kind == "book" else None
         if self.config.ai_enabled:
             entries = [
                 entry
@@ -6493,7 +6503,14 @@ class EpisodeProcessor:
                     progress_callback, QCoreApplication.translate("EpisodeProcessor", "Running AI sentence enrichment")
                 )
                 owner = curation_callback_owner(review) or curation_callback_owner(handoff)
-                unresolved_native, first_pass = self._enrich_reading_entries(ctx, document, words, chosen, owner)
+                unresolved_native, first_pass = self._enrich_reading_entries(
+                    ctx,
+                    document,
+                    words,
+                    chosen,
+                    owner,
+                    native_studies=native_studies,
+                )
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
                 if ctx.learning_candidates:
@@ -6517,8 +6534,8 @@ class EpisodeProcessor:
         if decision.run_ai_enrichment or not decision.output_selected:
             prior_output = None
             retryable = (
-                sum(item.study_retry_available for item in first_pass.sentences)
-                if first_pass is not None and document.kind == "book"
+                len(native_studies.retry_keys(first_pass))
+                if first_pass is not None and native_studies is not None
                 else 0
             )
             while True:
@@ -6565,6 +6582,7 @@ class EpisodeProcessor:
                     words,
                     chosen,
                     owner,
+                    native_studies=native_studies,
                     retry_of=first_pass,
                 )
                 if self.cancelled:
@@ -6586,7 +6604,7 @@ class EpisodeProcessor:
         for index, word in enumerate(words):
             if word.study_sentence and int(word.start_time) in requested:
                 switched.add((int(word.start_time), word.sentence))
-                words[index] = replace(word, study_sentence=None)
+                words[index] = replace(word, study_sentence=None, study_sentence_source="original")
         if not switched:
             return
 
@@ -6622,6 +6640,7 @@ class EpisodeProcessor:
         entries: list[tuple[float, float, str]],
         owner: Any,
         *,
+        native_studies: _NativeStudyPlan | None = None,
         retry_of: EpisodeEnrichment | None = None,
     ) -> tuple[int, EpisodeEnrichment]:
         # Keep document positions inside the enrichment adapter; they are not audio timestamps.
@@ -6636,25 +6655,19 @@ class EpisodeProcessor:
             digest.update(f"{index}:{len(text)}:".encode("ascii"))
             digest.update(text.encode("utf-8"))
         unit_translations = {float(unit.index): unit.translation for unit in document.units if unit.translation}
-        selected_native: dict[tuple[float, float, str], list[TokenizedWord]] = {}
-        if document.kind == "book":
-            eligible_units = set(entries)
-            for word in words:
-                key = (word.start_time, word.end_time, word.sentence)
-                # A curated generated/edit example, expanded context, or an
-                # unrelated occurrence cannot borrow a provider result.
-                if (
-                    not word.example_is_generated
-                    and word.start_time == word.end_time
-                    and word.surface.strip()
-                    and key in eligible_units
-                ):
-                    selected_native.setdefault(key, []).append(word)
+        language = config_language(self.config)
+        if native_studies is not None and retry_of is None:
+            native_studies.select(
+                words,
+                {entry for entry in entries if entry[0] == entry[1]},
+                language,
+                skip_usable_originals=True,
+            )
         enrichment = enrich_subtitle_entries(
             self.config,
             source_key=f"reading:{document.kind}:{digest.hexdigest()}",
             episode=ctx.episode_name,
-            source_language=config_language(self.config),
+            source_language=language,
             entries=entries,
             merge_cues=False,
             cancelled=lambda: self.cancelled or (callable(cancelled) and cancelled()),
@@ -6663,19 +6676,12 @@ class EpisodeProcessor:
             prefer_ai_study_examples=True,
             prior_sentences=retry_of.sentences if retry_of is not None else None,
             retry_study_sentences=retry_of is not None,
-            study_sentence_forms={
-                key: tuple(dict.fromkeys(word.surface for word in group)) for key, group in selected_native.items()
-            }
-            or None,
+            study_sentence_forms=(native_studies.forms or None) if native_studies is not None else None,
         )
-        retained_studies = {
-            (word.start_time, word.end_time, word.sentence): word.study_sentence
-            for word in words
-            if word.study_sentence is not None
-        }
-        native_studies, unresolved_native = self._collect_native_study_sentences(
-            selected_native, {**retained_studies, **enrichment.study_sentences}
-        )
+        unresolved_native = 0
+        if native_studies is not None:
+            native_studies.accept(enrichment.study_sentences, language)
+            unresolved_native = len(native_studies.suspect_units - native_studies.suggestions.keys())
         ctx.ai_warning_codes.extend(enrichment.warning_codes)
         if retry_of is None:
             ctx.ai_sentence_counts = enrichment.sentence_counts
@@ -6686,9 +6692,13 @@ class EpisodeProcessor:
             if start is not None and start == end and text
         }
         for index, word in enumerate(words):
-            study = native_studies.get((word.start_time, word.end_time, word.sentence))
-            if study and not word.example_is_generated and word.surface.strip():
-                word = replace(word, study_sentence=study)
+            word_key = (word.start_time, word.end_time, word.sentence)
+            if (
+                native_studies is not None
+                and (study := native_studies.suggestions.get(word_key))
+                and index in native_studies.words[word_key]
+            ):
+                word = replace(word, study_sentence=study, study_sentence_source=native_studies.origins[word_key])
                 words[index] = word
             if (
                 retry_of is not None
@@ -6746,34 +6756,6 @@ class EpisodeProcessor:
             # Do not route Reading failures into the subtitle-only resume worker.
             done(enrichment=enrichment)
         return unresolved_native, enrichment
-
-    def _collect_native_study_sentences(
-        self,
-        selected: Mapping[tuple[float, float, str], list[TokenizedWord]],
-        studies: Mapping[tuple[float, float, str], str],
-    ) -> tuple[dict[tuple[float, float, str], str], int]:
-        """Return verified study text and count unresolved units with suspect source shape."""
-        if not selected:
-            return {}, 0
-        from anki_miner.services.enrichment.study_sentence import validated_study_sentence
-        from anki_miner.services.reading.example_sentence import is_usable_single_sentence
-
-        language = config_language(self.config)
-        unresolved = 0
-        verified: dict[tuple[float, float, str], str] = {}
-        for key, words in selected.items():
-            source = key[2]
-            study = validated_study_sentence(
-                studies.get(key), language, tuple(dict.fromkeys(word.surface for word in words)), source_text=source
-            )
-            if study and study != source:
-                verified[key] = study
-                continue
-            # Report only structurally suspect originals, never every model
-            # abstention. Preserve these rows unchanged without requiring review.
-            if not is_usable_single_sentence(source, language):
-                unresolved += 1
-        return verified, unresolved
 
     def process_reading(
         self,
