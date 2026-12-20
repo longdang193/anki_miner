@@ -43,7 +43,7 @@ def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
             if "study_sentence_forms" in record:
                 assert record["text"] == fragment[2]
                 assert "pattern_target_ranges" not in record
-                result = {"sentence_id": sid, "items": [], "study_sentence": "Mit eingebauter Lupe klappt es."}
+                result = {"sentence_id": sid, "items": [], "study_sentence": "Es ist mit eingebauter Lupe."}
             else:
                 assert record["text"] == source[2]
                 assert record["pattern_target_ranges"] == [{"start": 3, "end": 3}]
@@ -66,7 +66,7 @@ def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
         assert result.candidates[0].source_sentence == source[2]
         reviewed = plan.apply(selected, result.selected_word_repairs)
         assert [word.sentence for word in reviewed] == [source[2], fragment[2]]
-        assert reviewed[1].study_sentence == "Mit eingebauter Lupe klappt es."
+        assert reviewed[1].study_sentence == "Es ist mit eingebauter Lupe."
         assert reviewed[1].study_sentence_source == "ai"
     assert len(requests) == 2  # Pattern and repair were both reused on the second run.
     assert ["pattern_target_ranges" in record for record in requests] == [True, False]
@@ -126,6 +126,6 @@ def test_repair_keeps_the_condition_but_not_adjacent_listing_fields():
     [repair] = plan.repair_inputs
     assert not plan.pattern_examples
     assert repair.text == "Rückerstattung des Kaufpreises, wenn Sie unzufrieden sind"
-    corrected = plan.apply(words, {repair.sentence_id: "Sie erhalten eine Rückerstattung des Kaufpreises, wenn Sie unzufrieden sind."})
+    corrected = plan.apply(words, {repair.sentence_id: "Es gibt eine Rückerstattung des Kaufpreises, wenn Sie unzufrieden sind."})
     assert corrected[0].study_sentence is not None
-    assert plan.apply(words, {repair.sentence_id: "Sie erhalten eine Rückerstattung des Kaufpreises."}) == words
+    assert plan.apply(words, {repair.sentence_id: "Es gibt eine Rückerstattung des Kaufpreises."}) == words

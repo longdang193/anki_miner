@@ -341,74 +341,68 @@ def validated_phrase_study_sentence(
     return clean if clean and is_usable_single_sentence(clean, language) else None
 
 
-# Common function words may move when a fragment becomes a complete sentence.
-# This is intentionally a small list, not a part-of-speech dictionary.
-_REPAIR_FUNCTION_WORDS = frozenset({
-    "aber", "also", "auch", "eine", "einen", "einem", "einer", "eines",
-    "dieser", "diese", "diesem", "diesen", "dieses",
-    "sind", "sein", "wird", "werden", "wurde", "wurden", "haben", "hatte", "hatten", "hätte", "hätten",
-    "kann", "können", "konnte", "konnten", "muss", "müssen", "musste", "mussten",
-    "soll", "sollen", "sollte", "sollten", "möchte", "möchten", "will", "wollen", "würde", "würden",
-    "with", "from", "this", "that", "these", "those", "have", "been", "were", "would",
-    "shall", "should", "could", "might", "your", "their",
-})
-
-
-# Only compare clear origin/destination markers. A clause can mention both
-# directions, and "to" can be added as an infinitive marker.
-_REPAIR_ORIGINS = {"en": frozenset({"from"}), "de": frozenset({"von", "vom"})}
-_REPAIR_DESTINATIONS = {
-    "en": frozenset({"to", "toward", "towards"}),
-    "de": frozenset({"an", "ans", "zu", "zum", "zur"}),
+# Only grammar additions can qualify for automatic application. Keep all
+# existing predicates, participants, prepositions, and modifiers as anchors.
+_REPAIR_ADDITIONS = {
+    "de": frozenset({"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einer", "einem", "es"}),
+    "en": frozenset({"a", "an", "the", "it"}),
 }
-# Bare "to"/"zu" can introduce an infinitive, not a destination.
-_POSSIBLE_INFINITIVE_MARKERS = frozenset({"to", "zu"})
-_REPAIR_ARTICLES = {
-    "en": frozenset({"a", "an", "the", "my", "your", "his", "her", "its", "our", "their"}),
-    "de": frozenset({"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einer", "einem", "eines"}),
+_REPAIR_AUXILIARIES = {
+    "de": frozenset({"bin", "bist", "ist", "sind", "seid", "war", "waren", "hat", "haben", "hatte", "hatten"}),
+    "en": frozenset({"am", "is", "are", "was", "were", "has", "have", "had"}),
 }
+_EXISTENTIAL_PREFIXES = {"de": (("es", "gibt"),), "en": (("there", "is"), ("there", "are"))}
+_GERMAN_REPAIR_CONTRACTIONS = {"vom": "von dem", "zum": "zu dem", "zur": "zu der", "ans": "an das"}
 
 
-def _repair_direction_roles(
-    text: str, tokens: Sequence[re.Match[str]], language: str, counts: Counter[str],
-) -> dict[tuple[str, int, int], str]:
-    """Bind explicit directions to exact dependent occurrences, not just word types."""
-    origins = _REPAIR_ORIGINS.get(language, frozenset())
-    destinations = _REPAIR_DESTINATIONS.get(language, frozenset())
-    articles = _REPAIR_ARTICLES.get(language, frozenset())
-    ordinals: Counter[str] = Counter()
-    keys = []
-    for token in tokens:
-        word = token.group()
-        ordinals[word] += 1
-        # A change in the count of a bound word makes its alignment uncertain.
-        keys.append((word, ordinals[word], counts[word]))
+def _repair_words(text: str, language: str) -> list[str]:
+    if language == "de":
+        # Use the same amount/unit equivalences as the quantity guard, only
+        # next to an actual number. Keep units elsewhere as ordinary words.
+        for number in reversed(tuple(_NUMBERS.finditer(text))):
+            match = _GERMAN_UNIT_TOKEN.match(text, number.end())
+            if match and (unit := _GERMAN_UNIT_ALIASES.get(match.group(1))):
+                text = text[:number.end()] + " " + unit + text[match.end():]
+        text = _WORDS.sub(lambda match: _GERMAN_REPAIR_CONTRACTIONS.get(match.group(), match.group()), text)
+    return _WORDS.findall(text)
 
-    roles: dict[tuple[str, int, int], str] = {}
-    for idx, token in enumerate(tokens[:-1]):
-        marker = token.group()
-        if marker not in origins and marker not in destinations:
+
+def _is_source_preserving_completion(source: str, revision: str, language: str) -> bool:
+    original = _repair_words(source, language)
+    revised = _repair_words(revision, language)
+    for prefix in _EXISTENTIAL_PREFIXES.get(language, ()):
+        n = len(prefix)
+        if tuple(revised[:n]) == prefix and tuple(original[:n]) != prefix:
+            # An existential frame can turn a list or nominal fragment into a
+            # sentence without inventing an actor, place, or specific action.
+            revised = revised[n:]
+            break
+
+    movable = _REPAIR_AUXILIARIES.get(language, frozenset())
+    original_aux = Counter(word for word in original if word in movable)
+    revised_aux = Counter(word for word in revised if word in movable)
+    if original_aux - revised_aux:
+        return False  # Do not silently drop or change tense or auxiliaries.
+
+    original = [word for word in original if word not in movable]
+    additions = _REPAIR_ADDITIONS.get(language, frozenset())
+    cursor = 0
+    for word in revised:
+        if word in movable:
             continue
-        after = idx + 1
-        if not text[token.end():tokens[after].start()].isspace():
-            continue
-        if tokens[after].group() in articles:
-            after += 1
-            if after == len(tokens) or not text[tokens[after - 1].end():tokens[after].start()].isspace():
-                continue
-        elif marker in _POSSIBLE_INFINITIVE_MARKERS:
-            continue
-        roles[keys[after]] = "origin" if marker in origins else "destination"
-    return roles
+        if cursor < len(original) and word == original[cursor]:
+            cursor += 1
+        elif word not in additions:
+            return False
+    return cursor == len(original)
 
 
 def validated_selected_study_sentence(
     value: object, language: str, forms: Sequence[str], *, source_text: str,
 ) -> str | None:
-    """Reject clear lexical rearrangements before defaulting to a selected-word repair.
+    """Accept only source-preserving grammatical completions for automatic use.
 
-    Preserving shared anchors is necessary for our conservative auto-apply path,
-    not proof of semantic equivalence. Added grammar does not affect that order.
+    This conservative lexical policy is not proof of semantic equivalence.
     """
     clean = validated_phrase_study_sentence(value, language, forms, source_text=source_text)
     if clean is None:
@@ -421,27 +415,13 @@ def validated_selected_study_sentence(
         revised_units = tuple(_german_quantity_unit(revised_text, n.end()) for n in _NUMBERS.finditer(revised_text))
         if original_units != revised_units:
             return None
-    original_tokens = tuple(_WORDS.finditer(original_text))
-    revised_tokens = tuple(_WORDS.finditer(revised_text))
-    original = [token.group() for token in original_tokens]
-    revised = [token.group() for token in revised_tokens]
+    original = _WORDS.findall(original_text)
+    revised = _WORDS.findall(revised_text)
     if original == revised:
-        # A repair request starts from an unusable example. Punctuation or
-        # capitalization alone cannot establish that its fragment is complete.
+        # Punctuation or capitalization alone cannot establish that an
+        # unusable fragment is complete.
         return None
     negation = _NEGATION.get(base_language, frozenset())
     if [token for token in original if token in negation] != [token for token in revised if token in negation]:
         return None
-    original_counts, revised_counts = Counter(original), Counter(revised)
-    # Reject additions as well as losses: a new explicit role is not
-    # established by shared vocabulary. Unchanged repeated participants
-    # can still be matched by their occurrence number.
-    if _repair_direction_roles(original_text, original_tokens, base_language, original_counts) != (
-        _repair_direction_roles(revised_text, revised_tokens, base_language, revised_counts)
-    ):
-        return None
-    retained = {token for token, count in original_counts.items() if count == revised_counts[token] == 1}
-    anchors = {token for token in retained if len(token) >= 4 and token not in _REPAIR_FUNCTION_WORDS}
-    if [token for token in original if token in anchors] != [token for token in revised if token in anchors]:
-        return None
-    return clean
+    return clean if _is_source_preserving_completion(original_text, revised_text, base_language) else None

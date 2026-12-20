@@ -24,10 +24,10 @@ from tests.unit.test_enrichment_service import options
     [
         (
             "de",
-            "Rückerstattung: Der Verkäufer erstattet dem Kunden den Kaufpreis",
+            "Der Verkäufer dem Kunden den Kaufpreis erstattet",
             "Kaufpreis",
-            "Der Verkäufer erstattet dem Kunden den Kaufpreis.",
-            "Der Kunde erstattet dem Verkäufer den Kaufpreis.",
+            "Der Verkäufer hat dem Kunden den Kaufpreis erstattet.",
+            "Der Kunde hat dem Verkäufer den Kaufpreis erstattet.",
         ),
         (
             "de",
@@ -45,28 +45,28 @@ from tests.unit.test_enrichment_service import options
         ),
         (
             "en",
-            "The customer says the refund to the customer has arrived",
+            "Customer says the refund to the customer has arrived",
             "refund",
-            "The customer says the refund to the customer has already arrived.",
+            "The customer says the refund to the customer has arrived.",
             "The customer says the refund the customer sent has already arrived.",
         ),
         (
             "en",
-            "The refund the customer sent has arrived",
+            "Refund the customer sent has arrived",
             "refund",
-            "The refund the customer sent has already arrived.",
+            "The refund the customer sent has arrived.",
             "The refund to the customer has arrived today.",
         ),
         (
             "en",
-            "The refund to the customer has arrived",
+            "Refund to the customer has arrived",
             "refund",
-            "The refund to the customer has already arrived.",
+            "The refund to the customer has arrived.",
             "The refund the customer has sent has already arrived.",
         ),
         (
             "en",
-            "Refund from the customer that was due on Monday",
+            "Refund from the customer was due on Monday",
             "refund",
             "The refund from the customer was due on Monday.",
             "The refund to the customer was due on Monday.",
@@ -142,14 +142,14 @@ def test_repair_does_not_make_fragment_usable_by_adding_a_period():
         "Mit eingebauter Lupe.", "de", ("Lupe",), source_text="mit eingebauter Lupe",
     ) is None
     assert validated_selected_study_sentence(
-        "Mit eingebauter Lupe klappt es.", "de", ("Lupe",), source_text="mit eingebauter Lupe",
+        "Es ist mit eingebauter Lupe.", "de", ("Lupe",), source_text="mit eingebauter Lupe",
     )
 
 
 @pytest.mark.parametrize(
     "revision",
     [
-        "The refund to the customer has already arrived.",
+        "The refund to the customer has arrived.",
         "The refund from the office to the customer has already arrived.",
     ],
 )
@@ -176,25 +176,24 @@ def test_selected_repair_rejects_losing_attested_origin(source, revision):
     assert validated_selected_study_sentence(revision, "en", ("refund",), source_text=source) is None
 
 
-def test_selected_repair_allows_inserting_unrelated_preposition():
+def test_selected_repair_can_add_auxiliary_without_rebinding_infinitive():
     revision = "The scheduled delivery was already expected to arrive on Monday morning."
     assert validated_selected_study_sentence(
-        revision, "en", ("delivery",), source_text="The scheduled delivery already expected on Monday morning",
+        revision, "en", ("delivery",), source_text="The scheduled delivery already expected to arrive on Monday morning",
     ) == revision
-
 
 @pytest.mark.parametrize(
     ("text", "bad", "good"),
     [
         (
-            "Refund from the customer that was due on Monday",
+            "Refund from the customer was due on Monday",
             "The refund to the customer was due on Monday.",
             "The refund from the customer was due on Monday.",
         ),
         (
-            "The refund to the customer has arrived",
+            "Refund to the customer has arrived",
             "The refund the customer has sent has already arrived.",
-            "The refund to the customer has already arrived.",
+            "The refund to the customer has arrived.",
         ),
     ],
 )
@@ -216,20 +215,19 @@ def test_cached_selected_repair_is_revalidated_for_direction(text, bad, good, tm
     assert cache.get_study_sentences([key]) == {key: good}
 
 
-def test_selected_repair_allows_rephrasing_an_infinitive_without_a_destination():
-    revision = "The plan is a refund for the customer on Monday."
+def test_selected_repair_preserves_an_infinitive():
+    revision = "The plan is to refund the customer on Monday."
     assert validated_selected_study_sentence(
-        revision, "en", ("refund",), source_text="The plan is to refund the customer on Monday",
+        revision, "en", ("refund",), source_text="The plan to refund the customer on Monday",
     ) == revision
 
-
 def test_selected_repair_preserves_a_german_nominal_destination():
-    source = "Die Erstattung an den H\u00e4ndler ist angekommen und wird gepr\u00fcft"
+    source = "Erstattung an den H\u00e4ndler ist angekommen und wird gepr\u00fcft"
     assert validated_selected_study_sentence(
         "Die Erstattung, die der H\u00e4ndler geschickt hat, ist angekommen und wird gepr\u00fcft.",
         "de", ("Erstattung",), source_text=source,
     ) is None
-    good = "Die Erstattung an den H\u00e4ndler ist bereits angekommen und wird gepr\u00fcft."
+    good = "Die Erstattung an den H\u00e4ndler ist angekommen und wird gepr\u00fcft."
     assert validated_selected_study_sentence(good, "de", ("Erstattung",), source_text=source) == good
 
 
@@ -241,10 +239,32 @@ def test_selected_repair_preserves_a_german_nominal_destination():
             "To the customer, the refund the customer sent has already arrived for review.",
         ),
         (
-            "The customer says the refund to the customer has arrived",
+            "Customer says the refund to the customer has arrived",
             "The customer says the refund to the customer has already arrived; the customer can check.",
         ),
     ],
 )
 def test_selected_repair_rejects_rebinding_an_explicit_role_to_another_occurrence(source, revision):
     assert validated_selected_study_sentence(revision, "en", ("refund",), source_text=source) is None
+
+
+@pytest.mark.parametrize(
+    ("source", "proposal"),
+    [
+        ("The refund to Berlin has arrived", "The refund Berlin sent has arrived."),
+        ("The customer got the refund", "The customer gave the refund."),
+        ("The customer got the refund", "The angry customer got the refund."),
+        ("The customer got the refund", "The customer got the refund and left."),
+        ("The customer was upset about the refund", "The customer is upset about the refund."),
+    ],
+)
+def test_selected_repairs_do_not_replace_or_invent_lexical_content(source, proposal):
+    assert validated_selected_study_sentence(proposal, "en", ("refund",), source_text=source) is None
+
+
+def test_selected_repair_can_use_neutral_existential_frame_without_changing_conditions():
+    source = "R\u00fcckerstattung des Kaufpreises, wenn Sie unzufrieden sind"
+    good = "Es gibt eine R\u00fcckerstattung des Kaufpreises, wenn Sie unzufrieden sind."
+    bad = "Sie erhalten eine R\u00fcckerstattung des Kaufpreises, wenn Sie unzufrieden sind."
+    assert validated_selected_study_sentence(good, "de", ("Kaufpreises",), source_text=source) == good
+    assert validated_selected_study_sentence(bad, "de", ("Kaufpreises",), source_text=source) is None

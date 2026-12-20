@@ -38,7 +38,7 @@ def test_source_and_repair_are_disjoint_for_reading_video_and_audiobook(start, e
     assert request.text == ragged
     assert request.study_sentence_forms == ("Lupe",)
 
-    repaired = "Mit eingebauter Lupe klappt es."
+    repaired = "Es ist mit eingebauter Lupe."
     updated = plan.apply(words, {request.sentence_id: repaired})
     assert updated[:2] == words[:2]
     assert updated[2].study_sentence == repaired
@@ -117,7 +117,7 @@ def test_attempt_deduplication_does_not_remove_rows_or_replace_curated_example()
     plan = build_selected_word_plan(words, [(w.start_time, w.end_time, w.sentence) for w in words], "de")
     assert [row.state for row in plan.rows] == ["repair", "repair", "preserved"]
     [repair] = plan.repair_inputs
-    repaired = "Mit guter Beleuchtung liest man."
+    repaired = "Es ist mit guter Beleuchtung."
     assert [word.study_sentence for word in plan.apply(words, {repair.sentence_id: repaired})] == [
         repaired, repaired, before.study_sentence,
     ]

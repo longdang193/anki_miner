@@ -1586,9 +1586,10 @@ def _request_study_only(
                     '"study_sentence":"<repaired sentence or null>"}]}. Include an object for every input ID. '
                     "Write one complete grammatical sentence in the source language. For a heading, phrase, "
                     "or fragment, add the minimum subject or finite verb needed; do not just add punctuation. "
-                    "Use the smallest grammatical edit. Keep the selected term, action, and who does what "
-                    "to whom, including any condition, quantity, or negation. Do not invent a person or fact. "
-                    "Return null if the meaning cannot be preserved safely."
+                    "Keep all original content words, prepositions, and participants in order. "
+                    "Only add necessary grammar, such as an article, linking verb, or neutral existential frame. "
+                    "Keep any condition, quantity, or negation. Do not invent a person, action, or fact. "
+                    "Return null if the fragment requires a broader rewrite."
                     if selected_words else ""
                 )
             )},
