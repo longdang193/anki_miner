@@ -5,6 +5,7 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -645,7 +646,7 @@ def test_response_isolation_keeps_valid_siblings_and_unknown_ids_create_no_cache
         make_sentence("s2", "second sentence here"),
         make_sentence("s3", "missing sentence here"),
     ]
-    result = enrich_sentences(sentences, options(batch_size=3), cache)
+    result = enrich_sentences(sentences, options(batch_size=3, max_items=2), cache)
 
     # Known invalid and missing sentences receive one correction; valid siblings and unknown IDs do not.
     assert calls[0] == ["s1", "s2", "s3"]
@@ -1960,3 +1961,110 @@ def test_success_cache_revalidates_legacy_german_citations(fake_client, cache, c
         assert outcome.cache_state == "partial"
         assert not outcome.result.items
         assert [flag.code for flag in result.diagnostics] == ["ungrounded_expression"]
+
+def test_complete_only_override_buckets_extraction_and_correction_to_actual_wire_limit(monkeypatch, cache):
+    from anki_miner.services.ai.client import DEFAULT_COMPLETION_OUTPUT_TOKENS, AIClient
+    from anki_miner.services.enrichment import service
+
+    requests = []
+    overridden = []
+
+    def request(method, url, **kwargs):
+        del method, url
+        wire = kwargs["json"]
+        payload = json.loads(wire["messages"][-1]["content"])
+        records = payload["sentences"]
+        repair = "correction_request" in payload
+        estimate = service._EXTRACTION_OUTPUT_ENVELOPE + sum(
+            service._estimate_extraction_output(record, 3) for record in records
+        )
+        assert wire["max_tokens"] == DEFAULT_COMPLETION_OUTPUT_TOKENS
+        assert estimate <= wire["max_tokens"]
+        requests.append(([record["sentence_id"] for record in records], repair))
+        rows = [valid_record(record, "phrase one") for record in records if repair or record["sentence_id"] != "1"]
+        return SimpleNamespace(
+            status_code=200, headers={}, json=lambda: {
+                "choices": [{"message": {"content": json.dumps({"sentences": rows})}}]
+            },
+        )
+
+    class LegacyOverride(AIClient):
+        def __init__(self, **kwargs):
+            super().__init__(request=request, **kwargs)
+
+        def complete(self, connection, messages):
+            overridden.append(True)
+            return super().complete(connection, messages)
+
+    monkeypatch.setattr(service, "AIClient", LegacyOverride)
+    sentences = [make_sentence(str(idx), "The source has words") for idx in range(6)]
+    result = enrich_sentences(sentences, options(batch_size=10, max_items=3, concurrency=1), cache)
+    batch_ids = [sid for ids, repair in requests if not repair for sid in ids]
+    assert batch_ids == [sentence.sentence_id for sentence in sentences]
+    assert [(ids, repair) for ids, repair in requests if repair] == [(["1"], True)]
+    assert len(requests) == len(overridden) == 4
+    assert all(item.result.state == "success" for item in result.sentences)
+
+
+def test_complete_only_singleton_beyond_output_capacity_is_reported_without_sending(cache):
+    from anki_miner.services.enrichment import service
+
+    class LegacyOnly:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _connection, messages):
+            payload = json.loads(messages[-1]["content"])
+            assert [record["sentence_id"] for record in payload["sentences"]] == ["fits"]
+            return SimpleNamespace(text=json.dumps({
+                "sentences": [valid_record(payload["sentences"][0], "two words")],
+            }))
+
+    results = []
+    run_options = options(max_items=7, batch_size=10, concurrency=1)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(service, "AIClient", LegacyOnly)
+        outgoing = [
+            replace(make_sentence("reply-overflow", "word " * 120), translation_requested=True),
+            make_sentence("input-overflow", "word " * 8000),
+            make_sentence("fits", "two words"),
+        ]
+        run = enrich_sentences(outgoing, run_options, cache, progress_callback=results.append)
+    reply, incoming, fits = run.sentences
+    assert reply.error_code == "sentence_output_budget_exceeded"
+    assert reply.diagnostics[0].code == reply.error_code
+    assert not reply.correction_attempted
+    assert incoming.error_code == "sentence_payload_too_large"
+    assert fits.result.state == "success"
+    assert results[0].state == "queued"
+    assert results[0].failed_sentences == 2
+    assert set(results[0].error_codes) == {"sentence_output_budget_exceeded", "sentence_payload_too_large"}
+
+    class BudgetCapable(LegacyOnly):
+        def complete_with_output_budget(self, _connection, messages, *, max_tokens):
+            payload = json.loads(messages[-1]["content"])
+            [record] = payload["sentences"]
+            assert record["sentence_id"] == "reply-overflow"
+            assert max_tokens > 1024
+            row = {**valid_record(record, "two words"), "sentence_translation": "A translation."}
+            return SimpleNamespace(text=json.dumps({"sentences": [row]}))
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(service, "AIClient", BudgetCapable)
+        retry = enrich_sentences(outgoing, run_options, cache)
+    assert retry.sentences[0].result.sentence_translation == "A translation."
+    assert retry.sentences[0].cache_state == "succeeded"
+    assert retry.sentences[1].error_code == "sentence_payload_too_large"
+    assert retry.sentences[2].cache_state == "succeeded"
+
+
+def test_dynamic_mock_attributes_do_not_advertise_extraction_transport_support():
+    from unittest.mock import MagicMock
+
+    from anki_miner.services.ai.client import AIClient
+    from anki_miner.services.enrichment import service
+
+    client = MagicMock(spec=AIClient)
+    assert service._budgeted_completion(client) is None
+    client.complete_with_output_budget = lambda *_args, **_kwargs: None
+    assert service._budgeted_completion(client) is client

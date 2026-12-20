@@ -12,9 +12,11 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from importlib.resources import files
+from inspect import getattr_static
 from typing import Literal, Protocol, runtime_checkable
 
 from anki_miner.services.ai.client import (
+    DEFAULT_COMPLETION_OUTPUT_TOKENS,
     AIClient,
     AIError,
     CancelledError,
@@ -128,6 +130,10 @@ _SAFE_DIAGNOSTIC_MESSAGES: dict[str, str] = {
     "provider_error": "Provider request failed",
     "cancelled": "Enrichment was cancelled",
     "sentence_payload_too_large": "Sentence is too long to enrich safely; select a shorter excerpt",
+    "sentence_output_budget_exceeded": (
+        "The configured items and optional fields cannot fit in this client's reply limit; "
+        "use a budget-aware client or lower the requested item limit"
+    ),
     "sentence_in_progress": "Sentence is currently being processed by another run",
     "cache_unavailable": "Enrichment cache could not be accessed",
     "partial_result": "Sentence validation was incomplete",
@@ -139,6 +145,24 @@ class _BudgetedCompletion(Protocol):
     def complete_with_output_budget(
         self, connection: ConnectionData, messages: Sequence[Mapping[str, object]], *, max_tokens: int,
     ) -> Completion: ...
+
+
+_BUILTIN_COMPLETE = AIClient.complete
+_BUILTIN_BUDGETED_COMPLETE = AIClient.complete_with_output_budget
+
+
+def _budgeted_completion(client: object) -> _BudgetedCompletion | None:
+    # Mock/proxy-generated attributes are not proof of actual transport support.
+    budget_impl = getattr_static(client, "complete_with_output_budget", None)
+    if budget_impl is None:
+        return None
+    if budget_impl is _BUILTIN_BUDGETED_COMPLETE and getattr_static(client, "complete", None) is not _BUILTIN_COMPLETE:
+        # A wrapper overriding only complete() may supply its own transport.
+        # Do not bypass that override through the inherited budgeted path.
+        return None
+    if isinstance(client, _BudgetedCompletion) and callable(client.complete_with_output_budget):
+        return client
+    return None
 
 
 @dataclass(frozen=True)
@@ -589,19 +613,26 @@ def enrich_sentences(
         else:
             pending.append(sentence)
 
-    batches, oversized = _batches(
-        pending, options.batch_size, translation_by_id, study_sentences_by_id,
-        output_max_items=options.max_items if options.categories else 0,
-    )
-    for sentence in oversized:
-        outcomes[sentence.sentence_id] = _failure(
-            sentence, "failed", "sentence_payload_too_large", logical_run_id=logical_run_ids[sentence.sentence_id]
-        )
     client = AIClient(
         cancelled=cancelled,
         timeout=options.timeout_seconds,
         max_retries=options.max_retries,
     )
+    budgeted_client = _budgeted_completion(client)
+    output_limit = _MAX_EXTRACTION_OUTPUT_TOKENS if budgeted_client is not None else DEFAULT_COMPLETION_OUTPUT_TOKENS
+    output_max_items = options.max_items if options.categories else 0
+    batches, oversized, oversized_replies = _batches(
+        pending, options.batch_size, translation_by_id, study_sentences_by_id,
+        output_max_items=output_max_items, output_limit=output_limit,
+    )
+    for rejected, code in (
+        (oversized, "sentence_payload_too_large"),
+        (oversized_replies, "sentence_output_budget_exceeded"),
+    ):
+        for sentence in rejected:
+            outcomes[sentence.sentence_id] = _failure(
+                sentence, "failed", code, logical_run_id=logical_run_ids[sentence.sentence_id],
+            )
     results_by_id: dict[str, SentenceResult] = {}
     errors: dict[str, str | None] = {}
     error_details: list[str] = []
@@ -630,11 +661,13 @@ def enrich_sentences(
         partial = sum(1 for res in results_by_id.values() if res.state == "partial")
         cancelled_n = sum(1 for code in errors.values() if code == "cancelled")
         failed_n = sum(1 for code in errors.values() if code not in (None, "cancelled"))
-        failed_n += len(oversized)
+        failed_n += len(oversized) + len(oversized_replies)
         completed_n = succeeded + partial + failed_n + cancelled_n
         pending_n = max(0, len(inputs) - completed_n)
         codes = tuple(sorted(
-            {c for c in errors.values() if c} | ({"sentence_payload_too_large"} if oversized else set())
+            {c for c in errors.values() if c}
+            | ({"sentence_payload_too_large"} if oversized else set())
+            | ({"sentence_output_budget_exceeded"} if oversized_replies else set())
         ))
         live_diags = bound_sentence_diagnostics(
             [
@@ -694,12 +727,13 @@ def enrich_sentences(
             {"role": "user", "content": content},
         ]
         estimate = _EXTRACTION_OUTPUT_ENVELOPE + sum(
-            _estimate_extraction_output(record, options.max_items if options.categories else 0)
-            for record in records
+            _estimate_extraction_output(record, output_max_items) for record in records
         )
-        budget = min(_MAX_EXTRACTION_OUTPUT_TOKENS, max(1024, ((estimate + 255) // 256) * 256))
-        if isinstance(client, _BudgetedCompletion):
-            return client.complete_with_output_budget(options.connection, messages, max_tokens=budget).text
+        if estimate > output_limit:
+            raise ValueError("Extraction request exceeded the planned reply budget")
+        if budgeted_client is not None:
+            budget = min(output_limit, max(DEFAULT_COMPLETION_OUTPUT_TOKENS, ((estimate + 255) // 256) * 256))
+            return budgeted_client.complete_with_output_budget(options.connection, messages, max_tokens=budget).text
         return client.complete(options.connection, messages).text
 
     def request(batch: tuple[SentenceInput, ...]) -> str:
@@ -813,6 +847,12 @@ def enrich_sentences(
                         # the budget on a request that does not fit.
                         warning_by_id[sid].add("correction_payload_too_large")
                         continue
+                    content, requested_study = correction
+                    if not requested_study:
+                        record.pop("study_sentence_forms", None)
+                    if _EXTRACTION_OUTPUT_ENVELOPE + _estimate_extraction_output(record, output_max_items) > output_limit:
+                        warning_by_id[sid].add("sentence_output_budget_exceeded")
+                        continue
                     if use_cache and sid in claimed_ids:
                         assert cache is not None
                         try:
@@ -832,9 +872,6 @@ def enrich_sentences(
                             continue
                     correction_attempted_ids.add(sid)
                     persisted_final_ids.discard(sid)
-                    content, requested_study = correction
-                    if not requested_study:
-                        record.pop("study_sentence_forms", None)
                     response_sentence = corr_sentence
                     if not requested_study and corr_sentence.study_sentence_forms:
                         response_sentence = replace(corr_sentence, study_sentence_forms=())
@@ -1306,7 +1343,7 @@ def enrich_sentences(
             )
             for sentence in inputs if can_retry_study(sentence.sentence_id)
         ]
-        retry_batches, _ = _batches(retry_inputs, options.batch_size, {})
+        retry_batches, _, _ = _batches(retry_inputs, options.batch_size, {})
         retry_client = (
             AIClient(cancelled=cancelled, timeout=options.timeout_seconds, max_retries=0)
             if retry_batches else None
@@ -1485,7 +1522,7 @@ def repair_phrase_study_sentences(
     missing = [
         sentence for key, sentence in unique.items() if key not in accepted and f"phrase-recovery:{key}" not in spent
     ]
-    batches, _ = _batches(missing, options.batch_size, {})
+    batches, _, _ = _batches(missing, options.batch_size, {})
     client: AIClient | None = None
     for batch in batches:
         if cancelled():
@@ -1713,9 +1750,11 @@ def _batches(
     sentences: Sequence[SentenceInput], batch_size: int, translations: Mapping[str, str],
     study_sentences: Mapping[str, str] | None = None,
     *, output_max_items: int | None = None,
-) -> tuple[list[tuple[SentenceInput, ...]], list[SentenceInput]]:
+    output_limit: int = _MAX_EXTRACTION_OUTPUT_TOKENS,
+) -> tuple[list[tuple[SentenceInput, ...]], list[SentenceInput], list[SentenceInput]]:
     batches: list[tuple[SentenceInput, ...]] = []
     oversized: list[SentenceInput] = []
+    oversized_replies: list[SentenceInput] = []
     current: list[SentenceInput] = []
     # Records fill the existing array; the brackets remain in the sent JSON.
     # Only commas between records add to this envelope plus the record lengths.
@@ -1732,9 +1771,12 @@ def _batches(
             oversized.append(sentence)
             continue
         expected = 0 if output_max_items is None else _estimate_extraction_output(record, output_max_items)
+        if _EXTRACTION_OUTPUT_ENVELOPE + expected > output_limit:
+            oversized_replies.append(sentence)
+            continue
         if current and (
             len(current) >= batch_size or size + 1 + encoded_size > _MAX_BATCH_CHARS
-            or output + expected > _MAX_EXTRACTION_OUTPUT_TOKENS
+            or output + expected > output_limit
         ):
             batches.append(tuple(current))
             current, size, output = [], envelope, _EXTRACTION_OUTPUT_ENVELOPE
@@ -1743,7 +1785,7 @@ def _batches(
         current.append(sentence)
     if current:
         batches.append(tuple(current))
-    return batches, oversized
+    return batches, oversized, oversized_replies
 
 
 def _cache_key(sentence: SentenceInput, options: EnrichmentRunOptions, endpoint: str) -> str:
