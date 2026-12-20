@@ -6,6 +6,8 @@ import csv
 import json
 from dataclasses import replace
 
+import pytest
+
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.gui.widgets.dialogs.word_curation_dialog import WordCurationDialog
 from anki_miner.languages.registry import get_profile
@@ -16,6 +18,7 @@ from anki_miner.services.anki_note_builder import build_note
 from anki_miner.services.candidate_matching import merge_occurrences
 from anki_miner.services.enrichment.candidates import learning_candidates
 from anki_miner.services.enrichment.schemas import EnrichmentItem, EvidenceRange, SentenceResult, make_sentence
+from anki_miner.services.reading.example_sentence import usable_source_sentence_span
 from anki_miner.services.rich_export import write_rich_export
 
 _TARGET = "zu günstigen Preisen"
@@ -287,3 +290,53 @@ def test_default_markdown_csv_and_explicit_field_selection(tmp_path):
     write_rich_export(csv_path, [candidate], "csv", ("source_sentence",))
     with csv_path.open(encoding="utf-8-sig", newline="") as stream:
         assert list(csv.DictReader(stream)) == [{"source_sentence": _SOURCE}]
+
+
+@pytest.mark.parametrize("discontinuous", [False, True])
+def test_flattened_rental_listing_uses_exact_service_clause_without_editing_source(discontinuous):
+    excerpt = "Zusatzleistungen können hinzugebucht werden, z. B. Fahrradstellplatz und Reinigung."
+    source = (
+        "Möblierte Zimmer Handtücher inklusive für Firmen Mietdauer ab 2 Wochen "
+        "Einzelzimmer ab 680 € im Monat " + excerpt
+    )
+    sentence = make_sentence("rental", source)
+
+    def cite(form):
+        start = source.index(form)
+        end = start + len(form) - 1
+        left = next(i for i, t in enumerate(sentence.tokens) if t.start == start)
+        right = next(i for i, t in enumerate(sentence.tokens) if t.start <= end <= t.end)
+        return EvidenceRange(left, right, start, end, form)
+
+    evidence = (
+        (cite("Zusatzleistungen können"), cite("werden, z."))
+        if discontinuous else (cite("können hinzugebucht werden, z."),)
+    )
+    item = EnrichmentItem(
+        "Zusatzleistungen können hinzugebucht werden", "grammar_pattern", evidence,
+        "An optional service can be booked.", "subject + können + past participle + werden", None, None, None, (),
+    )
+    [candidate] = learning_candidates(
+        [sentence], [SentenceResult("rental", "success", (item,), ())],
+        source="exercise", episode="rental", timings={"rental": (None, None)},
+        source_language="de", prefer_ai_study_examples=True,
+    )
+
+    assert candidate.kind == "grammar"
+    assert candidate.study_sentence == excerpt
+    assert candidate.study_sentence_source == "source_excerpt"
+    assert candidate.example is None
+    assert candidate.source_sentence == candidate.occurrences[0].source_sentence == source
+    assert candidate.source_spans == tuple((cite.start, cite.end) for cite in evidence)
+    original = resolve_candidate(candidate, study_choice="original")
+    assert original.study_sentence is None and original.source_sentence == source
+
+
+def test_rental_boundary_does_not_move_existing_evidence_or_split_an_unlabeled_price():
+    clause = "Zusatzleistungen können hinzugebucht werden."
+    listing = "Möblierte Zimmer Mietdauer ab 2 Wochen Einzelzimmer ab 680 € im Monat " + clause
+    price_evidence = listing.index("680")
+    assert usable_source_sentence_span(listing, price_evidence, price_evidence + 3, "de") is None
+    ordinary = "Für Preise ab 680 € im Monat " + clause
+    target = ordinary.index("hinzugebucht")
+    assert usable_source_sentence_span(ordinary, target, target + len("hinzugebucht"), "de") == (0, len(ordinary))
