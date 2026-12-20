@@ -102,10 +102,44 @@ def test_shared_review_gate_keeps_all_selected_and_distinguishes_discoveries(qtb
         dialog._on_focus_timer_fired()
         assert dialog.study_choice_combo.currentData() == "suggested"
         assert dialog.study_choice_combo.currentText() == "Repaired study example"
+        preference = dialog.prefer_study_examples_checkbox
+        assert preference.isVisible() and preference.isChecked()
+        preference.click()
+        assert dialog.study_choice_combo.currentData() == "original"
+        assert confirmed.sentence in dialog.chosen_sentence_label.text()
+        assert dialog.table.item(_row(dialog, 0), TRANSLATION_COLUMN).text() == "Translation of Original"
+        assert dialog.get_selected_words()[0].study_sentence_source == "original"
+        preference.click()
+        assert dialog.study_choice_combo.currentData() == "suggested"
+        assert confirmed.study_sentence in dialog.chosen_sentence_label.text()
+        assert dialog.table.item(_row(dialog, 0), TRANSLATION_COLUMN).text() == ""
+        assert dialog.get_selected_words()[0] == confirmed
+
+        # An explicit suggestion overrides the global Original default.
+        preference.click()
+        dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("suggested"))
+        assert dialog.get_selected_words()[0] == confirmed
+        preference.click()
+        preference.click()
+        assert dialog.study_choice_combo.currentData() == "suggested"
+
         dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("original"))
+        preference.click()
+        assert dialog.study_choice_combo.currentData() == "original"
         assert dialog.table.item(_row(dialog, 0), 4).text() == confirmed.sentence
         assert dialog.table.item(_row(dialog, 0), TRANSLATION_COLUMN).text() == "Translation of Original"
         assert dialog.table.item(_row(dialog, 0), METHOD_COLUMN).text() == "Selected word"
+
+        dialog.table.setCurrentCell(_row(dialog, 1), 1)
+        dialog._on_row_focus_changed()
+        dialog._focus_timer.stop()
+        dialog._on_focus_timer_fired()
+        assert preference.isVisible()
+        assert dialog.study_choice_combo.isHidden()
+        assert words[1].sentence in dialog.chosen_sentence_label.text()
+        preference.click()
+        assert words[1].sentence in dialog.chosen_sentence_label.text()
+        assert dialog.get_selected_words()[1] == words[1]
 
         dialog.table.item(_row(dialog, 4), 0).setCheckState(Qt.CheckState.Unchecked)
         dialog.accept()
