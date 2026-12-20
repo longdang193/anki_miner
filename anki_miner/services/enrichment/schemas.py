@@ -420,8 +420,6 @@ _CITATION_EDGES = ".,;:!?…()«»‹›„“”\""
 
 
 def _bind_german_literal_citation(item: EnrichmentItem, sentence: SentenceInput) -> EnrichmentItem | None:
-    if len(item.evidence) != 1:
-        return item  # Keep genuinely discontinuous or separable expressions.
     expression = unicodedata.normalize("NFC", item.expression).lower().strip(_CITATION_EDGES)
     words = expression.split()
     if not 2 <= len(words) <= len(sentence.tokens) or any(
@@ -429,30 +427,43 @@ def _bind_german_literal_citation(item: EnrichmentItem, sentence: SentenceInput)
     ):
         return item
 
-    cited = item.evidence[0]
+    evidence = item.evidence
     width = len(words)
-    if unicodedata.normalize("NFC", cited.surface_text).lower().strip(_CITATION_EDGES).split() == words:
-        return item  # An exact citation also disambiguates repeated occurrences.
+    contiguous = sum(span.end - span.start + 1 for span in evidence) == evidence[-1].end - evidence[0].start + 1
+    if contiguous and evidence[-1].end - evidence[0].start + 1 == width:
+        cited = sentence.text[evidence[0].char_start:evidence[-1].char_end + 1]
+        if unicodedata.normalize("NFC", cited).lower().strip(_CITATION_EDGES).split() == words:
+            return item  # An exact citation also disambiguates repeated occurrences.
 
-    matched: int | None = None
-    for start, token in enumerate(sentence.tokens[:len(sentence.tokens) - width + 1]):
+    def overlaps(span: EvidenceRange, start: int, end: int) -> bool:
+        return span.start <= end and span.end >= start
+
+    found_literal = False
+    matched: tuple[int, int] | None = None
+    for start in range(len(sentence.tokens) - width + 1):
+        token = sentence.tokens[start]
         if unicodedata.normalize("NFC", token.text).lower().lstrip(_CITATION_EDGES) != words[0]:
             continue
         end = start + width - 1
         text = sentence.text[token.start:sentence.tokens[end].end + 1]
         if unicodedata.normalize("NFC", text).lower().strip(_CITATION_EDGES).split() != words:
             continue
+        found_literal = True
+        if not any(overlaps(span, start, end) for span in evidence):
+            continue  # Occurrences outside all cited ranges cannot make a citation ambiguous.
         if matched is not None:
-            return None  # Do not pick a different occurrence when the citation is ambiguous.
-        matched = start
+            return None  # The citation touches multiple literal occurrences.
+        matched = start, end
 
     if matched is None:
-        return item  # No literal occurrence: retain the existing inflection-aware checks.
-    end = matched + width - 1
-    if end < cited.start or matched > cited.end:
-        return None  # Do not move a citation to unrelated evidence.
-    left, right = sentence.tokens[matched].start, sentence.tokens[end].end
-    return replace(item, evidence=(EvidenceRange(matched, end, left, right, sentence.text[left:right + 1]),))
+        # Multi-range evidence elsewhere can be a valid discontinuous or
+        # inflected use, even when the literal form also occurs in the source.
+        return item if len(evidence) > 1 or not found_literal else None
+    start, end = matched
+    if not all(overlaps(span, start, end) for span in evidence):
+        return None  # Do not silently drop a stray range or borrow from another occurrence.
+    left, right = sentence.tokens[start].start, sentence.tokens[end].end
+    return replace(item, evidence=(EvidenceRange(start, end, left, right, sentence.text[left:right + 1]),))
 
 
 def _german_anchors(text: str) -> set[str]:

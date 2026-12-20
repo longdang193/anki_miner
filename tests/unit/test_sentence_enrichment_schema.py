@@ -463,7 +463,8 @@ def test_redundant_closer_does_not_bypass_item_evidence_checks() -> None:
     ("Finden Sie noch heute passende Angebote!", "noch heute", (1, 2), (2, 3)),
     ("Finden Sie noch heute passende Angebote!", "noch heute", (3, 5), (2, 3)),
     ("Noch heute? Buchen Sie noch heute!", "noch heute", (4, 5), (4, 5)),
-    ("Noch heute? Buchen Sie noch heute!", "noch heute", (3, 4), None),
+    ("Noch heute? Buchen Sie noch heute!", "noch heute", (3, 4), (4, 5)),
+    ("Noch heute? Buchen Sie noch heute!", "noch heute", (1, 4), None),
     ("Finden Sie noch heute passende Angebote!", "noch heute", (0, 1), None),
     ("Hier gilt das heute noch.", "noch heute", (3, 4), (3, 4)),
     ("Sie kann damit rechnen.", "mit etwas rechnen", (2, 3), (2, 3)),
@@ -488,3 +489,35 @@ def test_german_literal_phrase_repairs_only_unambiguous_overlapping_citation(
     (span,) = item.evidence
     assert (span.start, span.end) == expected
     assert span.surface_text == text[span.char_start:span.char_end + 1]
+
+
+@pytest.mark.parametrize(("text", "expression", "ranges", "expected"), [
+    ("Bitte noch heute bestellen.", "noch heute", [(1, 1), (2, 2)], [(1, 1), (2, 2)]),
+    ("Bitte noch heute bestellen und bezahlen.", "noch heute", [(0, 1), (2, 3)], [(1, 2)]),
+    ("Bitte noch heute bestellen und bezahlen.", "noch heute", [(0, 1), (4, 5)], None),
+    ("Noch heute? Bestellen Sie noch heute.", "noch heute", [(0, 0), (4, 4)], None),
+    ("Wir haben eine Entscheidung sehr schnell getroffen.", "eine Entscheidung treffen", [(2, 3), (6, 6)],
+     [(2, 3), (6, 6)]),
+    ("Eine Entscheidung treffen? Wir haben eine Entscheidung gestern getroffen.", "eine Entscheidung treffen",
+     [(5, 6), (8, 8)], [(5, 6), (8, 8)]),
+])
+def test_german_multi_range_citation_preserves_discontinuous_evidence_but_checks_literal_anchor(
+    text, expression, ranges, expected,
+) -> None:
+    sentence = make_sentence("s1", text)
+    (record,) = validate_enrichment_response(
+        _response({"sentence_id": "s1", "items": [
+            _item(expression=expression, meaning="meaning",
+                  evidence_ranges=[{"start": start, "end": end} for start, end in ranges]),
+        ]}),
+        [sentence],
+        source_language="de",
+    ).sentences
+
+    if expected is None:
+        assert not record.items
+        assert [flag.code for flag in record.flags] == ["ungrounded_expression"]
+        return
+    (item,) = record.items
+    assert [(span.start, span.end) for span in item.evidence] == expected
+    assert all(span.surface_text == text[span.char_start:span.char_end + 1] for span in item.evidence)
