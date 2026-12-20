@@ -19,6 +19,7 @@ from anki_miner.services.enrichment.study_sentence import (
     validated_study_sentence,
 )
 from anki_miner.services.reading.example_sentence import (
+    german_feature_field_span,
     is_detached_heading_target,
     is_usable_single_sentence,
     usable_source_sentence_span,
@@ -31,13 +32,15 @@ _NEEDS_REVIEW = "study_example_needs_review"
 _GERMAN_PRICE_FIELD = re.compile(r"(?<!\S)(?:Mein|Unser)\s+Preis:\s*[0-9]")
 
 
-def _phrase_context(text: str, end: int, language: str) -> str:
-    """Keep the original span around the citation, excluding an explicitly labeled trailing field."""
+def _phrase_context(text: str, start: int, end: int, language: str) -> tuple[int, int]:
+    """Bound a citation's context only at an explicitly attested listing boundary."""
     if language == "de":
+        if field := german_feature_field_span(text, start, end):
+            return field
         label = next((match for match in _GERMAN_PRICE_FIELD.finditer(text) if match.start() >= end), None)
         if label is not None:
-            return text[:label.start()].rstrip()
-    return text
+            return 0, len(text[:label.start()].rstrip())
+    return 0, len(text)
 
 
 def _study_example(
@@ -48,8 +51,9 @@ def _study_example(
     # A short flattened listing can otherwise look complete only because
     # a detached price or ordering field ends in punctuation. Scope before
     # testing completeness, using the same boundary as the repair request.
-    scoped_text = _phrase_context(text, last.char_end + 1, language)
-    span = usable_source_sentence_span(scoped_text, first.char_start, last.char_end + 1, language)
+    left, right = _phrase_context(text, first.char_start, last.char_end + 1, language)
+    scoped_text = text[left:right]
+    span = usable_source_sentence_span(scoped_text, first.char_start - left, last.char_end + 1 - left, language)
     source_context = scoped_text[span[0]:span[1]] if span is not None else scoped_text
     # The shared validator checks whole target forms. Discontinuous, placeholder
     # or grammar examples cannot borrow an unrelated substring as their proof.
@@ -71,8 +75,9 @@ def _study_example(
     if span is None:
         return None, None, True
     start, end = span
-    if text[start:end].strip() != text.strip():
-        return text[start:end], "source_excerpt", False
+    excerpt = scoped_text[start:end]
+    if excerpt.strip() != text.strip():
+        return excerpt, "source_excerpt", False
     return None, None, False
 
 
@@ -193,7 +198,8 @@ def repair_missing_phrase_examples(
         # index. Don't ask the provider to choose between repeated uses.
         if sentence.text.casefold().count(candidate.surface.casefold()) != 1:
             continue
-        text = _phrase_context(sentence.text, right, language)
+        context_start, context_end = _phrase_context(sentence.text, left, right, language)
+        text = sentence.text[context_start:context_end]
         forms = study_request_forms(text, (candidate.surface,), language)
         if forms:
             sid = f"phrase-study:{index}"

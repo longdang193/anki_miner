@@ -45,6 +45,19 @@ _GERMAN_RENTAL_SERVICE_CLAUSE = re.compile(
     r"[A-ZÄÖÜ][^\W\d_]*\s+können\s+[^\W\d_]+\s+werden(?=[,.!?\s])"
 )
 
+# Corroborated feature strips: material and design headers, followed by a
+# delivery duration, a separate guarantee field and a formal call to action.
+# Never infer a field boundary from title casing or a digit on its own.
+_FEATURE_MATERIAL = re.compile(r"(?<!\S)[A-ZÄÖÜ][^\W\d_]*\s+(?:Papier|Einbände|Materialien)\b")
+_FEATURE_DESIGN = re.compile(r"(?<!\S)[A-ZÄÖÜ][^\W\d_]*\s+(?:Gestaltung|Bearbeitung|Bestellung)\b")
+_FEATURE_DELIVERY = re.compile(
+    r"(?<!\S)(?:[A-ZÄÖÜ][^\W\d_]*\s+)?(?:Lieferung|Versand)\s+"
+    r"(?:nicht\s+)?innerhalb\s+von\s+[0-9]+\s+(?:Stunden|Tagen|Wochen)\s+"
+    r"(?=[0-9]{1,3}\s*%\s+Zufriedenheitsgarantie\b)"
+)
+_FEATURE_CTA = re.compile(r"(?<!\S)(?:Gestalten|Erstellen|Bestellen|Entdecken)\s+Sie\b")
+_FEATURE_PROSE = re.compile(r"\b(?:ist|sind|war|waren|hat|haben|wird|werden|und\s+(?:wir|Sie))\b")
+
 
 def _language_rules(language: str) -> SentenceRules | None:
     try:
@@ -76,8 +89,48 @@ def _german_heading_question_seam(text: str) -> int | None:
     return None
 
 
+def _feature_strip_ranges(text: str) -> tuple[tuple[int, int], ...]:
+    if "Zufriedenheitsgarantie" not in text:
+        return ()
+    materials = tuple(_FEATURE_MATERIAL.finditer(text))
+    designs = tuple(_FEATURE_DESIGN.finditer(text))
+    deliveries = tuple(_FEATURE_DELIVERY.finditer(text))
+    calls = tuple(_FEATURE_CTA.finditer(text))
+    if not len(materials) == len(designs) == len(deliveries) == len(calls) == 1:
+        return ()
+    material, design, delivery, call = materials[0], designs[0], deliveries[0], calls[0]
+    if not 0 < material.start() < design.start() < delivery.start() < delivery.end() < call.start():
+        return ()
+    # The rendered feature block has no preceding prose sentence or clause
+    # punctuation. In particular do not cut inside a normal qualified claim.
+    prefix = text[:call.start()]
+    if re.search(r"[.,;!?]", prefix) or _FEATURE_PROSE.search(prefix):
+        return ()
+    guarantee = text[delivery.end():call.start()]
+    if not re.fullmatch(r"[0-9]{1,3}\s*%\s+Zufriedenheitsgarantie(?:\s+und\s+(?:[0-9]{1,2}/[0-9]{1,2}\s+)?Kundenservice)?\s+", guarantee):
+        return ()
+    if not _SENTENCE_END.search(text):
+        return ()
+    boundaries = (0, material.start(), design.start(), delivery.start(), delivery.end(), call.start(), len(text))
+    return tuple(zip(boundaries[:-1], boundaries[1:], strict=True))
+
+
+def german_feature_field_span(text: str, target_start: int, target_end: int) -> tuple[int, int] | None:
+    """Return exact scope for a citation in a recognized flattened feature field."""
+    if not 0 <= target_start < target_end <= len(text) <= _MAX_SOURCE_CHARS:
+        return None
+    for start, end in _feature_strip_ranges(text):
+        start, end = _trim(text, start, end)
+        if start <= target_start < target_end <= end:
+            return start, end
+    return None
+
+
 def _german_flattened_ranges(text: str) -> Iterator[tuple[int, int]]:
     """Recognize only strongly signaled seams in flattened German reading units."""
+    if fields := _feature_strip_ranges(text):
+        yield from fields
+        return
     for match in _CATALOG_RESTART.finditer(text):
         marker_end = match.end()
         if _is_catalog(text[:marker_end].rstrip()):
