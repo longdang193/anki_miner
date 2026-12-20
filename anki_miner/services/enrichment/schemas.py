@@ -23,6 +23,7 @@ ALLOWED_CATEGORIES = (
 )
 _UNSPACED_LANGUAGES = frozenset({"ja", "zh", "yue", "th"})
 SentenceState = Literal["success", "partial", "missing"]
+MAX_SENTENCE_TRANSLATION_CHARS = 2000
 MAX_DIAGNOSTICS_PER_SENTENCE = 12
 MAX_DIAGNOSTIC_MESSAGE_LENGTH = 160
 _REDUNDANT_CLOSER_RECOVERY_LIMIT = 65_536
@@ -322,7 +323,7 @@ def _parse_translation(record: object, sentence: SentenceInput) -> tuple[str | N
     if not sentence.translation_requested:
         return None, None
     raw = record.get("sentence_translation") if isinstance(record, dict) else None
-    if isinstance(raw, str) and raw.strip() and len(raw.strip()) <= 2000:
+    if isinstance(raw, str) and raw.strip() and len(raw.strip()) <= MAX_SENTENCE_TRANSLATION_CHARS:
         return raw.strip(), None
     return None, "translation_unavailable"
 
