@@ -88,8 +88,9 @@ def test_pattern_evidence_uses_only_bound_merged_cue_and_exact_anchor():
     [example] = plan.pattern_examples
     assert example.source == merged
     assert example.text == merged[2]
-    assert plan.rows[0].source_example is None
-    assert plan.apply(words, {}) == words
+    assert plan.rows[0].source_example == merged[2]
+    [updated] = plan.apply(words, {})
+    assert updated == replace(words[0], study_sentence=merged[2], study_sentence_source="source_excerpt")
     expanded = [replace(words[0], line_expansion=(1, 0))]
     assert build_selected_word_plan(expanded, [cue], "de", bindings={cue: (merged, len(prior) + 1)}).pattern_examples
     assert example.target_spans[0][0] == merged[2].index("Bühne")

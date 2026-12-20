@@ -188,10 +188,10 @@ def build_selected_word_plan(
                 pattern_groups.setdefault((provider, start, end), []).append(
                     (index, word.surface, left - start, right - start),
                 )
-                # The matching cue can ground discovery, but its wider text is
-                # not the audio/text of the selected word's original occurrence.
-                within_original = offset <= start and end <= offset + len(word.sentence)
-                rows[index] = replace(row, state="source", source_example=excerpt if within_original else None)
+                # Keep the verified example separate from the original cue.
+                # Downstream study projection labels the original clip as source
+                # audio, never as audio of this possibly wider example.
+                rows[index] = replace(row, state="source", source_example=excerpt)
                 continue
         if _choice_exists(word):
             rows[index] = replace(row, state="preserved")
