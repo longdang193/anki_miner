@@ -218,6 +218,16 @@ class NativeStudyExample:
 
 
 @dataclass(frozen=True)
+class ReadingEnrichmentActivity:
+    """Reading extraction roll-up with an optional, separately counted study retry."""
+
+    extracted_total: int
+    extracted_success: int
+    retry_eligible: int | None = None
+    retry_proposed: int = 0
+
+
+@dataclass(frozen=True)
 class PostCurationHandoffContext:
     """Confirmed curation state handed to the post-curation or post-AI handoff UI."""
 

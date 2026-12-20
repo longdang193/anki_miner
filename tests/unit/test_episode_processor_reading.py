@@ -2960,3 +2960,65 @@ def test_reading_continuation_retains_review_and_new_occurrence(test_config, tmp
         assert row.occurrences[1].learning.study_example == "Study at unit 5.0."
     else:
         assert not result.learning_candidates
+def test_reading_activity_distinguishes_two_chunks_and_study_retry(test_config, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from anki_miner.gui.widgets._mining_tab_base import MiningTabBase
+    from anki_miner.orchestration import episode_processor as processor_module
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+    from anki_miner.services.enrichment.schemas import SentenceResult
+
+    source = "Elegantes Design und intuitive Bedienung"
+    clean = "Hilfe ist verfügbar."
+    entries = [(3., 3., source), (4., 4., clean)]
+    doc = _document([ReadingUnit(text, int(start), "ch.1") for start, _, text in entries], kind="book")
+    words = [replace(_word("Design", 3), sentence=source), replace(_word("Hilfe", 4), sentence=clean)]
+    parser = MagicMock()
+    parser.reading_entries.return_value = entries
+    parser.parse_text_units.return_value = (words, [], collections.Counter(w.mined_form for w in words))
+    proc = _make_processor(replace(test_config, ai_enabled=True, language="de"), subtitle_parser=parser)
+    proc._READING_AI_UNIT_LIMIT = 1
+
+    def enrich(_config, **kwargs):
+        [entry] = kwargs["entries"]
+        sid = str(entry[0])
+        outcome = SentenceEnrichment(sid, SentenceResult(sid, "success", (), ()), "succeeded")
+        if kwargs["retry_study_sentences"]:
+            assert entry == entries[0]
+            return EpisodeEnrichment(
+                sentences=(outcome,), sentence_counts={"succeeded": 1},
+                study_sentences={entry: "Es bietet elegantes Design und intuitive Bedienung."},
+            )
+        return EpisodeEnrichment(
+            sentences=(outcome,), sentence_counts={"succeeded": 1},
+            study_retryable_entries={entry} if entry == entries[0] else set(),
+        )
+
+    log = MagicMock()
+    gui = SimpleNamespace(log_widget=log, _ai_cancel_requested=False, _ai_task_handle=None)
+    payloads = []
+
+    class Handoff:
+        def on_ai_enrichment_finished(self, **payload):
+            payloads.append(payload["reading_activity"])
+            MiningTabBase._gui_on_ai_finished(gui, payload)
+
+        def choose(self, context):
+            if context.stage == "post_native":
+                return PostCurationHandoffDecision(run_ai_enrichment=True, ai_sentence_scope="all")
+            if context.remaining_ai_units:
+                return PostCurationHandoffDecision(continue_reading_ai=True, output_selected=False)
+            if context.retryable_native_study_units:
+                return PostCurationHandoffDecision(retry_native_study_sentences=True, output_selected=False)
+            return PostCurationHandoffDecision("export_only", "json", tmp_path / "output.json")
+
+    monkeypatch.setattr(processor_module, "enrich_subtitle_entries", enrich)
+    result = proc.process_reading(doc, handoff_callback=Handoff().choose)
+    assert result.success, result.errors
+    assert result.ai_sentence_counts == {"succeeded": 2}
+    assert [activity.extracted_total for activity in payloads] == [1, 2, 2]
+    first, second, retry = [call.args[0] for call in log.append_success.call_args_list]
+    assert "Current Reading chunk: 1/1" in first and "Reading extraction total: 1/1" in first
+    assert "Current Reading chunk: 1/1" in second and "Reading extraction total: 2/2" in second
+    assert "Reading study retry: 1/1" in retry and "Reading extraction total: 2/2" in retry
+    assert "candidate" not in retry

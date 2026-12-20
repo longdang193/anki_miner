@@ -53,6 +53,7 @@ from anki_miner.models.curation import (
     NativeStudyUnit,
     PostCurationHandoffContext,
     PostCurationHandoffDecision,
+    ReadingEnrichmentActivity,
     curation_callback_owner,
     find_anki_target_collisions,
     resolve_curation_handoff,
@@ -745,6 +746,8 @@ class _EpisodeContext:
     reading_units_by_occurrence: dict[tuple[str, str], set[int]] = field(default_factory=dict)
     ai_warning_codes: list[str] = field(default_factory=list)
     ai_sentence_counts: dict[str, int] = field(default_factory=dict)
+    reading_ai_extracted_total: int = 0
+    reading_ai_extracted_success: int = 0
     anki_check_incomplete: bool = False
     anki_destination_error: str | None = None
     defer_destination_preflight: bool = False
@@ -6508,15 +6511,10 @@ class EpisodeProcessor:
             )
             previous_candidates = ctx.learning_candidates
             previous_index = {candidate.candidate_id: i for i, candidate in enumerate(previous_candidates)}
-            previous_counts = ctx.ai_sentence_counts
             plan = _NativeStudyPlan() if document.kind == "book" else None
             unresolved, enrichment = self._enrich_reading_entries(
                 ctx, document, words, batch, owner, native_studies=plan, document_key=document_key,
             )
-            ctx.ai_sentence_counts = {
-                name: previous_counts.get(name, 0) + ctx.ai_sentence_counts.get(name, 0)
-                for name in previous_counts.keys() | ctx.ai_sentence_counts.keys()
-            }
             if self.cancelled:
                 return self._cancelled_result_from_ctx(ctx)
             if plan is not None and plan.retry_keys(enrichment):
@@ -6676,6 +6674,7 @@ class EpisodeProcessor:
         progress = getattr(owner, "on_ai_enrichment_progress", None)
         cancelled = getattr(owner, "is_ai_enrichment_cancelled", None)
         done = getattr(owner, "on_ai_enrichment_finished", None)
+        retry_keys = native_studies.retry_keys(retry_of) if native_studies is not None and retry_of is not None else set()
         if callable(begin):
             begin(None, ctx.episode_name)
         if document_key is None:
@@ -6698,7 +6697,7 @@ class EpisodeProcessor:
             entries=entries,
             merge_cues=False,
             cancelled=lambda: self.cancelled or (callable(cancelled) and cancelled()),
-            progress_callback=progress if callable(progress) else None,
+            progress_callback=progress if callable(progress) and retry_of is None else None,
             unit_translations=unit_translations or None,
             prefer_ai_study_examples=True,
             prior_sentences=retry_of.sentences if retry_of is not None else None,
@@ -6711,7 +6710,12 @@ class EpisodeProcessor:
             unresolved_native = len(native_studies.suspect_units - native_studies.suggestions.keys())
         ctx.ai_warning_codes.extend(enrichment.warning_codes)
         if retry_of is None:
-            ctx.ai_sentence_counts = enrichment.sentence_counts
+            for name, count in enrichment.sentence_counts.items():
+                ctx.ai_sentence_counts[name] = ctx.ai_sentence_counts.get(name, 0) + count
+            ctx.reading_ai_extracted_total += len(enrichment.sentences)
+            ctx.reading_ai_extracted_success += sum(
+                item.result.state == "success" and item.error_code is None for item in enrichment.sentences
+            )
         source_texts = {start: text for start, _, text in entries}
         translations = {
             start: (text, source)
@@ -6781,7 +6785,16 @@ class EpisodeProcessor:
             ctx.learning_candidates = enrichment.candidates
         if callable(done):
             # Do not route Reading failures into the subtitle-only resume worker.
-            done(enrichment=enrichment)
+            done(
+                enrichment=enrichment,
+                reading_activity=ReadingEnrichmentActivity(
+                    extracted_total=ctx.reading_ai_extracted_total,
+                    extracted_success=ctx.reading_ai_extracted_success,
+                    retry_eligible=len(retry_keys) if retry_of is not None else None,
+                    retry_proposed=len(retry_keys.intersection(native_studies.suggestions))
+                    if native_studies is not None else 0,
+                ),
+            )
         return unresolved_native, enrichment
 
     @staticmethod
