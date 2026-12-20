@@ -22,6 +22,39 @@ _GERMAN_QUANTITY_OPERATORS = r"bis zu|mehr als|weniger als"
 _GERMAN_QUALIFIED_NUMBER = re.compile(
     rf"\b(?P<qualifier>{_GERMAN_QUANTITY_OPERATORS})\s+(?P<number>{_NUMBERS.pattern})"
 )
+# Common quantity units have explicit aliases. Do not treat every noun
+# following a number as a unit: an ordinary rephrasing may change that word.
+_GERMAN_UNIT_TOKEN = re.compile(r"\s*([%€$£]|[^\W\d_]+(?:[-/][^\W\d_]+)?)")
+_GERMAN_UNIT_ALIASES = {
+    alias: unit
+    for unit, names in (
+        ("eur", "€ eur euro"),
+        ("dollar", "$ dollar"),
+        ("usd", "usd us-dollar"),
+        ("gbp", "£ gbp"),
+        ("chf", "chf franken"),
+        ("%", "% prozent"),
+        ("percentage-point", "prozentpunkt prozentpunkte prozentpunkten"),
+        ("second", "s sekunde sekunden"),
+        ("minute", "min minute minuten"),
+        ("hour", "h stunde stunden"),
+        ("day", "tag tage tagen"),
+        ("week", "woche wochen"),
+        ("month", "monat monate monaten"),
+        ("year", "jahr jahre jahren"),
+        ("mm", "mm millimeter millimetern"),
+        ("cm", "cm zentimeter zentimetern"),
+        ("m", "m meter metern"),
+        ("km", "km kilometer kilometern"),
+        ("g", "g gramm"),
+        ("kg", "kg kilogramm kilogrammen"),
+        ("t", "t tonne tonnen"),
+        ("ml", "ml milliliter millilitern"),
+        ("l", "l liter litern"),
+        ("km/h", "km/h stundenkilometer stundenkilometern"),
+    )
+    for alias in names.split()
+}
 _NEGATION = {
     "de": frozenset({"nicht", "nie", "niemals", "kein", "keine", "keinen", "keinem", "keiner", "keines", "ohne"}),
     "en": frozenset({"no", "not", "never", "without"}),
@@ -51,19 +84,22 @@ def _operator_signature(text: str, pattern: re.Pattern[str]) -> tuple[tuple[str,
     return tuple(signature)
 
 
-def _german_quantity_signature(text: str) -> tuple[tuple[int, str], ...]:
-    """Bind each qualifier to its adjacent number's ordinal, even for equal numbers."""
+def _german_quantity_signature(text: str) -> tuple[tuple[int, str, str, str], ...]:
+    """Bind the qualifier to the nearby numeral's position, value and known unit."""
     qualifiers = {
         match.start("number"): match.group("qualifier")
         for match in _GERMAN_QUALIFIED_NUMBER.finditer(text)
     }
     if not qualifiers:
         return ()
-    return tuple(
-        (index, qualifier)
-        for index, number in enumerate(_NUMBERS.finditer(text))
-        if (qualifier := qualifiers.get(number.start())) is not None
-    )
+    result: list[tuple[int, str, str, str]] = []
+    for index, number in enumerate(_NUMBERS.finditer(text)):
+        if (qualifier := qualifiers.get(number.start())) is None:
+            continue
+        token = _GERMAN_UNIT_TOKEN.match(text, number.end())
+        unit = _GERMAN_UNIT_ALIASES.get(token.group(1), "") if token else ""
+        result.append((index, qualifier, number.group(), unit))
+    return tuple(result)
 
 
 def _normalize(text: str) -> str:

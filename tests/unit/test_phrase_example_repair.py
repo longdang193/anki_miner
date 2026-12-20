@@ -649,3 +649,67 @@ def test_german_dropped_quantity_limit_is_not_offered_in_the_actual_curator(qtbo
     assert selected.study_sentence is None
     assert selected.source_sentence == source
     assert dialog.study_choice_combo.findData("suggested") == -1
+
+
+@pytest.mark.parametrize(("original_unit", "new_unit", "accepted"), [
+    (" Euro", " Prozent", False),
+    (" Euro", "", False),
+    ("%", " Prozentpunkte", False),
+    (" Euro", " €", True),
+    (" EUR", " Euro", True),
+    ("%", " Prozent", True),
+])
+def test_german_qualified_quantity_preserves_recognized_unit_through_curation(original_unit, new_unit, accepted):
+    source = f"Mit dieser Karte erhalten Sie bei der Buchung bis zu 50{original_unit} Rabatt."
+    proposal = f"Mit dieser Karte erhalten Sie bei der Buchung jetzt bis zu 50{new_unit} Rabatt."
+    _, candidate = _one_cached_phrase(source, "bei der Buchung", "bei der Buchung", proposal)
+    selected = resolve_candidate(candidate)
+    assert selected.study_sentence == (proposal if accepted else None)
+    assert selected.source_sentence == source
+
+
+def test_german_qualified_time_unit_accepts_normal_inflection_but_not_a_different_unit():
+    source = "Sie erhalten bei der Buchung einen Aufschub von bis zu 50 Tagen."
+    harmless = "Bei der Buchung erhalten Sie bis zu 50 Tage Aufschub."
+    changed = "Sie erhalten bei der Buchung einen Aufschub von bis zu 50 Wochen."
+    for proposal, accepted in [(harmless, True), (changed, False)]:
+        _, candidate = _one_cached_phrase(source, "bei der Buchung", "bei der Buchung", proposal)
+        assert resolve_candidate(candidate).study_sentence == (proposal if accepted else None)
+
+
+def test_german_unit_signature_does_not_fingerprint_ordinary_following_words():
+    source = "Für den Besuch kommen bis zu 50 Gäste zur Führung."
+    proposal = "Für den Besuch kommen bis zu 50 Besucher zur Führung."
+    _, candidate = _one_cached_phrase(source, "zur Führung", "zur Führung.", proposal)
+    assert resolve_candidate(candidate).study_sentence == proposal
+
+
+def test_german_qualified_value_cannot_be_truncated_to_another_mentioned_number():
+    source = "Mit diesem Tarif sparen Sie bis zu 50.000 Euro und erhalten 50 Euro zurück."
+    proposal = "Mit diesem Tarif sparen Sie bis zu 50."
+    _, candidate = _one_cached_phrase(source, "mit diesem Tarif", "Mit diesem Tarif", proposal)
+    assert resolve_candidate(candidate).study_sentence is None
+
+
+def test_german_ordinary_rewrite_already_cannot_borrow_a_different_mentioned_value():
+    source = "Für Sie sind bis zu 50 Euro Rabatt möglich und das kostet regulär 75 Euro."
+    proposal = "Für Sie sind bis zu 75 Euro Rabatt möglich."
+    _, candidate = _one_cached_phrase(source, "Euro Rabatt", "Euro Rabatt", proposal)
+    assert resolve_candidate(candidate).study_sentence is None
+
+
+def test_german_currency_unit_change_is_not_offered_in_the_actual_curator(qtbot):
+    source = "Mit dieser Karte erhalten Sie bei der Buchung bis zu 50 Euro Rabatt."
+    proposal = "Mit dieser Karte erhalten Sie bei der Buchung jetzt bis zu 50 Prozent Rabatt."
+    _, candidate = _one_cached_phrase(source, "bei der Buchung", "bei der Buchung", proposal)
+    dialog = WordCurationDialog([candidate], content_style=get_profile("de").content_style)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.table.setCurrentCell(0, 4)
+    dialog._on_row_focus_changed()
+    dialog._on_focus_timer_fired()
+
+    [selected] = dialog.get_curation_decisions().candidates
+    assert selected.study_sentence is None
+    assert selected.source_sentence == source
+    assert dialog.study_choice_combo.findData("suggested") == -1
