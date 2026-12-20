@@ -111,6 +111,7 @@ _TRANSLATION_SCHEMA_VERSION = "sentence-enrichment-schema/v3"
 SCHEMA_VERSION = "sentence-enrichment-schema/v4"
 TOKENIZER_VERSION = "whitespace/v1"
 _MAX_BATCH_CHARS = 24_000
+_MAX_RESPONSE_RECOVERY_ROWS = 4
 _MAX_EXTRACTION_OUTPUT_TOKENS = 4096
 _EXTRACTION_OUTPUT_ENVELOPE = 128
 _OPTIONAL_TEXT_FIELD_OVERHEAD = 32
@@ -739,7 +740,7 @@ def enrich_sentences(
     # carry no rejected expression and cannot acquire a new identity later.
     grounding_repair_ids: dict[str, dict[ValidationFlag, tuple[str, str]]] = {}
     persisted_final_ids: set[str] = set()
-    pending_corrections: deque[tuple[SentenceInput, tuple[ValidationFlag, ...]]] = deque()
+    pending_corrections: deque[tuple[tuple[SentenceInput, ...], tuple[ValidationFlag, ...]]] = deque()
     next_batch = 0
     completed_batches = 0
     stop_code: str | None = None
@@ -884,8 +885,54 @@ def enrich_sentences(
                 return None
             errors.pop()
 
-    def correction_request(record: Mapping[str, object], content: str) -> str:
-        return _complete_extraction([record], content)
+    def _response_recovery_payload(
+        records: Sequence[Mapping[str, object]], code: str,
+    ) -> dict[str, object]:
+        flag = _safe_diagnostic_flag(code)
+        return {
+            "sentences": records,
+            "correction_request": {
+                "instruction": (
+                    "The prior response could not be read for these sentence IDs. "
+                    "Return exactly one valid result per supplied ID, with an empty items array if needed."
+                ),
+                "validation_errors": [{"code": flag.code, "item_index": None, "reason": flag.message}],
+            },
+        }
+
+    def _queue_response_recovery(sentences: Sequence[SentenceInput], code: str) -> None:
+        envelope = len(_encode_payload(_response_recovery_payload((), code)))
+        groups, input_overflow, reply_overflow = _batches(
+            sentences, min(options.batch_size, _MAX_RESPONSE_RECOVERY_ROWS), _provider_sentence,
+            output_max_items=output_max_items, output_limit=output_limit, item_reply_units=item_reply_units,
+            input_envelope=envelope,
+        )
+        flags = (_safe_diagnostic_flag(code),)
+        pending_corrections.extend((group, flags) for group in groups)
+        # Keep the existing singleton fallback which can omit optional study
+        # fields or diagnostic detail when the extra wrapper does not fit.
+        pending_corrections.extend(((sentence,), flags) for sentence in (*input_overflow, *reply_overflow))
+
+    def _reserve_correction(sid: str) -> bool:
+        if sid in correction_attempted_ids:
+            return False
+        if use_cache and sid in claimed_ids:
+            assert cache is not None
+            try:
+                consumed = cache.try_consume_correction_budget(
+                    keys[sid], sid, logical_run_id=logical_run_ids[sid], owner_id=options.run_id,
+                )
+            except EnrichmentCacheError:
+                warnings.add("cache_unavailable")
+                warning_by_id[sid].add("cache_unavailable")
+                # Do not dispatch a correction whose one-per-run budget could not be persisted.
+                return False
+            if not consumed:
+                correction_attempted_ids.add(sid)
+                return False
+        correction_attempted_ids.add(sid)
+        persisted_final_ids.discard(sid)
+        return True
 
     def _persist_sentence_state(
         sid: str,
@@ -940,8 +987,35 @@ def enrich_sentences(
                 and len(active) < options.concurrency
                 and (pending_corrections or next_batch < len(batches))
             ):
-                if pending_corrections:
-                    corr_sentence, corr_flags = pending_corrections.popleft()
+                # Finish dispatching untouched batches before spending capacity on corrections.
+                if next_batch >= len(batches):
+                    group, corr_flags = pending_corrections.popleft()
+                    if len(group) > 1:
+                        code = corr_flags[0].code
+                        planned_records = [_provider_sentence(sentence) for sentence in group]
+                        planned_reply = _EXTRACTION_OUTPUT_ENVELOPE + sum(
+                            _estimate_extraction_output(record, output_max_items, item_reply_units=item_reply_units)
+                            for record in planned_records
+                        )
+                        if (
+                            planned_reply > output_limit
+                            or len(_encode_payload(_response_recovery_payload(planned_records, code))) > _MAX_BATCH_CHARS
+                        ):
+                            # Recheck the exact wire shape if optional requests changed while this group waited.
+                            pending_corrections.extendleft(((sentence,), corr_flags) for sentence in reversed(group))
+                            continue
+                        reserved = [
+                            (sentence, record) for sentence, record in zip(group, planned_records, strict=True)
+                            if _reserve_correction(sentence.sentence_id)
+                        ]
+                        if reserved:
+                            records = [record for _, record in reserved]
+                            content = _encode_payload(_response_recovery_payload(records, code))
+                            active[executor.submit(_complete_extraction, records, content)] = (
+                                "correction", tuple(sentence for sentence, _ in reserved),
+                            )
+                        continue
+                    corr_sentence = group[0]
                     sid = corr_sentence.sentence_id
                     if sid in correction_attempted_ids:
                         continue
@@ -961,29 +1035,12 @@ def enrich_sentences(
                     if correction_reply > output_limit:
                         warning_by_id[sid].add("sentence_output_budget_exceeded")
                         continue
-                    if use_cache and sid in claimed_ids:
-                        assert cache is not None
-                        try:
-                            consumed = cache.try_consume_correction_budget(
-                                keys[sid],
-                                sid,
-                                logical_run_id=logical_run_ids[sid],
-                                owner_id=options.run_id,
-                            )
-                        except EnrichmentCacheError:
-                            warnings.add("cache_unavailable")
-                            warning_by_id[sid].add("cache_unavailable")
-                            # Do not dispatch a correction whose one-per-run budget could not be persisted.
-                            continue
-                        if not consumed:
-                            correction_attempted_ids.add(sid)
-                            continue
-                    correction_attempted_ids.add(sid)
-                    persisted_final_ids.discard(sid)
+                    if not _reserve_correction(sid):
+                        continue
                     response_sentence = corr_sentence
                     if not requested_study and corr_sentence.study_sentence_forms:
                         response_sentence = replace(corr_sentence, study_sentence_forms=())
-                    active[executor.submit(correction_request, record, content)] = (
+                    active[executor.submit(_complete_extraction, (record,), content)] = (
                         "correction",
                         (response_sentence,),
                     )
@@ -1130,6 +1187,7 @@ def enrich_sentences(
                             warnings.add(flag.code)
 
                     if kind == "batch":
+                        response_recovery: list[SentenceInput] = []
                         for item in validated.sentences:
                             sid = item.sentence_id
                             before = prior_items.get(sid, ())
@@ -1170,7 +1228,7 @@ def enrich_sentences(
                                     and stop_code is None
                                     and not cancelled()
                                 ):
-                                    pending_corrections.append((by_id[sid], diag_flags))
+                                    pending_corrections.append(((by_id[sid],), diag_flags))
                             else:
                                 code = batch_failure_code or "missing_response"
                                 diag_flags = bound_validation_flags([*remaining_grounding, _safe_diagnostic_flag(code)])
@@ -1193,53 +1251,57 @@ def enrich_sentences(
                                     and stop_code is None
                                     and not cancelled()
                                 ):
-                                    pending_corrections.append((by_id[sid], diag_flags))
+                                    if batch_failure_code is not None and not remaining_grounding:
+                                        response_recovery.append(by_id[sid])
+                                    else:
+                                        pending_corrections.append(((by_id[sid],), diag_flags))
+                        if response_recovery and batch_failure_code is not None:
+                            _queue_response_recovery(response_recovery, batch_failure_code)
                     else:
-                        sentence = batch[0]
-                        sid = sentence.sentence_id
-                        corrected = validated.sentences[0]
-                        before = prior_items.get(sid, ())
-                        merged_items = _merge_items_bounded(before, corrected.items, options.max_items, sentence.pattern_target_ranges)
-                        prior_items[sid] = merged_items
-                        cap_resolved = corrected.state == "partial" and bool(corrected.flags) and all(
-                            flag.code == "excess_items" for flag in corrected.flags
-                        )
-                        previous_ids = {_item_id(item) for item in before}
-                        remaining_grounding = _unrepaired_grounding_flags(
-                            diagnostics_by_id.get(sid, ()),
-                            identities=grounding_repair_ids.pop(sid, {}),
-                            repaired=tuple(item for item in merged_items if _item_id(item) not in previous_ids),
-                        )
-                        if (corrected.state == "success" or cap_resolved) and not remaining_grounding:
-                            results_by_id[sid] = SentenceResult(sid, "success", merged_items, ())
-                            diagnostics_by_id[sid] = ()
-                            errors.pop(sid, None)
-                            warning_by_id[sid] -= _UNRESOLVED_WARNING_CODES
-                            _persist_sentence_state(sid, items=merged_items, cache_state="succeeded")
-                        else:
-                            new_flags = corrected.flags
-                            if corrected.state == "missing":
-                                new_flags = (_safe_diagnostic_flag(batch_failure_code or "missing_response"),)
-                            diag_flags = bound_validation_flags([*remaining_grounding, *new_flags])
-                            if not diag_flags:
-                                diag_flags = (_safe_diagnostic_flag("partial_result"),)
-                            next_state: SentenceState = (
-                                "partial" if (merged_items or corrected.state != "missing" or remaining_grounding)
-                                else "missing"
+                        for sentence, corrected in zip(batch, validated.sentences, strict=True):
+                            sid = sentence.sentence_id
+                            before = prior_items.get(sid, ())
+                            merged_items = _merge_items_bounded(before, corrected.items, options.max_items, sentence.pattern_target_ranges)
+                            prior_items[sid] = merged_items
+                            cap_resolved = corrected.state == "partial" and bool(corrected.flags) and all(
+                                flag.code == "excess_items" for flag in corrected.flags
                             )
-                            results_by_id[sid] = SentenceResult(sid, next_state, merged_items, diag_flags)
-                            diagnostics_by_id[sid] = diag_flags
-                            warning_by_id[sid].update(flag.code for flag in diag_flags)
-                            err_code = diag_flags[0].code if diag_flags else "partial_result"
-                            if next_state == "missing":
-                                errors[sid] = err_code
-                            _persist_sentence_state(
-                                sid,
-                                items=merged_items,
-                                cache_state="partial" if next_state == "partial" else "failed",
-                                error_code=err_code,
-                                diag_flags=diag_flags,
+                            previous_ids = {_item_id(item) for item in before}
+                            remaining_grounding = _unrepaired_grounding_flags(
+                                diagnostics_by_id.get(sid, ()),
+                                identities=grounding_repair_ids.pop(sid, {}),
+                                repaired=tuple(item for item in merged_items if _item_id(item) not in previous_ids),
                             )
+                            if (corrected.state == "success" or cap_resolved) and not remaining_grounding:
+                                results_by_id[sid] = SentenceResult(sid, "success", merged_items, ())
+                                diagnostics_by_id[sid] = ()
+                                errors.pop(sid, None)
+                                warning_by_id[sid] -= _UNRESOLVED_WARNING_CODES
+                                _persist_sentence_state(sid, items=merged_items, cache_state="succeeded")
+                            else:
+                                new_flags = corrected.flags
+                                if corrected.state == "missing":
+                                    new_flags = (_safe_diagnostic_flag(batch_failure_code or "missing_response"),)
+                                diag_flags = bound_validation_flags([*remaining_grounding, *new_flags])
+                                if not diag_flags:
+                                    diag_flags = (_safe_diagnostic_flag("partial_result"),)
+                                next_state: SentenceState = (
+                                    "partial" if (merged_items or corrected.state != "missing" or remaining_grounding)
+                                    else "missing"
+                                )
+                                results_by_id[sid] = SentenceResult(sid, next_state, merged_items, diag_flags)
+                                diagnostics_by_id[sid] = diag_flags
+                                warning_by_id[sid].update(flag.code for flag in diag_flags)
+                                err_code = diag_flags[0].code if diag_flags else "partial_result"
+                                if next_state == "missing":
+                                    errors[sid] = err_code
+                                _persist_sentence_state(
+                                    sid,
+                                    items=merged_items,
+                                    cache_state="partial" if next_state == "partial" else "failed",
+                                    error_code=err_code,
+                                    diag_flags=diag_flags,
+                                )
                 except CancelledError:
                     stop_code = "cancelled"
                     for sentence in batch:
@@ -2030,7 +2092,7 @@ def _estimate_extraction_output(
 
 def _batches(
     sentences: Sequence[SentenceInput], batch_size: int, record_factory: Callable[[SentenceInput], Mapping[str, object]],
-    *, output_max_items: int, output_limit: int, item_reply_units: int,
+    *, output_max_items: int, output_limit: int, item_reply_units: int, input_envelope: int | None = None,
 ) -> tuple[list[tuple[SentenceInput, ...]], list[SentenceInput], list[SentenceInput]]:
     batches: list[tuple[SentenceInput, ...]] = []
     oversized: list[SentenceInput] = []
@@ -2038,7 +2100,7 @@ def _batches(
     current: list[SentenceInput] = []
     # Records fill the existing array; the brackets remain in the sent JSON.
     # Only commas between records add to this envelope plus the record lengths.
-    envelope = len(_encode_payload({"sentences": []}))
+    envelope = input_envelope if input_envelope is not None else len(_encode_payload({"sentences": []}))
     size = envelope
     output = _EXTRACTION_OUTPUT_ENVELOPE
     for sentence in sentences:

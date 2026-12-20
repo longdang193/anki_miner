@@ -693,6 +693,70 @@ def test_unparseable_batch_response_gets_one_correction_for_known_sentence(fake_
     assert all("secret dialogue" not in repr(diagnostic) for diagnostic in result.diagnostics)
 
 
+@pytest.mark.parametrize("retry_returns_partial", [False, True])
+def test_unreadable_batch_retries_bounded_groups_after_untouched_work(fake_client, cache, retry_returns_partial):
+    sentences = [make_sentence(str(i), f"test phrase {i}") for i in range(8)]
+    calls = []
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[-1]["content"])
+        ids = [row["sentence_id"] for row in payload["sentences"]]
+        is_retry = "correction_request" in payload
+        calls.append((ids, is_retry))
+        if not is_retry and ids[0] == "0":
+            # Keep the first complete result; nothing in the broken suffix is usable.
+            first = json.dumps(valid_record(payload["sentences"][0]))
+            return '{"sentences":[' + first + ',{"sentence_id":"1","items":[{"expression":"test'
+        if is_retry and retry_returns_partial and len(ids) > 1:
+            return reply(messages, lambda rows: [valid_record(row) for row in rows if row["sentence_id"] != "2"])
+        return reply(messages, lambda rows: [valid_record(row) for row in rows])
+
+    fake_client.handler = handler
+    opts = options(batch_size=6, max_items=1)
+    result = enrich_sentences(sentences, opts, cache)
+    assert calls == [
+        (["0", "1", "2", "3", "4", "5"], False), (["6", "7"], False),
+        (["1", "2", "3", "4"], True), (["5"], True),
+    ]
+    assert [row.correction_attempted for row in result.sentences] == [False, True, True, True, True, True, False, False]
+    assert [row.sentence_id for row in result.sentences if row.result.items] == [
+        str(i) for i in range(8) if not (retry_returns_partial and i == 2)
+    ]
+    assert result.state == ("partial" if retry_returns_partial else "completed")
+    for i, sentence in enumerate(sentences):
+        from anki_miner.services.enrichment import service
+        key = service._cache_key(sentence, opts, "https://example.test/v1")
+        assert cache.has_correction_budget_consumed(key, sentence.sentence_id, opts.run_id) == (0 < i < 6)
+
+
+def test_grouped_response_recovery_excludes_rows_with_unavailable_budget(fake_client, cache, monkeypatch):
+    sentences = [make_sentence(str(i), f"test phrase {i}") for i in range(3)]
+    consumed = cache.try_consume_correction_budget
+    calls = []
+
+    def spend(cache_key, sid, **kwargs):
+        if sid == "1":
+            raise EnrichmentCacheError("fixture cannot secure retry budget")
+        return consumed(cache_key, sid, **kwargs)
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[-1]["content"])
+        ids = [row["sentence_id"] for row in payload["sentences"]]
+        calls.append(ids)
+        if "correction_request" not in payload:
+            return "{}"
+        assert ids == ["0", "2"]
+        return reply(messages, lambda rows: [valid_record(row) for row in rows])
+
+    monkeypatch.setattr(cache, "try_consume_correction_budget", spend)
+    fake_client.handler = handler
+    result = enrich_sentences(sentences, options(batch_size=3, max_items=1), cache)
+    assert calls == [["0", "1", "2"], ["0", "2"]]
+    assert [row.correction_attempted for row in result.sentences] == [True, False, True]
+    assert [row.sentence_id for row in result.sentences if row.result.items] == ["0", "2"]
+    assert "cache_unavailable" in result.sentences[1].warning_codes
+
+
 def test_empty_correction_resolves_validation_and_preserves_prior_valid_items(fake_client, cache) -> None:
     calls: list[dict[str, Any]] = []
 
