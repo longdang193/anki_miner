@@ -12,6 +12,7 @@ from anki_miner.models import CardPayload, MediaData, TokenizedWord
 from anki_miner.services.anki_note_builder import build_note
 from anki_miner.services.enrichment import pipeline, service
 from anki_miner.services.enrichment.selected_words import build_selected_word_plan
+from tests.unit._curation_harness import choose_study, current_study
 from tests.unit.test_enrichment_pipeline import CredentialBackend, configured
 
 
@@ -67,9 +68,9 @@ def test_selected_merged_cue_in_enrichment_review_keeps_original_media(mode, qtb
     dialog._on_row_focus_changed()
     dialog._focus_timer.stop()
     dialog._on_focus_timer_fired()
-    assert dialog.study_choice_combo.isVisible()
-    assert dialog.study_choice_combo.currentData() == "suggested"
-    assert dialog.study_choice_combo.currentText() == "Clean source excerpt"
+    assert dialog.study_choice_list.isVisible()
+    assert current_study(dialog) == "suggested"
+    assert dialog.study_choice_list.currentItem().text().startswith("Clean source excerpt:")
     [chosen] = dialog.get_selected_words()
     assert chosen.study_sentence == expected
     assert chosen == replace(word, study_sentence=expected, study_sentence_source="source_excerpt")
@@ -90,6 +91,6 @@ def test_selected_merged_cue_in_enrichment_review_keeps_original_media(mode, qtb
     assert fields["Audio"] == "<b>Source audio:</b> [sound:original.mp3]"
     assert fields["Translation"] == fields["Picture"] == ""
 
-    dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("original"))
+    choose_study(dialog, "original")
     [chosen_original] = dialog.get_selected_words()
     assert chosen_original == replace(word, study_sentence_source="original")

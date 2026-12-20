@@ -21,7 +21,18 @@ if TYPE_CHECKING:
     from anki_miner.services.reading.word_families import WordFamilyRow
     from anki_miner.services.reading.word_family_resource import CachedWordFamilyIndex
 
-from PyQt6.QtCore import QByteArray, QItemSelectionModel, QModelIndex, QPoint, QSignalBlocker, QSize, Qt, QTimer, QUrl
+from PyQt6.QtCore import (
+    QByteArray,
+    QItemSelectionModel,
+    QModelIndex,
+    QPoint,
+    QSignalBlocker,
+    QSize,
+    Qt,
+    QTimer,
+    QUrl,
+    pyqtSignal,
+)
 from PyQt6.QtGui import (
     QAction,
     QCloseEvent,
@@ -29,6 +40,7 @@ from PyQt6.QtGui import (
     QFont,
     QFontMetrics,
     QImage,
+    QMouseEvent,
     QPalette,
     QPixmap,
     QShowEvent,
@@ -38,12 +50,12 @@ from PyQt6.QtWidgets import (
     QApplication,
     QBoxLayout,
     QCheckBox,
-    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLayout,
     QLineEdit,
@@ -125,6 +137,7 @@ from anki_miner.services.dictionary.preview_html import PREVIEW_CSS, to_preview_
 from anki_miner.services.media_extractor import resolve_screenshot_time
 from anki_miner.services.mining_sessions import decode_draft_word, encode_draft_word
 from anki_miner.services.secondary_subtitles import match_secondary_line
+from anki_miner.services.sentence_edit import generated_example_word
 from anki_miner.services.word_filter import MergedLineWindow, find_cue_index, merge_cue_window
 from anki_miner.utils.audio_track_detector import JAPANESE_LANGUAGE_CODES, TitleLanguage
 from anki_miner.utils.i18n import tr_format
@@ -378,6 +391,17 @@ def _format_candidate_provenance(candidate: LearningCandidate) -> str:
     return " · ".join(parts)
 
 
+class _EditableSentenceLabel(QLabel):
+    edit_requested = pyqtSignal()
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent | None) -> None:
+        if event is not None and event.button() == Qt.MouseButton.LeftButton:
+            self.edit_requested.emit()
+            event.accept()
+        else:
+            super().mouseDoubleClickEvent(event)
+
+
 class _CandidateEditDialog(QDialog):
     """Window-modal editor for a candidate's learning fields with immutable evidence."""
 
@@ -448,6 +472,9 @@ class _CandidateEditDialog(QDialog):
             ))
             form.addRow("", self.use_example_checkbox)
             self.study_sentence_edit.textChanged.connect(self._study_sentence_changed)
+            self.study_sentence_edit.textEdited.connect(
+                lambda text: self.use_example_checkbox.setChecked(bool(text.strip()))
+            )
         else:
             self.study_sentence_edit.hide()
 
@@ -484,7 +511,7 @@ class _CandidateEditDialog(QDialog):
         self.meaning_edit.setPlainText(candidate.definition or "")
         self.pattern_edit.setText(candidate.grammar_pattern or "")
         self.example_edit.setText(candidate.example or "")
-        self.study_sentence_edit.setText(candidate.study_sentence or candidate.example or "")
+        self.study_sentence_edit.setText(candidate.study_sentence or candidate.source_sentence or "")
         self._study_sentence_changed(self.study_sentence_edit.text())
         self.use_example_checkbox.setChecked(self._offer_study_sentence and bool(candidate.study_sentence))
         self.cefr_edit.setText(candidate.cefr or "")
@@ -608,6 +635,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._words: list[CurationItem] = items
         self._enrichment_review = enrichment_review
         self._native_study_choices: dict[int, StudySentenceChoice] = {}
+        self._native_study_edits: dict[int, str] = {}
+        self._study_list_index: int | None = None
+        self._study_options: tuple[tuple[StudySentenceChoice, str, str], ...] = ()
+        self._displayed_sentence_index: int | None = None
         self._has_learning_candidates = enrichment_review is not None or any(
             isinstance(item, LearningCandidate) for item in items
         )
@@ -733,6 +764,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._candidate_study_choices: dict[int, StudySentenceChoice] = {}
         self._prefer_study_examples = True
         self._candidate_editor: _CandidateEditDialog | None = None
+        self._native_study_editor: QInputDialog | None = None
         # Per-word audio clip windows the user edited, keyed by original word
         # index exactly like _chosen. Applied in get_selected_words; empty for
         # every run where nobody touched the strip, which is the common case.
@@ -2426,21 +2458,14 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.sentence_pane_label = QLabel(self.tr("Sentences"))
         self.sentence_pane_label.setFont(self._make_font(12, QFont.Weight.Medium))
         vbox.addWidget(self.sentence_pane_label)
+        self.study_example_button = ModernButton(self.tr("Edit sentence"), variant="secondary")
+        self.study_example_button.setToolTip(self.tr("Edit the selected sentence. You can also double-click it."))
+        self.study_example_button.setEnabled(False)
+        self.study_example_button.clicked.connect(self._edit_focused_study_example)
+        vbox.addWidget(self.study_example_button)
         if self._enrichment_review is not None or any(
             isinstance(item, LearningCandidate) and item.extraction_method in ("ai", "both") for item in self._words
         ):
-            self.study_example_button = ModernButton(self.tr("Choose or enter study example"), variant="secondary")
-            self.study_example_button.setToolTip(self.tr(
-                "Use the supplied example or enter your own. This does not call an AI provider."
-            ))
-            self.study_example_button.hide()
-            self.study_example_button.clicked.connect(self._edit_focused_study_example)
-            vbox.addWidget(self.study_example_button)
-            self.study_choice_combo = QComboBox()
-            self.study_choice_combo.setAccessibleName(self.tr("Study sentence for this row"))
-            self.study_choice_combo.currentIndexChanged.connect(self._select_candidate_study)
-            self.study_choice_combo.hide()
-            vbox.addWidget(self.study_choice_combo)
             self.prefer_study_examples_checkbox = QCheckBox(self.tr("Prefer suggested study examples"))
             self.prefer_study_examples_checkbox.setToolTip(self.tr(
                 "Uncheck to show and use original source sentences by default. Explicit choices and manual edits stay unchanged."
@@ -2474,7 +2499,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # table. Content face and direction, as the list rows below have --
         # but through apply_content_font, not setFont: on a widget the app
         # sheet's QWidget font rule beats setFont, which only item fonts escape.
-        self.chosen_sentence_label = QLabel()
+        self.chosen_sentence_label = _EditableSentenceLabel()
+        self.chosen_sentence_label.edit_requested.connect(self._edit_displayed_sentence)
+        self.chosen_sentence_label.setToolTip(self.tr("Double-click to edit the selected sentence."))
         self.chosen_sentence_label.setTextFormat(Qt.TextFormat.PlainText)
         self.chosen_sentence_label.setWordWrap(True)
         self.chosen_sentence_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
@@ -2490,6 +2517,18 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self.timed_source_context_label.hide()
             vbox.addWidget(self.timed_source_context_label)
 
+        if hasattr(self, "prefer_study_examples_checkbox"):
+            self.study_choice_list = QListWidget()
+            self.study_choice_list.setAccessibleName(self.tr("Study sentence for this row"))
+            self.study_choice_list.setToolTip(self.tr("Choose the study sentence. Double-click to edit it."))
+            self.study_choice_list.setWordWrap(True)
+            configure_data_view(self.study_choice_list)
+            apply_content_direction(self.study_choice_list, self._content_style)
+            install_copy_rows(self.study_choice_list)
+            self.study_choice_list.currentRowChanged.connect(self._select_candidate_study)
+            self.study_choice_list.itemDoubleClicked.connect(self._edit_study_list_item)
+            self.study_choice_list.hide()
+            vbox.addWidget(self.study_choice_list, 1)
         self.sentence_list = QListWidget()
         self.sentence_list.setWordWrap(True)
         # Same surface as the word table beside it (D42). Candidates stay in
@@ -2505,6 +2544,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         install_copy_rows(self.sentence_list)
         self.sentence_list.setToolTip(self.tr("Pick which sentence gets mined for this word."))
         self.sentence_list.currentRowChanged.connect(self._on_candidate_chosen)
+        self.sentence_list.itemDoubleClicked.connect(self._edit_source_list_item)
         vbox.addWidget(self.sentence_list, 1)
         # Until a focused word offers a choice (_populate_candidate_list).
         self.sentence_list.hide()
@@ -2544,6 +2584,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if not hasattr(self, "chosen_sentence_label"):
             return
         idx = self._pending_index
+        self._displayed_sentence_index = idx
         context_label = getattr(self, "timed_source_context_label", None)
         if context_label is not None:
             context_label.hide()
@@ -2592,47 +2633,64 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return "original"
         return None
 
+    def _set_study_options(
+        self, idx: int | None, options: tuple[tuple[StudySentenceChoice, str, str], ...],
+        selected: StudySentenceChoice = "original",
+    ) -> None:
+        widget = self.study_choice_list
+        with QSignalBlocker(widget):
+            if options != self._study_options or idx != self._study_list_index:
+                widget.clear()
+                font = content_cell_font(self._content_style)
+                for key, label, sentence in options:
+                    text = tr_format(self.tr("%1: %2"), label, sentence)
+                    item = QListWidgetItem(content_phrase_wrap(text, self._content_style))
+                    item.setData(Qt.ItemDataRole.UserRole, key)
+                    item.setData(COPY_ROLE, sentence)
+                    item.setToolTip(text)
+                    item.setFont(font)
+                    widget.addItem(item)
+                self._study_options = options
+                self._study_list_index = idx
+            widget.setCurrentRow(next((i for i, option in enumerate(options) if option[0] == selected), 0))
+        widget.setVisible(len(options) > 1)
+
     def _refresh_candidate_study_control(self) -> None:
-        if not hasattr(self, "study_choice_combo"):
+        if not hasattr(self, "study_choice_list"):
             return
         word, idx = self._focused_word()
         present = idx is not None and isinstance(word, LearningCandidate) and word.extraction_method in ("ai", "both")
-        self.study_choice_combo.setVisible(present)
         self.prefer_study_examples_checkbox.setVisible(present or self._enrichment_review is not None)
         self.study_review_label.hide()
         if self._enrichment_review is not None and idx is not None and isinstance(word, TokenizedWord):
             self._refresh_native_study_control(idx, word)
             return
         if not present or idx is None or not isinstance(word, LearningCandidate):
+            self._set_study_options(None, ())
             return
         effective = self._effective_candidate(idx)
-        suggestion, suggestion_source, _ = study_suggestion(word, self._chosen_occurrences.get(idx))
+        suggestion, suggestion_source, draft = study_suggestion(word, self._chosen_occurrences.get(idx))
         edit = self._candidate_edits.get(idx)
         manual = (
             edit.study_sentence if edit is not None and edit.study_sentence is not None
             else (effective.manual_study_sentence or word.manual_study_sentence)
         )
-        with QSignalBlocker(self.study_choice_combo):
-            self.study_choice_combo.clear()
-            self.study_choice_combo.addItem(self.tr("Original source"), "original")
-            self.study_choice_combo.setItemData(0, effective.source_sentence or "", Qt.ItemDataRole.ToolTipRole)
-            if suggestion:
-                label = self.tr("Clean source excerpt") if suggestion_source == "source_excerpt" else self.tr("AI study example")
-                self.study_choice_combo.addItem(label, "suggested")
-                self.study_choice_combo.setItemData(
-                    self.study_choice_combo.count() - 1, suggestion, Qt.ItemDataRole.ToolTipRole,
-                )
-            if manual:
-                self.study_choice_combo.addItem(self.tr("Manual study sentence"), "manual")
-                self.study_choice_combo.setItemData(
-                    self.study_choice_combo.count() - 1, manual, Qt.ItemDataRole.ToolTipRole,
-                )
-            selected = (
-                "suggested" if effective.study_sentence_source in {"ai", "source_excerpt"}
-                else "manual" if effective.study_sentence_source == "manual" else "original"
-            )
-            self.study_choice_combo.setCurrentIndex(max(0, self.study_choice_combo.findData(selected)))
-        self.study_choice_combo.setVisible(self.study_choice_combo.count() > 1)
+        options: list[tuple[StudySentenceChoice, str, str]] = [
+            ("original", self.tr("Original source"), effective.source_sentence or ""),
+        ]
+        if suggestion:
+            if suggestion_source == "source_excerpt":
+                label = self.tr("Clean source excerpt")
+            else:
+                label = self.tr("AI draft (needs review)") if draft else self.tr("AI study example")
+            options.append(("suggested", label, suggestion))
+        if manual:
+            options.append(("manual", self.tr("Edited study sentence"), manual))
+        selected: StudySentenceChoice = (
+            "suggested" if effective.study_sentence_source in {"ai", "source_excerpt"}
+            else "manual" if effective.study_sentence_source == "manual" else "original"
+        )
+        self._set_study_options(idx, tuple(options), selected)
         if STUDY_INFERRED_SPELLING_FLAG in effective.review_flags and suggestion:
             if effective.study_sentence:
                 self.study_review_label.setText(self.tr("Needs review: verify the inferred spelling in this study example."))
@@ -2658,49 +2716,49 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         choice = self._native_study_choices.get(idx)
         return choice == "original" if choice is not None else not self._prefer_study_examples
 
+    def _native_study_sentence(self, idx: int, word: TokenizedWord) -> str | None:
+        if self._native_study_choices.get(idx) == "manual":
+            return self._native_study_edits.get(idx)
+        return None if self._native_prefers_original(idx) else word.study_sentence
+
     def _refresh_native_study_control(self, idx: int, word: TokenizedWord) -> None:
-        """Show Original and the validated study alternative without changing evidence."""
+        """Show card-text choices while keeping the confirmed source occurrence fixed."""
         assert self._enrichment_review is not None
-        suggestion = word.study_sentence
-        if suggestion and suggestion != word.sentence:
-            with QSignalBlocker(self.study_choice_combo):
-                self.study_choice_combo.clear()
-                self.study_choice_combo.addItem(self.tr("Original source"), "original")
-                self.study_choice_combo.setItemData(0, word.sentence, Qt.ItemDataRole.ToolTipRole)
-                if word.study_sentence_needs_review:
-                    label = self.tr("AI draft (needs review)")
-                else:
-                    label = (self.tr("Repaired study example") if word.study_sentence_source == "ai"
-                             else self.tr("Clean source excerpt"))
-                self.study_choice_combo.addItem(label, "suggested")
-                self.study_choice_combo.setItemData(1, suggestion, Qt.ItemDataRole.ToolTipRole)
-                self.study_choice_combo.setCurrentIndex(0 if self._native_prefers_original(idx) else 1)
-            self.study_choice_combo.show()
-        if word.study_sentence_needs_review and not self._native_prefers_original(idx):
+        options: list[tuple[StudySentenceChoice, str, str]] = [("original", self.tr("Original source"), word.sentence)]
+        if word.study_sentence and word.study_sentence != word.sentence:
+            if word.study_sentence_needs_review:
+                label = self.tr("AI draft (needs review)")
+            elif word.study_sentence_source == "ai":
+                label = self.tr("AI study example")
+            else:
+                label = self.tr("Clean source excerpt")
+            options.append(("suggested", label, word.study_sentence))
+        if manual := self._native_study_edits.get(idx):
+            options.append(("manual", self.tr("Edited study sentence"), manual))
+        selected: StudySentenceChoice = (
+            "manual" if self._native_study_choices.get(idx) == "manual"
+            else "original" if self._native_prefers_original(idx) or len(options) == 1 else "suggested"
+        )
+        self._set_study_options(idx, tuple(options), selected)
+        if selected == "suggested" and word.study_sentence_needs_review:
             self.study_review_label.setText(self.tr("Needs review: AI draft. Check it against the original."))
             self.study_review_label.show()
-        elif idx in self._enrichment_review.needing_example:
+        elif selected == "original" and idx in self._enrichment_review.needing_example:
             self.study_review_label.setText(self.tr("Needs example: no usable replacement was found. Original kept."))
             self.study_review_label.show()
 
     def _select_candidate_study(self, position: int) -> None:
         word, idx = self._focused_word()
-        if idx is None or position < 0:
+        if idx is None or idx != self._study_list_index or not 0 <= position < len(self._study_options):
             return
-        choice: StudySentenceChoice = self.study_choice_combo.itemData(position)
-        if isinstance(word, TokenizedWord) and self._enrichment_review is not None and word.study_sentence:
-            if choice not in {"original", "suggested"}:
-                return
+        choice = self._study_options[position][0]
+        if isinstance(word, TokenizedWord) and self._enrichment_review is not None:
             self._native_study_choices[idx] = choice
             self._apply_pick_to_row(idx, word)
-            return
-        if not isinstance(word, LearningCandidate):
-            return
-        if choice not in {"original", "suggested", "manual"}:
-            return
-        self._candidate_study_choices[idx] = choice
-        self._repaint_candidate_row(idx)
-        self._refresh_candidate_definition(idx)
+        elif isinstance(word, LearningCandidate):
+            self._candidate_study_choices[idx] = choice
+            self._repaint_candidate_row(idx)
+            self._refresh_candidate_definition(idx)
 
     def _change_study_default(self, preferred: bool) -> None:
         self._prefer_study_examples = preferred
@@ -3326,7 +3384,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if review is None:
             return "native", self.tr("Native morphological extraction")
         status = [self.tr("Selected word")]
-        if idx in review.needing_example:
+        if self._native_study_choices.get(idx) == "manual":
+            status.append(self.tr("Edited study sentence"))
+        elif idx in review.needing_example:
             status.append(self.tr("Needs example"))
         elif word.study_sentence and word.study_sentence_source == "ai" and not self._native_prefers_original(idx):
             status.append(self.tr("Needs review") if word.study_sentence_needs_review
@@ -3598,7 +3658,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if self._enrichment_review is not None:
             # A source translation must never be shown as the translation of
             # a different (possibly AI-generated) study sentence.
-            use_study = item.study_sentence and item.study_sentence != item.sentence and not self._native_prefers_original(idx)
+            study = self._native_study_sentence(idx, item)
+            use_study = bool(study and study != item.sentence)
             text = "" if use_study else item.sentence_translation
             return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)
         ctx = self._media_context
@@ -3618,7 +3679,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
     def _timed_example_preview(self, word: TokenizedWord, idx: int) -> str | None:
         if self._enrichment_review is not None:
-            return (word.study_sentence if not self._native_prefers_original(idx) else None) or word.sentence
+            return self._native_study_sentence(idx, word) or word.sentence
         language = self._timed_source_language
         if (
             language is None
@@ -4111,21 +4172,63 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return
         idx = self._index_for_row(row)
         if idx is not None:
-            self._edit_word(idx)
+            self._edit_word(idx, focus_example=column == 4)
 
     def _edit_focused_study_example(self) -> None:
-        word, idx = self._focused_word()
-        if idx is not None and isinstance(word, LearningCandidate) and word.extraction_method in ("ai", "both"):
+        _word, idx = self._focused_word()
+        if idx is not None:
             self._edit_word(idx, focus_example=True)
+
+    def _edit_displayed_sentence(self) -> None:
+        if self._focused_word()[1] == self._displayed_sentence_index:
+            self._edit_focused_study_example()
+
+    def _edit_source_list_item(self, item: QListWidgetItem) -> None:
+        if self._focused_word()[1] != self._candidate_list_index:
+            return
+        if self.sentence_list.currentItem() is not item:
+            self.sentence_list.setCurrentItem(item)
+        self._edit_focused_study_example()
+
+    def _edit_study_list_item(self, item: QListWidgetItem) -> None:
+        if self._focused_word()[1] != self._study_list_index:
+            return
+        if self.study_choice_list.currentItem() is not item:
+            self.study_choice_list.setCurrentItem(item)
+        self._edit_focused_study_example()
+
+    def _edit_native_study_sentence(self, idx: int, item: TokenizedWord) -> None:
+        editor = QInputDialog(self)
+        editor.setWindowTitle(self.tr("Edit study sentence"))
+        editor.setLabelText(self.tr("Edit the card sentence. The original source is kept."))
+        editor.setOption(QInputDialog.InputDialogOption.UsePlainTextEditForTextInput)
+        editor.setWindowModality(Qt.WindowModality.WindowModal)
+        seed = self._native_study_sentence(idx, item) or item.sentence
+        editor.setTextValue(seed)
+        editor.resize(560, 220)
+        self._native_study_editor = editor
+        editor.finished.connect(partial(self._finish_native_study_edit, idx, seed, editor))
+        editor.open()
+
+    def _finish_native_study_edit(self, idx: int, seed: str, editor: QInputDialog, code: int) -> None:
+        if self._native_study_editor is editor:
+            self._native_study_editor = None
+        text = editor.textValue().strip()
+        editor.deleteLater()
+        if self._closing or code != QDialog.DialogCode.Accepted or not text or text == seed.strip():
+            return
+        word = self._words[idx]
+        assert isinstance(word, TokenizedWord)
+        self._native_study_edits[idx] = text
+        self._native_study_choices[idx] = "manual"
+        self._apply_pick_to_row(idx, word)
 
     def _edit_word(self, idx: int, *, focus_example: bool = False) -> None:
         """Open the sentence editor for native words, or learning-field editor for candidates."""
-        if self._closing:
+        if self._closing or self._candidate_editor or self._sentence_editor or self._native_study_editor:
             return
         item = self._words[idx]
         if isinstance(item, LearningCandidate):
-            if self._candidate_editor is not None:
-                return
             editor = _CandidateEditDialog(
                 resolve_candidate(item, occurrence_index=self._chosen_occurrences.get(idx)),
                 self._effective_candidate(idx),
@@ -4136,25 +4239,30 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._candidate_editor = editor
             editor.finished.connect(partial(self._on_candidate_editor_finished, idx, editor))
             editor.open()
-            if focus_example:
+            if focus_example and item.extraction_method in ("ai", "both"):
                 editor.focus_example()
             return
-        if (
-            not self._can_edit_sentences
-            or self._sentence_editor is not None
-            or self._is_generated_example(self._chosen.get(idx, item))
-        ):
+        if self._enrichment_review is not None:
+            self._edit_native_study_sentence(idx, item)
             return
-        assert self._parse_sentence_fn is not None  # _can_edit_sentences
+        parse_sentence = self._parse_sentence_fn
+        if parse_sentence is None:
+            return
         seed = self._sentence_edits.get(idx)
         if seed is None:
             seed = self._shown_line(idx)
-        editor = SentenceEditDialog(
-            seed, parse_fn=self._parse_sentence_fn, content_style=self._content_style, parent=self
-        )
-        self._sentence_editor = editor
-        editor.finished.connect(partial(self._on_sentence_editor_finished, idx, editor))
-        editor.open()
+        chosen = self._chosen.get(idx, item)
+
+        def parse_example(text: str) -> list[TokenizedWord]:
+            tokens = parse_sentence(text)
+            if not self._is_generated_example(chosen):
+                return tokens
+            return [variant for token in tokens if (variant := generated_example_word(chosen, [token])) is not None]
+
+        sentence_editor = SentenceEditDialog(seed, parse_fn=parse_example, content_style=self._content_style, parent=self)
+        self._sentence_editor = sentence_editor
+        sentence_editor.finished.connect(partial(self._on_sentence_editor_finished, idx, sentence_editor))
+        sentence_editor.open()
 
     def _on_sentence_editor_finished(self, idx: int, editor: SentenceEditDialog, code: int) -> None:
         if self._sentence_editor is editor:
@@ -4514,13 +4622,15 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._refresh_example_control()
 
     def _refresh_example_control(self) -> None:
+        focused, focused_idx = self._focused_word()
+        study_target = isinstance(focused, LearningCandidate) and focused.extraction_method in ("ai", "both")
         if hasattr(self, "study_example_button"):
-            focused, _ = self._focused_word()
-            # A local, no-network editor replaces the inapplicable native recommendation control.
-            study_target = isinstance(focused, LearningCandidate) and focused.extraction_method in ("ai", "both")
-            self.study_example_button.setVisible(study_target)
-        else:
-            study_target = False
+            editable = isinstance(focused, LearningCandidate) or (
+                focused_idx is not None and isinstance(focused, TokenizedWord) and (
+                    self._enrichment_review is not None or self._can_edit_sentences
+                )
+            )
+            self.study_example_button.setEnabled(editable and not self._closing)
         if not hasattr(self, "recommend_example_button"):
             return
         word, idx = self._example_target()
@@ -5445,6 +5555,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if candidate_editor is not None:
             self._candidate_editor = None
             candidate_editor.reject()
+        if self._native_study_editor is not None:
+            self._native_study_editor.reject()
         self._focus_timer.stop()
         self._search_debounce_timer.stop()
         # Late results are dropped before touching any widget: every callback
@@ -5494,7 +5606,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             # same chain.
             edit_action.setShortcut(self._keys["curator.edit_sentence"])
             edit_action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
-            edit_action.setEnabled(not self._closing if is_candidate else self._can_edit_sentences)
+            edit_action.setEnabled(
+                not self._closing and (is_candidate or self._enrichment_review is not None or self._can_edit_sentences)
+            )
         reset_label = self.tr("Reset learning fields") if is_candidate else self.tr("Reset word and sentence")
         reset_action = menu.addAction(reset_label)
         if reset_action is not None:
@@ -5992,6 +6106,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         assert isinstance(base, TokenizedWord)
         if self._enrichment_review is not None:
             # Keep the confirmed occurrence and all native mining choices.
+            manual = self._native_study_edits.get(original_index)
+            if manual and self._native_study_choices.get(original_index) == "manual":
+                return dataclasses.replace(
+                    base, study_sentence=manual, study_sentence_source="manual", study_sentence_needs_review=False,
+                )
             if base.study_sentence and base.study_sentence != base.sentence and self._native_prefers_original(original_index):
                 return dataclasses.replace(
                     base, study_sentence=None, study_sentence_source="original", study_sentence_needs_review=False,
@@ -6009,7 +6128,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         dictionary = pick[1] if pick is not None and pick[0] == front else ""
         if self._is_generated_example(word):
             return dataclasses.replace(
-                word, clip_override=None, line_expansion=(0, 0), screenshot_override=None,
+                edited or word, clip_override=None, line_expansion=(0, 0), screenshot_override=None,
                 sentence_edit=None, dictionary_pick=dictionary or word.dictionary_pick,
             )
         # `expansion != word.line_expansion` rather than `!= (0, 0)`:
@@ -6063,6 +6182,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             "dictionaries": {str(idx): choice for idx, choice in self._dictionary_picks.items()},
             "prefer_study": self._prefer_study_examples,
             "native_study": {str(idx): choice for idx, choice in self._native_study_choices.items()},
+            "native_study_edits": {str(idx): text for idx, text in self._native_study_edits.items()},
         }
 
     def restore_native_session_draft(self, payload: Mapping[str, Any]) -> None:
@@ -6107,13 +6227,18 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if checkbox is not None:
                 with QSignalBlocker(checkbox):
                     checkbox.setChecked(preferred)
-        for idx, choice in rows("native_study"):
-            word = self._words[idx]
-            if (
-                isinstance(word, TokenizedWord) and word.study_sentence and word.study_sentence != word.sentence
-                and choice in ("original", "suggested")
-            ):
-                self._native_study_choices[idx] = choice
+        if self._enrichment_review is not None:
+            for idx, text in rows("native_study_edits"):
+                if isinstance(self._words[idx], TokenizedWord) and isinstance(text, str) and text.strip():
+                    self._native_study_edits[idx] = text.strip()
+            for idx, choice in rows("native_study"):
+                word = self._words[idx]
+                if not isinstance(word, TokenizedWord):
+                    continue
+                if choice in ("original", "suggested") and (word.study_sentence or idx in self._native_study_edits):
+                    self._native_study_choices[idx] = choice
+                elif choice == "manual" and idx in self._native_study_edits:
+                    self._native_study_choices[idx] = "manual"
 
         checked = {idx: state for idx, state in rows("checked") if type(state) is bool}
         if "checked" not in payload:

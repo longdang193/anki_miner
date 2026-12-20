@@ -311,7 +311,7 @@ class TokenizedWord:
     # Optional learning text leaves the actual sentence, timing and translation
     # unchanged. Record an explicit Original even when no replacement is stored.
     study_sentence: str | None = None
-    study_sentence_source: Literal["ai", "source_excerpt", "original"] | None = None
+    study_sentence_source: Literal["ai", "source_excerpt", "manual", "original"] | None = None
     study_sentence_needs_review: bool = False
 
     @property

@@ -10,6 +10,7 @@ from anki_miner.languages.registry import get_profile
 from anki_miner.services.enrichment import pipeline
 from anki_miner.services.enrichment.schemas import validate_enrichment_response
 from anki_miner.services.reading.example_sentence import usable_source_sentence_span
+from tests.unit._curation_harness import choose_study, current_study
 from tests.unit.test_enrichment_pipeline import CredentialBackend, configured
 
 _PROMPT = "Sie haben eine Versicherung abgeschlossen."
@@ -74,13 +75,13 @@ def test_address_is_not_part_of_the_suggested_example_or_its_translation(tmp_pat
     dialog._on_row_focus_changed()
     dialog._on_focus_timer_fired()
 
-    assert dialog.study_choice_combo.currentData() == "suggested"
+    assert current_study(dialog) == "suggested"
     [chosen] = dialog.get_curation_decisions().candidates
     assert chosen.study_sentence == _PROMPT
     assert chosen.study_translation == "You took out insurance."
     assert chosen.source_sentence == _SOURCE
 
-    dialog.study_choice_combo.setCurrentIndex(dialog.study_choice_combo.findData("original"))
+    choose_study(dialog, "original")
     [original] = dialog.get_curation_decisions().candidates
     assert original.study_sentence is None
     assert original.source_sentence == _SOURCE
