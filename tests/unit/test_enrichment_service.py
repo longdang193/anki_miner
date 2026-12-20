@@ -1454,6 +1454,55 @@ def test_optional_dialogue_context_drops_before_budget_and_cache_identity(fake_c
     assert first.request_fingerprint == second.request_fingerprint
     assert second.result.state == "success"
 
+@pytest.mark.parametrize("repair_succeeds", [True, False])
+def test_selected_extraction_corrects_all_off_target_results_not_legitimate_empty(fake_client, cache, repair_succeeds):
+    sentences = [
+        replace(make_sentence("a", "Ich habe keine Ahnung, aber er steht unter Druck."),
+                pattern_target_ranges=((3, 3),)),
+        replace(make_sentence("b", "Ich sehe einen Tisch."), pattern_target_ranges=((3, 3),)),
+    ]
+    calls = []
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[-1]["content"])
+        ids = [row["sentence_id"] for row in payload["sentences"]]
+        calls.append(ids)
+        if correction := payload.get("correction_request"):
+            assert ids == ["a"]
+            assert correction["validation_errors"][0]["code"] == "off_target_patterns"
+            if repair_succeeds:
+                return reply(messages, lambda rows: [{
+                    "sentence_id": "a", "items": [{
+                        "expression": "keine Ahnung", "category": "fixed_expression", "meaning": "No idea.",
+                        "evidence_ranges": [{"start": 2, "end": 3}],
+                    }],
+                }])
+            return json.dumps({"sentences": [off_target]})
+        return json.dumps({"sentences": [off_target, {"sentence_id": "b", "items": []}]})
+
+    off_target = {"sentence_id": "a", "items": [{
+            "expression": "unter Druck", "category": "collocation", "meaning": "Under pressure.",
+            "evidence_ranges": [{"start": 7, "end": 8}],
+    }]}
+
+    run_options = options(source_language="de", batch_size=2)
+    fake_client.handler = handler
+    result = enrich_sentences(sentences, run_options, cache)
+    assert calls == [["a", "b"], ["a"]]
+    assert result.sentences[1].result.items == ()
+    if not repair_succeeds:
+        rejected = result.sentences[0]
+        assert rejected.cache_state == "partial"
+        assert rejected.result.items == ()
+        assert [flag.code for flag in rejected.result.flags] == ["off_target_patterns"]
+        return
+    assert [item.expression for item in result.sentences[0].result.items] == ["keine Ahnung"]
+
+    fake_client.handler = lambda *_: pytest.fail("Do not resend genuine empty or corrected rows")
+    reused = enrich_sentences(sentences, run_options, cache)
+    assert [entry.cache_state for entry in reused.sentences] == ["succeeded", "succeeded"]
+
+
 def test_grounding_only_failure_gets_one_cited_correction_and_reuses_result(fake_client, cache):
     sentence = make_sentence("grounding-repair", "Entscheidung treffen Fehler vermeiden")
     run_options = options(source_language="de")

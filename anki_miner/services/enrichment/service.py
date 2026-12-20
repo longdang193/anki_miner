@@ -124,6 +124,7 @@ _CORRECTION_TRIGGER_CODES = frozenset(
         "duplicate_sentence_id",
         "disallowed_category",
         "ungrounded_expression",
+        "off_target_patterns",
         "invalid_json",
         "invalid_response",
         "invalid_sentence_record",
@@ -140,6 +141,7 @@ _UNRESOLVED_WARNING_CODES = frozenset(
         "disallowed_category",
         "excess_items",
         "ungrounded_expression",
+        "off_target_patterns",
         "missing_meaning",
         "invalid_json",
         "invalid_response",
@@ -2072,7 +2074,11 @@ def _cache_key(sentence: SentenceInput, options: EnrichmentRunOptions, endpoint:
             "explanation_language": options.explanation_language,
             "categories": list(options.categories),
             "max_items": options.max_items,
-            **({"selected_pattern_ranges": sentence.pattern_target_ranges} if sentence.pattern_target_ranges else {}),
+            **({
+                "selected_pattern_ranges": sentence.pattern_target_ranges,
+                # Old successful empty entries could also mean all items missed the target.
+                "selected_pattern_policy": 2,
+            } if sentence.pattern_target_ranges else {}),
             **({"reading_unit": sentence.cache_scope, "provider": options.connection.provider}
                if sentence.cache_scope else {}),
             **({"study_sentence": _study_sentence_cache_key(sentence, options, endpoint)}

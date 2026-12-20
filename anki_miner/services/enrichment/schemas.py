@@ -316,6 +316,7 @@ def validate_enrichment_response(
             continue
 
         valid: list[EnrichmentItem] = []
+        off_target = False
         grounding_rejections: list[tuple[ValidationFlag, tuple[str, str]]] = []
         # A small malformed surplus can contain a valid item behind a rejected one.
         # This is recovery, not part of the promised reply or its output budget.
@@ -354,8 +355,13 @@ def validate_enrichment_response(
                     for evidence in item.evidence
                     for target_start, target_end in sentence.pattern_target_ranges
                 ):
+                    off_target = True
                     continue
                 valid.append(item)
+        if off_target and not valid and max_items:
+            flags.insert(0, ValidationFlag(
+                "off_target_patterns", "No returned discovery cited a selected target",
+            ))
         if len(valid) > max_items or (bounded_wire and len(raw_items) > item_limit):
             flags.append(ValidationFlag("excess_items", f"Only the first {max_items} valid items are retained"))
         valid = valid[:max_items]
