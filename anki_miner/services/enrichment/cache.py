@@ -531,6 +531,39 @@ class EnrichmentCache:
                     claimed.add(key)
         return claimed
 
+    def claim_phrase_study_attempts(self, study_keys: Sequence[str]) -> tuple[set[str], set[str]]:
+        """Reserve initial and recovery attempts separately, without duplicating an in-flight call."""
+        initial: set[str] = set()
+        recovery: set[str] = set()
+        if not study_keys:
+            return initial, recovery
+        with self._write() as db:
+            for key in dict.fromkeys(study_keys):
+                cursor = db.execute(
+                    "INSERT OR IGNORE INTO ai_study_retry_budget VALUES (?)", (f"phrase-initial:{key}",)
+                )
+                if cursor.rowcount == 1:
+                    initial.add(key)
+                    continue
+                cursor = db.execute(
+                    "INSERT OR IGNORE INTO ai_study_retry_budget "
+                    "SELECT ? WHERE EXISTS (SELECT 1 FROM ai_study_retry_budget WHERE study_key=?)",
+                    (f"phrase-recovery:{key}", f"phrase-eligible:{key}"),
+                )
+                if cursor.rowcount == 1:
+                    recovery.add(key)
+        return initial, recovery
+
+    def allow_phrase_study_recovery(self, initial_failures: Sequence[str]) -> None:
+        """Unlock a single later recovery only after the initial attempt has returned."""
+        if not initial_failures:
+            return
+        with self._write() as db:
+            db.executemany(
+                "INSERT OR IGNORE INTO ai_study_retry_budget VALUES (?)",
+                ((f"phrase-eligible:{key}",) for key in initial_failures),
+            )
+
     def put_study_sentences(
         self, study_sentences: Mapping[str, str], *, replacing: Mapping[str, str] | None = None,
     ) -> None:
