@@ -22,7 +22,7 @@ _SAFE = "Es gibt eine eingebaute Lupe für die genaue Arbeit."
 
 @pytest.mark.parametrize("mode", ["reading", "video", "audiobook"])
 @pytest.mark.parametrize("final", [_FINAL, None, "Schauen Sie unser Angebot an.", "<b>Kleinwagen</b>."])
-def test_selected_repair_budget_retains_latest_readable_draft(tmp_path, monkeypatch, final, mode):
+def test_first_repair_is_visible_and_later_runs_keep_latest_readable_draft(tmp_path, monkeypatch, final, mode):
     seen = []
     duration = 0.0 if mode == "reading" else 1.0
     first = (0.0, duration, _FRAGMENT)
@@ -75,13 +75,9 @@ def test_selected_repair_budget_retains_latest_readable_draft(tmp_path, monkeypa
         assert confirmed.study_sentence == _SAFE and not confirmed.study_sentence_needs_review
         assert unaffected == selected[2]
         assert draft.sentence == _FRAGMENT
-        if index == 0:
-            assert draft.study_sentence is None
-            assert not result.selected_word_drafts
-        else:
-            assert draft.study_sentence == (_FINAL if final == _FINAL else _DRAFT)
-            assert draft.study_sentence_needs_review
-            assert STUDY_NEEDS_REVIEW_FLAG in from_tokenized_word(draft).review_flags
+        assert draft.study_sentence == (_FINAL if index > 0 and final == _FINAL else _DRAFT)
+        assert draft.study_sentence_needs_review
+        assert STUDY_NEEDS_REVIEW_FLAG in from_tokenized_word(draft).review_flags
     assert seen.count(_FRAGMENT) == 2
     assert seen.count(_SAFE_FRAGMENT) == seen.count(third[2]) == 1
 
@@ -91,12 +87,12 @@ def test_review_draft_cache_is_fenced_and_keeps_prior_draft_on_empty_reply(tmp_p
     key = "study"
     assert cache.claim_phrase_study_attempts([key], owner_id="first", lease_seconds=60) == {key}
     cache.finish_phrase_study_attempts([key], owner_id="first", valid={}, observed={}, drafts={key: _DRAFT})
-    assert not cache.get_final_phrase_study_drafts([key])
+    assert cache.get_phrase_study_drafts([key]) == {key: _DRAFT}
     assert cache.claim_phrase_study_attempts([key], owner_id="second", lease_seconds=60) == {key}
     cache.finish_phrase_study_attempts([key], owner_id="first", valid={}, observed={}, drafts={key: _FINAL})
-    assert not cache.get_final_phrase_study_drafts([key])
+    assert cache.get_phrase_study_drafts([key]) == {key: _DRAFT}
     cache.finish_phrase_study_attempts([key], owner_id="second", valid={}, observed={}, drafts={})
-    assert cache.get_final_phrase_study_drafts([key]) == {key: _DRAFT}
+    assert cache.get_phrase_study_drafts([key]) == {key: _DRAFT}
     assert not cache.get_study_sentences([key])
 
 
@@ -151,3 +147,38 @@ def test_old_verified_repair_reused_without_provider(tmp_path, monkeypatch):
     )
     assert result.selected_word_repairs == {sentence.sentence_id: _SAFE}
     assert not result.selected_word_drafts
+
+
+def test_new_readable_draft_wins_if_cache_write_fails(tmp_path, monkeypatch):
+    from anki_miner.services.enrichment.cache import EnrichmentCacheError
+
+    cfg = replace(configured(tmp_path), ai_cache_enabled=True)
+    entry = (0.0, 0.0, _FRAGMENT)
+    offset = _FRAGMENT.index("Kleinwagen")
+    word = TokenizedWord("Kleinwagen", "Kleinwagen", "", _FRAGMENT, 0.0, 0.0, 0.0,
+                         surface_start=offset, surface_end=offset + len("Kleinwagen"))
+    plan = build_selected_word_plan([word], [entry], "de")
+    [sentence] = plan.repair_inputs
+    connection = service.ConnectionData("custom", "http://localhost:20128/v1", "combo-normal", "")
+    options = service.EnrichmentRunOptions(connection=connection, source_language="de", target_cefr="B2", explanation_language="en")
+    endpoint = service.normalize_base_url(connection.provider, connection.base_url)
+    key = service._study_sentence_cache_key(sentence, options, endpoint, version="selected-word-repair/v3")
+    cache = EnrichmentCache(tmp_path / "enrichment_cache.sqlite3")
+    assert cache.claim_phrase_study_attempts([key], owner_id="previous", lease_seconds=60) == {key}
+    cache.finish_phrase_study_attempts([key], owner_id="previous", valid={}, observed={}, drafts={key: _DRAFT})
+    assert cache.get_phrase_study_drafts([key]) == {key: _DRAFT}
+
+    def unavailable(*_args, **_kwargs):
+        raise EnrichmentCacheError("could not write")
+
+    monkeypatch.setattr(EnrichmentCache, "finish_phrase_study_attempts", unavailable)
+    monkeypatch.setattr(service, "_request_study_only", lambda *_args, **_kwargs: {sentence.sentence_id: _FINAL})
+    result = pipeline.enrich_subtitle_entries(
+        cfg, source_key="selected", episode="selected", source_language="de", entries=[entry],
+        reading_units=True, selected_word_plan=plan, credential_backend=CredentialBackend(),
+    )
+    assert cache.get_phrase_study_drafts([key]) == {key: _DRAFT}  # Read still succeeds.
+    assert result.selected_word_drafts == {sentence.sentence_id: _FINAL}
+    [reviewed] = plan.apply([word], result.selected_word_repairs, review_drafts=result.selected_word_drafts)
+    assert reviewed.sentence == _FRAGMENT
+    assert reviewed.study_sentence == _FINAL and reviewed.study_sentence_needs_review

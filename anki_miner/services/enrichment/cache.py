@@ -639,8 +639,10 @@ class EnrichmentCache:
                 (owner_id,),
             )
 
-    def get_final_phrase_study_drafts(self, keys: Sequence[str]) -> dict[str, str]:
-        """Only expose drafts after the bounded repair budget has been spent."""
+    def get_phrase_study_drafts(self, keys: Sequence[str]) -> dict[str, str]:
+        """Read the latest readable drafts, independent of the attempt count."""
+        if not keys:
+            return {}
         result: dict[str, str] = {}
         try:
             with closing(sqlite3.connect(self.path, timeout=5)) as db:
@@ -648,12 +650,9 @@ class EnrichmentCache:
                     chunk = keys[start:start + 500]
                     placeholders = ",".join("?" for _ in chunk)
                     result.update(db.execute(
-                        "SELECT draft.study_key, draft.study_sentence FROM phrase_study_drafts draft "
-                        "JOIN phrase_study_attempts attempt USING (study_key) "
-                        "WHERE (attempt.owner_id IS NULL AND attempt.attempts >= 2 "
-                        "OR attempt.attempts >= 3 AND attempt.lease_until <= ?) "
-                        f"AND draft.study_key IN ({placeholders})",
-                        (time.time(), *chunk),
+                        "SELECT study_key, study_sentence FROM phrase_study_drafts "
+                        f"WHERE study_key IN ({placeholders})",
+                        chunk,
                     ))
         except (OSError, sqlite3.Error) as exc:
             raise EnrichmentCacheError("could not read final study drafts") from exc

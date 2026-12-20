@@ -383,6 +383,7 @@ class LogWidget(QWidget):
             "queued": (self.tr("Queued"), "pending"),
             "in_progress": (self.tr("In progress"), "checking"),
             "completed": (self.tr("Completed"), "success"),
+            "completed_with_review": (self.tr("Completed with review"), "warning"),
             "partial": (self.tr("Partial"), "warning"),
             "failed": (self.tr("Failed"), "error"),
             "cancelled": (self.tr("Cancelled"), "warning"),
