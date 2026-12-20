@@ -6,7 +6,7 @@ import pytest
 
 from anki_miner.languages.registry import get_profile
 from anki_miner.models import MediaData
-from anki_miner.models.curation import CurationDecisions
+from anki_miner.models.curation import CurationDecisions, resolve_candidate
 from anki_miner.models.learning_candidate import CandidateOccurrence, from_tokenized_word, representative_occurrence
 from anki_miner.models.word import TokenizedWord
 from anki_miner.orchestration import episode_processor
@@ -86,6 +86,38 @@ def test_ai_phrase_clips_the_selected_occurrence_without_mixing_generated_text(t
     assert _candidate_window(refined, None, include_audio=True) == (
         media.resolve(), 0.0, 4.0, chosen.sentence_audio_window
     )
+
+
+@pytest.mark.parametrize("single_sentence", [False, True])
+def test_ai_phrase_keeps_explicit_original_when_preparing_sentence_audio(tmp_path, single_sentence):
+    media = tmp_path / "lesson.wav"
+    media.touch()
+    subtitle = tmp_path / "lesson.srt"
+    subtitle.touch()
+    candidate = _ai_phrase(subtitle)
+    text = _TEXT
+    words = _WORDS
+    if single_sentence:
+        text = "Heute lesen wir ein Buch."
+        words = _WORDS[2:]
+        (occurrence,) = candidate.occurrences
+        candidate = replace(
+            candidate, source_sentence=text, source_spans=((3, 4),),
+            occurrences=[replace(occurrence, source_sentence=text, source_spans=((3, 4),))],
+        )
+    original = resolve_candidate(candidate, study_choice="original")
+    assert original.study_sentence_source == "original"
+    timings = build_sentence_timings([(0.0, 4.0, text)], words, _RULES)
+    (prepared,) = apply_candidate_sentence_audio([original], timings, subtitle=subtitle, media=media)
+    chosen = representative_occurrence(prepared)
+    assert chosen is not None
+    assert (prepared.source_sentence, chosen.source_sentence) == (text, text)
+    assert prepared.source_spans == chosen.source_spans == original.source_spans
+    assert (prepared.cue_start, prepared.cue_end) == (0.0, 4.0)
+    if single_sentence:
+        assert chosen.sentence_audio_window == pytest.approx((1.76, 3.44))
+    else:
+        assert chosen.sentence_audio_window is None
 
 
 def test_ai_phrase_uses_cue_when_provenance_translation_or_span_does_not_match(tmp_path):
