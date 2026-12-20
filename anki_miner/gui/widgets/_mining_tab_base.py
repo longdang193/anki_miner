@@ -1685,6 +1685,11 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     )),
                     repair.get("not_attempted", 0),
                 ))
+            if enrichment.selected_word_drafts:
+                log_widget.append_info(tr_format(
+                    QCoreApplication.translate("MiningTabBase", "[AI] Study-example drafts kept for review: %1."),
+                    len(enrichment.selected_word_drafts),
+                ))
 
         handle = self._ai_task_handle
         if handle is not None:

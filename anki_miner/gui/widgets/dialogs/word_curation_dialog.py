@@ -2667,13 +2667,19 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 self.study_choice_combo.clear()
                 self.study_choice_combo.addItem(self.tr("Original source"), "original")
                 self.study_choice_combo.setItemData(0, word.sentence, Qt.ItemDataRole.ToolTipRole)
-                label = (self.tr("Repaired study example") if word.study_sentence_source == "ai"
-                         else self.tr("Clean source excerpt"))
+                if word.study_sentence_needs_review:
+                    label = self.tr("AI draft (needs review)")
+                else:
+                    label = (self.tr("Repaired study example") if word.study_sentence_source == "ai"
+                             else self.tr("Clean source excerpt"))
                 self.study_choice_combo.addItem(label, "suggested")
                 self.study_choice_combo.setItemData(1, suggestion, Qt.ItemDataRole.ToolTipRole)
                 self.study_choice_combo.setCurrentIndex(0 if self._native_prefers_original(idx) else 1)
             self.study_choice_combo.show()
-        if idx in self._enrichment_review.needing_example:
+        if word.study_sentence_needs_review and not self._native_prefers_original(idx):
+            self.study_review_label.setText(self.tr("Needs review: AI draft. Check it against the original."))
+            self.study_review_label.show()
+        elif idx in self._enrichment_review.needing_example:
             self.study_review_label.setText(self.tr("Needs example: no usable replacement was found. Original kept."))
             self.study_review_label.show()
 
@@ -3323,7 +3329,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if idx in review.needing_example:
             status.append(self.tr("Needs example"))
         elif word.study_sentence and word.study_sentence_source == "ai" and not self._native_prefers_original(idx):
-            status.append(self.tr("Repaired study example"))
+            status.append(self.tr("Needs review") if word.study_sentence_needs_review
+                          else self.tr("Repaired study example"))
         if idx in review.enriched:
             status.append(self.tr("Pattern found"))
         elif idx in review.no_discovery:
@@ -5982,7 +5989,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if self._enrichment_review is not None:
             # Keep the confirmed occurrence and all native mining choices.
             if base.study_sentence and base.study_sentence != base.sentence and self._native_prefers_original(original_index):
-                return dataclasses.replace(base, study_sentence=None, study_sentence_source="original")
+                return dataclasses.replace(
+                    base, study_sentence=None, study_sentence_source="original", study_sentence_needs_review=False,
+                )
             return base
         word = self._chosen.get(original_index, base)
         override = self._clip_overrides.get(original_index)
@@ -6194,9 +6203,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self.table.setSortingEnabled(False)
             try:
                 for row in range(self.table.rowCount()):
-                    idx = self._index_for_row(row)
-                    if idx is not None and idx in dirty:
-                        self._write_candidate_row(row, idx)
+                    row_index = self._index_for_row(row)
+                    if row_index is not None and row_index in dirty:
+                        self._write_candidate_row(row, row_index)
             finally:
                 if sorting:
                     self.table.setSortingEnabled(True)

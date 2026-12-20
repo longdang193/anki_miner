@@ -312,6 +312,7 @@ class TokenizedWord:
     # unchanged. Record an explicit Original even when no replacement is stored.
     study_sentence: str | None = None
     study_sentence_source: Literal["ai", "source_excerpt", "original"] | None = None
+    study_sentence_needs_review: bool = False
 
     @property
     def bold_end(self) -> int:

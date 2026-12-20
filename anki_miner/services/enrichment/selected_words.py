@@ -19,6 +19,7 @@ from anki_miner.services.enrichment.schemas import SentenceInput, tokenize_white
 from anki_miner.services.enrichment.study_sentence import (
     study_request_forms,
     validated_selected_study_sentence,
+    validated_study_draft,
     validated_study_sentence,
 )
 from anki_miner.services.reading.example_sentence import (
@@ -145,6 +146,7 @@ class SelectedWordPlan:
         returned: Mapping[str, str],
         *,
         originals: Collection[int] = (),
+        review_drafts: Mapping[str, str] | None = None,
     ) -> list[TokenizedWord]:
         """Apply verified suggestions, leaving source, selection, and pattern work intact."""
         repairs = {
@@ -152,6 +154,14 @@ class SelectedWordPlan:
             for request in self.repair_inputs
             if (study := validated_selected_study_sentence(
                 returned.get(request.sentence_id), self.language,
+                request.study_sentence_forms, source_text=request.text,
+            ))
+        }
+        drafts = {
+            request.sentence_id: study
+            for request in self.repair_inputs
+            if review_drafts and (study := validated_study_draft(
+                review_drafts.get(request.sentence_id), self.language,
                 request.study_sentence_forms, source_text=request.text,
             ))
         }
@@ -163,7 +173,9 @@ class SelectedWordPlan:
             if not row.matches(word):
                 continue
             if row.index in originals:
-                result[row.index] = replace(word, study_sentence=None, study_sentence_source="original")
+                result[row.index] = replace(
+                    word, study_sentence=None, study_sentence_source="original", study_sentence_needs_review=False,
+                )
                 continue
             if _choice_exists(word):
                 continue
@@ -173,6 +185,10 @@ class SelectedWordPlan:
                 )
             elif row.repair_id is not None and (repair := repairs.get(row.repair_id)):
                 result[row.index] = replace(word, study_sentence=repair, study_sentence_source="ai")
+            elif row.repair_id is not None and (draft := drafts.get(row.repair_id)):
+                result[row.index] = replace(
+                    word, study_sentence=draft, study_sentence_source="ai", study_sentence_needs_review=True,
+                )
         return result
 
 

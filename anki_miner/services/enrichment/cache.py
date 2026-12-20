@@ -161,6 +161,10 @@ class EnrichmentCache:
                         owner_id TEXT,
                         lease_until REAL NOT NULL DEFAULT 0
                     );
+                    CREATE TABLE IF NOT EXISTS phrase_study_drafts (
+                        study_key TEXT PRIMARY KEY,
+                        study_sentence TEXT NOT NULL
+                    );
                     CREATE INDEX IF NOT EXISTS phrase_study_owners ON phrase_study_attempts(owner_id)
                         WHERE owner_id IS NOT NULL;
                     CREATE TABLE IF NOT EXISTS correction_budgets (
@@ -635,6 +639,26 @@ class EnrichmentCache:
                 (owner_id,),
             )
 
+    def get_final_phrase_study_drafts(self, keys: Sequence[str]) -> dict[str, str]:
+        """Only expose drafts after the bounded repair budget has been spent."""
+        result: dict[str, str] = {}
+        try:
+            with closing(sqlite3.connect(self.path, timeout=5)) as db:
+                for start in range(0, len(keys), 500):
+                    chunk = keys[start:start + 500]
+                    placeholders = ",".join("?" for _ in chunk)
+                    result.update(db.execute(
+                        "SELECT draft.study_key, draft.study_sentence FROM phrase_study_drafts draft "
+                        "JOIN phrase_study_attempts attempt USING (study_key) "
+                        "WHERE (attempt.owner_id IS NULL AND attempt.attempts >= 2 "
+                        "OR attempt.attempts >= 3 AND attempt.lease_until <= ?) "
+                        f"AND draft.study_key IN ({placeholders})",
+                        (time.time(), *chunk),
+                    ))
+        except (OSError, sqlite3.Error) as exc:
+            raise EnrichmentCacheError("could not read final study drafts") from exc
+        return result
+
     def finish_phrase_study_attempts(
         self,
         study_keys: Sequence[str],
@@ -642,8 +666,9 @@ class EnrichmentCache:
         owner_id: str,
         valid: Mapping[str, str],
         observed: Mapping[str, str],
+        drafts: Mapping[str, str] | None = None,
     ) -> None:
-        """Release owned leases with their accepted values in one transaction."""
+        """Release owned leases and retain verified results or provisional drafts."""
         with self._write() as db:
             for key in study_keys:
                 done = db.execute(
@@ -651,8 +676,18 @@ class EnrichmentCache:
                     "WHERE study_key=? AND owner_id=?",
                     (key, owner_id),
                 )
-                if done.rowcount != 1 or key not in valid:
+                if done.rowcount != 1:
                     continue
+                if key not in valid:
+                    if drafts and key in drafts:
+                        db.execute(
+                            "INSERT INTO phrase_study_drafts VALUES (?, ?) ON CONFLICT(study_key) "
+                            "DO UPDATE SET study_sentence=excluded.study_sentence",
+                            (key, drafts[key]),
+                        )
+                    continue
+                if drafts is not None:
+                    db.execute("DELETE FROM phrase_study_drafts WHERE study_key=?", (key,))
                 value = valid[key]
                 db.execute("INSERT OR IGNORE INTO ai_study_sentences VALUES (?, ?)", (key, value))
                 if key in observed:

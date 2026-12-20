@@ -96,6 +96,7 @@ class EpisodeEnrichment:
     study_retryable_entries: set[tuple[float, float, str]] = field(default_factory=set)
     selected_word_plan: SelectedWordPlan | None = None
     selected_word_repairs: dict[str, str] = field(default_factory=dict)
+    selected_word_drafts: dict[str, str] = field(default_factory=dict)
     selected_pattern_examples: dict[str, PatternExample] = field(default_factory=dict)
 
 
@@ -581,6 +582,7 @@ def enrich_subtitle_entries(
                 result.selected_word_repairs = dict(repair_phrase_study_sentences(
                     selected_word_plan.repair_inputs, options=options, cache=cache, cancelled=cancelled,
                     repair_counts=result.phrase_repair_counts, selected_words=True,
+                    review_drafts=result.selected_word_drafts,
                 ))
             except AIError:
                 result.warning_codes.append("study_repair_unavailable")

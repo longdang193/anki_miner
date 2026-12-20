@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.languages.profile import CARD_FRONT_KEY
 from anki_miner.models import CardPayload
-from anki_miner.models.learning_candidate import LearningCandidate, representative_occurrence
+from anki_miner.models.learning_candidate import STUDY_NEEDS_REVIEW_FLAG, LearningCandidate, representative_occurrence
 from anki_miner.models.word import TokenizedWord
 from anki_miner.utils.text_utils import strip_format_chars
 
@@ -518,6 +518,8 @@ def build_note(
     native_study = native_word.study_sentence if native_word is not None else None
     if native_study and native_study != sentence:
         source_details = [f"<b>Source sentence:</b> {html.escape(sentence)}"]
+        if native_word is not None and native_word.study_sentence_needs_review:
+            source_details.insert(0, "<b>Needs review:</b> AI draft. Check against the source.")
         if sentence_translation:
             source_details.append(f"<b>Source translation:</b> {html.escape(sentence_translation)}")
         if not config.anki_fields.get("sentence"):
@@ -634,6 +636,16 @@ def build_note(
     fields = {name: defuse_cloze(value) for name, value in fields.items()}
 
     note_tags = card_tags.split() if card_tags is not None else render_card_tags(config.anki_tags, {})
+    if (
+        (native_word is not None and native_study and native_word.study_sentence_needs_review)
+        or (
+            candidate is not None and candidate.extraction_method == "native" and candidate.study_sentence
+            and STUDY_NEEDS_REVIEW_FLAG in candidate.review_flags
+        )
+    ):
+        review_tag = "anki_miner::study_example_needs_review"
+        if review_tag not in note_tags:
+            note_tags.append(review_tag)
     if isinstance(word, LearningCandidate):
         candidate_kind_tag = f"kind::{word.kind}"
         if candidate_kind_tag not in note_tags:

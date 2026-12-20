@@ -57,6 +57,7 @@ from anki_miner.services.enrichment.study_sentence import (
     study_request_forms,
     validated_phrase_study_sentence,
     validated_selected_study_sentence,
+    validated_study_draft,
     validated_study_sentence,
 )
 
@@ -1591,7 +1592,9 @@ def _request_study_only(
                     "Do not infer tense, voice, "
                     "or a copula for a caption or named subject. "
                     "Keep any condition, quantity, or negation. Do not invent a person, action, or fact. "
-                    "Return null if the fragment requires a broader rewrite."
+                    "If a faithful completion requires a broader rewrite, give your closest short, complete "
+                    "study sentence containing the selected form for human review. Keep the original sense and "
+                    "conditions. Return null if no meaningful sentence is possible."
                     if selected_words else ""
                 )
             )},
@@ -1602,6 +1605,7 @@ def _request_study_only(
     validated = validate_enrichment_response(
         response, requested, max_items=0, source_language=options.source_language, categories=(),
         provider_item_reply_units=_item_reply_budget(_budgeted_completion(client)),
+        allow_study_drafts=selected_words,
     )
     return {item.sentence_id: item.study_sentence for item in validated.sentences if item.study_sentence is not None}
 
@@ -1614,12 +1618,13 @@ def repair_phrase_study_sentences(
     cancelled: Callable[[], bool],
     repair_counts: dict[str, int] | None = None,
     selected_words: bool = False,
+    review_drafts: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """One bounded study-only pass for already accepted phrases, independent of extraction state."""
     if not sentences:
         return {}
     endpoint = normalize_base_url(options.connection.provider, options.connection.base_url)
-    version = "selected-word-repair/v2" if selected_words else "phrase-study/v1"
+    version = "selected-word-repair/v3" if selected_words else "phrase-study/v1"
     validate = validated_selected_study_sentence if selected_words else validated_phrase_study_sentence
     keys = {
         sentence.sentence_id: _study_sentence_cache_key(sentence, options, endpoint, version=version)
@@ -1648,7 +1653,23 @@ def repair_phrase_study_sentences(
             stored.get(key), options.source_language, sentence.study_sentence_forms, source_text=sentence.text,
         ))
     }
+    if selected_words and options.cache_enabled and cache is not None:
+        # Keep strictly valid older suggestions. Only old negative results
+        # and attempt budgets are invalidated by the new prompt.
+        legacy = {
+            _study_sentence_cache_key(sentence, options, endpoint, version="selected-word-repair/v2"): key
+            for key, sentence in unique.items() if key not in accepted
+        }
+        with suppress(EnrichmentCacheError):
+            for old_key, proposal in cache.get_study_sentences(tuple(legacy)).items():
+                key = legacy[old_key]
+                sentence = unique[key]
+                if clean := validate(
+                    proposal, options.source_language, sentence.study_sentence_forms, source_text=sentence.text,
+                ):
+                    accepted[key] = clean
     counts["cached"] = len(accepted)
+    unverified: dict[str, str] = {}
     # Claiming the durable lease is the only authority for spent attempts,
     # including legacy initial/recovery markers and concurrent owners.
     missing = [sentence for key, sentence in unique.items() if key not in accepted]
@@ -1740,13 +1761,25 @@ def repair_phrase_study_sentences(
         }
         accepted.update(valid)
         counts["accepted"] += len(valid)
+        drafts = {
+            keys[sentence.sentence_id]: clean
+            for sentence in requested
+            if (selected_words and keys[sentence.sentence_id] not in valid and (clean := validated_study_draft(
+                proposals.get(sentence.sentence_id), options.source_language,
+                sentence.study_sentence_forms, source_text=sentence.text,
+            )))
+        }
+        unverified.update(drafts)
         counts[failure or "no_usable_result"] += len(requested) - len(valid)
         if use_cache and cache is not None:
             try:
                 if rejected_before_completion:
                     cache.refund_phrase_study_attempts(owner_id)
                 else:
-                    cache.finish_phrase_study_attempts(sorted(claimed), owner_id=owner_id, valid=valid, observed=stored)
+                    cache.finish_phrase_study_attempts(
+                        sorted(claimed), owner_id=owner_id, valid=valid, observed=stored,
+                        drafts=drafts if selected_words else None,
+                    )
             except EnrichmentCacheError:
                 break  # Present valid in-memory work; expired claims remain bounded.
         if stop_pass:
@@ -1763,6 +1796,17 @@ def repair_phrase_study_sentences(
                 ):
                     accepted[key] = clean
                     counts["cached"] += 1
+    if selected_words and review_drafts is not None:
+        if use_cache and cache is not None:
+            unverified = {}
+            with suppress(EnrichmentCacheError):
+                unverified = cache.get_final_phrase_study_drafts(tuple(key for key in unique if key not in accepted))
+        for sentence in sentences:
+            key = keys[sentence.sentence_id]
+            if key not in accepted and (clean := validated_study_draft(
+                unverified.get(key), options.source_language, sentence.study_sentence_forms, source_text=sentence.text,
+            )):
+                review_drafts[sentence.sentence_id] = clean
     counts["not_attempted"] = len(unique) - counts["cached"] - counts["attempted"]
     if repair_counts is not None:
         repair_counts.update(counts)
