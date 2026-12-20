@@ -154,8 +154,13 @@ def apply_candidate_sentence_audio(
             spans = occurrence.source_spans
             display_text = original_text
         else:
-            if cue in preserve_source_cues or occurrence.sentence_translation or candidate.sentence_translation:
-                # The existing translation may cover all the lines in this cue.
+            if (
+                candidate.study_sentence_source == "original"
+                or cue in preserve_source_cues
+                or occurrence.sentence_translation
+                or candidate.sentence_translation
+            ):
+                # A reviewed original or an existing translation can cover the full cue.
                 return candidate
             tokens = tokenize_whitespace(text)
             spans = occurrence.source_spans
