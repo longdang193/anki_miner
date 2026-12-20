@@ -32,7 +32,8 @@ def harness(tmp_path, monkeypatch):
     def extraction(sentences, *_args, **_kwargs):
         outcomes = []
         for source in sentences:
-            form = "Einsatz f\u00fcr Vereine" if source.text.startswith("Einsatz") else "angenehm leise"
+            heading = source.text.startswith("Einsatz")
+            form = "Einsatz f\u00fcr Vereine" if heading else "angenehm leise"
             words = form.split()
             start = next(i for i, t in enumerate(source.tokens) if t.text == words[0])
             end = start + len(words) - 1
@@ -44,7 +45,7 @@ def harness(tmp_path, monkeypatch):
                             {
                                 "expression": form,
                                 "category": "collocation",
-                                "meaning": "pleasantly quiet",
+                                "meaning": "commitment to clubs" if heading else "pleasantly quiet",
                                 "example_sentence": examples.get(source.text),
                                 "evidence_ranges": [{"start": start, "end": end}],
                             },
