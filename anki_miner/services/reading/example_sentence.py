@@ -35,6 +35,16 @@ _GERMAN_CATALOG = re.compile(
     rf"(?:\s*,?\s*{_CATALOG_TAIL}|\s*[.!?])?",
 )
 
+# A flattened rental ad can join the rate field directly to a separate
+# optional-services clause. Require both the listing context and a finite
+# modal-passive restart, not just a price anywhere inside ordinary prose.
+_GERMAN_RENTAL_RATE = re.compile(
+    r"\bab\s+[0-9][0-9.,]*\s*€\s+(?:im|pro)\s+Monat\s+"
+)
+_GERMAN_RENTAL_SERVICE_CLAUSE = re.compile(
+    r"[A-ZÄÖÜ][^\W\d_]*\s+können\s+[^\W\d_]+\s+werden(?=[,.!?\s])"
+)
+
 
 def _language_rules(language: str) -> SentenceRules | None:
     try:
@@ -75,6 +85,11 @@ def _german_flattened_ranges(text: str) -> Iterator[tuple[int, int]]:
             # following sale line can still be an authentic example.
             yield marker_end, len(text)
             return
+    if "Mietdauer " in text:
+        for rate in _GERMAN_RENTAL_RATE.finditer(text):
+            if "Mietdauer " in text[:rate.start()] and _GERMAN_RENTAL_SERVICE_CLAUSE.match(text, rate.end()):
+                yield rate.end(), len(text)
+                return
     seam = _german_heading_question_seam(text)
     if seam is not None:
         yield seam, len(text)
