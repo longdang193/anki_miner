@@ -9,7 +9,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from anki_miner.services.enrichment.study_sentence import study_request_forms, validated_study_sentence
+from anki_miner.services.enrichment.study_sentence import (
+    MAX_STUDY_SENTENCE_CHARS,
+    study_request_forms,
+    validated_study_sentence,
+)
 
 ALLOWED_CATEGORIES = (
     "collocation",
@@ -27,6 +31,32 @@ MAX_SENTENCE_TRANSLATION_CHARS = 2000
 MAX_DIAGNOSTICS_PER_SENTENCE = 12
 MAX_DIAGNOSTIC_MESSAGE_LENGTH = 160
 _REDUNDANT_CLOSER_RECOVERY_LIMIT = 65_536
+MAX_PROVIDER_REPLY_CHARS = 65_536
+DEFAULT_ITEM_REPLY_UNITS = 150
+LEGACY_ITEM_REPLY_UNITS = 108
+MAX_PROVIDER_EVIDENCE_RANGES = 8
+_PROVIDER_ITEM_SALVAGE_ALLOWANCE = 2
+_ITEM_OPTIONAL_FIELDS = ("meaning", "grammar_pattern", "example_sentence", "cefr", "learning_reason")
+_ITEM_FIELDS = frozenset(("expression", "category", "evidence_ranges", *_ITEM_OPTIONAL_FIELDS))
+_RECORD_FIELDS = frozenset(("sentence_id", "items", "sentence_translation", "study_sentence"))
+
+
+def compact_reply_units(value: object) -> int:
+    """Conservative heuristic for compact JSON: ~3 ASCII chars or 1 non-ASCII char per unit."""
+    serialized = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    non_ascii = sum(not char.isascii() for char in serialized)
+    return (len(serialized) - non_ascii + 2) // 3 + non_ascii
+
+
+def _unique_json_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate key in JSON envelope")
+    return result
+
+
+def _reject_json_constant(_value: str) -> object:
+    raise ValueError("Non-JSON constant in envelope")
 
 
 @dataclass(frozen=True)
@@ -163,20 +193,11 @@ def _recover_redundant_closing_delimiters(
     if response[suffix_start:].strip(" \t\n\r") not in {"}", "}}", "]}"}:
         return None
 
-    def unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
-        result = dict(pairs)
-        if len(result) != len(pairs):
-            raise ValueError("Duplicate key in JSON envelope")
-        return result
-
-    def reject_constant(_value: str) -> object:
-        raise ValueError("Non-JSON constant in envelope")
-
     try:
         # Extra data's position is after the first complete top-level value.
         # Re-read it strictly: ignored trailing closers cannot hide duplicate
         # fields, a second JSON value, or a partial/misdirected batch.
-        payload = json.loads(response[:suffix_start], object_pairs_hook=unique_keys, parse_constant=reject_constant)
+        payload = json.loads(response[:suffix_start], object_pairs_hook=_unique_json_keys, parse_constant=_reject_json_constant)
     except (ValueError, RecursionError):
         return None
     if not isinstance(payload, dict) or set(payload) != {"sentences"}:
@@ -200,6 +221,7 @@ def validate_enrichment_response(
     max_items: int = 3,
     source_language: str | None = None,
     categories: Sequence[str] = ALLOWED_CATEGORIES,
+    provider_item_reply_units: int | None = None,
 ) -> EnrichmentResult:
     """Parse and validate model candidates, binding token ranges to supplied source text."""
     if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 0:
@@ -211,9 +233,15 @@ def validate_enrichment_response(
         raise ValueError("sentence input IDs must be unique")
 
     global_flags: list[ValidationFlag] = []
+    bounded_wire = provider_item_reply_units is not None
     try:
-        payload = json.loads(response) if isinstance(response, str) else response
-    except (json.JSONDecodeError, TypeError, RecursionError) as exc:
+        if isinstance(response, str) and bounded_wire:
+            if len(response) > MAX_PROVIDER_REPLY_CHARS:
+                raise ValueError("Provider reply is too long")
+            payload = json.loads(response, object_pairs_hook=_unique_json_keys, parse_constant=_reject_json_constant)
+        else:
+            payload = json.loads(response) if isinstance(response, str) else response
+    except (ValueError, TypeError, RecursionError) as exc:
         payload = (
             _recover_redundant_closing_delimiters(response, exc.pos, set(by_id))
             if isinstance(response, str) and isinstance(exc, json.JSONDecodeError) and exc.msg == "Extra data"
@@ -231,7 +259,14 @@ def validate_enrichment_response(
         )
 
     collected: dict[str, list[object]] = {}
-    for record in records:
+    if bounded_wire and isinstance(payload, dict) and payload.keys() != {"sentences"}:
+        global_flags.append(ValidationFlag("unexpected_response_fields", "Response has unsupported top-level fields"))
+    # Inspect a small surplus so one unknown or duplicate row cannot displace
+    # every useful row, but excessive malformed row fan-out cannot dominate.
+    record_limit = len(sentences) * 2 + 2 if bounded_wire else len(records)
+    if len(records) > record_limit:
+        global_flags.append(ValidationFlag("excess_sentence_records", "Response has too many sentence records"))
+    for record in records[:record_limit]:
         if not isinstance(record, dict) or not isinstance(record.get("sentence_id"), str):
             global_flags.append(ValidationFlag("invalid_sentence_record", "Sentence record has no string sentence_id"))
             continue
@@ -252,16 +287,18 @@ def validate_enrichment_response(
             flags.append(ValidationFlag("duplicate_sentence_id", "Response contains this sentence_id more than once"))
         record = found[0]
         raw_items = record.get("items") if isinstance(record, dict) else None
+        if bounded_wire and isinstance(record, dict) and record.keys() - _RECORD_FIELDS:
+            flags.append(ValidationFlag("unexpected_response_fields", "Sentence record has unsupported fields"))
         study_sentence = None
         if len(found) == 1 and isinstance(record, dict) and sentence.study_sentence_forms:
             forms = study_request_forms(sentence.text, sentence.study_sentence_forms, source_language)
             if forms:
-                study_sentence = validated_study_sentence(
-                    record.get("study_sentence"), source_language, forms, source_text=sentence.text,
-                )
+                proposal = record.get("study_sentence")
+                if not bounded_wire or (isinstance(proposal, str) and len(proposal) <= MAX_STUDY_SENTENCE_CHARS):
+                    study_sentence = validated_study_sentence(proposal, source_language, forms, source_text=sentence.text)
         if not isinstance(raw_items, list):
             flags.append(ValidationFlag("invalid_items", "Sentence items must be an array"))
-            translation, translation_warning = _parse_translation(record, sentence)
+            translation, translation_warning = _parse_translation(record, sentence, bounded_wire=bounded_wire)
             output.append(
                 SentenceResult(
                     sentence.sentence_id, "partial", (), bound_validation_flags(flags), translation, translation_warning,
@@ -272,8 +309,12 @@ def validate_enrichment_response(
 
         valid: list[EnrichmentItem] = []
         grounding_rejections: list[tuple[ValidationFlag, tuple[str, str]]] = []
-        for item_index, raw_item in enumerate(raw_items):
-            item = _parse_item(raw_item, sentence, item_index)
+        # A small malformed surplus can contain a valid item behind a rejected one.
+        # This is recovery, not part of the promised reply or its output budget.
+        item_limit = max_items + _PROVIDER_ITEM_SALVAGE_ALLOWANCE if bounded_wire and max_items else max_items
+        scan = raw_items[:item_limit] if bounded_wire else raw_items
+        for item_index, raw_item in enumerate(scan):
+            item = _parse_item(raw_item, sentence, item_index, provider_item_reply_units=provider_item_reply_units)
             if isinstance(item, ValidationFlag):
                 flags.append(item)
             elif item.category not in allowed:
@@ -299,11 +340,11 @@ def validate_enrichment_response(
                         ))
                         continue
                 valid.append(item)
-        if len(valid) > max_items:
+        if len(valid) > max_items or (bounded_wire and len(raw_items) > item_limit):
             flags.append(ValidationFlag("excess_items", f"Only the first {max_items} valid items are retained"))
-            valid = valid[:max_items]
+        valid = valid[:max_items]
         state: SentenceState = "partial" if flags else "success"
-        translation, translation_warning = _parse_translation(record, sentence)
+        translation, translation_warning = _parse_translation(record, sentence, bounded_wire=bounded_wire)
         output.append(
             SentenceResult(
                 sentence.sentence_id,
@@ -319,21 +360,29 @@ def validate_enrichment_response(
     return EnrichmentResult(tuple(output), bound_validation_flags(global_flags))
 
 
-def _parse_translation(record: object, sentence: SentenceInput) -> tuple[str | None, str | None]:
+def _parse_translation(
+    record: object, sentence: SentenceInput, *, bounded_wire: bool,
+) -> tuple[str | None, str | None]:
     if not sentence.translation_requested:
         return None, None
     raw = record.get("sentence_translation") if isinstance(record, dict) else None
-    if isinstance(raw, str) and raw.strip() and len(raw.strip()) <= MAX_SENTENCE_TRANSLATION_CHARS:
-        return raw.strip(), None
+    if isinstance(raw, str):
+        clean = raw.strip()
+        if clean and len(raw if bounded_wire else clean) <= MAX_SENTENCE_TRANSLATION_CHARS:
+            return clean, None
     return None, "translation_unavailable"
 
 
-def _parse_item(raw: object, sentence: SentenceInput, item_index: int) -> EnrichmentItem | ValidationFlag:
+def _parse_item(
+    raw: object, sentence: SentenceInput, item_index: int, *, provider_item_reply_units: int | None = None,
+) -> EnrichmentItem | ValidationFlag:
     def reject(message: str) -> ValidationFlag:
         return ValidationFlag("invalid_item", message, item_index)
 
     if not isinstance(raw, dict):
         return reject("Item must be an object")
+    if provider_item_reply_units is not None and raw.keys() - _ITEM_FIELDS:
+        return reject("Item has unsupported fields")
     expression = raw.get("expression")
     category = raw.get("category")
     ranges = raw.get("evidence_ranges")
@@ -344,10 +393,14 @@ def _parse_item(raw: object, sentence: SentenceInput, item_index: int) -> Enrich
     if not isinstance(ranges, list) or not ranges:
         return reject("At least one evidence range is required")
 
+    if provider_item_reply_units is not None and len(ranges) > MAX_PROVIDER_EVIDENCE_RANGES:
+        return reject(f"Item has more than {MAX_PROVIDER_EVIDENCE_RANGES} evidence ranges")
     bounds: list[tuple[int, int]] = []
     for span in ranges:
         if not isinstance(span, dict):
             return reject("Evidence ranges must be objects")
+        if provider_item_reply_units is not None and span.keys() != {"start", "end"}:
+            return reject("Evidence ranges must only contain start and end")
         start, end = span.get("start"), span.get("end")
         if (
             isinstance(start, bool)
@@ -377,16 +430,17 @@ def _parse_item(raw: object, sentence: SentenceInput, item_index: int) -> Enrich
         first, last = sentence.tokens[start], sentence.tokens[end]
         evidence.append(EvidenceRange(start, end, first.start, last.end, sentence.text[first.start : last.end + 1]))
 
-    optional_names = ("meaning", "grammar_pattern", "example_sentence", "cefr", "learning_reason")
     optional: dict[str, str | None] = {}
     flags: list[ValidationFlag] = []
-    for name in optional_names:
+    for name in _ITEM_OPTIONAL_FIELDS:
         value = raw.get(name)
         if value is not None and not isinstance(value, str):
             return reject(f"{name} must be a string when provided")
         optional[name] = value.strip() if isinstance(value, str) else None
         if not optional[name]:
             flags.append(ValidationFlag(f"missing_{name}", f"{name} needs review", item_index))
+    if provider_item_reply_units is not None and compact_reply_units(raw) > provider_item_reply_units:
+        return reject("Item exceeds the compact reply size limit; shorten prose or omit optional fields")
     return EnrichmentItem(
         expression.strip(),
         category,
