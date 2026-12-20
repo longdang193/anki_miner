@@ -2660,7 +2660,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
     def _complete_source_option(self, idx: int, word: TokenizedWord) -> TokenizedWord | None:
         language = self._timed_source_language
-        if language is None or self._enrichment_review is not None or not self._has_candidates:
+        if language is None or self._enrichment_review is not None:
             return None
         if idx not in self._complete_source_options:
             from anki_miner.services.enrichment.example_selection import timed_source_preview
@@ -2688,8 +2688,13 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             page = target // _SENTENCE_PAGE_SIZE * _SENTENCE_PAGE_SIZE
             if page != self._candidate_page_start:
                 self._paint_candidate_page(page)
-            self.sentence_list.setCurrentRow(target - page)
-            self.sentence_list.scrollToItem(self.sentence_list.currentItem())
+            # A single alternative has no list widget item. Apply the model
+            # choice explicitly; the visible list is only a selection mirror.
+            with QSignalBlocker(self.sentence_list):
+                self.sentence_list.setCurrentRow(target - page)
+                if (item := self.sentence_list.currentItem()) is not None:
+                    self.sentence_list.scrollToItem(item)
+            self._apply_candidate_choice(idx, target)
 
     def _effective_candidate(self, idx: int) -> LearningCandidate:
         """Return ``idx``'s ``LearningCandidate`` with staged edits and chosen occurrence."""
@@ -5061,7 +5066,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         idx = self._candidate_list_index
         if idx is None or idx != self._pending_index or not (0 <= list_row < self.sentence_list.count()):
             return
-        selected_index = self._candidate_page_start + list_row
+        self._apply_candidate_choice(idx, self._candidate_page_start + list_row)
+
+    def _apply_candidate_choice(self, idx: int, selected_index: int) -> None:
         chosen = self._candidate_list_words[selected_index]
         self._candidate_selected_index = selected_index
         if isinstance(chosen, CandidateOccurrence):

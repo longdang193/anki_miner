@@ -329,3 +329,30 @@ def test_no_complete_example_action_when_only_fragments_available(qtbot):
     _focus(dialog)
     assert dialog.complete_example_button.isHidden()
     assert dialog.get_selected_words() == [source]
+
+
+@pytest.mark.parametrize("with_other_picker", [False, True])
+def test_complete_example_action_selects_sole_alternative_without_displayed_list(qtbot, with_other_picker):
+    source = _word("Ich hab mir nur", expression="hab", start=2)
+    alternative = _word("Ich hab mir heute Zeit genommen.", expression="hab", start=11)
+    alternative.sentence_audio_window = (11.15, 11.9)
+    source.sentence_candidates = [alternative]
+    words = [source]
+    if with_other_picker:
+        other = _word("Die Kinder spielen.", expression="Kinder")
+        other.sentence_candidates = [other, _word("Die Kinder lachen.", expression="Kinder", start=6)]
+        words.append(other)
+    dialog = WordCurationDialog(words, timed_source_language="de")
+    qtbot.addWidget(dialog)
+    dialog.show()
+    row = _focus(dialog)
+    assert dialog.sentence_list.count() == 0
+    assert dialog.sentence_list.isHidden()
+    assert dialog.complete_example_button.isVisible()
+    dialog.complete_example_button.click()
+    [chosen] = [word for word in dialog.get_selected_words() if word.mined_form == "hab"]
+    assert chosen.sentence == alternative.sentence
+    assert chosen.start_time == 11 and chosen.sentence_audio_window == (11.15, 11.9)
+    assert alternative.sentence in dialog.chosen_sentence_label.text()
+    assert dialog.complete_example_button.isHidden()
+    assert dialog.table.item(row, 0).checkState() == Qt.CheckState.Checked
