@@ -39,6 +39,10 @@ class AIError(Exception):
     """Actionable provider/client failure without remote body or credential data."""
 
 
+class ProviderTimeout(AIError):
+    """The provider timed out; callers may have bounded batch-local recovery."""
+
+
 class CancelledError(AIError):
     """The caller cancelled a request or a retry wait."""
 
@@ -187,9 +191,10 @@ class AIClient:
                     headers=headers or self._headers(connection),
                     timeout=self.timeout,
                 )
-            except (requests.Timeout, requests.ConnectionError):
+            except (requests.Timeout, requests.ConnectionError) as exc:
                 if attempt >= self.max_retries:
-                    raise AIError("The provider could not be reached before the retry limit.") from None
+                    error = ProviderTimeout if isinstance(exc, requests.Timeout) else AIError
+                    raise error("The provider could not be reached before the retry limit.") from None
                 self._wait(attempt, None)
                 continue
             status = response.status_code

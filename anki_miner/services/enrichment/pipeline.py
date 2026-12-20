@@ -91,6 +91,7 @@ class EpisodeEnrichment:
     diagnostics: tuple[SentenceDiagnostic, ...] = ()
     sentence_translations: dict[str, tuple[float | None, float | None, str, str]] = field(default_factory=dict)
     study_sentences: dict[tuple[float, float, str], str] = field(default_factory=dict)
+    phrase_repair_counts: dict[str, int] = field(default_factory=dict)
     study_retryable_entries: set[tuple[float, float, str]] = field(default_factory=set)
 
 
@@ -549,7 +550,10 @@ def enrich_subtitle_entries(
                 additions,
                 sentences,
                 source_language,
-                partial(repair_phrase_study_sentences, options=options, cache=cache, cancelled=cancelled),
+                partial(
+                    repair_phrase_study_sentences, options=options, cache=cache, cancelled=cancelled,
+                    repair_counts=result.phrase_repair_counts,
+                ),
             )
         for item in run.sentences:
             unit_start, unit_end = timings.get(item.sentence_id, (None, None))

@@ -155,6 +155,14 @@ class EnrichmentCache:
                     CREATE TABLE IF NOT EXISTS ai_study_retry_budget (
                         study_key TEXT PRIMARY KEY
                     );
+                    CREATE TABLE IF NOT EXISTS phrase_study_attempts (
+                        study_key TEXT PRIMARY KEY,
+                        attempts INTEGER NOT NULL,
+                        owner_id TEXT,
+                        lease_until REAL NOT NULL DEFAULT 0
+                    );
+                    CREATE INDEX IF NOT EXISTS phrase_study_owners ON phrase_study_attempts(owner_id)
+                        WHERE owner_id IS NOT NULL;
                     CREATE TABLE IF NOT EXISTS correction_budgets (
                         cache_key TEXT NOT NULL,
                         sentence_id TEXT NOT NULL,
@@ -559,38 +567,99 @@ class EnrichmentCache:
                     claimed.add(key)
         return claimed
 
-    def claim_phrase_study_attempts(self, study_keys: Sequence[str]) -> tuple[set[str], set[str]]:
-        """Reserve initial and recovery attempts separately, without duplicating an in-flight call."""
-        initial: set[str] = set()
-        recovery: set[str] = set()
+    def claim_phrase_study_attempts(
+        self,
+        study_keys: Sequence[str],
+        *,
+        owner_id: str,
+        lease_seconds: float,
+        observed: Mapping[str, str] | None = None,
+    ) -> set[str]:
+        """Reserve at most two normal calls and one bounded crash recovery."""
+        if not owner_id or not math.isfinite(lease_seconds) or lease_seconds <= 0:
+            raise ValueError("An owner and positive finite lease are required")
+        claimed: set[str] = set()
         if not study_keys:
-            return initial, recovery
+            return claimed
+        now = time.time()
         with self._write() as db:
             for key in dict.fromkeys(study_keys):
-                cursor = db.execute(
-                    "INSERT OR IGNORE INTO ai_study_retry_budget VALUES (?)", (f"phrase-initial:{key}",)
-                )
-                if cursor.rowcount == 1:
-                    initial.add(key)
+                saved = db.execute(
+                    "SELECT study_sentence FROM ai_study_sentences WHERE study_key=?", (key,)
+                ).fetchone()
+                if saved and (observed is None or saved[0] != observed.get(key)):
+                    continue  # Another worker published after our read.
+                row = db.execute(
+                    "SELECT attempts, owner_id, lease_until FROM phrase_study_attempts WHERE study_key=?",
+                    (key,),
+                ).fetchone()
+                if row is None:
+                    # Older releases wrote untimed markers. Honor spent
+                    # recovery and salvage only their already-spent initial.
+                    legacy = {row[0] for row in db.execute(
+                        "SELECT study_key FROM ai_study_retry_budget WHERE study_key IN (?, ?)",
+                        (f"phrase-initial:{key}", f"phrase-recovery:{key}"),
+                    )}
+                    attempts = 2 if f"phrase-recovery:{key}" in legacy else int(bool(legacy))
+                    owner, until = None, 0
+                else:
+                    attempts, owner, until = row
+                if owner is not None and until > now:
                     continue
-                cursor = db.execute(
-                    "INSERT OR IGNORE INTO ai_study_retry_budget "
-                    "SELECT ? WHERE EXISTS (SELECT 1 FROM ai_study_retry_budget WHERE study_key=?)",
-                    (f"phrase-recovery:{key}", f"phrase-eligible:{key}"),
+                # A crash may consume its slot without recording an outcome.
+                # A third send is possible only after an expired second lease.
+                if attempts >= (3 if owner is not None else 2):
+                    continue
+                db.execute(
+                    "INSERT INTO phrase_study_attempts VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT(study_key) DO UPDATE SET attempts=excluded.attempts,"
+                    "owner_id=excluded.owner_id,lease_until=excluded.lease_until",
+                    (key, attempts + 1, owner_id, now + lease_seconds),
                 )
-                if cursor.rowcount == 1:
-                    recovery.add(key)
-        return initial, recovery
+                claimed.add(key)
+        return claimed
 
-    def allow_phrase_study_recovery(self, initial_failures: Sequence[str]) -> None:
-        """Unlock a single later recovery only after the initial attempt has returned."""
-        if not initial_failures:
-            return
+    def renew_phrase_study_attempts(self, owner_id: str, lease_seconds: float) -> None:
         with self._write() as db:
-            db.executemany(
-                "INSERT OR IGNORE INTO ai_study_retry_budget VALUES (?)",
-                ((f"phrase-eligible:{key}",) for key in initial_failures),
+            db.execute(
+                "UPDATE phrase_study_attempts SET lease_until=? WHERE owner_id=?",
+                (time.time() + lease_seconds, owner_id),
             )
+
+    def abandon_undispatched_phrase_study_attempts(self, owner_id: str) -> None:
+        """Return reserved slots when cancellation won before provider dispatch."""
+        with self._write() as db:
+            db.execute(
+                "UPDATE phrase_study_attempts SET attempts=attempts-1,"
+                "owner_id=CASE WHEN attempts=3 THEN '' ELSE NULL END,lease_until=0 WHERE owner_id=?",
+                (owner_id,),
+            )
+
+    def finish_phrase_study_attempts(
+        self,
+        study_keys: Sequence[str],
+        *,
+        owner_id: str,
+        valid: Mapping[str, str],
+        observed: Mapping[str, str],
+    ) -> None:
+        """Release owned leases with their accepted values in one transaction."""
+        with self._write() as db:
+            for key in study_keys:
+                done = db.execute(
+                    "UPDATE phrase_study_attempts SET owner_id=NULL, lease_until=0 "
+                    "WHERE study_key=? AND owner_id=?",
+                    (key, owner_id),
+                )
+                if done.rowcount != 1 or key not in valid:
+                    continue
+                value = valid[key]
+                db.execute("INSERT OR IGNORE INTO ai_study_sentences VALUES (?, ?)", (key, value))
+                if key in observed:
+                    db.execute(
+                        "UPDATE ai_study_sentences SET study_sentence=? WHERE study_key=? AND study_sentence=?",
+                        (value, key, observed[key]),
+                    )
 
     def put_study_sentences(
         self, study_sentences: Mapping[str, str], *, replacing: Mapping[str, str] | None = None,

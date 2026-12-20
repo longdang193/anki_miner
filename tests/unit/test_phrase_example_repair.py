@@ -3,18 +3,21 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from anki_miner.gui.widgets.dialogs.word_curation_dialog import WordCurationDialog
 from anki_miner.languages.registry import get_profile
 from anki_miner.models.curation import resolve_candidate
-from anki_miner.services.ai.client import AIError
+from anki_miner.services.ai.client import AIError, CancelledError, ProviderTimeout
+from anki_miner.services.enrichment import cache as cache_module
 from anki_miner.services.enrichment import pipeline, service
 from anki_miner.services.enrichment.candidates import learning_candidates, repair_missing_phrase_examples
 from anki_miner.services.enrichment.schemas import make_sentence, validate_enrichment_response
 from anki_miner.services.reading.example_sentence import german_feature_field_span, is_usable_single_sentence
 from tests.unit.test_enrichment_pipeline import CredentialBackend, configured
+from tests.unit.test_enrichment_service import options
 
 # Synthetic transcription-shaped fixture; no user book text or provider logs.
 _AD = (
@@ -316,15 +319,100 @@ def test_a_later_opt_in_can_recover_after_an_unusable_initial_reply(harness, mal
 
 
 def test_phrase_recovery_cannot_race_the_initial_attempt(tmp_path):
-    from anki_miner.services.enrichment.cache import EnrichmentCache
-
-    cache = EnrichmentCache(tmp_path / "cache.sqlite3")
+    cache = cache_module.EnrichmentCache(tmp_path / "cache.sqlite3")
     key = "test-key"
-    assert cache.claim_phrase_study_attempts([key]) == ({key}, set())
-    assert cache.claim_phrase_study_attempts([key]) == (set(), set())
-    cache.allow_phrase_study_recovery([key])
-    assert cache.claim_phrase_study_attempts([key]) == (set(), {key})
-    assert cache.claim_phrase_study_attempts([key]) == (set(), set())
+    assert cache.claim_phrase_study_attempts([key], owner_id="initial", lease_seconds=60) == {key}
+    assert cache.claim_phrase_study_attempts([key], owner_id="racing", lease_seconds=60) == set()
+    cache.finish_phrase_study_attempts([key], owner_id="initial", valid={}, observed={})
+    assert cache.claim_phrase_study_attempts([key], owner_id="retry", lease_seconds=60) == {key}
+    assert cache.claim_phrase_study_attempts([key], owner_id="racing", lease_seconds=60) == set()
+    cache.finish_phrase_study_attempts([key], owner_id="retry", valid={}, observed={})
+    assert cache.claim_phrase_study_attempts([key], owner_id="third", lease_seconds=60) == set()
+
+
+def test_expired_phrase_attempts_are_recovered_and_stale_owner_is_fenced(tmp_path, monkeypatch):
+    clock = Mock(return_value=100.0)
+    monkeypatch.setattr(cache_module.time, "time", clock)
+    path = tmp_path / "cache.sqlite3"
+    cache = cache_module.EnrichmentCache(path)
+    key = "test-key"
+    assert cache.claim_phrase_study_attempts([key], owner_id="initial", lease_seconds=60) == {key}
+    clock.return_value = 150
+    cache.renew_phrase_study_attempts("initial", 60)
+    clock.return_value = 190
+    assert cache_module.EnrichmentCache(path).claim_phrase_study_attempts(
+        [key], owner_id="still-active", lease_seconds=60,
+    ) == set()
+
+    clock.return_value = 211
+    assert cache_module.EnrichmentCache(path).claim_phrase_study_attempts(
+        [key], owner_id="retry", lease_seconds=60,
+    ) == {key}
+    cache.finish_phrase_study_attempts([key], owner_id="initial", valid={key: "Stale."}, observed={})
+    assert cache.get_study_sentences([key]) == {}
+
+    clock.return_value = 272
+    assert cache.claim_phrase_study_attempts([key], owner_id="last", lease_seconds=60) == {key}
+    cache.abandon_undispatched_phrase_study_attempts("last")
+    assert cache.claim_phrase_study_attempts([key], owner_id="last-restart", lease_seconds=60) == {key}
+    clock.return_value = 333
+    assert cache.claim_phrase_study_attempts([key], owner_id="unbounded", lease_seconds=60) == set()
+
+
+def test_phrase_claim_does_not_repeat_a_concurrently_published_result(tmp_path):
+    cache = cache_module.EnrichmentCache(tmp_path / "cache.sqlite3")
+    assert cache.claim_phrase_study_attempts(["key"], owner_id="writer", lease_seconds=60) == {"key"}
+    cache.finish_phrase_study_attempts(["key"], owner_id="writer", valid={"key": "Saved."}, observed={})
+    assert cache.claim_phrase_study_attempts(["key"], owner_id="stale-reader", lease_seconds=60, observed={}) == set()
+
+
+@pytest.mark.parametrize(
+    ("errors", "expected_calls", "expected_results"),
+    [
+        ([None, ProviderTimeout("synthetic timeout"), None, None], 4, 5),
+        ([None, ProviderTimeout("synthetic timeout"), AIError("HTTP 503"), None], 3, 2),
+        ([None, AIError("HTTP 429"), None], 2, 2),
+        ([None, AIError("HTTP 401"), None], 2, 2),
+        ([None, CancelledError("cancelled"), None], 2, 2),
+    ],
+)
+def test_phrase_retry_retains_earlier_results_and_does_not_fan_out(
+    tmp_path, monkeypatch, errors, expected_calls, expected_results,
+):
+    cache = cache_module.EnrichmentCache(tmp_path / "cache.sqlite3")
+    calls = []
+    example = "Der Staubsaugroboter arbeitet angenehm leise."
+
+    def request(_client, _options, requested, *, phrase):
+        assert phrase
+        error = errors[len(calls)]
+        calls.append(tuple(item.sentence_id for item in requested))
+        if error is not None:
+            raise error
+        return {item.sentence_id: example for item in requested}
+
+    monkeypatch.setattr(service, "_request_study_only", request)
+    texts = [
+        replace(make_sentence(letter, f"{example} Etikett {letter}"), study_sentence_forms=("angenehm leise",))
+        for letter in "ABCDEFG"
+    ]
+    counts = {}
+    got = service.repair_phrase_study_sentences(
+        texts, options(source_language="de", batch_size=2), cache, cancelled=lambda: False,
+        repair_counts=counts,
+    )
+    assert len(calls) == expected_calls
+    assert len(got) == expected_results
+    assert set(got.values()) == {example}
+    assert len({sid for batch in calls for sid in batch}) == sum(map(len, calls))
+    assert counts["eligible"] == 7
+    assert counts["attempted"] == sum(map(len, calls))
+    assert counts["accepted"] == expected_results
+    assert counts["not_attempted"] == 7 - counts["attempted"]
+    assert counts["no_usable_result"] == 0
+    assert counts["transient_failed"] + counts["provider_failed"] + counts["cancelled_after_dispatch"] == (
+        counts["attempted"] - len(got)
+    )
 
 
 # Synthetic ad with the same flattened field structure, not the user's saved text.
