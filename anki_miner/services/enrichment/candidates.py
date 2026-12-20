@@ -62,13 +62,13 @@ def _study_example(
         source_context, first.char_start - context_left, last.char_end + 1 - context_left, item.expression, language,
     ) if len(item.evidence) == 1 else None
     if projected is not None and projected[0] != source_context:
-        corrected, forms = projected
+        corrected, corrected_forms = projected
         # A complete one-token correction can be selected locally. Its
         # checked spelling came from the validated canonical, not invented
         # evidence, and the original source remains the comparison text.
         clean = validated_phrase_study_sentence(
-            item.example_sentence, language, forms, source_text=source_context,
-        ) or validated_phrase_study_sentence(corrected, language, forms, source_text=source_context)
+            item.example_sentence, language, corrected_forms, source_text=source_context,
+        ) or validated_phrase_study_sentence(corrected, language, corrected_forms, source_text=source_context)
         return (clean, "ai", False) if clean else (None, None, True)
     # The shared validator checks whole target forms. Discontinuous, placeholder
     # or grammar examples cannot borrow an unrelated substring as their proof.
