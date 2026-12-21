@@ -1201,46 +1201,6 @@ def test_subtitle_kind_locks_label_and_image_wording(test_config):
     assert "Preparing page images" not in rec.start_descs
 
 
-def test_reading_keeps_candidate_outcome_id_but_displays_the_expression(test_config, monkeypatch):
-    from anki_miner.gui.utils.result_copy import not_mined_lines
-    from anki_miner.models.learning_candidate import LearningCandidate
-
-    config = replace(test_config, language="de", output_mode="anki_only")
-    parser = MagicMock()
-    parser.parse_text_units.return_value = ([], None, collections.Counter())
-    anki = _make_anki_service()
-    processor = _make_processor(config, subtitle_parser=parser, anki_service=anki)
-    candidate = LearningCandidate(
-        "phrase", "unter Druck stehen", "steht unter Druck", "collocation",
-        source_sentence="Er steht unter Druck.", curation_state="accepted",
-    )
-    machine_key = f"candidate:{candidate.candidate_id}"
-
-    def fake_handoff(ctx, *_args):
-        ctx.learning_candidates = [candidate]
-        return PostCurationHandoffDecision(output_mode="anki_only")
-
-    def create(card_data, _progress=None):
-        assert [payload.word.canonical_expression for payload in card_data] == [candidate.canonical_expression]
-        anki.last_not_created = {machine_key: "duplicate"}
-        anki.last_skipped_duplicates = 1
-        return []
-
-    monkeypatch.setattr(processor, "_reading_handoff", fake_handoff)
-    anki.create_cards_batch.side_effect = create
-    result = processor.process_reading(
-        _document([_unit(0)], kind="book"),
-        handoff_callback=lambda _ctx: PostCurationHandoffDecision(output_mode="anki_only"),
-    )
-
-    assert result.not_mined is not None
-    assert result.not_mined.forms(NotMinedReason.ANKI_DUPLICATE) == {machine_key}
-    assert anki.last_not_created == {machine_key: "duplicate"}
-    assert not_mined_lines(result.not_mined) == [
-        (NotMinedReason.ANKI_DUPLICATE, "Anki already has a card for it (1): unter Druck stehen"),
-    ]
-
-
 def test_partial_failure_carries_partial_ids(test_config):
     """16. Exception mid-phase-5 with partial ids → _partial_failure_result path."""
     words = [_word("犬", 0)]
@@ -3119,3 +3079,43 @@ def test_reading_selected_repair_reaches_mixed_review_before_output(test_config,
     assert result.success, result.errors
     assert result.exported_count == 2 and result.cards_created == 0
     assert steps == ["choice", "provider", "review", "output"]
+
+
+def test_reading_keeps_candidate_outcome_id_but_displays_the_expression(test_config, monkeypatch):
+    from anki_miner.gui.utils.result_copy import not_mined_lines
+    from anki_miner.models.learning_candidate import LearningCandidate
+
+    config = replace(test_config, language="de", output_mode="anki_only")
+    parser = MagicMock()
+    parser.parse_text_units.return_value = ([], None, collections.Counter())
+    anki = _make_anki_service()
+    processor = _make_processor(config, subtitle_parser=parser, anki_service=anki)
+    candidate = LearningCandidate(
+        "phrase", "unter Druck stehen", "steht unter Druck", "collocation",
+        source_sentence="Er steht unter Druck.", curation_state="accepted",
+    )
+    machine_key = f"candidate:{candidate.candidate_id}"
+
+    def fake_handoff(ctx, *_args):
+        ctx.learning_candidates = [candidate]
+        return PostCurationHandoffDecision(output_mode="anki_only")
+
+    def create(card_data, _progress=None):
+        assert [payload.word.canonical_expression for payload in card_data] == [candidate.canonical_expression]
+        anki.last_not_created = {machine_key: "duplicate"}
+        anki.last_skipped_duplicates = 1
+        return []
+
+    monkeypatch.setattr(processor, "_reading_handoff", fake_handoff)
+    anki.create_cards_batch.side_effect = create
+    result = processor.process_reading(
+        _document([_unit(0)], kind="book"),
+        handoff_callback=lambda _ctx: PostCurationHandoffDecision(output_mode="anki_only"),
+    )
+
+    assert result.not_mined is not None
+    assert result.not_mined.forms(NotMinedReason.ANKI_DUPLICATE) == {machine_key}
+    assert anki.last_not_created == {machine_key: "duplicate"}
+    assert not_mined_lines(result.not_mined) == [
+        (NotMinedReason.ANKI_DUPLICATE, "Anki already has a card for it (1): unter Druck stehen"),
+    ]
