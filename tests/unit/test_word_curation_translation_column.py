@@ -126,3 +126,31 @@ def test_the_player_receives_the_second_track(qtbot, tmp_path):
     stub.set_source.assert_called_once_with(
         video, PRIMARY, 0.0, audio_track_override=None, secondary_entries=SECONDARY, secondary_offset=0.5
     )
+
+
+def test_media_review_shows_exact_excerpt_without_changing_original_or_clip(qtbot):
+    from dataclasses import replace
+
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+
+    target = "dickköpfig"
+    excerpt = f"In dem Alter können Sie wirklich {target} sein."
+    cue = f"Die Jungs haben sich mal wieder gestritten. {excerpt} Ich versuche doch alles."
+    left = cue.index(target)
+    word = replace(
+        _word(sentence=cue), lemma=target, surface=target, surface_start=left, surface_end=left + len(target),
+    )
+    dlg = WordCurationDialog(
+        [word], timed_source_language="de", study_suggestions_allowed=False,
+        enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
+        expect_enrichment_translation=True,
+    )
+    qtbot.addWidget(dlg)
+    _focus(dlg, 0)
+    assert dlg.media_excerpt_label.text().endswith(excerpt)
+    assert not dlg.media_excerpt_label.isHidden()
+    assert dlg.chosen_sentence_label.text() == cue
+    assert not dlg.table.isColumnHidden(TRANSLATION_COLUMN)
+    assert dlg.table.item(0, TRANSLATION_COLUMN).text() == "Not translated"
+    [selected] = dlg.get_selected_words()
+    assert (selected.sentence, selected.start_time, selected.end_time) == (cue, 5, 7)

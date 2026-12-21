@@ -532,9 +532,8 @@ def test_ai_handoff_and_retry_use_the_same_verified_audio_as_native(
         assert len(extracted) == 2
         assert not (tmp_path / "stale.md").exists()
 
-@pytest.mark.parametrize("choose_original", [False, True])
 def test_reviewed_media_cue_survives_anki_collision_selection(
-    test_config, mock_services, tmp_path, monkeypatch, choose_original,
+    test_config, mock_services, tmp_path, monkeypatch,
 ):
     media = tmp_path / "lesson.wav"
     media.write_bytes(b"synthetic audio")
@@ -553,8 +552,7 @@ def test_reviewed_media_cue_survives_anki_collision_selection(
     mock_services["word_filter"].filter_unknown.return_value = [native_word]
     mock_services["anki_service"].create_cards_batch.side_effect = AssertionError("no live Anki")
 
-    study_text = "Das ist ein Buch von mir."
-    candidate = replace(_ai_phrase(subtitle), study_sentence=study_text, study_sentence_source="ai")
+    candidate = replace(_ai_phrase(subtitle), study_sentence=None, study_sentence_source=None)
     monkeypatch.setattr(
         episode_processor, "enrich_subtitle_entries",
         lambda *_args, **_kwargs: EpisodeEnrichment(candidates=[candidate]),
@@ -577,12 +575,9 @@ def test_reviewed_media_cue_survives_anki_collision_selection(
     def handoff(context):
         if context.stage == "post_native":
             return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
-        (reviewed,) = context.native_study_examples
-        assert reviewed.original == _TEXT
-        assert reviewed.study == "Heute lesen wir ein Buch."
+        assert not context.native_study_examples
         return PostCurationHandoffDecision(
             output_mode="anki_and_export", rich_export_path=tmp_path / "lesson.md",
-            native_use_original_units=(reviewed.unit,) if choose_original else (),
         )
 
     exported = []
@@ -608,5 +603,4 @@ def test_reviewed_media_cue_survives_anki_collision_selection(
         assert item.source_sentence == _TEXT
         assert item.source_spans == candidate.source_spans
         assert (item.cue_start, item.cue_end) == (0.0, 4.0)
-        assert item.study_sentence == (None if choose_original else study_text)
-        assert item.study_sentence_source == ("original" if choose_original else "ai")
+        assert item.study_sentence is None

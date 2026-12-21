@@ -414,8 +414,13 @@ def test_media_translates_full_verbatim_cue_not_pattern_excerpt(
     assert requests[0]["sentences"][0]["text"] == "Wir machen es eben mit Feingefuehl."
     assert requests[0]["sentences"][0]["request_sentence_translation"] is False
     if translation_enabled and not provider_failure:
-        assert {row["study_sentence"] for row in requests[1]["sentences"]} == {text, fragment[2]}
-        assert result.media_source_translations[cue] == ("Translation of: " + text, "ai")
+        segments = pipeline._media_translation_parts(text, "de")
+        assert len(segments) == 10
+        assert {row["study_sentence"] for row in requests[1]["sentences"]} == {*segments, fragment[2]}
+        assert len(requests) == 2  # Repeated identical segments were translated once.
+        assert result.media_source_translations[cue] == (
+            " ".join("Translation of: " + segment for segment in segments), "ai",
+        )
     else:
         assert len(requests) == 1
         assert not result.media_source_translations
@@ -472,3 +477,65 @@ def test_reading_discovery_uses_excerpt_only_when_recommendations_are_enabled(
     [native] = plan.apply(words, result.selected_word_repairs)
     assert native.sentence == cue[2]
     assert native.study_sentence == (excerpt.text if show_recommendations else None)
+
+
+@pytest.mark.parametrize("recover", [True, False])
+def test_media_translates_anchorless_source_and_never_uses_incomplete_cue(tmp_path, monkeypatch, recover):
+    cue = (1.0, 7.0, "aufgenommen. Ich habe keinen Nacht mehr durchgeschlafen.")
+    word = replace(_word(cue, "durchgeschlafen"), surface_start=-1, surface_end=-1)
+    plan = build_selected_word_plan(
+        [word], [cue], "de", allow_repairs=False, show_source_excerpts=False,
+    )
+    assert plan.rows[0].reason == "unverified_target"
+    assert not plan.pattern_examples
+    calls = []
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _conn, messages, **_kwargs):
+            rows = json.loads(messages[-1]["content"])["sentences"]
+            calls.append([row["study_sentence"] for row in rows])
+            return SimpleNamespace(text=json.dumps({
+                "translations": [
+                    {"id": row["id"], "translation": "EN " + row["study_sentence"]}
+                    for row in rows
+                    if row["study_sentence"] != "aufgenommen." or (recover and len(calls) == 2)
+                ],
+            }))
+
+    monkeypatch.setattr(service, "AIClient", Client)
+    cfg = replace(configured(tmp_path), ai_cache_enabled=False, ai_sentence_translation_enabled=True)
+    result = pipeline.enrich_subtitle_entries(
+        cfg, source_key="media", episode="media", source_language="de", entries=[cue],
+        media_verbatim=True, selected_word_plan=plan, credential_backend=CredentialBackend(),
+    )
+    assert calls == [["aufgenommen.", "Ich habe keinen Nacht mehr durchgeschlafen."], ["aufgenommen."]]
+    assert (cue in result.media_source_translations) is recover
+    assert ("translation_unavailable" in result.warning_codes) is not recover
+    if recover:
+        assert result.media_source_translations[cue] == (
+            "EN aufgenommen. EN Ich habe keinen Nacht mehr durchgeschlafen.", "ai",
+        )
+    assert plan.apply([word], {}) == [word]
+
+
+def test_media_finding_quality_warns_without_discarding_grounded_evidence():
+    from anki_miner.models.learning_candidate import LearningCandidate
+
+    text = "In dem Alter können Sie wirklich dickköpfig sein."
+    entry = (1.0, 3.0, text)
+    plan = build_selected_word_plan([_word(entry, "dickköpfig")], [entry], "de")
+    [example] = plan.pattern_examples
+    candidate = LearningCandidate(
+        candidate_id="frame", kind="grammar", category="grammar_pattern", canonical_expression="in dem Alter können Sie ... sein",
+        source_spans=((0, 7),), surface=text,
+    )
+    assert pipeline._media_finding_review_flags(candidate, example, "de") == {"target_only_in_example"}
+    candidate.canonical_expression = "dickköpfig sein"
+    assert pipeline._media_finding_review_flags(candidate, example, "de") == set()
+    candidate.canonical_expression = "keine Nacht mehr durchschlafen"
+    candidate.kind = "phrase"
+    candidate.surface = "keinen Nacht mehr durchgeschlafen."
+    assert pipeline._media_finding_review_flags(candidate, example, "de") == {"source_determiner_differs"}
