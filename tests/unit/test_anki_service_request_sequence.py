@@ -250,10 +250,10 @@ def test_each_chunk_is_probed_then_uploaded_then_submitted(tmp_path, anki):
         # whose timeout grows a second per media entry.
         ("multi", 1, 32),
         ("addNotes", 99, 64),
-        ("on_progress", 101),
+        ("on_progress", 100),
         ("canAddNotesWithErrorDetail", 100, 60),
         ("addNotes", 99, 62),
-        ("on_progress", 202),
+        ("on_progress", 200),
         ("canAddNotesWithErrorDetail", 5, 60),
         ("addNotes", 4, 60),
         ("on_progress", 205),

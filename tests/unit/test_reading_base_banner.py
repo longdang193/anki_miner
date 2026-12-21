@@ -114,3 +114,16 @@ def test_the_status_line_reaches_the_pinned_bar(tab, registry):
     assert snapshot.detail == "Extracting media"
     assert (snapshot.current, snapshot.total) == (1, 2)
     assert tab.action_bar.stage_label.full_text == "Extracting media"
+
+
+def test_worker_progress_replaces_the_preparing_anki_handoff_label(tab, registry):
+    tab.bind_task_registry(registry)
+    handle = tab._publish_task_start("Text mining", total=2)
+    handle.stage(index=0, total=0, name="Preparing Anki cards")
+    assert tab.action_bar.stage_label.full_text == "Preparing Anki cards"
+    tab._publish_reading_status("Cards created: 4/5 (5 of 5)")
+    tab._run_items = [object(), object()]
+    tab._publish_reading_done(1)
+    snapshot = registry.snapshot(tab.TASK_ID)
+    assert (snapshot.current, snapshot.total) == (1, 2)
+    assert tab.action_bar.stage_label.full_text == "Cards created: 4/5 (5 of 5)"

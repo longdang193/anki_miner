@@ -1349,6 +1349,7 @@ class TestCreateCardsBatch:
             "Cards created: 60/150",
             "Cards created: 110/150",
         ]
+        assert [current for current, _ in recording_progress.progresses] == [100, 150]
 
     def test_an_error_answer_on_every_note_completes_the_run(
         self, test_config, make_tokenized_word, recording_progress
@@ -4953,7 +4954,7 @@ class TestAnkiWriteState:
 
         with (
             patch.object(AnkiService, "_probe_duplicates", return_value=[False]),
-            patch.object(AnkiService, "_matching_candidate_note_ids", return_value=[]),
+            patch.object(AnkiService, "_matching_candidate_note_ids_batch", return_value={}),
             patch(
                 "anki_miner.services._ankiconnect.requests.post",
                 side_effect=requests.exceptions.ConnectionError("reset by peer"),

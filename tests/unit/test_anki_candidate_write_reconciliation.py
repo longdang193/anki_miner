@@ -1,11 +1,14 @@
 """Durable reconciliation for uncertain AI candidate adds."""
 
+import json as json_lib
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import replace
 
 import pytest
+import requests
 
+import anki_miner.services.anki_service as anki_module
 from anki_miner.exceptions import AnkiActionError, AnkiConnectionError
 from anki_miner.models import CardPayload, MediaData
 from anki_miner.models.learning_candidate import LearningCandidate
@@ -28,7 +31,8 @@ def _candidate():
 
 
 def _ready(service, monkeypatch, matches=lambda _candidate: []):
-    monkeypatch.setattr(service, "_matching_candidate_note_ids", matches)
+    monkeypatch.setattr(service, "_matching_candidate_note_ids_batch",
+                        lambda candidates: {candidate.candidate_id: matches(candidate) for candidate in candidates})
     monkeypatch.setattr(service, "_probe_duplicates", lambda notes: [False] * len(notes))
     monkeypatch.setattr(service, "_validate_notes_addible", lambda notes: None)
 
@@ -228,3 +232,136 @@ def test_cancel_during_baseline_read_prevents_write_and_clears_unsent_journal(te
     assert service._stats_service.get_pending_anki_candidate_add(
         candidate.candidate_id, service._candidate_write_target(),
     ) is None
+
+def test_initial_100_candidate_upload_batches_reads_and_preserves_exact_baselines(test_config, monkeypatch):
+    cfg = replace(test_config, allow_duplicate_cards=True)
+    service = AnkiService(cfg)
+    items = [
+        _payload(replace(_candidate(), candidate_id=f"candidate-{i}", canonical_expression=f"Ausdruck {i}"))
+        for i in range(100)
+    ]
+    expected = {
+        service._candidate_note_query(item.word.canonical_expression): (i + 1, item.word.canonical_expression)
+        for i, item in enumerate(items)
+    }
+    reads = []
+    word_field = cfg.anki_fields["word"]
+
+    def multi(_url, actions, timeout):
+        reads.append(len(actions))
+        assert all(action["action"] == "findNotes" for action in actions)
+        return [{"result": [expected[action["params"]["query"]][0], 101], "error": None} for action in actions]
+
+    def post(_url, action, *, params, timeout):
+        assert action == "notesInfo"
+        reads.append(action)
+        assert set(params["notes"]) == set(range(1, 102))
+        return [
+            {"noteId": nid, "modelName": cfg.anki_note_type, "fields": {
+                word_field: {"value": "<b>Ausdruck</b> " + str(nid - 1) if nid < 101 else "Different expression"},
+            }}
+            for nid in params["notes"]
+        ]
+
+    monkeypatch.setattr(anki_module, "post_multi", multi)
+    monkeypatch.setattr(anki_module, "post_action", post)
+    monkeypatch.setattr(service, "_start_duplicate_run", lambda: None)
+    monkeypatch.setattr(service, "_probe_duplicates", lambda notes: [False] * len(notes))
+    monkeypatch.setattr(service, "_validate_notes_addible", lambda notes: None)
+
+    def submit(notes):
+        assert len(notes) == 100
+        assert reads == [24, 24, 24, 24, 4, "notesInfo"]
+        stats = StatsService(cfg.stats_db_path)
+        assert [stats.get_pending_anki_candidate_add(item.word.candidate_id, service._candidate_write_target())
+                for item in items] == [[i + 1] for i in range(100)]
+        return list(range(1_000, 1_100))
+
+    monkeypatch.setattr(service, "_submit_add_notes", submit)
+    assert service.create_cards_batch(items) == list(range(1_000, 1_100))
+
+
+@pytest.mark.parametrize("reply", [[[1]], [[1], {"error": "server error"}], [[True], []], [None, []]])
+def test_bad_batched_search_response_never_becomes_an_empty_baseline(test_config, monkeypatch, reply):
+    service = AnkiService(test_config)
+    items = [_payload(_candidate()), _payload(replace(_candidate(), candidate_id="b", canonical_expression="anderes"))]
+    monkeypatch.setattr(anki_module, "post_multi", lambda *args, **kwargs: reply)
+    monkeypatch.setattr(service, "_start_duplicate_run", lambda: None)
+    monkeypatch.setattr(service, "_probe_duplicates", lambda notes: [False] * len(notes))
+    monkeypatch.setattr(service, "_validate_notes_addible", lambda notes: None)
+    monkeypatch.setattr(service, "_submit_add_notes", lambda _: pytest.fail("must not write"))
+    monkeypatch.setattr(service, "_add_note_alone", lambda _: pytest.fail("must not fall back to writes"))
+    with pytest.raises(AnkiConnectionError):
+        service.create_cards_batch(items)
+    assert service.last_not_created == {}
+
+
+@pytest.mark.parametrize(
+    ("multi_reply", "expected_actions"),
+    [
+        ({"result": None, "error": "Unsupported action"}, ["multi", "findNotes", "findNotes", "addNotes"]),
+        ({"result": None, "error": "API key required"}, ["multi"]),
+        ({"result": [[]], "error": None}, ["multi"]),
+        (requests.exceptions.Timeout("read timed out"), ["multi"]),
+    ],
+    ids=["unsupported", "api-rejection", "malformed", "timeout"],
+)
+def test_candidate_lookup_fallback_uses_real_anki_http_response_handler(
+    test_config, monkeypatch, multi_reply, expected_actions,
+):
+    service = AnkiService(test_config)
+    candidates = [_candidate(), replace(_candidate(), candidate_id="b", canonical_expression="anderes")]
+    actions = []
+
+    def post(_url, *, json, timeout):
+        action = json["action"]
+        actions.append(action)
+        if action == "multi":
+            if isinstance(multi_reply, Exception):
+                raise multi_reply
+            payload = multi_reply
+        elif action == "findNotes":
+            payload = {"result": [], "error": None}
+        elif action == "addNotes":
+            payload = {"result": [501, 502], "error": None}
+        else:
+            pytest.fail(f"unexpected Anki action: {action}")
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json_lib.dumps(payload).encode("utf-8")
+        return response
+
+    monkeypatch.setattr("anki_miner.services._ankiconnect.requests.post", post)
+    monkeypatch.setattr(service, "_start_duplicate_run", lambda: None)
+    monkeypatch.setattr(service, "_probe_duplicates", lambda notes: [False] * len(notes))
+    monkeypatch.setattr(service, "_validate_notes_addible", lambda notes: None)
+    if len(expected_actions) > 1:
+        assert service.create_cards_batch([_payload(c) for c in candidates]) == [501, 502]
+    else:
+        with pytest.raises(AnkiConnectionError):
+            service.create_cards_batch([_payload(c) for c in candidates])
+    assert actions == expected_actions
+
+
+def test_candidate_lookup_stops_between_groups(test_config, monkeypatch):
+    service = AnkiService(test_config)
+    items = [
+        _payload(replace(_candidate(), candidate_id=str(i), canonical_expression=f"Ausdruck {i}"))
+        for i in range(50)
+    ]
+    count = 0
+
+    def multi(_url, actions, timeout):
+        nonlocal count
+        count += 1
+        return [[] for _ in actions]
+
+    service.set_cancelled_check(lambda: count > 0)
+    monkeypatch.setattr(anki_module, "post_multi", multi)
+    monkeypatch.setattr(service, "_start_duplicate_run", lambda: None)
+    monkeypatch.setattr(service, "_probe_duplicates", lambda notes: [False] * len(notes))
+    monkeypatch.setattr(service, "_validate_notes_addible", lambda notes: None)
+    monkeypatch.setattr(service, "_submit_add_notes", lambda _: pytest.fail("must not write"))
+    assert service.create_cards_batch(items) == []
+    assert count == 1
+    assert service.last_not_created == {}

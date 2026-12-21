@@ -300,6 +300,14 @@ class _ReadingMiningTabBase(_QueueMiningTabBase):
         Reading runs used to publish nothing, so the bar said only "Text
         mining" while the (now hidden) page bar told the story.
         """
+        registry, handle = self._task_registry, self._task_handle
+        snapshot = registry.snapshot(handle.task_id) if registry is not None and handle is not None else None
+        if handle is not None and snapshot is not None and snapshot.stage_name == QCoreApplication.translate(
+            "MiningTabBase", "Preparing Anki cards"
+        ):
+            # The handoff label masks worker detail until the first real
+            # progress update. Keep numbered stages and other handoffs intact.
+            handle.stage(index=0, total=0, name="")
         self._publish_task_detail(status)
 
     def _publish_reading_done(self, done: int) -> None:
