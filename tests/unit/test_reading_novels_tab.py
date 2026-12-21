@@ -876,52 +876,21 @@ def test_inaccessible_markdown_selection_reports_without_starting_worker(tab, tm
     tab._queue_worker_cls.assert_not_called()
 
 
-def test_novel_recommendation_is_opt_in_and_only_resolves_provider_on_request(monkeypatch, test_config):
+@pytest.mark.parametrize("repair_enabled", [False, True])
+def test_novel_recommendation_ui_is_retired_even_with_legacy_opt_in(test_config, repair_enabled):
     from dataclasses import replace
     from types import SimpleNamespace
 
-    from anki_miner.models.word import TokenizedWord
-    from anki_miner.services.enrichment import example_selection, pipeline
-
-    word = TokenizedWord("Design", "Design", "", "Zu viel Design im Absatz", 2, 2, 0)
-    generated = "Das Design ist schlicht."
-    token = replace(word, sentence=generated, surface_start=4, surface_end=10)
-    parser = MagicMock(return_value=[token])
-    processor = SimpleNamespace(config=replace(test_config, ai_enabled=False), parse_sentence_fn=parser)
-    tab = SimpleNamespace(config=processor.config, worker_thread=SimpleNamespace(curation_processor=processor))
-    connection = MagicMock(name="enrichment connection")
-    def recommend(_word, _connection, _language, *, verify_target, **_kwargs):
-        assert verify_target(generated)
-        return example_selection.ExampleRecommendation(generated=generated)
-
-    suggest = MagicMock(side_effect=recommend)
-    monkeypatch.setattr(pipeline, "example_enrichment_connection", connection)
-    monkeypatch.setattr(example_selection, "suggest_example", suggest)
-
-    for master, opt_in in ((False, False), (False, True), (True, False)):
-        processor.config = tab.config = replace(test_config, ai_enabled=master, ai_example_recommendation_enabled=opt_in)
-        assert ReadingNovelsTab._curation_example_suggestion_fn(tab) is None
-    processor.config = tab.config = replace(
-        test_config, language="de", ai_enabled=True, ai_example_recommendation_enabled=True,
+    config = replace(
+        test_config,
+        ai_enabled=True,
+        ai_example_recommendation_enabled=True,
+        ai_reading_sentence_repair_enabled=repair_enabled,
     )
-    # The tab's later settings may not be the active worker's provider.
-    tab.config = replace(processor.config, ai_provider="claude", ai_batch_model="different-tab-model")
-    callback = ReadingNovelsTab._curation_example_suggestion_fn(tab)
-    assert callback is not None
-    connection.assert_not_called()
-    suggest.assert_not_called()
-    result = callback(word, None)
-    connection.assert_called_once_with(processor.config)
-    assert suggest.call_args.args == (word, connection.return_value, "de")
-    assert suggest.call_args.kwargs["cancel_check"] is None
-    parser.assert_called_once_with(generated)
-    assert result.recommended is None and result.generated is not None
-    assert result.generated.mined_form == word.mined_form
-    assert result.generated.example_is_generated
-
-    tab.config = replace(tab.config, ai_example_recommendation_enabled=False)
-    assert callback(word, None).issue == "disabled"
-    connection.assert_called_once()
+    processor = SimpleNamespace(config=config)
+    tab = SimpleNamespace(config=config, worker_thread=SimpleNamespace(curation_processor=processor))
+    assert config.can_recommend_examples  # Backward-compatible config and service contract.
+    assert ReadingNovelsTab._curation_example_suggestion_fn(tab) is None
 
 
 def test_word_family_index_is_offered_only_for_active_german_novel_run(test_config):

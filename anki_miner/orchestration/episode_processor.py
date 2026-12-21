@@ -604,69 +604,6 @@ class _NativeStudyPlan:
 
 
 @dataclass
-class _MediaNativeStudies(_NativeStudyPlan):
-    """Apply selected study examples to media cards without confusing cue evidence."""
-
-    @staticmethod
-    def unit(key: _MediaStudyKey) -> str:
-        start, end, source = key
-        return "cue:" + hashlib.sha256(f"{start!r}:{end!r}:{source}".encode()).hexdigest()
-
-    def apply(
-        self,
-        words: list[TokenizedWord],
-        originals: Collection[NativeStudyUnit],
-        candidates: list[LearningCandidate],
-        *,
-        subtitle_file: Path,
-        episode: str,
-    ) -> None:
-        requested = set(originals)
-        switched: set[_MediaStudyKey] = set()
-        for key, study in self.suggestions.items():
-            use_original = self.unit(key) in requested
-            for index in self.words[key]:
-                word = words[index]
-                if (word.start_time, word.end_time, word.sentence) != key:
-                    continue
-                if use_original:
-                    switched.add(key)
-                    words[index] = replace(word, study_sentence_source="original")
-                else:
-                    words[index] = replace(word, study_sentence=study, study_sentence_source=self.origins[key])
-        if not switched:
-            return
-
-        expected_source = str(subtitle_file)
-        for index, candidate in enumerate(candidates):
-            if candidate.study_sentence_source not in {"ai", "source_excerpt"} or not candidate.study_sentence:
-                continue  # Manual study text and existing explicit originals are authoritative.
-            start, end, source = candidate.cue_start, candidate.cue_end, candidate.source_sentence
-            if (
-                start is None or end is None or source is None or (start, end, source) not in switched
-                or candidate.source != expected_source or candidate.episode != episode
-                or not candidate.sentence_id or not candidate.source_spans
-            ):
-                continue
-            # A heuristic representative-occurrence fallback isn't exact
-            # evidence, and multiple flat matches are ambiguous.
-            matches = [
-                occurrence
-                for occurrence in candidate.occurrences
-                if (
-                    occurrence.source == expected_source
-                    and occurrence.episode == episode
-                    and occurrence.sentence_id == candidate.sentence_id
-                    and occurrence.source_sentence == source
-                    and occurrence.source_spans == candidate.source_spans
-                    and (occurrence.cue_start, occurrence.cue_end) == (start, end)
-                )
-            ]
-            if len(matches) == 1:
-                candidates[index] = replace(candidate, study_sentence=None, study_sentence_source="original")
-
-
-@dataclass
 class _EpisodeContext:
     """Mutable accumulator carried through the five phase helpers.
 
@@ -4831,7 +4768,6 @@ class EpisodeProcessor:
                 subtitle_file, video_file, subtitle_offset, audio_track_override,
             )
             reviewed_native_examples: Collection[Cue] = frozenset()
-            reviewed_anki_candidates: list[LearningCandidate] | None = None
             if active_handoff is not None and fixed_subset is None:
                 confirmed_native_words = list(unknown_words)
                 ctx.new_words_found = len(confirmed_native_words)
@@ -4877,7 +4813,6 @@ class EpisodeProcessor:
                     return self._cancelled_result_from_ctx(ctx)
 
                 output_decision: PostCurationHandoffDecision | None = None
-                native_studies = _MediaNativeStudies()
                 first_pass: EpisodeEnrichment | None = None
                 if handoff_decision.run_ai_enrichment and self.config.ai_enabled:
                     handoff_scope = resolve_handoff_ai_sentence_scope(
@@ -4934,8 +4869,6 @@ class EpisodeProcessor:
                         ai_cancel_check=ai_cancel_fn if callable(ai_cancel_fn) else None,
                         prior_sentences=prior_sentences,
                         run_id=prior_run_id,
-                        prefer_ai_study_examples=True,
-                        native_studies=native_studies,
                         selected_workflow=selected_workflow,
                         load_sentence_audio=load_sentence_audio,
                         ai_pause_handoff=active_handoff,
@@ -5022,74 +4955,25 @@ class EpisodeProcessor:
                     return ctx.build_result(new_words_found=0, cards_created=0)
 
                 if handoff_decision.run_ai_enrichment or not handoff_decision.output_selected:
-                    prior_output = None
-                    retryable = (
-                        len(native_studies.retry_keys(first_pass))
-                        if first_pass is not None else 0
+                    self._announce_operation(
+                        progress_callback, QCoreApplication.translate("EpisodeProcessor", "Choosing output options")
                     )
-                    source_media_available = video_file.is_file()
-                    while True:
-                        self._announce_operation(
-                            progress_callback, QCoreApplication.translate("EpisodeProcessor", "Choosing output options")
-                        )
-                        output_decision = active_handoff(replace(
-                            handoff_context,
-                            native_selected_count=len(unknown_words),
-                            anki_available=(
-                                False if ctx.anki_destination_error is not None else handoff_context.anki_available
-                            ),
-                            stage="output",
-                            ai_selected_count=len(accepted_ai_candidates),
-                            native_study_examples=tuple(
-                                NativeStudyExample(
-                                    native_studies.unit(key), key[2], study, source_media_available=source_media_available,
-                                )
-                                for key, study in native_studies.suggestions.items()
-                            ),
-                            unresolved_native_study_units=len(
-                                native_studies.suspect_units - native_studies.suggestions.keys()
-                            ),
-                            retryable_native_study_units=retryable,
-                            prior_output_decision=prior_output,
-                        ))
-                        if output_decision is None or self.cancelled:
-                            return self._cancelled_result_from_ctx(ctx)
-                        if handoff_context.export_only_required and output_decision.output_mode != "export_only":
-                            return self._cancelled_result_from_ctx(ctx)
-                        if not output_decision.retry_native_study_sentences:
-                            if prior_output is not None and not output_decision.output_selected:
-                                return self._cancelled_result_from_ctx(ctx)
-                            break
-                        if not retryable or first_pass is None:
-                            return self._cancelled_result_from_ctx(ctx)
-                        prior_output, retryable = output_decision, 0
-                        self._announce_operation(
-                            progress_callback, QCoreApplication.translate("EpisodeProcessor", "Retrying missing study sentences")
-                        )
-                        self._enrich_episode_sentences(
-                            ctx, subtitle_file, subtitle_offset, confirmed_native_words, secondary_entries,
-                            translation_offset, native_studies=native_studies,
-                            study_retry=(first_pass, used_entries),
-                        )
-                        if self.cancelled:
-                            return self._cancelled_result_from_ctx(ctx)
-                    review_candidates = ctx.learning_candidates
-                    if curation_decisions is not None and curation_decisions.anki_accepted is not None:
-                        # Conflict resolution can supply separate candidate copies
-                        # for Anki. Apply the later Original choice to both sets.
-                        review_candidates = [
-                            *review_candidates,
-                            *(item for item in curation_decisions.items_for_anki if isinstance(item, LearningCandidate)),
-                        ]
-                    native_studies.apply(
-                        unknown_words, output_decision.native_use_original_units, review_candidates,
-                        subtitle_file=subtitle_file, episode=ctx.episode_name,
-                    )
-                    if review_candidates is not ctx.learning_candidates:
-                        regular_count = len(ctx.learning_candidates)
-                        ctx.learning_candidates = review_candidates[:regular_count]
-                        reviewed_anki_candidates = review_candidates[regular_count:]
-                    reviewed_native_examples = set(native_studies.suggestions) | {
+                    output_decision = active_handoff(replace(
+                        handoff_context,
+                        native_selected_count=len(unknown_words),
+                        anki_available=(
+                            False if ctx.anki_destination_error is not None else handoff_context.anki_available
+                        ),
+                        stage="output",
+                        ai_selected_count=len(accepted_ai_candidates),
+                    ))
+                    if output_decision is None or self.cancelled:
+                        return self._cancelled_result_from_ctx(ctx)
+                    if handoff_context.export_only_required and output_decision.output_mode != "export_only":
+                        return self._cancelled_result_from_ctx(ctx)
+                    if output_decision.retry_native_study_sentences:
+                        return self._cancelled_result_from_ctx(ctx)
+                    reviewed_native_examples = {
                         (word.start_time, word.end_time, word.sentence) for word in unknown_words
                         if word.study_sentence or word.study_sentence_source == "original"
                     }
@@ -5185,10 +5069,9 @@ class EpisodeProcessor:
                     anki_words = self._materialize_sentence_edits(prepare_sentence_audio(anki_words))
                     if secondary_entries is not None:
                         attach_translations(anki_words, secondary_entries, offset=translation_offset, preserve_ai=True)
-                anki_candidates = (
-                    reviewed_anki_candidates if reviewed_anki_candidates is not None else
-                    [item for item in curation_decisions.items_for_anki if isinstance(item, LearningCandidate)]
-                )
+                anki_candidates = [
+                    item for item in curation_decisions.items_for_anki if isinstance(item, LearningCandidate)
+                ]
                 anki_candidates = self._prepare_candidate_sentence_audio(
                     anki_candidates, subtitle_file, video_file, load_sentence_audio,
                     preserve_source_cues=reviewed_native_examples,
@@ -5940,9 +5823,6 @@ class EpisodeProcessor:
         ai_cancel_check: Callable[[], bool] | None = None,
         prior_sentences: Sequence[SentenceEnrichment] | None = None,
         run_id: str | None = None,
-        prefer_ai_study_examples: bool = False,
-        native_studies: _MediaNativeStudies | None = None,
-        study_retry: tuple[EpisodeEnrichment, list[tuple[float, float, str] | tuple[float, float, str, str]]] | None = None,
         selected_workflow: bool = False,
         load_sentence_audio: Callable[[], Mapping[Cue, tuple[SentenceTiming, ...]]] | None = None,
         ai_pause_handoff: HandoffCallback | None = None,
@@ -5953,78 +5833,54 @@ class EpisodeProcessor:
         selected_entries: list[tuple[float, float, str] | tuple[float, float, str, str]] = []
         try:
             enrich_kwargs: dict[str, Any] = {}
-            if study_retry is not None:
-                first_pass, selected_entries = study_retry
-                prior_sentences, run_id = first_pass.sentences, first_pass.run_id
+            source_entries = self.subtitle_parser.parse_raw_entries_with_source(subtitle_file, subtitle_offset)
+            dialogue_entries = (
+                merge_dialogue_entries(
+                    source_entries,
+                    source_language=config_language(self.config),
+                    audio_padding=self.config.audio_padding,
+                )
+                if self.config.merge_incomplete_cues
+                else list(source_entries)
+            )
+            effective_scope = sentence_scope if sentence_scope is not None else self.config.ai_sentence_scope
+            selected_dialogue_entries = select_sentence_entries(
+                dialogue_entries,
+                [(word.start_time, word.end_time) for word in unknown_words],
+                effective_scope,
+            )
+            if self.config.merge_incomplete_cues:
+                selected_entries = [
+                    source_entry
+                    for source_entry in source_entries
+                    if any(
+                        dialogue_entry[0] <= source_entry[0] and source_entry[1] <= dialogue_entry[1]
+                        for dialogue_entry in selected_dialogue_entries
+                    )
+                ]
             else:
-                source_entries = self.subtitle_parser.parse_raw_entries_with_source(subtitle_file, subtitle_offset)
-                dialogue_entries = (
-                    merge_dialogue_entries(
-                        source_entries,
-                        source_language=config_language(self.config),
-                        audio_padding=self.config.audio_padding,
+                selected_entries = selected_dialogue_entries
+            if selected_workflow:
+                language = config_language(self.config)
+                eligible = {(entry[0], entry[1], entry[2]) for entry in (*selected_entries, *selected_dialogue_entries)}
+                bindings = selected_media_cue_bindings(
+                    selected_entries, source_language=language, audio_padding=self.config.audio_padding,
+                ) if self.config.merge_incomplete_cues else None
+                timed_examples = {
+                    cue for cue, choices in load_sentence_audio().items()
+                    if cue in eligible and any(
+                        timing.text == cue[2] and timing.cue_offset == timing.sentence_offset == 0
+                        and timing.length == len(cue[2])
+                        for timing in choices
                     )
-                    if self.config.merge_incomplete_cues
-                    else list(source_entries)
+                } if load_sentence_audio is not None and unknown_words and language in {"de", "en"} else set()
+                enrich_kwargs["selected_word_plan"] = build_selected_word_plan(
+                    unknown_words, eligible, language, bindings=bindings, timed_examples=timed_examples,
+                    allow_repairs=False, show_source_excerpts=False,
+                    english_tagger=getattr(self.subtitle_parser, "tagger", None) if language == "en" else None,
                 )
-                effective_scope = sentence_scope if sentence_scope is not None else self.config.ai_sentence_scope
-                selected_dialogue_entries = select_sentence_entries(
-                    dialogue_entries,
-                    [(word.start_time, word.end_time) for word in unknown_words],
-                    effective_scope,
-                )
-                if self.config.merge_incomplete_cues:
-                    selected_entries = [
-                        source_entry
-                        for source_entry in source_entries
-                        if any(
-                            dialogue_entry[0] <= source_entry[0] and source_entry[1] <= dialogue_entry[1]
-                            for dialogue_entry in selected_dialogue_entries
-                        )
-                    ]
-                else:
-                    selected_entries = selected_dialogue_entries
-                if selected_workflow:
-                    language = config_language(self.config)
-                    eligible = {(entry[0], entry[1], entry[2]) for entry in (*selected_entries, *selected_dialogue_entries)}
-                    bindings = selected_media_cue_bindings(
-                        selected_entries, source_language=language, audio_padding=self.config.audio_padding,
-                    ) if self.config.merge_incomplete_cues else None
-                    timed_examples = {
-                        cue for cue, choices in load_sentence_audio().items()
-                        if cue in eligible and any(
-                            timing.text == cue[2] and timing.cue_offset == timing.sentence_offset == 0
-                            and timing.length == len(cue[2])
-                            for timing in choices
-                        )
-                    } if load_sentence_audio is not None and unknown_words and language in {"de", "en"} else set()
-                    enrich_kwargs["selected_word_plan"] = build_selected_word_plan(
-                        unknown_words, eligible, language, bindings=bindings, timed_examples=timed_examples,
-                        english_tagger=getattr(self.subtitle_parser, "tagger", None) if language == "en" else None,
-                    )
-                    # Existing prior results are reusable only at exact selected
-                    # example IDs; the service's durable cache is already keyed.
-                elif native_studies is not None and unknown_words:
-                    eligible = {(entry[0], entry[1], entry[2]) for entry in selected_dialogue_entries}
-                    language = config_language(self.config)
-                    planner = native_studies
-                    if self.config.merge_incomplete_cues:
-                        def plan_merged_study_forms(bindings: StudyCueBindings) -> Mapping[_MediaStudyKey, tuple[str, ...]]:
-                            return planner.select(unknown_words, eligible, language, bindings)
-
-                        enrich_kwargs["plan_merged_study_forms"] = plan_merged_study_forms
-                    else:
-                        native_studies.select(unknown_words, eligible, language)
-            if native_studies is not None and native_studies.forms:
-                forms = native_studies.forms
-                if study_retry is not None:
-                    retry_keys = native_studies.retry_keys(study_retry[0])
-                    forms = {key: forms[key] for key in retry_keys}
-                enrich_kwargs["study_sentence_forms"] = forms
-            if study_retry is not None:
-                enrich_kwargs["retry_study_sentences"] = True
-            if prefer_ai_study_examples:
-                enrich_kwargs["prefer_ai_study_examples"] = True
+                # Existing prior results are reusable only at exact selected
+                # example IDs; the service's durable cache is already keyed.
             if progress_callback is not None:
                 enrich_kwargs["progress_callback"] = progress_callback
             if prior_sentences:
@@ -6044,6 +5900,7 @@ class EpisodeProcessor:
                     episode=ctx.episode_name,
                     source_language=config_language(self.config),
                     entries=selected_entries,
+                    media_verbatim=True,
                     cancelled=lambda: self.cancelled or (ai_cancel_check() if ai_cancel_check is not None else False),
                     **kwargs,
                 )
@@ -6052,16 +5909,11 @@ class EpisodeProcessor:
                 run_enrichment, owner=ai_pause_owner, handoff=ai_pause_handoff, context=ai_pause_context,
             ) if selected_workflow else run_enrichment(None)
             selected_plan = enrichment.selected_word_plan
-            if native_studies is not None:
-                native_studies.accept(enrichment.study_sentences, config_language(self.config))
             if selected_plan is not None and isinstance(unknown_words, list):
                 unknown_words[:] = selected_plan.apply(
                     unknown_words, enrichment.selected_word_repairs, review_drafts=enrichment.selected_word_drafts,
                     study_translations=enrichment.selected_study_translations,
                 )
-            if study_retry is not None:
-                ctx.ai_warning_codes.extend(enrichment.warning_codes)
-                return enrichment, selected_entries
             ctx.learning_candidates = enrichment.candidates
             for word in unknown_words:
                 if getattr(word, "sentence_translation", ""):
@@ -6074,6 +5926,13 @@ class EpisodeProcessor:
                         word.sentence_translation = matched_sub
                         word.sentence_translation_source = "subtitle"
                         continue
+                if exact := enrichment.media_source_translations.get((word.start_time, word.end_time, word.sentence)):
+                    word.sentence_translation, word.sentence_translation_source = exact
+                    continue
+                if selected_plan is not None:
+                    # Equal cue times do not make an excerpt's translation a
+                    # translation of the selected word's displayed source text.
+                    continue
                 exact_matches = [
                     value
                     for value in enrichment.sentence_translations.values()
@@ -6104,7 +5963,13 @@ class EpisodeProcessor:
                 cue_end: float | None,
                 existing_trans: str | None,
                 existing_src: TranslationSource | None,
+                source_text: str | None,
             ) -> tuple[str | None, TranslationSource | None]:
+                if (
+                    cue_start is not None and cue_end is not None and source_text is not None
+                    and (exact := enrichment.media_source_translations.get((cue_start, cue_end, source_text)))
+                ):
+                    return exact
                 if occ_sentence_id and occ_sentence_id in enrichment.sentence_translations:
                     _s, _e, trans, prov = enrichment.sentence_translations[occ_sentence_id]
                     if trans:
@@ -6159,6 +6024,7 @@ class EpisodeProcessor:
                                 occ.cue_end,
                                 occ.sentence_translation,
                                 occ.sentence_translation_source,
+                                occ.source_sentence,
                             )
                         ]
                     ]
@@ -6173,6 +6039,7 @@ class EpisodeProcessor:
                         candidate.cue_end,
                         candidate.sentence_translation,
                         candidate.sentence_translation_source,
+                        candidate.source_sentence,
                     )
                     candidate.sentence_translation = trans
                     candidate.sentence_translation_source = src
@@ -6972,6 +6839,9 @@ class EpisodeProcessor:
         unit_translations = {float(unit.index): unit.translation for unit in document.units if unit.translation}
         language = config_language(self.config)
         body_starts = self._reading_study_body_starts(document, entries)
+        allow_repair = self.config.ai_reading_sentence_repair_enabled
+        if not allow_repair:
+            native_studies = None
         if native_studies is not None and retry_of is None:
             native_studies.select(
                 words,
@@ -6982,7 +6852,7 @@ class EpisodeProcessor:
         selected_plan_kwargs: dict[str, Any] = {}
         if selected_workflow:
             selected_plan_kwargs["selected_word_plan"] = build_selected_word_plan(
-                words, set(entries), language, body_starts=body_starts,
+                words, set(entries), language, body_starts=body_starts, allow_repairs=allow_repair,
                 english_tagger=getattr(self.subtitle_parser, "tagger", None) if language == "en" else None,
             )
         def run_enrichment(checkpoint: EpisodeEnrichment | None) -> EpisodeEnrichment:
@@ -7001,7 +6871,7 @@ class EpisodeProcessor:
                 cancelled=lambda: self.cancelled or (callable(cancelled) and cancelled()),
                 progress_callback=progress if callable(progress) and retry_of is None else None,
                 unit_translations=unit_translations or None,
-                prefer_ai_study_examples=True,
+                prefer_ai_study_examples=allow_repair,
                 prior_sentences=retry_of.sentences if retry_of is not None else None,
                 retry_study_sentences=retry_of is not None,
                 study_sentence_forms=(native_studies.forms or None) if native_studies is not None else None,

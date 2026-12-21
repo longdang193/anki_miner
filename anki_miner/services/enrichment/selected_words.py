@@ -210,6 +210,8 @@ def build_selected_word_plan(
     bindings: SourceBindings | None = None,
     body_starts: Mapping[SourceEntry, int] | None = None,
     timed_examples: Collection[SourceEntry] = (),
+    allow_repairs: bool = True,
+    show_source_excerpts: bool = True,
     english_tagger: Callable[[str], Iterable[LanguageToken]] | None = None,
 ) -> SelectedWordPlan:
     """Use exact source/time and target offsets; never guess an occurrence by string search.
@@ -313,11 +315,13 @@ def build_selected_word_plan(
                 # Keep the verified example separate from the original cue.
                 # Downstream study projection labels the original clip as source
                 # audio, never as audio of this possibly wider example.
-                rows[index] = replace(row, state="source", source_example=excerpt)
+                rows[index] = replace(
+                    row, state="source", source_example=excerpt if show_source_excerpts else None,
+                )
                 continue
         if list_item is not None:
             scope = scope[list_item[0]:list_item[1]]
-        if _choice_exists(word):
+        if not allow_repairs or _choice_exists(word):
             rows[index] = replace(row, state="preserved", reason="unusable_source")
             continue
         # Only send bounded, exact forms from this source. Inlining new study

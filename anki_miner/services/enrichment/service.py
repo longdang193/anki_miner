@@ -2095,11 +2095,13 @@ def translate_study_examples(
     cache: EnrichmentCache | None,
     cancelled: Callable[[], bool] = lambda: False,
     progress_callback: Callable[[EnrichmentProgress], None] | None = None,
+    max_source_chars: int = MAX_STUDY_SENTENCE_CHARS,
 ) -> dict[str, str]:
     """Translate only distinct exact eligible study proposals in a bounded pass."""
     if cancelled():
         return {}
-    unique = tuple(dict.fromkeys(text for text in texts if text.strip() and len(text) <= MAX_STUDY_SENTENCE_CHARS))
+    source_limit = min(max_source_chars, MAX_SENTENCE_TRANSLATION_CHARS)
+    unique = tuple(dict.fromkeys(text for text in texts if text.strip() and len(text) <= source_limit))
     if not unique:
         return {}
     endpoint = normalize_base_url(options.connection.provider, options.connection.base_url)
