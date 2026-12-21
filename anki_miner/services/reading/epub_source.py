@@ -361,7 +361,7 @@ def load(
             for para, para_ruby, label in zip(paragraphs, ruby, labels, strict=True):
                 raise_if_cancelled(cancel_check, READING_CANCELLED)
                 printed = Counter(base for base, _reading in para_ruby)
-                for sentence in split_sentences(para, rules=rules):
+                for sentence in split_sentences(para, rules=rules, cancel_check=cancel_check):
                     raise_if_cancelled(cancel_check, READING_CANCELLED)
                     doc.units.append(
                         ReadingUnit(

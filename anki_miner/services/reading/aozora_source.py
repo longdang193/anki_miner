@@ -432,7 +432,7 @@ def _emit_units(
         else:
             para_no += 1
             label = current_chapter if current_chapter else f"¶{para_no}"
-            for sentence in split_sentences(text, rules=rules):
+            for sentence in split_sentences(text, rules=rules, cancel_check=cancel_check):
                 raise_if_cancelled(cancel_check, READING_CANCELLED)
                 units.append(
                     ReadingUnit(

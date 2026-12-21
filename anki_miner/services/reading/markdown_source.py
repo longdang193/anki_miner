@@ -416,7 +416,7 @@ def load(
         paragraph_count += 1
         raise_if_cancelled(cancel_check, READING_CANCELLED)
         for run, body_start in runs:
-            for index, sentence in enumerate(split_sentences(run, rules=rules)):
+            for index, sentence in enumerate(split_sentences(run, rules=rules, cancel_check=cancel_check)):
                 raise_if_cancelled(cancel_check, READING_CANCELLED)
                 offset = body_start if index == 0 and body_start < len(sentence) and run.startswith(sentence) else 0
                 units.append(ReadingUnit(

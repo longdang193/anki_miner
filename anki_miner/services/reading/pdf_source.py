@@ -125,7 +125,7 @@ def load(
         if not paragraph:
             continue
         text_pages += 1
-        for sentence in split_sentences(paragraph, rules=rules):
+        for sentence in split_sentences(paragraph, rules=rules, cancel_check=cancel_check):
             raise_if_cancelled(cancel_check, READING_CANCELLED)
             doc.units.append(ReadingUnit(text=sentence, index=index, location_label=f"p.{page_no}"))
             index += 1
