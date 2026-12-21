@@ -202,6 +202,9 @@ def test_media_discovery_table_excerpt_does_not_replace_original_audio_or_transl
     assert dlg.table.item(0, 4).toolTip() == f"Exact excerpt: {excerpt}\n\nFull source cue: {cue}"
     assert dlg.table.item(0, TRANSLATION_COLUMN).toolTip() == f"Full source cue translation: {source_translation}"
     assert dlg.chosen_sentence_label.text() == f"Full source cue: {cue}"
+    dlg.search_input.setText("Mach dir keine Sorgen")
+    dlg._apply_search()
+    assert not dlg.table.isRowHidden(0)
     [selected] = dlg.get_selected_words()
     assert (selected.source_sentence, selected.cue_start, selected.cue_end) == (cue, 705.345, 716.785)
     assert selected.sentence_translation == source_translation
@@ -277,3 +280,30 @@ def test_native_media_length_uses_original_cue_after_manual_edit(qtbot):
     cell = dlg.table.item(0, 8)
     assert cell.text() == str(len(cue))
     assert cell.data(SORT_ROLE) == float(len(cue))
+
+
+def test_media_review_flags_repeated_clause_marker_without_changing_cue(qtbot):
+    from dataclasses import replace
+
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+    from anki_miner.services.reading.source_quality import repeated_german_clause_marker
+
+    excerpt = "Wir laden ihn ein zu einem selbst gekochten Essen."
+    cue = f"Das ist so \u00fcblich, wenn wenn jemand Neues in die Nachbarschaft zieht. {excerpt}"
+    start = cue.index("Essen")
+    word = replace(_word(sentence=cue), lemma="Essen", surface="Essen", surface_start=start, surface_end=start+5)
+    dlg = WordCurationDialog(
+        [word, _word(sentence="Das ist ein Test.")], timed_source_language="de",
+        enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
+    )
+    qtbot.addWidget(dlg)
+    _focus(dlg, 0)
+    assert dlg.table.item(0, 4).text() == excerpt
+    assert not dlg.source_quality_label.isHidden()
+    assert "wenn wenn" in dlg.source_quality_label.text()
+    assert dlg.get_selected_words()[0].sentence == cue
+    _focus(dlg, 1)
+    assert dlg.source_quality_label.isHidden()
+    assert repeated_german_clause_marker(cue, "en") is None
+    assert repeated_german_clause_marker("wenn, wenn jemand kommt", "de") is None
+    assert repeated_german_clause_marker("das das Kind kennt", "de") is None

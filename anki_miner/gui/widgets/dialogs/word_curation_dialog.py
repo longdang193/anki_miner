@@ -137,7 +137,7 @@ from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seco
 from anki_miner.services.dictionary.preview_html import PREVIEW_CSS, to_preview_html
 from anki_miner.services.media_extractor import resolve_screenshot_time
 from anki_miner.services.mining_sessions import decode_draft_word, encode_draft_word
-from anki_miner.services.reading.source_quality import has_impossible_case_share
+from anki_miner.services.reading.source_quality import has_impossible_case_share, repeated_german_clause_marker
 from anki_miner.services.secondary_subtitles import match_secondary_line
 from anki_miner.services.sentence_edit import generated_example_word
 from anki_miner.services.word_filter import MergedLineWindow, find_cue_index, merge_cue_window
@@ -194,6 +194,8 @@ _DEFAULT_HIDDEN_COLUMNS = (_FORM_COLUMN, 7, 8)
 #: Item role on a Word cell holding the text form to show after the word, or ""
 #: when it matches. Above SORT_ROLE/COPY_ROLE (UserRole + 1/+2).
 _FORM_ROLE = Qt.ItemDataRole.UserRole + 4
+# A displayed/copied excerpt and the original full cue are both searchable.
+_MEDIA_CUE_ROLE = Qt.ItemDataRole.UserRole + 5
 
 #: Table column : side column, as stretch factors. Also the ratio the split
 #: opens at, so the first frame and every resize after it agree.
@@ -2793,6 +2795,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             sentence = effective.study_sentence or effective.source_sentence or ""
             excerpt = self._media_review_excerpt(effective, sentence)
             is_source = not effective.study_sentence
+            raw_cue = effective.source_sentence or ""
         else:
             edit = self._sentence_edits.get(idx)
             shown = edit if edit is not None else self._shown_line(idx)
@@ -2800,6 +2803,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             sentence = self.tr("No complete example yet") if preview is None else preview
             excerpt = None if edit is not None else self._media_review_excerpt(shown, sentence)
             is_source = edit is None and shown.sentence_edit is None and sentence == shown.sentence
+            raw_cue = item.sentence
             if preview is None and complete_button is not None:
                 option = self._complete_example_option(idx, item)
                 if option is not None:
@@ -2823,7 +2827,17 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if chosen_label is not None:
             text = self._full_cue_context(sentence) if self._media_enrichment_view and sentence and is_source else sentence
             chosen_label.setText(content_phrase_wrap(text, self._content_style))
+        notices = []
         if has_impossible_case_share(sentence, self._source_language):
+            notices.append(self.tr(
+                "Needs review: the percentage of cases is outside 0-100%. Check the source before using this sentence."
+            ))
+        if self._media_enrichment_view and (repeated := repeated_german_clause_marker(raw_cue, self._source_language)):
+            notices.append(tr_format(
+                self.tr('Check the original audio: the full subtitle cue repeats "%1".'), repeated,
+            ))
+        if notices:
+            self.source_quality_label.setText("\n".join(notices))
             self.source_quality_label.show()
 
     def _media_review_excerpt(self, item: CurationItem, sentence: str) -> str | None:
@@ -3656,6 +3670,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 self._make_readonly_item(text, tooltip=tooltip, copy_text=copy_text, japanese=True),
             )
         self._stamp_word_form(row, shown)
+        self._stamp_media_cue(row, word.sentence)
 
         self._write_corpus_cells(row, idx, self._corpus_evidence[idx])
 
@@ -3709,6 +3724,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 self._make_readonly_item(text, tooltip=tooltip, copy_text=copy_text, japanese=True),
             )
         self._stamp_candidate_form(row, effective)
+        self._stamp_media_cue(row, effective.source_sentence or "")
 
         rank = effective.frequency_rank if effective.kind == "word" else None
         self.table.setItem(
@@ -3887,6 +3903,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if cell is not None:
                 update_table_item(cell, text, tooltip=tooltip, copy_text=copy_text)
         self._stamp_candidate_form(row, effective)
+        self._stamp_media_cue(row, effective.source_sentence or "")
         sentence_len = self._review_sentence_length(effective.source_sentence, effective.study_sentence)
         len_cell = self.table.item(row, 8)
         if len_cell is not None:
@@ -4197,6 +4214,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             ),
         )
 
+    def _stamp_media_cue(self, row: int, source: str) -> None:
+        if self._media_enrichment_view and (cell := self.table.item(row, 4)) is not None:
+            cell.setData(_MEDIA_CUE_ROLE, source)
+
     def _stamp_word_form(self, row: int, chosen: TokenizedWord) -> None:
         """Give the Word cell the text form the delegate shows when it differs (D5)."""
         cell = self.table.item(row, 1)
@@ -4498,6 +4519,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                         else ""
                     )
                     if text_lower in str(value).lower():
+                        visible = True
+                        break
+                    if (
+                        col == 4 and self._media_enrichment_view and cell is not None
+                        and text_lower in str(cell.data(_MEDIA_CUE_ROLE) or "").lower()
+                    ):
                         visible = True
                         break
             if self.table.isRowHidden(row) == visible:
@@ -5587,6 +5614,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if item is not None:
                 update_table_item(item, text, tooltip=tooltip, copy_text=copy_text)
         self._stamp_word_form(row, chosen)
+        self._stamp_media_cue(row, word.sentence)
         if self._enrichment_review is not None:
             cell = self.table.item(row, METHOD_COLUMN)
             if cell is not None:
