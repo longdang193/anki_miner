@@ -743,6 +743,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._media_context = media_context
         self._lookup_fn = lookup_fn
         self._timed_source_language = timed_source_language
+        self._media_enrichment_view = timed_source_language is not None and enrichment_review is not None
         self._source_language = source_language or timed_source_language
 
         # Determine whether each optional pane should be shown.
@@ -1271,11 +1272,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                     self.tr("Word / Expression"),
                     self.tr("Form in text"),
                     self.tr("Reading"),
-                    self.tr("Sentence"),
+                    self.tr("Sentence / cue") if self._media_enrichment_view else self.tr("Sentence"),
                     self.tr("Freq. Rank"),
                     self.tr("Occurrences"),
                     self.tr("Unknowns in line"),
-                    self.tr("Sentence length"),
+                    self.tr("Source length") if self._media_enrichment_view else self.tr("Sentence length"),
                     self.tr("Translation"),
                     self.tr("Audio"),
                     self.tr("Position"),
@@ -1348,11 +1349,17 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             )
         length_header = self.table.horizontalHeaderItem(8)
         if length_header is not None:
-            length_header.setToolTip(self.tr("Characters in the example sentence. Sort ascending for the shortest."))
+            length_header.setToolTip(
+                self.tr("Characters in the original text, not just the preview excerpt.")
+                if self._media_enrichment_view
+                else self.tr("Characters in the example sentence. Sort ascending for the shortest.")
+            )
         translation_header = self.table.horizontalHeaderItem(TRANSLATION_COLUMN)
         if translation_header is not None:
             translation_header.setToolTip(
                 self.tr(
+                    "When an excerpt is shown, its row may still carry the translation of the full source cue."
+                ) if self._media_enrichment_view else self.tr(
                     "The secondary-language subtitle line for this sentence. It follows a sentence pick or a +line."
                 )
             )
@@ -2663,7 +2670,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.chosen_sentence_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.chosen_sentence_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         apply_content_font(self.chosen_sentence_label, self._content_style, role=JAPANESE_BODY)
-        if self._enrichment_review is not None and self._timed_source_language is not None:
+        if self._media_enrichment_view:
             self.media_excerpt_label = QLabel()
             self.media_excerpt_label.setTextFormat(Qt.TextFormat.PlainText)
             self.media_excerpt_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -2784,11 +2791,15 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if isinstance(item, LearningCandidate):
             effective = self._effective_candidate(idx)
             sentence = effective.study_sentence or effective.source_sentence or ""
+            excerpt = self._media_review_excerpt(effective, sentence)
+            is_source = not effective.study_sentence
         else:
             edit = self._sentence_edits.get(idx)
             shown = edit if edit is not None else self._shown_line(idx)
             preview = self._timed_example_preview(shown, idx)
             sentence = self.tr("No complete example yet") if preview is None else preview
+            excerpt = None if edit is not None else self._media_review_excerpt(shown, sentence)
+            is_source = edit is None and shown.sentence_edit is None and sentence == shown.sentence
             if preview is None and complete_button is not None:
                 option = self._complete_example_option(idx, item)
                 if option is not None:
@@ -2806,42 +2817,45 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if context_label is not None and preview != shown.sentence:
                 context_label.setText(tr_format(self.tr("Source context (original cue): %1"), shown.sentence))
                 context_label.show()
-        if excerpt_label is not None:
-            excerpt = self._media_review_excerpt(idx, sentence)
-            if excerpt:
-                excerpt_label.setText(tr_format(self.tr("Exact excerpt (preview only; clip unchanged): %1"), excerpt))
-                excerpt_label.show()
+        if excerpt_label is not None and excerpt:
+            excerpt_label.setText(tr_format(self.tr("Exact excerpt (preview only; clip unchanged): %1"), excerpt))
+            excerpt_label.show()
         if chosen_label is not None:
-            chosen_label.setText(content_phrase_wrap(sentence, self._content_style))
+            text = self._full_cue_context(sentence) if self._media_enrichment_view and sentence and is_source else sentence
+            chosen_label.setText(content_phrase_wrap(text, self._content_style))
         if has_impossible_case_share(sentence, self._source_language):
             self.source_quality_label.show()
 
-    def _media_review_excerpt(self, idx: int, sentence: str) -> str | None:
+    def _media_review_excerpt(self, item: CurationItem, sentence: str) -> str | None:
         from anki_miner.services.enrichment.example_selection import timed_source_preview
         from anki_miner.services.enrichment.schemas import tokenize_whitespace
         from anki_miner.services.reading.example_sentence import usable_source_sentence_span
 
         language = self._timed_source_language
-        if language is None:
+        if not self._media_enrichment_view or language is None:
             return None
-        item = self._words[idx]
         if isinstance(item, LearningCandidate):
-            effective = self._effective_candidate(idx)
-            if (effective.study_sentence or sentence != effective.source_sentence
-                    or len(sentence) > 1000 or not effective.source_spans):
+            if (item.study_sentence or sentence != item.source_sentence
+                    or len(sentence) > 1000 or not item.source_spans):
                 return None
             tokens = tokenize_whitespace(sentence)
-            left = min(start for start, _ in effective.source_spans)
-            right = max(end for _, end in effective.source_spans)
-            if not 0 <= left <= right < len(tokens):
+            if any(not 0 <= start <= end < len(tokens) for start, end in item.source_spans):
                 return None
+            left = min(start for start, _ in item.source_spans)
+            right = max(end for _, end in item.source_spans)
             span = usable_source_sentence_span(sentence, tokens[left].start, tokens[right].end + 1, language)
             excerpt = sentence[slice(*span)] if span else None
         else:
-            if idx in self._sentence_edits or item.sentence_edit is not None or sentence != item.sentence:
+            if item.sentence_edit is not None or sentence != item.sentence:
                 return None
             excerpt = timed_source_preview(item, language)
         return excerpt if excerpt and excerpt != sentence else None
+
+    def _full_cue_context(self, sentence: str) -> str:
+        return tr_format(self.tr("Full source cue: %1"), sentence)
+
+    def _excerpt_tooltip(self, excerpt: str, source: str) -> str:
+        return tr_format(self.tr("Exact excerpt: %1"), excerpt) + "\n\n" + self._full_cue_context(source)
 
     def _complete_source_option(self, idx: int, word: TokenizedWord) -> TokenizedWord | None:
         language = self._timed_source_language
@@ -3288,7 +3302,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if candidate.surface:
             evidence_rows.append(f"<b>Surface:</b> {html.escape(candidate.surface)}")
         if candidate.source_sentence:
-            evidence_rows.append(f"<b>Source sentence:</b> {html.escape(candidate.source_sentence)}")
+            label = self.tr("Full source cue") if self._media_enrichment_view else self.tr("Source sentence")
+            evidence_rows.append(f"<b>{html.escape(label)}:</b> {html.escape(candidate.source_sentence)}")
         if candidate.study_sentence and candidate.sentence_translation:
             label = html.escape(self.tr("Source translation"))
             evidence_rows.append(f"<b>{label}:</b> {html.escape(candidate.sentence_translation)}")
@@ -3749,9 +3764,16 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self, candidate: LearningCandidate, n_occurrences: int
     ) -> tuple[tuple[int, str, str, str], ...]:
         sentence = candidate.study_sentence or candidate.source_sentence or ""
-        tooltip = self._sentence_tooltip(sentence, n_occurrences)
+        excerpt = self._media_review_excerpt(candidate, sentence)
+        displayed = excerpt or sentence
         if candidate.study_sentence:
             tooltip = self.tr("Study sentence") + ": " + sentence
+        elif excerpt:
+            tooltip = self._excerpt_tooltip(excerpt, sentence)
+        elif self._media_enrichment_view and sentence:
+            tooltip = self._full_cue_context(sentence)
+        else:
+            tooltip = self._sentence_tooltip(sentence, n_occurrences)
         surface = candidate.surface or candidate.canonical_expression
         return (
             (1, candidate.canonical_expression, candidate.canonical_expression, candidate.canonical_expression),
@@ -3759,9 +3781,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             (3, "", "", ""),
             (
                 4,
-                self._sentence_display(sentence, n_occurrences),
+                (
+                    f"{excerpt}  ({n_occurrences})" if n_occurrences > 1 else excerpt
+                ) if excerpt else self._sentence_display(sentence, n_occurrences),
                 tooltip,
-                sentence,
+                displayed,
             ),
         )
 
@@ -4019,11 +4043,15 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return ("✗", 1.0, self.tr("No pronunciation audio found"))
         return ("-", float("inf"), self.tr("Not checked yet"))
 
-    def _enrichment_translation_cell(self, text: str) -> tuple[tuple[int, str, str, str], ...]:
+    def _enrichment_translation_cell(self, text: str, *, is_cue: bool = False) -> tuple[tuple[int, str, str, str], ...]:
         if not text.strip() and self._expect_enrichment_translation:
-            return ((TRANSLATION_COLUMN, self.tr("Not translated"),
-                     self.tr("No translation is available for this exact example."), ""),)
-        return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)
+            tooltip = (
+                self.tr("No translation is available for the full source cue.")
+                if is_cue else self.tr("No translation is available for this exact example.")
+            )
+            return ((TRANSLATION_COLUMN, self.tr("Not translated"), tooltip, ""),)
+        tooltip = tr_format(self.tr("Full source cue translation: %1"), text) if is_cue and text else text
+        return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), tooltip, text),)
 
     def _translation_cell_values(self, idx: int) -> tuple[tuple[int, str, str, str], ...]:
         """``(column, text, tooltip, copy_text)`` for the Translation column.
@@ -4047,8 +4075,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if effective.study_sentence and effective.study_sentence != effective.source_sentence:
                 return self._enrichment_translation_cell(effective.study_translation or "")
             if effective.sentence_translation:
-                text = effective.sentence_translation
-                return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)
+                return self._enrichment_translation_cell(
+                    effective.sentence_translation, is_cue=self._media_enrichment_view,
+                )
             ctx = self._media_context
             if ctx is None or not self._has_translations or effective.cue_start is None or effective.cue_end is None:
                 return self._enrichment_translation_cell("")
@@ -4059,7 +4088,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             text = match_secondary_line(
                 active.secondary_entries, effective.cue_start, effective.cue_end, offset=active.secondary_offset
             )
-            return self._enrichment_translation_cell(text)
+            return self._enrichment_translation_cell(text, is_cue=self._media_enrichment_view)
 
         if self._enrichment_review is not None:
             # A source translation must never be shown as the translation of
@@ -4067,7 +4096,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             study = self._native_study_sentence(idx, item)
             use_study = bool(study and study != item.sentence)
             text = item.study_translation_for(study) if use_study else item.sentence_translation
-            return self._enrichment_translation_cell(text)
+            return self._enrichment_translation_cell(text, is_cue=self._media_enrichment_view and not use_study)
         ctx = self._media_context
         if ctx is None or not self._has_translations:
             return ((TRANSLATION_COLUMN, "", "", ""),)
@@ -4126,15 +4155,21 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         has_locked_alternatives = locked_source and len(word.sentence_candidates) > 1
         n_candidates = 0 if locked_source else len(word.sentence_candidates)
         preview = self._timed_example_preview(chosen, idx)
+        excerpt = self._media_review_excerpt(chosen, preview) if preview and idx not in self._sentence_edits else None
         if preview is None:
             display = self.tr("No complete example yet")
         else:
-            display = self._sentence_display(preview, n_candidates)
-        tooltip = (
-            self._sentence_tooltip(chosen.sentence, n_candidates)
-            if preview == chosen.sentence
-            else tr_format(self.tr("Source context (original cue): %1"), chosen.sentence)
-        )
+            display = excerpt or self._sentence_display(preview, n_candidates)
+        if excerpt:
+            tooltip = self._excerpt_tooltip(excerpt, chosen.sentence)
+        elif self._media_enrichment_view and preview == chosen.sentence and preview:
+            tooltip = self._full_cue_context(chosen.sentence)
+        else:
+            tooltip = (
+                self._sentence_tooltip(chosen.sentence, n_candidates)
+                if preview == chosen.sentence
+                else tr_format(self.tr("Source context (original cue): %1"), chosen.sentence)
+            )
         if has_locked_alternatives:
             tooltip += "\n\n" + self.tr("Choose a different source in Word Curation before running AI Enrichment.")
         return (
@@ -4154,7 +4189,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 4,
                 display,
                 tooltip,
-                (preview or chosen.sentence) if locked_source else chosen.sentence,
+                (excerpt or preview or chosen.sentence) if locked_source else chosen.sentence,
             ),
         )
 
@@ -6096,7 +6131,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if action == copy_word_action:
                 clipboard.setText(effective.canonical_expression)
             elif action == copy_sentence_action:
-                clipboard.setText(effective.study_sentence or effective.source_sentence or "")
+                sentence = effective.study_sentence or effective.source_sentence or ""
+                clipboard.setText(self._media_review_excerpt(effective, sentence) or sentence)
             return
         # BOTH copies read what the row shows: the edit, else the user's sentence
         # pick, else the default — the same resolution as get_selected_words.
@@ -6114,7 +6150,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             clipboard.setText(shown.mined_form)
         elif action == copy_sentence_action:
             text = self._timed_example_preview(shown, original_index) if self._enrichment_review is not None else shown.sentence
-            clipboard.setText(text or shown.sentence)
+            excerpt = self._media_review_excerpt(shown, text) if text and original_index not in self._sentence_edits else None
+            clipboard.setText(excerpt or text or shown.sentence)
 
     # ------------------------------------------------------------------
     # Bulk-action helpers
