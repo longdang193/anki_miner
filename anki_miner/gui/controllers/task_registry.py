@@ -97,6 +97,7 @@ class TaskOutcome(Enum):
     """How a task ended. Every terminal state is explicit; there is no 'maybe'."""
 
     SUCCEEDED = "succeeded"
+    PARTIAL = "partial"
     FAILED = "failed"
     CANCELLED = "cancelled"
 

@@ -1794,7 +1794,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 TaskOutcome.CANCELLED
                 if state == "cancelled"
                 else TaskOutcome.FAILED
-                if state in {"failed", "partial"}
+                if state == "failed"
+                else TaskOutcome.PARTIAL
+                if state == "partial"
                 else TaskOutcome.SUCCEEDED
             )
             handle.finish(outcome)
