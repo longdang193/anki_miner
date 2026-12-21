@@ -288,6 +288,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
 
     curates_learning_candidates = True
     TIMED_SOURCE_PREVIEW = False
+    READING_STUDY_SUGGESTIONS = False
 
     # Worker→GUI curation bridge (shared by SingleEpisodeTab, BatchProcessingTab,
     # and YouTubeTab).
@@ -1949,6 +1950,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             content_style=get_profile(config_language(retained.config)).content_style,
             source_language=config_language(retained.config),
             key_bindings=retained.config.key_bindings,
+            study_suggestions_allowed=self._study_suggestions_allowed(retained.config),
         )
         self._ai_resume_dialog = dialog
 
@@ -2265,6 +2267,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
     def last_curation_decisions(self) -> CurationDecisions | None:
         """Full accept/reject/edit decisions from the most recent resolved curation."""
         return getattr(self, "_last_curation_decisions", None)
+
+    def _study_suggestions_allowed(self, config: AnkiMinerConfig) -> bool:
+        return self.READING_STUDY_SUGGESTIONS and config.ai_reading_sentence_repair_enabled
 
     def enrichment_curation_callback(
         self,
@@ -2674,9 +2679,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 timed_source_options["enrichment_review"] = enrichment_review
             processor = getattr(worker, "curation_processor", None)
             active_config = getattr(processor, "config", self.config)
-            if enrichment_review is None and self.TIMED_SOURCE_PREVIEW and not any(
+            if self.TIMED_SOURCE_PREVIEW and (enrichment_review is not None or not any(
                 isinstance(word, LearningCandidate) for word in words
-            ):
+            )):
                 timed_source_options["timed_source_language"] = config_language(active_config)
             dialog = WordCurationDialog(
                 words,
@@ -2686,6 +2691,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 lookup_fn=lookup_fn,
                 content_style=get_profile(config_language(self.config)).content_style,
                 source_language=config_language(active_config),
+                study_suggestions_allowed=self._study_suggestions_allowed(active_config),
+                expect_enrichment_translation=getattr(active_config, "ai_sentence_translation_enabled", False),
                 parse_sentence_fn=self._curation_parse_fn() if enrichment_review is None else None,
                 expression_audio_fetch_fn=audio_fetch_fn,
                 example_suggestion_fn=example_suggestion_fn,

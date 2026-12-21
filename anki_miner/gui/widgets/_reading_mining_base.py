@@ -103,6 +103,8 @@ class _ReadingMiningTabBase(_QueueMiningTabBase):
     page-image context.
     """
 
+    READING_STUDY_SUGGESTIONS = True
+
     _shutdown_log_name = "Reading"
     #: Name this screen's run carries in the task registry. Each sub-tab sets it
     #: with ``QT_TRANSLATE_NOOP("ReadingTab", ...)``, keeping the five literals

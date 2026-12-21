@@ -2096,6 +2096,7 @@ def translate_study_examples(
     cancelled: Callable[[], bool] = lambda: False,
     progress_callback: Callable[[EnrichmentProgress], None] | None = None,
     max_source_chars: int = MAX_STUDY_SENTENCE_CHARS,
+    media_cue_parts: bool = False,
 ) -> dict[str, str]:
     """Translate only distinct exact eligible study proposals in a bounded pass."""
     if cancelled():
@@ -2107,7 +2108,8 @@ def translate_study_examples(
     endpoint = normalize_base_url(options.connection.provider, options.connection.base_url)
     keys = {
         text: hashlib.sha256(_encode_payload([
-            "study-example-translation/v1", options.connection.provider, endpoint, options.connection.model,
+            "media-cue-part-translation/v1" if media_cue_parts else "study-example-translation/v1",
+            options.connection.provider, endpoint, options.connection.model,
             options.source_language, options.explanation_language, text,
         ]).encode("utf-8")).hexdigest()
         for text in unique
@@ -2144,6 +2146,9 @@ def translate_study_examples(
         "records. Omit a record if uncertain; do not add commentary."
     )
 
+    if media_cue_parts:
+        prompt += " Translate every supplied segment, including incomplete leading or trailing subtitle fragments."
+
     def unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
         result = dict(pairs)
         if len(result) != len(pairs):
@@ -2152,7 +2157,13 @@ def translate_study_examples(
 
     provider = AIClient(cancelled=cancelled, timeout=min(options.timeout_seconds, 25), max_retries=0)
     start = 0
-    while start < len(pending) and not cancelled():
+    retry: list[str] = []
+    first_pass = True
+    while not cancelled():
+        if start >= len(pending):
+            if not retry:
+                break
+            pending, retry, start, first_pass = tuple(retry), [], 0, False
         records: list[dict[str, str]] = []
         waiting: dict[str, str] = {}
         size = 0
@@ -2206,7 +2217,9 @@ def translate_study_examples(
         if use_cache and cache is not None and accepted:
             with suppress(EnrichmentCacheError):
                 cache.put_ai_translations({keys[text]: value for text, value in accepted.items()})
-        report_progress(cached_count + start)
+        if media_cue_parts and first_pass:
+            retry.extend(text for text in waiting.values() if text not in accepted)
+        report_progress(cached_count + start if first_pass else len(unique))
     return translations
 
 

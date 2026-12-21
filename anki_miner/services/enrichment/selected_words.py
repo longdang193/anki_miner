@@ -139,6 +139,7 @@ class SelectedWordPlan:
     rows: tuple[SelectedExampleRow, ...]
     pattern_examples: tuple[PatternExample, ...]
     repair_inputs: tuple[SentenceInput, ...]
+    show_source_excerpts: bool = True
 
     def apply(
         self,
@@ -350,5 +351,5 @@ def build_selected_word_plan(
                            tuple(index for index, _, _, _ in matches),
                            tuple((left, right) for _, _, left, right in matches))
             for (source, start, end), matches in pattern_groups.items()
-        ), tuple(repair_inputs.values()),
+        ), tuple(repair_inputs.values()), show_source_excerpts=show_source_excerpts,
     )

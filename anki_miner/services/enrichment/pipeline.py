@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import logging
+import re
 import uuid
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping, Sequence
@@ -39,6 +40,7 @@ from anki_miner.services.enrichment.service import (
     repair_phrase_study_sentences,
     translate_study_examples,
 )
+from anki_miner.services.reading.sentence_splitter import split_sentences
 from anki_miner.services.secondary_subtitles import match_secondary_line
 from anki_miner.services.word_filter import CUE_JOINER, merge_cue_window
 
@@ -133,6 +135,58 @@ def _sentence_rules(source_language: str):
         return get_profile(source_language).sentence_rules
     except ValueError:
         return get_profile("ja").sentence_rules
+
+
+def _media_translation_parts(text: str, language: str) -> tuple[str, ...]:
+    if len(text) > 1500 or not text.strip():
+        return ()
+    parts = tuple(split_sentences(text, rules=_sentence_rules(language)))
+    # Only use segments if the splitter preserved the entire cue, including
+    # any stray leading/trailing subtitle fragment.
+    return parts if parts and " ".join(" ".join(parts).split()) == " ".join(text.split()) else (text,)
+
+
+_DETERMINER = re.compile(r"\b(k?ein)(?:e|en|em|er|es)?\s+([^\W\d_]+)\b")
+
+
+def _media_finding_review_flags(
+    candidate: LearningCandidate, example: PatternExample, language: str,
+) -> set[str]:
+    flags: set[str] = set()
+    expression = candidate.canonical_expression.casefold()
+    # Grammar frames can be valid but less useful for learning the selected
+    # word when it has been abstracted away into an ellipsis. Keep for review.
+    if candidate.kind == "grammar" and ("..." in expression or "…" in expression):
+        expression_words = set(re.findall(r"[^\W\d_]+", expression))
+        citation_ranges = _media_citation_ranges(candidate, example.text)
+        cited_targets = {
+            example.text[left:right].casefold()
+            for left, right in example.target_spans
+            if any(start <= left and right <= end for start, end in citation_ranges)
+        }
+        if cited_targets and cited_targets.isdisjoint(expression_words):
+            flags.add("target_only_in_example")
+    if language == "de":
+        source_determiners = {
+            (match[1], match[2]): match[0].split()[0]
+            for match in _DETERMINER.finditer((candidate.surface or "").casefold())
+        }
+        if any(
+            key in source_determiners and source_determiners[key] != match[0].split()[0]
+            for match in _DETERMINER.finditer(expression)
+            for key in [(match[1], match[2])]
+        ):
+            flags.add("source_determiner_differs")
+    return flags
+
+
+def _media_citation_ranges(candidate: LearningCandidate, text: str) -> tuple[tuple[int, int], ...]:
+    tokens = tokenize_whitespace(text)
+    return tuple(
+        (tokens[start].start, tokens[end].end + 1)
+        for start, end in candidate.source_spans
+        if 0 <= start <= end < len(tokens)
+    )
 
 
 def _build_dialogue_units(
@@ -581,7 +635,7 @@ def enrich_subtitle_entries(
             cue_ranges_by_id[sentence_id] = cue_ranges
         media_originals = tuple(dict.fromkeys(
             row.original for row in selected_word_plan.rows
-            if row.state in {"source", "preserved"} and row.reason != "edited_example"
+            if row.reason not in {"edited_example", "source_not_found"}
         )) if media_verbatim and selected_word_plan is not None else ()
         if not sentences and not media_originals and (selected_word_plan is None or not selected_word_plan.repair_inputs):
             return result
@@ -671,14 +725,15 @@ def enrich_subtitle_entries(
             pending = [entry for entry in media_originals if entry not in result.media_source_translations]
             if not pending:
                 return
+            parts_by_entry = {entry: _media_translation_parts(entry[2], source_language) for entry in pending}
             translated = translate_study_examples(
-                [entry[2] for entry in pending], options=options, cache=cache, cancelled=cancelled,
-                max_source_chars=1500,
-                **({"progress_callback": progress_callback} if progress_callback is not None else {}),
+                [part for parts in parts_by_entry.values() for part in parts],
+                options=options, cache=cache, cancelled=cancelled, max_source_chars=1500, media_cue_parts=True,
+                progress_callback=progress_callback,
             )
-            for entry in pending:
-                if text := translated.get(entry[2]):
-                    result.media_source_translations[entry] = (text, "ai")
+            for entry, parts in parts_by_entry.items():
+                if parts and all(translated.get(part) for part in parts):
+                    result.media_source_translations[entry] = (" ".join(translated[part] for part in parts), "ai")
             if not cancelled() and any(entry not in result.media_source_translations for entry in pending):
                 result.warning_codes.append("translation_unavailable")
 
@@ -718,7 +773,7 @@ def enrich_subtitle_entries(
             if pending_study_translations:
                 translations.update(translate_study_examples(
                     pending_study_translations, options=options, cache=cache, cancelled=cancelled,
-                    **({"progress_callback": progress_callback} if progress_callback is not None else {}),
+                    progress_callback=progress_callback,
                 ))
             result.selected_study_translations.update(
                 {text: translations[text] for text in selected_texts if text in translations}
@@ -822,6 +877,8 @@ def enrich_subtitle_entries(
             if candidate_sentence_id is None:
                 continue
             analysis_text = analysis_texts[candidate_sentence_id]
+            if media_verbatim and (example := result.selected_pattern_examples.get(candidate_sentence_id)) is not None:
+                candidate.review_flags.update(_media_finding_review_flags(candidate, example, source_language))
             analysis_tokens = tokenize_whitespace(analysis_text)
             analysis_char_spans = tuple(
                 (analysis_tokens[start].start, analysis_tokens[end].end)
@@ -844,7 +901,10 @@ def enrich_subtitle_entries(
                     tuple((start + offset, end + offset) for start, end in analysis_char_spans)
                     if source_text[offset:offset + len(analysis_text)] == analysis_text else None
                 )
-                if mapped_char_spans is not None and not media_verbatim:
+                if (
+                    mapped_char_spans is not None and not media_verbatim
+                    and selected_word_plan is not None and selected_word_plan.show_source_excerpts
+                ):
                     candidate.study_sentence = analysis_text
                     candidate.study_sentence_source = "source_excerpt"
                     candidate.occurrences = [

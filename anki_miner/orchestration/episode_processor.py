@@ -4973,9 +4973,12 @@ class EpisodeProcessor:
                         return self._cancelled_result_from_ctx(ctx)
                     if output_decision.retry_native_study_sentences:
                         return self._cancelled_result_from_ctx(ctx)
+                    # A media enrichment review shows whole original cues even
+                    # when no study override exists. Do not silently narrow
+                    # those cues after review just because timings are available.
                     reviewed_native_examples = {
                         (word.start_time, word.end_time, word.sentence) for word in unknown_words
-                        if word.study_sentence or word.study_sentence_source == "original"
+                        if handoff_decision.run_ai_enrichment or word.study_sentence or word.study_sentence_source == "original"
                     }
                 else:
                     output_decision = handoff_decision
@@ -6852,7 +6855,8 @@ class EpisodeProcessor:
         selected_plan_kwargs: dict[str, Any] = {}
         if selected_workflow:
             selected_plan_kwargs["selected_word_plan"] = build_selected_word_plan(
-                words, set(entries), language, body_starts=body_starts, allow_repairs=allow_repair,
+                words, set(entries), language, body_starts=body_starts,
+                allow_repairs=allow_repair, show_source_excerpts=allow_repair,
                 english_tagger=getattr(self.subtitle_parser, "tagger", None) if language == "en" else None,
             )
         def run_enrichment(checkpoint: EpisodeEnrichment | None) -> EpisodeEnrichment:
