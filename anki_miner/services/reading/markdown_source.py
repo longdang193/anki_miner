@@ -9,6 +9,7 @@ from collections import deque
 from collections.abc import Callable, Iterator
 from html import escape
 from html.parser import HTMLParser
+from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,8 @@ from anki_miner.services.reading.sentence_splitter import looks_like_german_clau
 from anki_miner.utils.logging_ext import log_summary
 
 if TYPE_CHECKING:
+    from typing import BinaryIO
+
     from markdown_it.rules_block import StateBlock
     from markdown_it.rules_core import StateCore
     from markdown_it.rules_inline import StateInline
@@ -31,6 +34,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _MAX_MARKDOWN_BYTES = 32 * 1024 * 1024
+_MARKDOWN_READ_CHUNK_BYTES = 512 * 1024
 _PARSE_CANCEL_CHECK_INTERVAL = 64
 _MAX_FRONTMATTER_CHARS = 64 * 1024
 _FRONTMATTER_OPEN = re.compile(r"\A---[ \t]*(?:\r\n|\r|\n)")
@@ -371,6 +375,35 @@ def _parse_blocks(
             yield runs, location
 
 
+def _read_markdown(
+    stream: BinaryIO, cancel_check: Callable[[], bool] | None, *, size_hint: int,
+) -> bytes:
+    """Read at most the size cap plus one byte, with cancellation between chunks."""
+    remaining = _MAX_MARKDOWN_BYTES + 1
+    if cancel_check is None:
+        return stream.read(remaining)
+    raise_if_cancelled(cancel_check, READING_CANCELLED)
+    with BytesIO() as raw:
+        while remaining:
+            raise_if_cancelled(cancel_check, READING_CANCELLED)
+            chunk = stream.read(min(_MARKDOWN_READ_CHUNK_BYTES, remaining))
+            if not chunk:
+                break
+            if len(chunk) < size_hint and raw.tell() == 0:
+                # Reserve from the bounded stat hint only after the first
+                # read and cancellation check. The hint is not EOF.
+                raise_if_cancelled(cancel_check, READING_CANCELLED)
+                raw.seek(min(size_hint, _MAX_MARKDOWN_BYTES) - 1)
+                raw.write(b"\0")
+                raw.seek(0)
+            raw.write(chunk)
+            remaining -= len(chunk)
+        # Observe cancellation after the final read as well, even at the limit.
+        raise_if_cancelled(cancel_check, READING_CANCELLED)
+        raw.truncate(raw.tell())  # A file truncated after stat must not return padding.
+        return raw.getvalue()
+
+
 def load(
     ref: ReadingSourceRef,
     *,
@@ -390,7 +423,7 @@ def load(
         if file_info.st_size > _MAX_MARKDOWN_BYTES:
             raise SetupError(f"'{path.name}' is too large to mine as Markdown (over 32 MiB).")
         with path.open("rb") as stream:
-            raw = stream.read(_MAX_MARKDOWN_BYTES + 1)
+            raw = _read_markdown(stream, cancel_check, size_hint=file_info.st_size)
     except OSError as exc:
         raise SetupError(f"Cannot read Markdown book '{path.name}': {exc}") from exc
     if len(raw) > _MAX_MARKDOWN_BYTES:
@@ -400,12 +433,14 @@ def load(
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
+        raise_if_cancelled(cancel_check, READING_CANCELLED)
         try:
             text = _decode(raw, encodings=encodings, script_check=script_check)
         except SetupError as exc:
             raise SetupError(f"Cannot decode Markdown book '{path.name}'.") from exc
 
     del raw
+    raise_if_cancelled(cancel_check, READING_CANCELLED)
     text, title = _frontmatter(text, path.stem)
     # Parsing stays synchronous and whole-document. The rule hooks observe
     # cancellation between parser steps, not inside a single third-party rule.

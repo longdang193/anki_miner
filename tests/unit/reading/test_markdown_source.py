@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -144,6 +145,111 @@ def test_markdown_source_enforces_whole_file_limit(tmp_path, monkeypatch):
 
     with pytest.raises(SetupError, match="too large to mine as Markdown"):
         markdown_source.load(_ref(path))
+
+
+def test_markdown_cancels_between_bounded_file_reads(tmp_path, monkeypatch):
+    path = tmp_path / "book.md"
+    path.write_bytes(b"Small paragraph. " * 128)
+    monkeypatch.setattr(markdown_source, "_MARKDOWN_READ_CHUNK_BYTES", 32)
+    open_file = Path.open
+    reads = []
+
+    class TrackedStream(BytesIO):
+        def read(self, size=-1):
+            reads.append(size)
+            return super().read(size)
+
+    with open_file(path, "rb") as source:
+        original = source.read()
+
+    def tracked_open(file, *args, **kwargs):
+        return TrackedStream(original) if file == path else open_file(file, *args, **kwargs)
+
+    class UnreservedBuffer(BytesIO):
+        def seek(self, offset, whence=0):
+            pytest.fail("must not reserve memory after cancellation during the first read")
+
+    monkeypatch.setattr(Path, "open", tracked_open)
+    monkeypatch.setattr(markdown_source, "BytesIO", UnreservedBuffer)
+    with pytest.raises(OperationCancelled, match=markdown_source.READING_CANCELLED):
+        markdown_source.load(_ref(path), cancel_check=lambda: bool(reads))
+    # Cancellation was first visible after I/O began. Do not fetch a second
+    # chunk, decode the file, or return a partial document.
+    assert reads == [32]
+
+
+def test_markdown_chunked_read_still_caps_file_that_grows_after_stat(tmp_path, monkeypatch):
+    path = tmp_path / "book.md"
+    path.write_bytes(b"1234")
+    monkeypatch.setattr(markdown_source, "_MAX_MARKDOWN_BYTES", 8)
+    monkeypatch.setattr(markdown_source, "_MARKDOWN_READ_CHUNK_BYTES", 4)
+    seen = []
+    open_file = Path.open
+
+    class GrownStream(BytesIO):
+        def read(self, size=-1):
+            seen.append(size)
+            return super().read(size)
+
+    def grown_open(file, *args, **kwargs):
+        return GrownStream(b"0123456789") if file == path else open_file(file, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", grown_open)
+    with pytest.raises(SetupError, match="too large to mine as Markdown"):
+        markdown_source.load(_ref(path), cancel_check=lambda: False)
+    assert seen == [4, 4, 1]
+
+
+def test_markdown_checks_cancellation_before_allocating_file_buffer(monkeypatch):
+    monkeypatch.setattr(markdown_source, "BytesIO", lambda: pytest.fail("must not reserve memory after cancellation"))
+    with pytest.raises(OperationCancelled, match=markdown_source.READING_CANCELLED):
+        markdown_source._read_markdown(BytesIO(b"text"), lambda: True, size_hint=32 * 1024 * 1024)
+
+
+def test_markdown_presizing_does_not_inject_padding_if_file_shrinks(tmp_path, monkeypatch):
+    path = tmp_path / "book.md"
+    path.write_bytes(b"Old long source " * 25)
+    open_file = Path.open
+
+    def shrunk_open(file, *args, **kwargs):
+        return BytesIO(b"Short new text.") if file == path else open_file(file, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", shrunk_open)
+    doc = markdown_source.load(_ref(path), cancel_check=lambda: False)
+    assert [unit.text for unit in doc.units] == ["Short new text."]
+
+
+@pytest.mark.parametrize(("data", "encodings"), [
+    (b"\xef\xbb\xbfCaf\xc3\xa9. Noch ein Satz.", ("cp1252",)),
+    (b"Preis: 20 \x80. Fr\xfches Caf\xe9.", ("cp1252", "latin1")),
+    (b"\xef\xbb", ("cp1252",)),
+])
+def test_markdown_chunked_input_retains_decode_priority_and_exact_bytes(tmp_path, monkeypatch, data, encodings):
+    path = tmp_path / "book.md"
+    path.write_bytes(data)
+    monkeypatch.setattr(markdown_source, "_MARKDOWN_READ_CHUNK_BYTES", 1)
+    ref = _ref(path)
+    expected = markdown_source.load(ref, encodings=encodings)
+    assert markdown_source.load(ref, encodings=encodings, cancel_check=lambda: False) == expected
+    assert expected.units
+
+
+def test_markdown_stops_before_parse_if_cancelled_during_fallback_decode(tmp_path, monkeypatch):
+    path = tmp_path / "legacy.md"
+    original = b"Original bytes; Caf\xe9."
+    path.write_bytes(original)
+    decoded = False
+
+    def decode(raw, *, encodings, script_check):
+        nonlocal decoded
+        assert raw == original and encodings == ("cp1252",)
+        decoded = True
+        return raw.decode("cp1252")
+
+    monkeypatch.setattr(markdown_source, "_decode", decode)
+    monkeypatch.setattr(markdown_source, "_frontmatter", lambda *_: pytest.fail("must not start parsing"))
+    with pytest.raises(OperationCancelled, match=markdown_source.READING_CANCELLED):
+        markdown_source.load(_ref(path), encodings=("cp1252",), cancel_check=lambda: decoded)
 
 
 def test_markdown_source_observes_cancellation_before_read(tmp_path):
