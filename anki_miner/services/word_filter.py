@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import logging
 import sys
@@ -1047,8 +1048,9 @@ class WordFilterService:
         # then point at the old sentence, so we also disable the bolded fields.
         # The word's own card front first: the lemma's first span may be a
         # UniDic sibling (取る beside 撮る on one line).
+        mined_form = word.mined_form
         span_entry = next(
-            ((s, st, en, he) for (front, s, st, en, he) in match.front_spans if front == word.mined_form),
+            ((s, st, en, he) for (front, s, st, en, he) in match.front_spans if front == mined_form),
             None,
         ) or next(
             ((s, st, en, he) for (lemma_key, s, st, en, he) in match.lemma_spans if lemma_key == word.lemma),
@@ -1085,42 +1087,33 @@ class WordFilterService:
         # the original values are kept as a best-effort fallback.
         expr_furigana = word.expression_furigana
         expr_reading = word.expression_reading
-        surface_is_expression = self._tracks_surface(word)
         # The generators are Japanese (contiguous kana tokens): a language with
         # no sentence annotator keeps its parse-time values, as expand_word_lines
         # does (BA-054).
         if (
-            surface_is_expression
+            self._sentence_annotation
             and new_surface != word.surface
+            and self._tracks_surface(word)
             and self.tagger is not None
-            and self._sentence_annotation
         ):
             expr_furigana = generate_furigana(new_surface, self.tagger)
             expr_reading = generate_reading(new_surface, self.tagger)
 
-        return dataclasses.replace(
-            word,
-            surface=new_surface,
-            surface_start=new_start,
-            surface_end=new_end,
-            highlight_end=new_highlight_end,
-            sentence=match.line_text,
-            start_time=match.start_time,
-            end_time=match.end_time,
-            duration=match.duration,
-            expression_furigana=expr_furigana,
-            expression_reading=expr_reading,
-            sentence_furigana=match.sentence_furigana,
-            sentence_reading=match.sentence_reading,
-            sentence_bolded=new_bolded,
-            sentence_furigana_bolded=new_furi_bolded,
-            sentence_candidates=[],
-            # The intent was counted against the cue this swap leaves behind
-            # (the curator's ± line buttons, or the automatic cue merge's
-            # stamp), so it cannot ride along: the curator re-derives it for
-            # the cue that was actually picked.
-            line_expansion=(0, 0),
-        )
+        # TokenizedWord is a plain mutable row. A shallow clone preserves the
+        # untouched fields (as replace() does) without walking the dataclass
+        # schema for every occurrence in a long source.
+        variant = copy.copy(word)
+        variant.surface, variant.surface_start, variant.surface_end = new_surface, new_start, new_end
+        variant.highlight_end = new_highlight_end
+        variant.sentence = match.line_text
+        variant.start_time, variant.end_time, variant.duration = match.start_time, match.end_time, match.duration
+        variant.expression_furigana, variant.expression_reading = expr_furigana, expr_reading
+        variant.sentence_furigana, variant.sentence_reading = match.sentence_furigana, match.sentence_reading
+        variant.sentence_bolded, variant.sentence_furigana_bolded = new_bolded, new_furi_bolded
+        variant.sentence_candidates = []
+        # The curator re-derives expansion from the cue that is actually picked.
+        variant.line_expansion = (0, 0)
+        return variant
 
     def _bolded_pair(self, text: str, tokens: list | None, start: int, highlight_end: int, end: int) -> tuple[str, str]:
         """``(sentence_bolded, sentence_furigana_bolded)`` for a target span.
@@ -1354,16 +1347,21 @@ class WordFilterService:
         """
         if not words or not line_index:
             return
-        lines_by_front, lines_by_lemma = self._index_lines(line_index)
-        lemmas = (unknown_lemmas or set()) | {word.lemma for word in words}
-        fronts = (unknown_fronts or set()) | {word.mined_form for word in words}
-        for word in words:
-            lines = [
-                line
-                for _, line in self._compatible_lines(word, lines_by_front, lines_by_lemma)
+        eligible_lines = line_index
+        if max_duration > 0 or max_chars > 0 or max_unknown > 0:
+            # Sentence caps and the run-wide unknown set are independent of
+            # the sought word. Reject a cue once, before it is visited by
+            # each of its words. Filtering keeps the original cue order.
+            lemmas = (unknown_lemmas or set()) | {word.lemma for word in words}
+            fronts = (unknown_fronts or set()) | {word.mined_form for word in words}
+            eligible_lines = [
+                line for line in line_index
                 if within_sentence_caps(line.duration, line.line_text, max_duration, max_chars)
                 and (max_unknown <= 0 or _line_unknowns(line, lemmas, fronts) <= max_unknown)
             ]
+        lines_by_front, lines_by_lemma = self._index_lines(eligible_lines)
+        for word in words:
+            lines = [line for _, line in self._compatible_lines(word, lines_by_front, lines_by_lemma)]
             if len(lines) < 2:
                 continue
             if max_candidates is not None:

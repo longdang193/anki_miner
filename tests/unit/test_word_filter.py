@@ -2556,3 +2556,59 @@ def test_empty_curation_partition_does_not_index_subtitle_lines(test_config, mon
 
     monkeypatch.setattr(filters, "_index_lines", unexpected)
     filters.attach_sentence_candidates([], [line])
+
+
+def test_shared_candidate_cue_checks_caps_once_and_preserves_cue_order(test_config, monkeypatch):
+    from anki_miner.services import word_filter as filters
+
+    service = WordFilterService(test_config)
+    words = [create_word("A"), create_word("B")]
+    cues = [
+        LineLemmas("A B", frozenset({"A", "B"}), 0.0, 1.0, 1.0),
+        LineLemmas("A B takes too long", frozenset({"A", "B"}), 2.0, 4.0, 2.0),
+        LineLemmas("A B", frozenset({"A", "B"}), 4.0, 5.0, 1.0),
+    ]
+    tested = []
+    check = filters.within_sentence_caps
+
+    def counted(*args):
+        tested.append(args[:2])
+        return check(*args)
+
+    monkeypatch.setattr(filters, "within_sentence_caps", counted)
+    service.attach_sentence_candidates(words, cues, max_duration=1.0)
+    assert tested == [(1.0, "A B"), (2.0, "A B takes too long"), (1.0, "A B")]
+    assert [[v.start_time for v in w.sentence_candidates] for w in words] == [[0.0, 4.0], [0.0, 4.0]]
+
+
+def test_sentence_variant_clone_preserves_metadata_but_has_its_own_leaf_list(test_config):
+    service = WordFilterService(test_config)
+    word = create_word("A", sentence="original")
+    word.frequency_rank = 23
+    word.expression_audio_available = True
+    word.line_expansion = (1, 1)
+    cues = [
+        LineLemmas("original", frozenset({"A"}), 0.0, 1.0, 1.0),
+        LineLemmas("A here", frozenset({"A"}), 2.0, 3.0, 1.0,
+                   lemma_spans=(("A", "A", 0, 1, 1),))
+    ]
+
+    service.attach_sentence_candidates([word], cues)
+    first, second = word.sentence_candidates
+    assert (word.sentence, word.line_expansion) == ("original", (1, 1))
+    # Match the entire dataclass reconstruction, including fields that the
+    # swap does not touch. TokenizedWord has no custom initialization hook.
+    assert second == dataclasses.replace(
+        word, surface="A", surface_start=0, surface_end=1, highlight_end=1,
+        sentence="A here", start_time=2.0, end_time=3.0, duration=1.0,
+        sentence_candidates=[], line_expansion=(0, 0),
+    )
+    assert second is not word and first is not second
+    assert second.frequency_rank == 23 and second.expression_audio_available is True
+    assert first.sentence_candidates == second.sentence_candidates == []
+    assert first.sentence_candidates is not second.sentence_candidates
+    assert first.sentence_candidates is not word.sentence_candidates
+    first.sentence_candidates.append(create_word("independent"))
+    first.frequency_rank = 999
+    assert word.frequency_rank == second.frequency_rank == 23
+    assert len(word.sentence_candidates) == 2 and second.sentence_candidates == []
