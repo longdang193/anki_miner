@@ -804,15 +804,15 @@ class AnkiService:
         return "unresolved", None
 
     def _save_candidate_add_snapshots(self, payloads: list[CardPayload]) -> None:
-        target = self._candidate_write_target()
         candidates = [item.word for item in payloads if isinstance(item.word, LearningCandidate)]
-        if not candidates:
-            return
-        snapshots = {candidate.candidate_id: self._matching_candidate_note_ids(candidate) for candidate in candidates}
-        for candidate in candidates:
-            self._stats_service.save_pending_anki_candidate_add(
-                candidate.candidate_id, target, snapshots[candidate.candidate_id]
-            )
+        if candidates:
+            snapshots = {candidate.candidate_id: self._matching_candidate_note_ids(candidate) for candidate in candidates}
+            self._stats_service.save_pending_anki_candidate_adds(self._candidate_write_target(), snapshots)
+
+    def _clear_candidate_add_snapshots(self, payloads: list[CardPayload]) -> None:
+        candidate_ids = [item.word.candidate_id for item in payloads if isinstance(item.word, LearningCandidate)]
+        if candidate_ids:
+            self._stats_service.clear_pending_anki_candidate_adds(self._candidate_write_target(), candidate_ids)
 
     def _checks_word_itself(self) -> bool:
         """Whether this run judges duplicates by the word field, with Anki's own check off.
@@ -1769,10 +1769,23 @@ class AnkiService:
                         note["options"] = {"allowDuplicate": True}
                     notes.append(note)
 
+                # Media preparation and duplicate probes may have taken time.
+                # Stop before starting a new note write, even in the current batch.
+                if self._cancelled_check is not None and self._cancelled_check():
+                    cancelled_between_batches = True
+                    break
+
+                # A baseline lookup error is not an addNotes rejection. Do not
+                # enter the write fallback unless Anki answered the actual write.
+                self._save_candidate_add_snapshots(batch)
+                if self._cancelled_check is not None and self._cancelled_check():
+                    self._clear_candidate_add_snapshots(batch)
+                    cancelled_between_batches = True
+                    break
+
                 # The request's words stay "uncertain" if it escapes (D30).
+                in_flight = [_payload_outcome_key(item) for item in batch]
                 try:
-                    self._save_candidate_add_snapshots(batch)
-                    in_flight = [_payload_outcome_key(item) for item in batch]
                     note_ids = self._submit_add_notes(notes)
                 except AnkiActionError as e:
                     # Anki answered with an error and rolled the whole request
@@ -1787,27 +1800,31 @@ class AnkiService:
                         notes=len(notes),
                         error=e.anki_error[:_NULL_REASON_CHARS],
                     )
+                    in_flight = []
+                    self._clear_candidate_add_snapshots(batch)
                     for item, note in zip(batch, notes, strict=True):
+                        if self._cancelled_check is not None and self._cancelled_check():
+                            cancelled_between_batches = True
+                            break
                         self._save_candidate_add_snapshots([item])
+                        if self._cancelled_check is not None and self._cancelled_check():
+                            self._clear_candidate_add_snapshots([item])
+                            cancelled_between_batches = True
+                            break
                         in_flight = [_payload_outcome_key(item)]
                         note_id, reason = self._add_note_alone(note)
                         in_flight = []
                         settle([item], [note], [note_id], reason)
-                        if isinstance(item.word, LearningCandidate):
-                            self._stats_service.clear_pending_anki_candidate_add(
-                                item.word.candidate_id, self._candidate_write_target()
-                            )
+                        self._clear_candidate_add_snapshots([item])
+                    if cancelled_between_batches:
+                        break
                 else:
                     in_flight = []
                     # note_ids align positionally with `batch` (both derive from
                     # the same probe partition and addNotes is length-checked by
                     # _expect_list).
                     settle(batch, notes, note_ids)
-                    for item in batch:
-                        if isinstance(item.word, LearningCandidate):
-                            self._stats_service.clear_pending_anki_candidate_add(
-                                item.word.candidate_id, self._candidate_write_target()
-                            )
+                    self._clear_candidate_add_snapshots(batch)
 
                 if progress_callback:
                     # Report the CUMULATIVE run total, never per-chunk figures:
