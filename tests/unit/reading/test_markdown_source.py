@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 
 import pytest
+from markdown_it.parser_block import ParserBlock
+from markdown_it.parser_inline import ParserInline
 
 from anki_miner.exceptions import OperationCancelled, SetupError
 from anki_miner.languages.registry import get_profile
@@ -152,18 +154,83 @@ def test_markdown_source_observes_cancellation_before_read(tmp_path):
         markdown_source.load(_ref(path), cancel_check=lambda: True)
 
 
-def test_markdown_source_observes_cancellation_while_converting_tokens(tmp_path):
+@pytest.mark.parametrize(("parser_type", "text"), [
+    (ParserBlock, "Ordinary wrapped prose without a paragraph break.\n" * 250),
+    (ParserInline, "Inline text with **bold** and *emphasis*. " * 250),
+])
+def test_markdown_source_observes_cancellation_inside_parser_rule_loops(tmp_path, monkeypatch, parser_type, text):
     path = tmp_path / "book.md"
-    path.write_text("A paragraph with several inline tokens.", encoding="utf-8")
-    calls = 0
+    path.write_text(text, encoding="utf-8")
+    inside_parse = False
+    parse = parser_type.parse
 
-    def cancel_during_conversion() -> bool:
-        nonlocal calls
-        calls += 1
-        return calls >= 6
+    def observed_parse(*args, **kwargs):
+        nonlocal inside_parse
+        inside_parse = True
+        try:
+            return parse(*args, **kwargs)
+        finally:
+            inside_parse = False
 
+    monkeypatch.setattr(parser_type, "parse", observed_parse)
+    # This can fire only during the actual block/inline parse, not at a
+    # before/after checkpoint or when converting already parsed tokens.
+    with pytest.raises(OperationCancelled, match=markdown_source.READING_CANCELLED):
+        markdown_source.load(_ref(path), cancel_check=lambda: inside_parse)
+
+
+def test_markdown_source_observes_cancellation_while_converting_tokens(tmp_path, monkeypatch):
+    inline_markup = markdown_source._inline_markup
+    converting = False
+
+    def observed_inline_markup(*args, **kwargs):
+        nonlocal converting
+        converting = True
+        return inline_markup(*args, **kwargs)
+
+    monkeypatch.setattr(markdown_source, "_inline_markup", observed_inline_markup)
     with pytest.raises(OperationCancelled):
-        markdown_source.load(_ref(path), cancel_check=cancel_during_conversion)
+        _load(tmp_path, "A paragraph with several inline tokens.", cancel_check=lambda: converting)
+
+
+def test_markdown_cancellation_hooks_preserve_whole_document_semantics(tmp_path):
+    text = """# Chapter
+
+An earlier [visible reference][later].
+
+1. An outer list item.
+   - A nested list item with **emphasis**.
+   - Another inner item.
+
+   ```text
+   Hidden fence text.
+   ```
+
+| First | Second |
+| ----- | ------ |
+| Visible | Content |
+
+Another paragraph with a [second reference][later].
+
+[later]: https://example.invalid/hidden-target
+"""
+    # Repeat prose after these constructs so the regular batched rule hook
+    # executes many times in addition to the phase checkpoints.
+    text += ("More **included** prose.\n\n" * 100)
+    without = _load(tmp_path, text, rules=get_profile("en").sentence_rules)
+    checks = 0
+
+    def keep_parsing():
+        nonlocal checks
+        checks += 1
+        return False
+
+    with_hooks = _load(tmp_path, text, rules=get_profile("en").sentence_rules, cancel_check=keep_parsing)
+    assert with_hooks == without
+    joined = " ".join(unit.text for unit in with_hooks.units)
+    assert "visible reference" in joined and "nested list item with emphasis" in joined
+    assert "hidden-target" not in joined and "Hidden fence text" not in joined
+    assert checks > 100
 
 
 def test_unexpected_markdown_parser_failure_is_a_readable_source_error(tmp_path, monkeypatch):

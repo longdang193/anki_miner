@@ -15,18 +15,23 @@ from typing import TYPE_CHECKING
 import yaml
 from markdown_it import MarkdownIt
 
-from anki_miner.exceptions import SetupError, raise_if_cancelled
+from anki_miner.exceptions import OperationCancelled, SetupError, raise_if_cancelled
 from anki_miner.models.reading import ReadingDocument, ReadingSourceRef, ReadingUnit
 from anki_miner.services.reading._util import READING_CANCELLED, _decode, join_hard_wraps
 from anki_miner.services.reading.sentence_splitter import looks_like_german_clause_restart, split_sentences
 from anki_miner.utils.logging_ext import log_summary
 
 if TYPE_CHECKING:
+    from markdown_it.rules_block import StateBlock
+    from markdown_it.rules_core import StateCore
+    from markdown_it.rules_inline import StateInline
+
     from anki_miner.languages.profile import SentenceRules
 
 logger = logging.getLogger(__name__)
 
 _MAX_MARKDOWN_BYTES = 32 * 1024 * 1024
+_PARSE_CANCEL_CHECK_INTERVAL = 64
 _MAX_FRONTMATTER_CHARS = 64 * 1024
 _FRONTMATTER_OPEN = re.compile(r"\A---[ \t]*(?:\r\n|\r|\n)")
 _FRONTMATTER_END = re.compile(r"(?<![^\r\n])(?:---|\.\.\.)[ \t]*(?:\r\n|\r|\n|$)")
@@ -273,6 +278,39 @@ def _frontmatter(text: str, fallback_title: str) -> tuple[str, str]:
     return text[closing.end() :], title
 
 
+def _install_parse_cancellation(parser: MarkdownIt, cancel_check: Callable[[], bool]) -> None:
+    """Observe cancellation at parser rule boundaries without changing tokenization."""
+    remaining = _PARSE_CANCEL_CHECK_INTERVAL
+
+    def checkpoint() -> None:
+        nonlocal remaining
+        remaining -= 1
+        if not remaining:
+            raise_if_cancelled(cancel_check, READING_CANCELLED)
+            remaining = _PARSE_CANCEL_CHECK_INTERVAL
+
+    def phase(_state: StateCore) -> None:
+        raise_if_cancelled(cancel_check, READING_CANCELLED)
+
+    def block(_state: StateBlock, _start_line: int, _end_line: int, _silent: bool) -> bool:
+        checkpoint()
+        return False
+
+    def inline(_state: StateInline, _silent: bool) -> bool:
+        checkpoint()
+        return False
+
+    parser.core.ruler.before("block", "reading_cancel_before_blocks", phase)
+    parser.core.ruler.before("inline", "reading_cancel_before_inlines", phase)
+    # A nonmatching rule is transparent. Include lookahead chains, especially
+    # paragraph, so ordinary wrapped prose can cancel before its block finishes.
+    parser.block.ruler.before(
+        "table", "reading_cancel_block", block,
+        {"alt": ["paragraph", "reference", "blockquote", "list"]},
+    )
+    parser.inline.ruler.before("text", "reading_cancel_inline", inline)
+
+
 def _parse_blocks(
     text: str,
     *,
@@ -281,9 +319,13 @@ def _parse_blocks(
 ) -> Iterator[tuple[tuple[tuple[str, int], ...], str]]:
     try:
         parser = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
+        if cancel_check is not None:
+            _install_parse_cancellation(parser, cancel_check)
         # Parse the document as a whole, then release tokens during conversion
         # rather than retaining both the full token tree and all emitted units.
         tokens = deque(parser.parse(text))
+    except OperationCancelled:
+        raise
     except Exception as exc:
         raise SetupError("The Markdown parser could not process this book.") from exc
 
@@ -365,8 +407,8 @@ def load(
 
     del raw
     text, title = _frontmatter(text, path.stem)
-    # Parsing is synchronous. Cancellation is observed immediately before and
-    # after the parser call, then while converting its tokens into blocks.
+    # Parsing stays synchronous and whole-document. The rule hooks observe
+    # cancellation between parser steps, not inside a single third-party rule.
     raise_if_cancelled(cancel_check, READING_CANCELLED)
     units: list[ReadingUnit] = []
     paragraph_count = 0
