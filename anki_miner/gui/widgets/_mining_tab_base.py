@@ -258,7 +258,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
     # and YouTubeTab).
     _curation_requested = pyqtSignal(list)
     _handoff_requested = pyqtSignal(object)
-    _ai_started_signal = pyqtSignal(object, str)
+    _ai_started_signal = pyqtSignal(object, str, bool)
     _ai_progress_signal = pyqtSignal(object)
     _ai_finished_signal = pyqtSignal(object)
 
@@ -1318,7 +1318,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             dialog.raise_()
             dialog.activateWindow()
             choosing_stage = (
-                QCoreApplication.translate("MiningTabBase", "Choosing output options")
+                QCoreApplication.translate("MiningTabBase", "AI enrichment paused")
+                if context.stage == "ai_interrupted"
+                else QCoreApplication.translate("MiningTabBase", "Choosing output options")
                 if context.stage == "output" or not self.config.ai_enabled
                 else QCoreApplication.translate("MiningTabBase", "Optional AI enrichment")
             )
@@ -1361,7 +1363,12 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 with contextlib.suppress(RuntimeError):
                     worker.cancel()
         else:
-            if decision.retry_native_study_sentences:
+            if dialog is not None and dialog.is_ai_checkpoint:
+                next_stage = QCoreApplication.translate(
+                    "MiningTabBase",
+                    "Resuming AI enrichment" if decision.resume_ai_enrichment else "Reviewing completed enrichment",
+                )
+            elif decision.retry_native_study_sentences:
                 next_stage = QCoreApplication.translate("MiningTabBase", "Retrying missing study sentences")
             elif decision.run_ai_enrichment:
                 next_stage = (
@@ -1390,13 +1397,19 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
     # Distinguishable AI Activity/Console task & resume
     # ------------------------------------------------------------------
 
+    supports_ai_checkpoint_resume = True
+
     def is_ai_enrichment_cancelled(self) -> bool:
         return bool(getattr(self, "_ai_cancel_requested", False))
 
     def on_ai_enrichment_started(self, subtitle_file: Path | None, episode_name: str) -> None:
         """Called on worker thread when AI enrichment starts."""
         self._ai_cancel_requested = False
-        self._ai_started_signal.emit(subtitle_file, episode_name)
+        self._ai_started_signal.emit(subtitle_file, episode_name, False)
+
+    def on_pausable_ai_enrichment_started(self, subtitle_file: Path | None, episode_name: str) -> None:
+        self._ai_cancel_requested = False
+        self._ai_started_signal.emit(subtitle_file, episode_name, True)
 
     def on_ai_enrichment_progress(self, progress: EnrichmentProgress) -> None:
         """Called on worker thread as AI sentence batches make progress."""
@@ -1426,12 +1439,12 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         if log_widget is not None:
             log_widget.append_warning(QCoreApplication.translate("MiningTabBase", "[AI] Cancelling AI enrichment…"))
 
-    def _gui_on_ai_started(self, _subtitle_file: object, episode_name: str) -> None:
+    def _gui_on_ai_started(self, _subtitle_file: object, episode_name: str, pausable: bool = False) -> None:
         # Keep a stale whole-source resume from being used by a new selected run.
         self._retained_ai_run = None
-        self._begin_ai_activity(episode_name)
+        self._begin_ai_activity(episode_name, pausable=pausable)
 
-    def _begin_ai_activity(self, episode_name: str) -> None:
+    def _begin_ai_activity(self, episode_name: str, *, pausable: bool = False) -> None:
         self._bind_ai_console_signals()
         registry = self._task_registry
         if registry is not None and self.TASK_OWNER is not None:
@@ -1443,6 +1456,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             )
         log_widget = getattr(self, "log_widget", None)
         if log_widget is not None:
+            if callable(set_pausable := getattr(log_widget, "set_ai_pausable", None)):
+                set_pausable(pausable)
             log_widget.update_ai_activity("queued", detail=episode_name)
             log_widget.append_info(
                 tr_format(QCoreApplication.translate("MiningTabBase", "[AI] Queued enrichment for %1."), episode_name)

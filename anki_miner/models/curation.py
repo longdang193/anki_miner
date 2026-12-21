@@ -209,7 +209,7 @@ class CandidateEdit:
 
 HandoffAISentenceScope = Literal["with_unknown", "all"]
 HANDOFF_AI_SENTENCE_SCOPES: tuple[HandoffAISentenceScope, ...] = ("with_unknown", "all")
-HandoffStage = Literal["post_native", "output"]
+HandoffStage = Literal["post_native", "ai_interrupted", "output"]
 # Novels use document indexes; media uses opaque exact cue identities.
 NativeStudyUnit = int | str
 
@@ -271,6 +271,7 @@ class PostCurationHandoffContext:
     prior_output_decision: PostCurationHandoffDecision | None = None
     audio_only: bool = False
     remaining_ai_units: int = 0
+    checkpointed_ai_units: int = 0
 
 
 @dataclass(frozen=True)
@@ -288,6 +289,7 @@ class PostCurationHandoffDecision:
     native_use_original_units: tuple[NativeStudyUnit, ...] = ()
     retry_native_study_sentences: bool = False
     continue_reading_ai: bool = False
+    resume_ai_enrichment: bool = False
 
 
 HandoffCallback = Callable[[PostCurationHandoffContext], PostCurationHandoffDecision | None]

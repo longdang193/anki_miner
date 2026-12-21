@@ -136,3 +136,137 @@ def test_repair_keeps_the_condition_but_not_adjacent_listing_fields():
     # a default existential statement by inventing the article.
     assert corrected == words
     assert plan.apply(words, {repair.sentence_id: "Es gibt eine Rückerstattung des Kaufpreises."}) == words
+
+@pytest.mark.parametrize("mode", ["reading", "video", "audiobook"])
+@pytest.mark.parametrize("interrupt", ["failure", "pause"])
+def test_selected_checkpoint_resumes_exact_plan_without_replaying_completed_provider_units(
+    mode, interrupt, tmp_path, monkeypatch,
+):
+    from anki_miner.models.curation import PostCurationHandoffContext, PostCurationHandoffDecision
+    from anki_miner.orchestration.episode_processor import EpisodeProcessor
+
+    end = 0.0 if mode == "reading" else 4.0
+    sources = [
+        (0.0, end, "Ich habe keine Ahnung."),
+        (5.0, 5 + end, "Er steht unter Druck."),
+    ]
+    fragments = [
+        (10.0, 10 + end, "eine eingebaute Lupe fuer genaue Arbeit"),
+        (15.0, 15 + end, "ein neues Mikroskop fuer genaue Arbeit"),
+    ]
+    entries = [*sources, *fragments]
+    terms = ("Ahnung", "Druck", "Lupe", "Mikroskop")
+    words = [_word(entry, term) for entry, term in zip(entries, terms, strict=True)]
+    plan = build_selected_word_plan(words, entries, "de")
+    assert len(plan.pattern_examples) == len(plan.repair_inputs) == 2
+
+    paused = False
+    interruption_injected = False
+    wire_texts = []
+    observed = []
+    presented = []
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _conn, messages, **_kwargs):
+            nonlocal paused, interruption_injected
+            [record] = json.loads(messages[-1]["content"])["sentences"]
+            text = record["text"]
+            wire_texts.append(text)
+            if text == fragments[-1][2] and not interruption_injected:
+                interruption_injected = True
+                if interrupt == "pause":
+                    paused = True
+                    raise service.CancelledError()
+                raise service.AIError("The provider returned HTTP 401; check the credential.")
+            reply = {"sentence_id": record["sentence_id"], "items": []}
+            if "study_sentence_forms" in record:
+                reply["study_sentence"] = "Es gibt " + text + "."
+            return SimpleNamespace(text=json.dumps({"sentences": [reply]}))
+
+    class Owner:
+        supports_ai_checkpoint_resume = True
+
+        def on_ai_enrichment_started(self, _path, _episode):
+            nonlocal paused
+            paused = False
+
+        def on_ai_enrichment_finished(self, **payload):
+            observed.append(payload["enrichment"])
+
+    class Runner:
+        cancelled = False
+
+    monkeypatch.setattr(service, "AIClient", Client)
+    cfg = replace(configured(tmp_path), ai_cache_enabled=False, ai_batch_size=1, ai_concurrency=1)
+
+    def call(checkpoint):
+        stage = {"selected_checkpoint": checkpoint, "run_id": checkpoint.run_id} if checkpoint else {}
+        return pipeline.enrich_subtitle_entries(
+            cfg, source_key=mode, episode=mode, source_language="de", entries=entries,
+            merge_cues=False, reading_units=mode == "reading", selected_word_plan=plan,
+            credential_backend=CredentialBackend(), cancelled=lambda: paused, **stage,
+        )
+
+    def handoff(context):
+        presented.append(context)
+        assert context.stage == "ai_interrupted"
+        assert context.checkpointed_ai_units == 3
+        assert wire_texts == [entry[2] for entry in entries]
+        return PostCurationHandoffDecision(resume_ai_enrichment=True, output_selected=False)
+
+    result = EpisodeProcessor._run_selected_ai_with_checkpoint(
+        Runner(), call, owner=Owner(), handoff=handoff,
+        context=PostCurationHandoffContext(len(words), len(words), mode, None),
+    )
+    assert len(presented) == 1
+    assert len(observed) == 1
+    assert result.selected_word_plan is plan
+    assert result.run_id == observed[0].run_id
+    assert result.state == "completed"
+    assert result.selected_word_repairs == {
+        item.sentence_id: "Es gibt " + item.text + "." for item in plan.repair_inputs
+    }
+    assert wire_texts == [entry[2] for entry in entries] + [fragments[-1][2]]
+
+def test_selected_checkpoint_survives_failed_resume_preflight_and_only_reviews_when_requested():
+    from anki_miner.models.curation import PostCurationHandoffContext, PostCurationHandoffDecision
+    from anki_miner.orchestration.episode_processor import EpisodeProcessor
+
+    class Runner:
+        cancelled = False
+
+    original = pipeline.EpisodeEnrichment(
+        state="cancelled", run_id="held", selected_word_repairs={"repair": "Es gibt eine Lupe."},
+    )
+    failed = pipeline.EpisodeEnrichment(state="failed", run_id="held", warning_codes=["ai_credential_unavailable"])
+    invocations = []
+    observed = []
+    decisions = iter([
+        PostCurationHandoffDecision(resume_ai_enrichment=True, output_selected=False),
+        PostCurationHandoffDecision(output_selected=False),
+    ])
+
+    def call(checkpoint):
+        invocations.append(checkpoint)
+        return original if checkpoint is None else failed
+
+    def handoff(context):
+        assert context.checkpointed_ai_units == 1
+        return next(decisions)
+
+    result = EpisodeProcessor._run_selected_ai_with_checkpoint(
+        Runner(), call,
+        owner=SimpleNamespace(
+            supports_ai_checkpoint_resume=True,
+            on_ai_enrichment_finished=lambda **payload: observed.append(payload["enrichment"]),
+        ),
+        handoff=handoff,
+        context=PostCurationHandoffContext(1, 1, "book", None),
+    )
+    assert invocations == [None, original]
+    assert [row.state for row in observed] == ["cancelled", "failed"]
+    assert result.selected_word_repairs == original.selected_word_repairs
+    assert result.warning_codes == ["ai_credential_unavailable"]
