@@ -1567,6 +1567,54 @@ def test_selected_extraction_corrects_all_off_target_results_not_legitimate_empt
     assert [entry.cache_state for entry in reused.sentences] == ["succeeded", "succeeded"]
 
 
+def test_off_target_recovery_batches_across_primary_replies_and_keeps_per_row_budget(fake_client, cache):
+    sentences = [
+        replace(make_sentence(str(i), f"Ich habe keine Ahnung, aber er steht unter Druck. {i}"),
+                pattern_target_ranges=((3, 3),))
+        for i in range(12)
+    ]
+    ordinary, correction = [], []
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[-1]["content"])
+        ids = [row["sentence_id"] for row in payload["sentences"]]
+        if repair := payload.get("correction_request"):
+            correction.append(ids)
+            assert repair["validation_errors"][0]["code"] == "off_target_patterns"
+            assert "empty items array" in repair["instruction"]
+            assert "pattern_target_ranges" in repair["instruction"]
+            rows = [
+                {"sentence_id": sid, "items": [{
+                    "expression": "keine Ahnung", "category": "fixed_expression", "meaning": "No idea.",
+                    "evidence_ranges": [{"start": 2, "end": 3}],
+                }] if int(sid) % 4 != 2 else []}
+                for sid in ids
+            ]
+        else:
+            ordinary.append(ids)
+            rows = [
+                {"sentence_id": sid, "items": [{
+                    "expression": "unter Druck", "category": "collocation", "meaning": "Under pressure.",
+                    "evidence_ranges": [{"start": 7, "end": 8}],
+                }] if int(sid) % 3 else []}
+                for sid in ids
+            ]
+        return json.dumps({"sentences": rows})
+
+    fake_client.handler = handler
+    params = options(source_language="de", batch_size=4, max_items=1)
+    result = enrich_sentences(sentences, params, cache)
+    assert ordinary == [["0", "1", "2", "3"], ["4", "5", "6", "7"], ["8", "9", "10", "11"]]
+    assert correction == [["1", "2", "4", "5"], ["7", "8", "10", "11"]]
+    assert all(row.result.state == "success" for row in result.sentences)
+    assert [row.correction_attempted for row in result.sentences] == [i % 3 != 0 for i in range(12)]
+    assert [len(row.result.items) for row in result.sentences] == [int(i % 3 != 0 and i % 4 != 2) for i in range(12)]
+
+    fake_client.handler = lambda *_: pytest.fail("Do not resend corrected or legitimate empty rows")
+    reused = enrich_sentences(sentences, params, cache)
+    assert [row.result.items for row in reused.sentences] == [row.result.items for row in result.sentences]
+
+
 def test_grounding_only_failure_gets_one_cited_correction_and_reuses_result(fake_client, cache):
     sentence = make_sentence("grounding-repair", "Entscheidung treffen Fehler vermeiden")
     run_options = options(source_language="de")

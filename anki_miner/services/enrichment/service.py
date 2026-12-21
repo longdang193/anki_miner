@@ -113,6 +113,12 @@ SCHEMA_VERSION = "sentence-enrichment-schema/v4"
 TOKENIZER_VERSION = "whitespace/v1"
 _MAX_BATCH_CHARS = 24_000
 _MAX_RESPONSE_RECOVERY_ROWS = 4
+_OFF_TARGET_CORRECTION_INSTRUCTION = (
+    "Return exactly one valid result per supplied sentence ID, in the same order. For each sentence, "
+    "use only useful patterns involving one of its own pattern_target_ranges. Cite the target as part of "
+    "the evidence using its inclusive token indices; unrelated patterns elsewhere in the sentence do not count. "
+    "If no useful pattern involves the selected target, return an empty items array. Do not invent a pattern."
+)
 _LIVE_PROGRESS_INTERVAL_SECONDS = 0.1
 _MAX_EXTRACTION_OUTPUT_TOKENS = 4096
 _EXTRACTION_OUTPUT_ENVELOPE = 128
@@ -786,6 +792,7 @@ def enrich_sentences(
     persisted_final_ids: set[str] = set()
     pending_corrections: deque[tuple[tuple[SentenceInput, ...], tuple[ValidationFlag, ...]]] = deque()
     pending_translations: deque[SentenceInput] = deque()
+    off_target_corrections: list[SentenceInput] = []
     next_batch = 0
     completed_batches = 0
     stop_code: str | None = None
@@ -919,6 +926,8 @@ def enrich_sentences(
             "Return a complete, valid regenerated result for this sentence only, "
             "or an empty items array if no valid reusable items exist."
         )
+        if [flag.code for flag in diag_flags] == ["off_target_patterns"]:
+            instruction = _OFF_TARGET_CORRECTION_INSTRUCTION
         if any(flag.code == "ungrounded_expression" for flag in diag_flags):
             instruction = (
                 "Return a valid result for this sentence only. Previously accepted items are kept; "
@@ -947,7 +956,7 @@ def enrich_sentences(
                 return None
             errors.pop()
 
-    def _response_recovery_payload(
+    def _grouped_correction_payload(
         records: Sequence[Mapping[str, object]], code: str,
     ) -> dict[str, object]:
         flag = _safe_diagnostic_flag(code)
@@ -955,15 +964,17 @@ def enrich_sentences(
             "sentences": records,
             "correction_request": {
                 "instruction": (
-                    "The prior response could not be read for these sentence IDs. "
-                    "Return exactly one valid result per supplied ID, with an empty items array if needed."
+                    _OFF_TARGET_CORRECTION_INSTRUCTION if code == "off_target_patterns" else (
+                        "The prior response could not be read for these sentence IDs. "
+                        "Return exactly one valid result per supplied ID, with an empty items array if needed."
+                    )
                 ),
                 "validation_errors": [{"code": flag.code, "item_index": None, "reason": flag.message}],
             },
         }
 
-    def _queue_response_recovery(sentences: Sequence[SentenceInput], code: str) -> None:
-        envelope = len(_encode_payload(_response_recovery_payload((), code)))
+    def _queue_grouped_corrections(sentences: Sequence[SentenceInput], code: str) -> None:
+        envelope = len(_encode_payload(_grouped_correction_payload((), code)))
         groups, input_overflow, reply_overflow = _batches(
             sentences, min(options.batch_size, _MAX_RESPONSE_RECOVERY_ROWS), _provider_sentence,
             output_max_items=output_max_items, output_limit=output_limit, item_reply_units=item_reply_units,
@@ -1037,15 +1048,19 @@ def enrich_sentences(
     with ThreadPoolExecutor(max_workers=options.concurrency) as executor:
         active: dict[Future[str], tuple[Literal["batch", "correction", "translation"], tuple[SentenceInput, ...]]] = {}
         compact_limits: dict[str, int] = {}
-        while next_batch < len(batches) or pending_corrections or pending_translations or active:
+        while next_batch < len(batches) or pending_corrections or off_target_corrections or pending_translations or active:
             while (
                 stop_code is None
                 and not cancelled()
                 and len(active) < options.concurrency
-                and (pending_corrections or pending_translations or next_batch < len(batches))
+                and (pending_corrections or off_target_corrections or pending_translations or next_batch < len(batches))
             ):
                 # Finish dispatching untouched batches before spending capacity on corrections.
                 if next_batch >= len(batches):
+                    # Wait for the last initial replies so corrections from different batches can share a request.
+                    if off_target_corrections and not any(kind == "batch" for kind, _ in active.values()):
+                        _queue_grouped_corrections(off_target_corrections, "off_target_patterns")
+                        off_target_corrections.clear()
                     if not pending_corrections:
                         # In-flight extraction may still yield required corrections. Finish those
                         # before dispatching optional work, including corrections for these same rows.
@@ -1067,7 +1082,7 @@ def enrich_sentences(
                         )
                         if (
                             planned_reply > output_limit
-                            or len(_encode_payload(_response_recovery_payload(planned_records, code))) > _MAX_BATCH_CHARS
+                            or len(_encode_payload(_grouped_correction_payload(planned_records, code))) > _MAX_BATCH_CHARS
                         ):
                             # Recheck the exact wire shape if optional requests changed while this group waited.
                             pending_corrections.extendleft(((sentence,), corr_flags) for sentence in reversed(group))
@@ -1078,7 +1093,7 @@ def enrich_sentences(
                         ]
                         if reserved:
                             records = [record for _, record in reserved]
-                            content = _encode_payload(_response_recovery_payload(records, code))
+                            content = _encode_payload(_grouped_correction_payload(records, code))
                             active[executor.submit(_complete_extraction, records, content)] = (
                                 "correction", tuple(sentence for sentence, _ in reserved),
                             )
@@ -1315,7 +1330,10 @@ def enrich_sentences(
                                     and stop_code is None
                                     and not cancelled()
                                 ):
-                                    pending_corrections.append(((by_id[sid],), diag_flags))
+                                    if [flag.code for flag in diag_flags] == ["off_target_patterns"]:
+                                        off_target_corrections.append(by_id[sid])
+                                    else:
+                                        pending_corrections.append(((by_id[sid],), diag_flags))
                             else:
                                 code = batch_failure_code or "missing_response"
                                 diag_flags = bound_validation_flags([*remaining_grounding, _safe_diagnostic_flag(code)])
@@ -1343,7 +1361,7 @@ def enrich_sentences(
                                     else:
                                         pending_corrections.append(((by_id[sid],), diag_flags))
                         if response_recovery and batch_failure_code is not None:
-                            _queue_response_recovery(response_recovery, batch_failure_code)
+                            _queue_grouped_corrections(response_recovery, batch_failure_code)
                     else:
                         for sentence, corrected in zip(batch, validated.sentences, strict=True):
                             sid = sentence.sentence_id
