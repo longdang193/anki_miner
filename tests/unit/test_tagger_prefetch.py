@@ -1,7 +1,7 @@
 """Batched tagging: ``LockedTagger.prefetch`` for spaCy (Portuguese's tagger included) and Kiwi, and the parser seam.
 
-A prefetched line must tag exactly as a lone call does, every line is tagged
-once in the parse's own order, and an engine without a class-level ``prefetch``
+A prefetched line must tag exactly as a lone call does, every occurrence is
+served in the parse's own order, and an engine without a class-level ``prefetch``
 (fugashi, any test double) keeps the per-line path.
 """
 
@@ -174,6 +174,40 @@ def test_a_prefetched_spacy_line_tags_as_a_lone_call():
 
     tagger("Hallo Welt.")  # its one prefetched doc is taken: tagged alone again
     assert counting.alone == ["Hallo Welt."]
+
+
+def test_read_only_prefetch_reuses_only_exact_inputs_and_keeps_occurrences_independent():
+    spacy = pytest.importorskip("spacy")
+    counting = _CountingNlp(spacy.blank("de"))
+    curly, straight = "Wie geht’s dir?", "Wie geht's dir?"
+    tagger = SpacyTagger(counting, tag_char_map={"’": "'"}, reuse_exact_prefetch=True)
+    tagger.prefetch([curly, straight, curly])
+
+    assert counting.piped == [([straight, straight], PREFETCH_BATCH)]
+    first = tagger(curly)
+    assert "’" in "".join(t.surface for t in first)
+    first[0].feature.lemma = "edited by caller"
+    middle = tagger(straight)
+    assert "'" in "".join(t.surface for t in middle)
+    last = tagger(curly)
+    assert "’" in "".join(t.surface for t in last)
+    assert last[0].feature.lemma != "edited by caller"
+    assert counting.alone == []
+
+    tagger(curly)
+    assert counting.alone == [straight]
+    tagger.prefetch([curly, curly])
+    tagger.discard_prefetch()
+    tagger(curly)
+    assert counting.alone == [straight, straight]
+
+
+def test_mutating_lemmatiser_keeps_separate_docs_even_when_reuse_is_requested():
+    spacy = pytest.importorskip("spacy")
+    counting = _CountingNlp(spacy.blank("de"))
+    tagger = SpacyTagger(counting, relemmatise_capitalised=True, reuse_exact_prefetch=True)
+    tagger.prefetch(["Welt.", "Welt."])
+    assert counting.piped == [(["Welt.", "Welt."], PREFETCH_BATCH)]
 
 
 def test_discarded_spacy_docs_are_tagged_again():
