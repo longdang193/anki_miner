@@ -1264,6 +1264,9 @@ class WordFilterService:
             sentence_reading=new_reading,
             sentence_bolded=new_bolded,
             sentence_furigana_bolded=new_furi_bolded,
+            # The sidecar window was verified for the old text only. An explicit
+            # clip edit survives; the new default spans the merged cues.
+            sentence_audio_window=word.sentence_audio_window if window.text == word.sentence else None,
             sentence_candidates=[],
             line_expansion=(0, 0),
             line_skip=(),
