@@ -1,5 +1,6 @@
 """Local vocabulary metadata is shared by Video, Reading, and Audiobook review."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -178,3 +179,59 @@ def test_frequency_rank_range_commits_on_tab_without_prematurely_adjusting_other
     assert (bar.bounds().min_rank, bar.bounds().max_rank) == (500, 700)
     assert _visible(dialog) == {"Buchruecken"}
     assert dialog.isVisible()
+
+
+def test_pause_restores_corpus_filters_and_preserves_original_checkbox_intent(qtbot):
+    # The first word is an explicit choice, the second is only hidden by the
+    # filter, the third is in the rank range, the fourth was deliberately
+    # unchecked. The first two share the same outside rank to test intent.
+    words = [
+        _word("Buch", rank=100),
+        _word("Einband", rank=100),
+        _word("Buchruecken", rank=1400),
+        _word("Rand", rank=1600),
+    ]
+    first = WordCurationDialog(words)
+    qtbot.addWidget(first)
+    included = first.table.item(_row(first, "Buch"), 0)
+    included.setCheckState(Qt.CheckState.Unchecked)
+    included.setCheckState(Qt.CheckState.Checked)
+    first.table.item(_row(first, "Rand"), 0).setCheckState(Qt.CheckState.Unchecked)
+    bar = first.corpus_filters
+    assert bar is not None
+    bar.rank_min.setValue(1000)
+    assert _visible(first) == {"Buchruecken", "Rand"}
+    before = {word.mined_form for word in first.get_selected_words()}
+    assert before == {"Buch", "Buchruecken"}
+    payload = json.loads(json.dumps(first.native_session_draft()))
+    assert sum(payload["checked"].values()) == 2  # legacy-compatible effective selection
+
+    reopened = WordCurationDialog(words)
+    qtbot.addWidget(reopened)
+    reopened.restore_native_session_draft(payload)
+    bar = reopened.corpus_filters
+    assert bar is not None and bar.rank_min.text() == "1000"
+    assert _visible(reopened) == {"Buchruecken", "Rand"}
+    assert {word.mined_form for word in reopened.get_selected_words()} == before
+    assert reopened.table.item(_row(reopened, "Einband"), 0).checkState() == Qt.CheckState.Checked
+
+    bar.rank_min.setValue(0)
+    assert _visible(reopened) == {word.mined_form for word in words}
+    assert {word.mined_form for word in reopened.get_selected_words()} == {"Buch", "Einband", "Buchruecken"}
+    bar.rank_min.setValue(1000)
+    assert {word.mined_form for word in reopened.get_selected_words()} == before
+
+
+@pytest.mark.parametrize("bounds", [[0, 0, 1000, 500], [False, 0, 1000, 0], [0, 0, 1, 2**31], None])
+def test_bad_corpus_draft_falls_back_to_saved_effective_selection(qtbot, bounds):
+    words = [_word("Buch", rank=100), _word("Einband", rank=1200)]
+    dialog = WordCurationDialog(words)
+    qtbot.addWidget(dialog)
+    dialog.restore_native_session_draft({
+        "checked": {"0": False, "1": True},
+        "corpus": {"bounds": bounds, "explicit_includes": [0], "implicit_checks": [0]},
+    })
+    bar = dialog.corpus_filters
+    assert bar is not None and not bar.bounds().active
+    assert _visible(dialog) == {"Buch", "Einband"}
+    assert [word.mined_form for word in dialog.get_selected_words()] == ["Einband"]
