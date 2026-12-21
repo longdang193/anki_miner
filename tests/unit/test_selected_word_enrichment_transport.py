@@ -270,3 +270,94 @@ def test_selected_checkpoint_survives_failed_resume_preflight_and_only_reviews_w
     assert [row.state for row in observed] == ["cancelled", "failed"]
     assert result.selected_word_repairs == original.selected_word_repairs
     assert result.warning_codes == ["ai_credential_unavailable"]
+
+
+@pytest.mark.parametrize("mode", ["reading", "video", "audiobook"])
+def test_quality_only_partial_run_goes_to_review_without_checkpoint(mode, tmp_path, monkeypatch):
+    from anki_miner.models.curation import PostCurationHandoffContext
+    from anki_miner.orchestration.episode_processor import EpisodeProcessor
+
+    end = 0.0 if mode == "reading" else 4.0
+    sources = [
+        (0.0, end, "Er steht unter Druck."),
+        (5.0, 5 + end, "Ich habe keine Ahnung, aber er steht unter Druck."),
+    ]
+    words = [_word(sources[0], "Druck"), _word(sources[1], "Ahnung")]
+    plan = build_selected_word_plan(words, sources, "de")
+    assert len(plan.pattern_examples) == 2
+    calls = []
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _conn, messages, **_kwargs):
+            [record] = json.loads(messages[-1]["content"])["sentences"]
+            calls.append(record["text"])
+            accepted = record["text"] == sources[0][2]
+            # The second sentence cites a grounded word, but ignores the selected target.
+            item = {
+                "expression": "unter Druck",
+                "category": "collocation",
+                "meaning": "Under pressure.",
+                "evidence_ranges": [{"start": 2 if accepted else 7, "end": 3 if accepted else 8}],
+            }
+            return SimpleNamespace(text=json.dumps({
+                "sentences": [{"sentence_id": record["sentence_id"], "items": [item]}],
+            }))
+
+    monkeypatch.setattr(service, "AIClient", Client)
+    cfg = replace(configured(tmp_path), ai_cache_enabled=False, ai_batch_size=1, ai_concurrency=1)
+
+    def call(checkpoint):
+        assert checkpoint is None, "validation-only partial results must not replay the provider"
+        return pipeline.enrich_subtitle_entries(
+            cfg, source_key=mode, episode=mode, source_language="de", entries=sources,
+            merge_cues=False, reading_units=mode == "reading", selected_word_plan=plan,
+            credential_backend=CredentialBackend(),
+        )
+
+    def handoff(_context):
+        pytest.fail("validation-only partial results must not open the interruption modal")
+
+    result = EpisodeProcessor._run_selected_ai_with_checkpoint(
+        SimpleNamespace(cancelled=False), call,
+        owner=SimpleNamespace(supports_ai_checkpoint_resume=True), handoff=handoff,
+        context=PostCurationHandoffContext(len(words), len(words), mode, None),
+    )
+    assert result.state == "partial"
+    assert [candidate.canonical_expression for candidate in result.candidates] == ["unter Druck"]
+    assert any(diag.code == "off_target_patterns" for diag in result.diagnostics)
+    assert calls.count(sources[0][2]) == 1
+    assert calls.count(sources[1][2]) == 2
+
+
+def test_transport_interruption_can_resume_into_quality_only_review():
+    from anki_miner.models.curation import PostCurationHandoffContext, PostCurationHandoffDecision
+    from anki_miner.orchestration.episode_processor import EpisodeProcessor
+
+    interrupted = pipeline.EpisodeEnrichment(state="partial", warning_codes=["provider_error", "off_target_patterns"])
+    reviewable = pipeline.EpisodeEnrichment(
+        state="partial", warning_codes=["off_target_patterns", "invalid_response"],
+        phrase_repair_counts={"no_usable_result": 1, "not_attempted": 1},
+    )
+    prior_runs = []
+    opened = []
+
+    def call(checkpoint):
+        prior_runs.append(checkpoint)
+        return interrupted if checkpoint is None else reviewable
+
+    def handoff(context):
+        opened.append(context.stage)
+        assert len(opened) == 1
+        return PostCurationHandoffDecision(resume_ai_enrichment=True, output_selected=False)
+
+    result = EpisodeProcessor._run_selected_ai_with_checkpoint(
+        SimpleNamespace(cancelled=False), call,
+        owner=SimpleNamespace(supports_ai_checkpoint_resume=True), handoff=handoff,
+        context=PostCurationHandoffContext(1, 1, "book", None),
+    )
+    assert result is reviewable
+    assert prior_runs == [None, interrupted]
+    assert opened == ["ai_interrupted"]

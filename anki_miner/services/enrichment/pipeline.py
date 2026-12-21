@@ -80,6 +80,13 @@ def _resolve_target_cefr(configured_target: str | None) -> str:
     return (configured_target or "").strip() or _UNRESTRICTED_CEFR_TARGET
 
 
+_CHECKPOINT_INTERRUPTION_CODES = frozenset({
+    "ai_not_configured", "ai_credential_unavailable", "ai_enrichment_failed",
+    "connection_error", "provider_error",
+})
+_REPAIR_INTERRUPTION_COUNTS = ("provider_failed", "transient_failed", "cancelled_after_dispatch")
+
+
 @dataclass
 class EpisodeEnrichment:
     candidates: list[LearningCandidate] = field(default_factory=list)
@@ -99,6 +106,25 @@ class EpisodeEnrichment:
     selected_word_drafts: dict[str, str] = field(default_factory=dict)
     selected_study_translations: dict[str, str] = field(default_factory=dict)
     selected_pattern_examples: dict[str, PatternExample] = field(default_factory=dict)
+
+    @property
+    def study_repair_interrupted(self) -> bool:
+        return "study_repair_unavailable" in self.warning_codes or any(
+            self.phrase_repair_counts.get(reason, 0) for reason in _REPAIR_INTERRUPTION_COUNTS
+        )
+
+    @property
+    def should_offer_checkpoint_resume(self) -> bool:
+        """Reserve the interrupt dialog for pauses and interrupted provider work."""
+        if self.state == "cancelled":
+            return True
+        if self.state not in {"partial", "failed"}:
+            return False
+        return (
+            self.study_repair_interrupted
+            or not _CHECKPOINT_INTERRUPTION_CODES.isdisjoint(self.warning_codes)
+            or any(row.error_code in _CHECKPOINT_INTERRUPTION_CODES for row in self.sentences)
+        )
 
 
 def _sentence_rules(source_language: str):
@@ -608,10 +634,7 @@ def enrich_subtitle_entries(
                 ))
             except AIError:
                 result.warning_codes.append("study_repair_unavailable")
-        repairs_failed = any(
-            result.phrase_repair_counts.get(reason, 0)
-            for reason in ("provider_failed", "transient_failed", "cancelled_after_dispatch")
-        ) or "study_repair_unavailable" in result.warning_codes
+        repairs_failed = result.study_repair_interrupted
         def translate_study_proposals() -> None:
             if not getattr(config, "ai_sentence_translation_enabled", False) or retry_study_sentences or cancelled():
                 return
