@@ -2432,12 +2432,16 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._line_expansions.pop(idx, None)
         self._apply_expansion(self._chosen.get(idx, word), idx, snap=True)
 
-    def _apply_expansion(self, chosen: TokenizedWord, idx: int, *, snap: bool) -> None:
-        """Shared add/reset tail: drop the stale clip override (the
-        sentence-pick precedent — it was measured against the old window),
-        reseed the strip, repaint the sentence cell, refresh button states,
-        and optionally snap the preview to the (new) start."""
-        self._clip_overrides.pop(idx, None)
+    def _apply_expansion(
+        self, chosen: TokenizedWord, idx: int, *, snap: bool, keep_clip_override: bool = False,
+    ) -> None:
+        """Reseed the clip strip, repaint the sentence, and optionally seek.
+
+        Manual line add/reset uses the new default clip. Completing the same
+        occurrence explicitly keeps the user's existing absolute trim.
+        """
+        if not keep_clip_override:
+            self._clip_overrides.pop(idx, None)
         # The shown text changes under a sentence edit; +line is disabled while
         # one exists (see _refresh_expansion_buttons), so this is the Reset path.
         self._sentence_edits.pop(idx, None)
@@ -2776,7 +2780,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                         self.tr("Use complete example from nearby cues") if expansion else self.tr("Use a complete example")
                     )
                     complete_button.setToolTip(
-                        self.tr("Join the original subtitle cues and use their full clip.")
+                        self.tr("Join the original subtitle cues. A manual trim is kept only for the same occurrence.")
                         if expansion else self.tr("Switch to the complete source occurrence and its clip.")
                     )
                     complete_button.show()
@@ -2859,7 +2863,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if expansion is not None and self._same_pick(option, self._chosen.get(idx, word)):
             self._line_expansions[idx] = expansion
             self._unstamped_picks.discard(idx)
-            self._apply_expansion(option, idx, snap=True)
+            self._apply_expansion(option, idx, snap=True, keep_clip_override=True)
             return
         if self._candidate_list_index != idx:
             self._populate_candidate_list(word, idx)

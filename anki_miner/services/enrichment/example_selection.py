@@ -234,7 +234,10 @@ def complete_timed_cue_expansion(
     cues = entries[cue_index - before : cue_index + after + 1]
     # Do not advertise joins across explicit dialogue turns (or simultaneous
     # tracks listing separate subtitle variants).
-    if any(text.lstrip().startswith(("-", "\u2013", "\u2014")) for _, _, text in cues[1:]):
+    # When recovering backward, the first included cue is not the selected
+    # speaker's cue: a marker there is a barrier too.
+    neighbours = cues if before else cues[1:]
+    if any(text.lstrip().startswith(("-", "\u2013", "\u2014")) for _, _, text in neighbours):
         return None
     if any(following[0] <= previous[0] for previous, following in pairwise(cues)):
         return None
