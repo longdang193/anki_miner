@@ -283,7 +283,8 @@ def test_pausing_enrichment_review_restores_mixed_choices(qtbot, tmp_path):
 
     def open_dialog(items, *, resuming):
         screen = _MiningTab()
-        screen.config = create_default_config()
+        screen.READING_STUDY_SUGGESTIONS = True
+        screen.config = replace(create_default_config(), ai_reading_sentence_repair_enabled=True)
         screen._init_curation_bridge()
         screen.worker_thread = SimpleNamespace(
             curation_session_store=MiningSessionStore(tmp_path),
