@@ -329,3 +329,132 @@ def test_pausing_enrichment_review_restores_mixed_choices(qtbot, tmp_path):
     assert selected[0].study_sentence == "Hallo alle."
     assert selected[1].definition is None
     changed.close()
+
+
+@pytest.mark.parametrize("outcome", ["ready", "cancel", "close", "failed", "finish-failed"])
+def test_large_review_yields_without_exposing_partial_rows(qtbot, tmp_path, monkeypatch, outcome):
+    import itertools
+
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QDialog
+
+    from anki_miner.gui.capabilities import CapabilityTarget
+    from anki_miner.gui.controllers.task_registry import TaskRegistry
+    from anki_miner.gui.widgets import _mining_tab_base as bridge
+    from anki_miner.gui.widgets.dialogs import word_curation_dialog as curator
+
+    # Exercise the real asynchronous bridge without building thousands of Qt
+    # objects in every test. One row exceeds the fake slice clock's budget.
+    monkeypatch.setattr(bridge, "_DEFER_CURATOR_ROWS", 2)
+    ticks = itertools.count()
+    monkeypatch.setattr(curator, "perf_counter", lambda: next(ticks) / 100)
+    words = [
+        replace(_word(text, f"{text} steht hier."), frequency_rank=rank)
+        for text, rank in zip(("Buch", "Anfang", "Tag"), (10, 20, 30), strict=True)
+    ]
+    store = MiningSessionStore(tmp_path)
+    stage = native_curation_stage(words, "chapter.md")
+    assert stage is not None
+    original_draft = {"checked": {"0": False, "1": True, "2": True}}
+    store.save("novel-1", stage, original_draft)
+
+    screen = _MiningTab()
+    screen.config = create_default_config()
+    screen._init_curation_bridge()
+    registry = TaskRegistry()
+    qtbot.addWidget(screen)
+    screen.TASK_ID = "test_large_review"
+    screen.TASK_OWNER = CapabilityTarget("reading", "novels")
+    screen.bind_task_registry(registry)
+    screen._publish_task_start("Reading")
+    screen._publish_task_stage(2, 4, "Filtering")
+    screen.worker_thread = SimpleNamespace(
+        curation_session_store=store,
+        curation_session_key="novel-1",
+        curation_session_item="chapter.md",
+        curation_session_resuming=True,
+        cancel=Mock(),
+    )
+    screen._curation_audio_fetch_fn = Mock(side_effect=AssertionError("Must not fetch on resume"))
+    failure = Mock()
+    monkeypatch.setattr(screen, "_show_run_failure", failure)
+
+    populate = WordCurationDialog._populate_table_row
+    heartbeat: list[list[int]] = []
+    seen: list[int] = []
+
+    def spy(dialog, row, item):
+        seen.append(row)
+        if outcome == "failed":
+            raise ValueError("fixture failure while filling a row")
+        populate(dialog, row, item)
+        if row == 0:
+            def between_slices():
+                heartbeat.append(seen.copy())
+                assert not dialog.isVisible()
+                if outcome == "cancel":
+                    screen._cancel_active_curation_dialog()
+            QTimer.singleShot(0, between_slices)
+
+    monkeypatch.setattr(WordCurationDialog, "_populate_table_row", spy)
+    if outcome == "finish-failed":
+        def fail_layout(_dialog):
+            raise ValueError("fixture failure after all rows were filled")
+        monkeypatch.setattr(WordCurationDialog, "_restore_ready_table_layout", fail_layout)
+
+    screen._show_curation_dialog(words, None, None)
+    dialog = screen._active_curation_dialog
+    assert isinstance(dialog, WordCurationDialog)
+    assert not dialog.isVisible()
+    snapshot = registry.snapshot(screen.TASK_ID)
+    assert snapshot is not None and snapshot.stage_name == "Preparing word review..."
+    # The window is hidden, but even a shortcut or direct Qt Confirm can't
+    # accept its partial table or release the parked worker.
+    qtbot.keyClick(dialog, Qt.Key.Key_Return, modifier=Qt.KeyboardModifier.ControlModifier)
+    dialog.accept()
+    dialog.done(QDialog.DialogCode.Accepted)
+    assert not screen._curation_event.is_set()
+
+    if outcome in ("ready", "close"):
+        qtbot.waitUntil(dialog.isVisible, timeout=3000)
+        snapshot = registry.snapshot(screen.TASK_ID)
+        assert snapshot is not None and snapshot.stage_name == "Waiting for your word review"
+        assert heartbeat == [[0]]
+        assert seen == [0, 1, 2]
+        assert dialog.table.isSortingEnabled()
+        assert dialog.get_selected_words() == words[1:]
+        bar = dialog.corpus_filters
+        assert bar is not None
+        bar.rank_min.setValue(20)
+        bar.rank_max.setValue(25)
+        assert [dialog._index_for_row(row) for row in dialog._visible_rows()] == [1]
+        bar.rank_min.setValue(0)
+        bar.rank_max.setValue(0)
+        assert dialog.get_selected_words() == words[1:]
+        if outcome == "ready":
+            dialog.accept()
+            assert screen._curation_result == words[1:]
+            screen.worker_thread.cancel.assert_not_called()
+        else:
+            assert dialog.close()
+            assert screen._curation_result is None
+            screen.worker_thread.cancel.assert_called_once()
+            snapshot = registry.snapshot(screen.TASK_ID)
+            assert snapshot is not None and snapshot.stage_name == "Filtering"
+        assert screen._curation_event.is_set()
+        failure.assert_not_called()
+    else:
+        qtbot.waitUntil(screen._curation_event.is_set, timeout=3000)
+        assert screen._active_curation_dialog is None
+        assert screen._curation_result is None
+        assert store.load("novel-1", stage) == original_draft
+        assert seen == ([0, 1, 2] if outcome == "finish-failed" else [0])
+        if outcome in ("failed", "finish-failed"):
+            failure.assert_called_once()
+        else:
+            assert heartbeat == [[0]]
+            failure.assert_not_called()
+        snapshot = registry.snapshot(screen.TASK_ID)
+        assert snapshot is not None and snapshot.stage_name == "Filtering"
+    screen._curation_audio_fetch_fn.assert_not_called()
+    registry.shutdown()

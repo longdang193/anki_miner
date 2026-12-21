@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
+from time import perf_counter
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
@@ -667,6 +668,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         word_family_index_path: Callable[[], Path] | None = None,
         timed_source_language: str | None = None,
         enrichment_review: EnrichmentReview | None = None,
+        defer_table_population: bool = False,
     ):
         super().__init__(parent)
         items: list[CurationItem] = list(words)
@@ -694,6 +696,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # soft-wrap both come from the mining language's profile. None keeps
         # today's Japanese face and BudouX phrase wrapping.
         self._content_style = content_style or get_profile("ja").content_style
+        # The content style is fixed for this dialog; Qt copies the QFont value
+        # into each item. Constructing it again for every cell is unnecessary.
+        self._table_content_font = content_cell_font(self._content_style)
         self._corpus_evidence = {
             index: CorpusEvidence.from_word(word) for index, word in enumerate(items) if isinstance(word, TokenizedWord)
         }
@@ -912,6 +917,14 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._main_split_restored = False
         self._side_split_restored = False
         self._layout_state_saved = False
+        self._table_population_pending = defer_table_population
+        self._table_population_cursor = 0
+        self._population_ready: Callable[[], None] | None = None
+        self._population_error: Callable[[Exception], None] | None = None
+        self._population_timer = QTimer(self)
+        self._population_timer.setSingleShot(True)
+        self._population_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._population_timer.timeout.connect(self._populate_table_slice)
         self._side_key = ""
         self._side_stretch: list[int] = []
         # A raise anywhere below leaves the caller with `dialog = None` and no
@@ -921,10 +934,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # release is idempotent, so the normal path pays nothing.
         try:
             self._setup_ui()
-            self._populate_table()
-            self._refresh_summary()
-            # After _refresh_summary: the verbs measure with their real labels.
-            self._fit_toolbar_to_screen()
+            if not defer_table_population:
+                self._populate_table()
+                self._finish_table_controls()
             # Connected FIRST, deliberately: MiningTabBase connects its curation
             # resolver to the same signal afterwards, and Qt runs direct connections
             # in connection order, so the mpv core / page decode / dictionary workers
@@ -935,11 +947,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._configure_as_owned_window()
             # Last, because both calls above go through setWindowFlag, which resets
             # a window's geometry on some platforms.
-            self._restore_layout_state()
-            # A06: open on the first word, so the frame, clip and definition
-            # are there when the window appears rather than after a click.
-            # After the restore, which may re-sort the rows.
-            self._focus_first_row()
+            if not defer_table_population:
+                self._restore_ready_table_layout()
         except BaseException:
             # getattr twice: the player may not exist yet (the raise came before
             # the pane was built, or there is no player pane at all), and a test
@@ -952,6 +961,60 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 except Exception:
                     logger.warning("player_widget.release() failed during __init__ cleanup", exc_info=True)
             raise
+
+    def _finish_table_controls(self) -> None:
+        self._refresh_summary()
+        # The toolbar verbs measure with their real labels.
+        self._fit_toolbar_to_screen()
+
+    def _restore_ready_table_layout(self) -> None:
+        self._restore_layout_state()
+        # Open on the first word after restoring the header's sort.
+        self._focus_first_row()
+
+    def prepare_table(
+        self, ready: Callable[[], None], failed: Callable[[Exception], None],
+    ) -> None:
+        """Fill a large table on the GUI thread without monopolizing its event loop.
+
+        The mining tab keeps the dialog hidden until ready; draft restoration,
+        audio probes, and selection actions never see partially inserted rows.
+        """
+        self._population_ready = ready
+        self._population_error = failed
+        self._begin_table_population()
+        self._population_timer.start(0)
+
+    def _populate_table_slice(self) -> None:
+        # Keep each slice short, with an explicit positive delay so paint,
+        # timer, and cancellation events can run between slices.
+        if not self._table_population_pending:
+            return
+        try:
+            stop_at = perf_counter() + 0.008
+            while self._table_population_cursor < len(self._words):
+                row = self._table_population_cursor
+                self._populate_table_row(row, self._words[row])
+                self._table_population_cursor += 1
+                if perf_counter() >= stop_at:
+                    break
+            if self._table_population_cursor < len(self._words):
+                self._population_timer.start(0)
+                return
+            self._finish_table_population()
+            self._finish_table_controls()
+            self._restore_ready_table_layout()
+            ready = self._population_ready
+            self._table_population_pending = False
+            if ready is not None:
+                ready()
+        except Exception as exc:  # noqa: BLE001 - async UI callback must release the parked mining worker.
+            if self._population_error is not None:
+                self._population_error(exc)
+        finally:
+            if not self._population_timer.isActive():
+                self._population_ready = None
+                self._population_error = None
 
     def _configure_as_owned_window(self) -> None:
         """Present the curator as a non-modal window owned by its tab (D33).
@@ -1652,7 +1715,15 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # Suppressed rather than trusted: a mining queue item is waiting on
         # this dialog closing, and remembering a splitter position is not worth
         # holding it open for.
-        if not self._layout_state_saved:
+        if self._table_population_pending:
+            # Do not publish a partial selection or save an uninitialized
+            # layout on a cancel/teardown while the hidden table is filling.
+            if a0 == QDialog.DialogCode.Accepted:
+                return
+            self._population_timer.stop()
+            self._population_ready = None
+            self._population_error = None
+        elif not self._layout_state_saved:
             self._layout_state_saved = True
             main = getattr(self, "_main_splitter", None)
             side = getattr(self, "_side_splitter", None)
@@ -3346,30 +3417,37 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         configure_data_view(self.table)
 
     def _populate_table(self) -> None:
-        """Fill the table with words and candidates, checked by default unless rejected."""
+        """Synchronously fill smaller tables and stand-alone dialogs."""
+        self._begin_table_population()
+        for row, item in enumerate(self._words):
+            self._populate_table_row(row, item)
+        self._finish_table_population()
+
+    def _begin_table_population(self) -> None:
         self.table.setSortingEnabled(False)
         self.table.blockSignals(True)
         self.table.setRowCount(len(self._words))
 
-        for row, item in enumerate(self._words):
-            check_item = make_table_item("", CellRole.STATE)
-            check_item.setFlags(
-                Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
-            )
-            initial_state = (
-                Qt.CheckState.Unchecked
-                if isinstance(item, LearningCandidate) and item.curation_state == "rejected"
-                else Qt.CheckState.Checked
-            )
-            check_item.setCheckState(initial_state)
-            check_item.setData(Qt.ItemDataRole.UserRole, row)  # Store original index
-            self.table.setItem(row, 0, check_item)
+    def _populate_table_row(self, row: int, item: CurationItem) -> None:
+        check_item = make_table_item("", CellRole.STATE)
+        check_item.setFlags(
+            Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+        )
+        initial_state = (
+            Qt.CheckState.Unchecked
+            if isinstance(item, LearningCandidate) and item.curation_state == "rejected"
+            else Qt.CheckState.Checked
+        )
+        check_item.setCheckState(initial_state)
+        check_item.setData(Qt.ItemDataRole.UserRole, row)  # Store original index
+        self.table.setItem(row, 0, check_item)
 
-            if isinstance(item, LearningCandidate):
-                self._populate_candidate_row(row, row, item)
-            else:
-                self._populate_word_row(row, row, item)
+        if isinstance(item, LearningCandidate):
+            self._populate_candidate_row(row, row, item)
+        else:
+            self._populate_word_row(row, row, item)
 
+    def _finish_table_population(self) -> None:
         self.table.blockSignals(False)
         self.table.setSortingEnabled(True)
 
@@ -3653,7 +3731,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         item = make_table_item(text, role, sort_value=sort_value, copy_text=copy_text, tooltip=tooltip)
         item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
         if japanese:
-            item.setFont(content_cell_font(self._content_style))
+            item.setFont(self._table_content_font)
         return item
 
     def _write_corpus_cells(self, row: int, idx: int, evidence: CorpusEvidence) -> None:
@@ -6027,8 +6105,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         failed, or the user would get cards for words they just declared known
         and lose the marks at the same time.
         """
-        if self._known_commit_running:
-            return  # a second Ctrl+Enter while the write is in flight
+        if self._table_population_pending or self._known_commit_running:
+            return  # don't accept a partial review or repeat a known-word commit
         forms = set(self._pending_known_forms)
         if not forms or self._commit_known_callback is None:
             super().accept()

@@ -198,6 +198,11 @@ logger = logging.getLogger(__name__)
 class _TimedSourceOptions(TypedDict, total=False):
     timed_source_language: str
     enrichment_review: EnrichmentReview
+    defer_table_population: bool
+
+# Smaller reviews are cheap enough to build immediately. Large tables yield
+# between GUI-thread batches while the mining worker remains parked.
+_DEFER_CURATOR_ROWS = 1000
 
 # Bounded join for a lingering worker before a rerun. A stuck worker must not
 # freeze the GUI forever, so the join is capped; on timeout we deliberately
@@ -2592,6 +2597,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             audio_fetch_fn = None if resuming or enrichment_review is not None else self._curation_audio_fetch_fn()
             example_suggestion_fn = self._curation_example_suggestion_fn() if enrichment_review is None else None
             timed_source_options: _TimedSourceOptions = {}
+            defer_table = len(words) >= _DEFER_CURATOR_ROWS
+            if defer_table:
+                timed_source_options["defer_table_population"] = True
             if enrichment_review is not None:
                 timed_source_options["enrichment_review"] = enrichment_review
             elif self.TIMED_SOURCE_PREVIEW and not any(isinstance(word, LearningCandidate) for word in words):
@@ -2612,17 +2620,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 key_bindings=self.config.key_bindings,
                 **timed_source_options,
             )
+            review_ready = False
             if stage is not None and isinstance(store, MiningSessionStore) and isinstance(key, str):
-                if resuming:
-                    try:
-                        draft = store.load(key, stage)
-                        if draft is not None:
-                            if enrichment_review is None:
-                                dialog.restore_native_session_draft(draft)
-                            else:
-                                dialog.restore_enrichment_session_draft(draft)
-                    except (MiningSessionError, ValueError, TypeError):
-                        logger.warning("Saved mining review could not be restored.")
                 dialog.cancel_button.setText(self.tr("Pause session"))
                 dialog.cancel_button.setToolTip(self.tr("Save this review and stop the run."))
                 if enrichment_review is not None:
@@ -2631,8 +2630,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     )
 
                 def save_draft(_code: int, review: WordCurationDialog | None = dialog) -> None:
-                    if review is None:
-                        return
+                    if review is None or not review_ready:
+                        return  # don't overwrite a saved draft with a partial table
                     try:
                         draft = (
                             review.native_session_draft() if enrichment_review is None
@@ -2650,12 +2649,6 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             presentation = self._curation_dialog_seq
             self._curation_pending_dialog = presentation
             self._active_curation_dialog = dialog
-            # BEFORE anything that can release the gate. `_resolve_curation`
-            # cancels the prefetch and then sets `_curation_event`, and the
-            # mining thread's join reads the stored entry — so an entry stored
-            # after the first possible `finished` would leave phase 3 fetching
-            # beside a prefetch nobody cancelled or joined.
-            self._start_curation_prefetch(dialog, words, audio_fetch_fn, token)
             # WordCurationDialog connects `finished` -> `_stop_player` in its own
             # __init__. Qt runs direct connections in connection order, so this
             # later connection always sees a dialog whose mpv core, page decode
@@ -2666,24 +2659,67 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             # otherwise strand the parked worker. Resolution is stamp-guarded, so
             # the `destroyed` that follows every normal deleteLater() is a no-op.
             dialog.destroyed.connect(partial(self._on_curation_dialog_destroyed, presentation))
-            dialog.show()
-            dialog.raise_()
-            dialog.activateWindow()
-            self._begin_review_wait()
-            self._curation_offered = len(words)
-            # The single receipt that the curator actually reached the user, and
-            # with what: a report of "it opened blank" is unreadable without
-            # knowing whether the media context and the offline lookup survived
-            # the off-thread build (both degrade silently to table-only).
-            log_summary(
-                logger,
-                "Curator shown",
-                screen=self._run_log_id(),
-                words=len(words),
-                media=media_context is not None,
-                lookup=lookup_fn is not None,
-                presentation=presentation,
-            )
+
+            def show_ready(review: WordCurationDialog = dialog) -> None:
+                nonlocal review_ready
+                if presentation != self._curation_pending_dialog:
+                    return
+                if self._curation_cancelled or self._curation_gate_poisoned or (
+                    token is not None and token != self._curation_live_token
+                ):
+                    review.force_reject()
+                    return
+                if resuming and stage is not None and isinstance(store, MiningSessionStore) and isinstance(key, str):
+                    try:
+                        draft = store.load(key, stage)
+                        if draft is not None:
+                            if enrichment_review is None:
+                                review.restore_native_session_draft(draft)
+                            else:
+                                review.restore_enrichment_session_draft(draft)
+                    except (MiningSessionError, ValueError, TypeError):
+                        logger.warning("Saved mining review could not be restored.")
+                # BEFORE anything that can release the gate. `_resolve_curation`
+                # cancels the prefetch and then sets `_curation_event`, and the
+                # mining thread's join reads the stored entry — so an entry stored
+                # after the first possible `finished` would leave phase 3 fetching
+                # beside a prefetch nobody cancelled or joined.
+                self._start_curation_prefetch(review, words, audio_fetch_fn, token)
+                review_ready = True
+                review.show()
+                review.raise_()
+                review.activateWindow()
+                if presentation != self._curation_pending_dialog:
+                    return
+                self._begin_review_wait()
+                self._curation_offered = len(words)
+                # The single receipt that the curator actually reached the user, and
+                # with what: a report of "it opened blank" is unreadable without
+                # knowing whether the media context and the offline lookup survived
+                # the off-thread build (both degrade silently to table-only).
+                log_summary(
+                    logger,
+                    "Curator shown",
+                    screen=self._run_log_id(),
+                    words=len(words),
+                    media=media_context is not None,
+                    lookup=lookup_fn is not None,
+                    presentation=presentation,
+                )
+
+            def table_failed(exc: Exception, review: WordCurationDialog = dialog) -> None:
+                nonlocal review_ready
+                review_ready = False
+                logger.error("Could not prepare word review", exc_info=exc)
+                if presentation == self._curation_pending_dialog:
+                    review.force_reject()
+                    self._show_run_failure(str(exc), summary=self.tr("Could not prepare word review."))
+
+            if defer_table:
+                self._begin_review_preparation()
+                dialog.prepare_table(show_ready, table_failed)
+            else:
+                show_ready()
         except Exception:  # noqa: BLE001 — bucket C: cleanup then unchanged failure reaches its owner.
             # Undo a half-entered review so the bar never keeps a Show review
             # button for a window that failed to appear (bucket C: cleanup).
@@ -2999,6 +3035,21 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             dialog.raise_()
             dialog.activateWindow()
 
+    def _begin_review_preparation(self) -> None:
+        """Show the one preparation stage while the hidden curator fills."""
+        handle, registry = self._task_handle, self._task_registry
+        if handle is None or registry is None:
+            return
+        snapshot = registry.snapshot(handle.task_id)
+        if snapshot is None:
+            return
+        self._stage_before_review = (snapshot.stage_index, snapshot.stage_total, snapshot.stage_name)
+        handle.stage(
+            index=snapshot.stage_index or 0,
+            total=snapshot.stage_total or 0,
+            name=self.tr("Preparing word review..."),
+        )
+
     def _begin_review_wait(self) -> None:
         """Tell every progress surface the run is waiting for the user (A03).
 
@@ -3020,7 +3071,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         snapshot = registry.snapshot(handle.task_id)
         if snapshot is None:
             return
-        self._stage_before_review = (snapshot.stage_index, snapshot.stage_total, snapshot.stage_name)
+        if self._stage_before_review is None:
+            self._stage_before_review = (snapshot.stage_index, snapshot.stage_total, snapshot.stage_name)
         handle.set_awaiting_user(True)
         handle.stage(
             index=snapshot.stage_index or 0,
