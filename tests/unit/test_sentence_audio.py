@@ -604,3 +604,49 @@ def test_reviewed_media_cue_survives_anki_collision_selection(
         assert item.source_spans == candidate.source_spans
         assert (item.cue_start, item.cue_end) == (0.0, 4.0)
         assert item.study_sentence is None
+
+
+def test_reviewed_exact_cue_does_not_shift_to_late_alignment(tmp_path):
+    original = token("Heute lesen wir ein Buch.", 1.8, 3.65)
+    cue = (original.start_time, original.end_time, original.sentence)
+    timings = build_sentence_timings([cue], _WORDS[2:], _RULES)
+    assert timings[cue]
+    result, = apply_sentence_audio(
+        [original], timings, media=tmp_path / "lesson.wav", parse_sentence=lambda text: [token(text)],
+        preserve_source_cues={cue},
+    )
+    assert result is original
+
+def test_retained_review_exports_original_window_to_file_and_anki(
+    test_config, mock_services, tmp_path, monkeypatch,
+):
+    media = tmp_path / "lesson.wav"
+    media.write_bytes(b"synthetic audio")
+    subtitle = tmp_path / "lesson.srt"
+    subtitle.write_text(f"1\n00:00:00,000 --> 00:00:04,000\n{_TEXT}\n", encoding="utf-8")
+    write_word_timings(subtitle, media, _WORDS, track_language="de")
+    processor = build_processor(
+        config=replace(test_config, language="de"), **mock_services, presenter=NullPresenter(),
+    )
+    original_cue = (0.0, 4.0, _TEXT)
+    processor.subtitle_parser.parse_raw_entries.return_value = [original_cue]
+    candidate = _ai_phrase(subtitle)
+    candidate.curation_state = "accepted"
+    anki = mock_services["anki_service"]
+    anki.match_existing_candidates.return_value = [DuplicateCheck(DuplicateCheckStatus.NO_MATCH)]
+    anki.create_cards_batch.return_value = [99]
+    extracted = mock_services["media_extractor"].extract_media_batch
+    extracted.return_value = []
+    written = []
+    monkeypatch.setattr(processor, "_write_learning_export", lambda ctx, *_args, **_kw: written.extend(ctx.learning_candidates))
+    result = processor.deliver_candidates_for_handoff(
+        [candidate], PostCurationHandoffDecision(output_mode="anki_and_export", rich_export_path=tmp_path / "lesson.md"),
+        subtitle_file=subtitle, video_file=media, audio_only=True, preserve_reviewed_cues=True,
+    )
+    assert result.card_ids == [99], result.errors
+    written_candidate, = written
+    extracted_word, = extracted.call_args.args[1]
+    assert (written_candidate.cue_start, written_candidate.cue_end, written_candidate.source_sentence) == original_cue
+    assert representative_occurrence(written_candidate).sentence_audio_window is None
+    assert (extracted_word.start_time, extracted_word.end_time, extracted_word.sentence) == original_cue
+    assert extracted_word.sentence_audio_window is None

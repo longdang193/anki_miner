@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from functools import partial
 from itertools import chain
+from math import isfinite
 from pathlib import Path
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, Literal
@@ -137,7 +138,11 @@ from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seco
 from anki_miner.services.dictionary.preview_html import PREVIEW_CSS, to_preview_html
 from anki_miner.services.media_extractor import resolve_screenshot_time
 from anki_miner.services.mining_sessions import decode_draft_word, encode_draft_word
-from anki_miner.services.reading.source_quality import has_impossible_case_share, repeated_german_clause_marker
+from anki_miner.services.reading.source_quality import (
+    has_detached_german_complement,
+    has_impossible_case_share,
+    repeated_german_clause_marker,
+)
 from anki_miner.services.secondary_subtitles import match_secondary_line
 from anki_miner.services.sentence_edit import generated_example_word
 from anki_miner.services.word_filter import MergedLineWindow, find_cue_index, merge_cue_window
@@ -1279,9 +1284,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                     self.tr("Occurrences"),
                     self.tr("Unknowns in line"),
                     self.tr("Source length") if self._media_enrichment_view else self.tr("Sentence length"),
-                    self.tr("Translation"),
+                    self.tr("Cue translation") if self._media_enrichment_view else self.tr("Translation"),
                     self.tr("Audio"),
-                    self.tr("Position"),
+                    self.tr("Cue start") if self._media_enrichment_view else self.tr("Position"),
                     self.tr("Kind"),
                     self.tr("Meaning"),
                     self.tr("Source / Status") if self._enrichment_review is not None else self.tr("Source / Flags"),
@@ -1360,7 +1365,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if translation_header is not None:
             translation_header.setToolTip(
                 self.tr(
-                    "When an excerpt is shown, its row may still carry the translation of the full source cue."
+                    "Translation of the full source cue, not the excerpt. A translation of a study edit is labeled separately."
                 ) if self._media_enrichment_view else self.tr(
                     "The secondary-language subtitle line for this sentence. It follows a sentence pick or a +line."
                 )
@@ -1378,7 +1383,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         position_header = self.table.horizontalHeaderItem(POSITION_COLUMN)
         if position_header is not None:
             position_header.setToolTip(
-                self.tr(
+                self.tr("Start of the original subtitle cue, not the exact excerpt or a padded audio clip.")
+                if self._media_enrichment_view else self.tr(
                     "Where this word appears in what you are mining: a timestamp for "
                     "video, a page or chapter for reading.\n\n"
                     "Sort by it to work through a long recording in order — then "
@@ -2679,6 +2685,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self.media_excerpt_label.setWordWrap(True)
             self.media_excerpt_label.hide()
             vbox.addWidget(self.media_excerpt_label)
+            self.media_timing_label = QLabel()
+            self.media_timing_label.setTextFormat(Qt.TextFormat.PlainText)
+            self.media_timing_label.setWordWrap(True)
+            self.media_timing_label.hide()
+            vbox.addWidget(self.media_timing_label)
         vbox.addWidget(self.chosen_sentence_label)
         vbox.addWidget(self._build_source_quality_label())
         if self._timed_source_language is not None and self._enrichment_review is None:
@@ -2776,6 +2787,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.source_quality_label.hide()
         if chosen_label is not None:
             self._displayed_sentence_index = idx
+        timing_label = getattr(self, "media_timing_label", None)
+        if timing_label is not None:
+            timing_label.hide()
         excerpt_label = getattr(self, "media_excerpt_label", None)
         if excerpt_label is not None:
             excerpt_label.hide()
@@ -2795,7 +2809,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             sentence = effective.study_sentence or effective.source_sentence or ""
             excerpt = self._media_review_excerpt(effective, sentence)
             is_source = not effective.study_sentence
-            raw_cue = effective.source_sentence or ""
+            raw_cue = self._candidate_full_cue(effective)
+            start, end = effective.cue_start, effective.cue_end
+            verified_clip = self._verified_candidate_clip(effective) if timing_label is not None else ""
         else:
             edit = self._sentence_edits.get(idx)
             shown = edit if edit is not None else self._shown_line(idx)
@@ -2804,6 +2820,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             excerpt = None if edit is not None else self._media_review_excerpt(shown, sentence)
             is_source = edit is None and shown.sentence_edit is None and sentence == shown.sentence
             raw_cue = item.sentence
+            start, end = item.start_time, item.end_time
+            verified_clip = self._manual_clip_text(shown.clip_override) if timing_label is not None else ""
             if preview is None and complete_button is not None:
                 option = self._complete_example_option(idx, item)
                 if option is not None:
@@ -2821,11 +2839,14 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if context_label is not None and preview != shown.sentence:
                 context_label.setText(tr_format(self.tr("Source context (original cue): %1"), shown.sentence))
                 context_label.show()
+        if timing_label is not None and (summary := self._cue_range_text(start, end)):
+            timing_label.setText(summary + ("\n" + verified_clip if verified_clip else ""))
+            timing_label.show()
         if excerpt_label is not None and excerpt:
             excerpt_label.setText(tr_format(self.tr("Exact excerpt (preview only; clip unchanged): %1"), excerpt))
             excerpt_label.show()
         if chosen_label is not None:
-            text = self._full_cue_context(sentence) if self._media_enrichment_view and sentence and is_source else sentence
+            text = self._full_cue_context(raw_cue) if self._media_enrichment_view and raw_cue and is_source else sentence
             chosen_label.setText(content_phrase_wrap(text, self._content_style))
         notices = []
         if has_impossible_case_share(sentence, self._source_language):
@@ -2836,9 +2857,68 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             notices.append(tr_format(
                 self.tr('Check the original audio: the full subtitle cue repeats "%1".'), repeated,
             ))
+        if (
+            self._media_enrichment_view and excerpt
+            and has_detached_german_complement(raw_cue, excerpt, self._source_language)
+        ):
+            notices.append(self.tr("Needs context: the next part of the subtitle cue may complete this thought."))
         if notices:
             self.source_quality_label.setText("\n".join(notices))
             self.source_quality_label.show()
+
+    @staticmethod
+    def _precise_timestamp(seconds: float) -> str:
+        whole, millis = divmod(round(seconds * 1000), 1000)
+        return f"{format_cue_timestamp(whole)}.{millis:03d}"
+
+    def _cue_range_text(self, start: float | None, end: float | None) -> str:
+        if start is None or end is None or not isfinite(start) or not isfinite(end) or not 0 <= start < end:
+            return ""
+        return tr_format(
+            self.tr("Source cue: %1 to %2 (%3 s, before audio padding)"),
+            self._precise_timestamp(start), self._precise_timestamp(end), f"{end - start:.2f}",
+        )
+
+    @staticmethod
+    def _candidate_full_cue(candidate: LearningCandidate) -> str:
+        from anki_miner.models.learning_candidate import representative_occurrence
+
+        occurrence = representative_occurrence(candidate)
+        if occurrence is not None and occurrence.sentence_audio_original is not None:
+            return occurrence.sentence_audio_original[0]
+        return candidate.source_sentence or ""
+
+    def _manual_clip_text(self, window: tuple[float, float] | None) -> str:
+        if window is None:
+            return ""
+        start, end = window
+        if not isfinite(start) or not isfinite(end) or not 0 <= start < end:
+            return ""
+        return tr_format(
+            self.tr("Manual audio clip: %1 to %2"), self._precise_timestamp(start), self._precise_timestamp(end),
+        )
+
+    def _verified_candidate_clip(self, candidate: LearningCandidate) -> str:
+        from anki_miner.models.learning_candidate import representative_occurrence
+        from anki_miner.services.sentence_audio import audio_source_stamp, candidate_with_current_audio
+
+        occurrence = representative_occurrence(candidate)
+        if (
+            occurrence is None or occurrence.sentence_audio_window is None
+            or candidate.study_sentence or candidate.audio_ref or occurrence.audio_ref
+            or "ai_generated_example" in candidate.review_flags
+            or (candidate.video_file is not None and candidate.video_file != occurrence.video_file)
+        ):
+            return ""
+        if candidate_with_current_audio(candidate, audio_source_stamp, allow_precise=True) is not candidate:
+            return ""
+        start, end = occurrence.sentence_audio_window
+        if not isfinite(start) or not isfinite(end) or not 0 <= start < end:
+            return ""
+        return tr_format(
+            self.tr("Verified sentence audio: %1 to %2"),
+            self._precise_timestamp(start), self._precise_timestamp(end),
+        )
 
     def _media_review_excerpt(self, item: CurationItem, sentence: str) -> str | None:
         from anki_miner.services.enrichment.example_selection import timed_source_preview
@@ -3786,7 +3866,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         elif excerpt:
             tooltip = self._excerpt_tooltip(excerpt, sentence)
         elif self._media_enrichment_view and sentence:
-            tooltip = self._full_cue_context(sentence)
+            original = self._candidate_full_cue(candidate)
+            tooltip = self._excerpt_tooltip(sentence, original) if sentence != original else self._full_cue_context(original)
         else:
             tooltip = self._sentence_tooltip(sentence, n_occurrences)
         surface = candidate.surface or candidate.canonical_expression
@@ -3805,8 +3886,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         )
 
     def _candidate_position_value(self, candidate: LearningCandidate) -> tuple[str, float, str | None]:
-        timestamp = format_cue_timestamp(candidate.cue_start)
+        start = candidate.cue_start
+        timestamp = format_cue_timestamp(start) if start is not None and isfinite(start) else ""
         tip = candidate.episode or candidate.source
+        if self._media_enrichment_view and (summary := self._cue_range_text(start, candidate.cue_end)):
+            tip = "\n".join(part for part in (summary, tip) if part)
         if timestamp and candidate.cue_start is not None:
             return timestamp, float(candidate.cue_start), tip
         if self._enrichment_review is not None:
@@ -4002,9 +4086,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             (8, str(length), float(length)),
         )
 
-    @staticmethod
     def _position_cell_values(
-        word: TokenizedWord, chosen: TokenizedWord
+        self, word: TokenizedWord, chosen: TokenizedWord
     ) -> tuple[tuple[int, str, float, str | None], ...]:
         """``(column, text, sort_value, tooltip)`` for the Position column.
 
@@ -4031,12 +4114,17 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         source = chosen if chosen.position_label else word
         label = source.position_label
         video = source.video_file
+        tooltip = video.name if video is not None else None
+        if self._media_enrichment_view and (summary := self._cue_range_text(word.start_time, word.end_time)):
+            label = format_cue_timestamp(word.start_time)
+            tooltip = "\n".join(part for part in (summary, tooltip) if part)
+            source = word
         return (
             (
                 POSITION_COLUMN,
                 label or "-",
                 float(source.start_time) if label else float("inf"),
-                video.name if video is not None else None,
+                tooltip,
             ),
         )
 
@@ -4064,15 +4152,21 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return ("✗", 1.0, self.tr("No pronunciation audio found"))
         return ("-", float("inf"), self.tr("Not checked yet"))
 
-    def _enrichment_translation_cell(self, text: str, *, is_cue: bool = False) -> tuple[tuple[int, str, str, str], ...]:
+    def _enrichment_translation_cell(
+        self, text: str, *, is_cue: bool = False, is_study: bool = False,
+    ) -> tuple[tuple[int, str, str, str], ...]:
         if not text.strip() and self._expect_enrichment_translation:
             tooltip = (
                 self.tr("No translation is available for the full source cue.")
                 if is_cue else self.tr("No translation is available for this exact example.")
             )
             return ((TRANSLATION_COLUMN, self.tr("Not translated"), tooltip, ""),)
+        displayed = text
         tooltip = tr_format(self.tr("Full source cue translation: %1"), text) if is_cue and text else text
-        return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), tooltip, text),)
+        if self._media_enrichment_view and is_study and text:
+            displayed = tr_format(self.tr("Study: %1"), text)
+            tooltip = tr_format(self.tr("Study sentence translation: %1"), text)
+        return ((TRANSLATION_COLUMN, self._sentence_display(displayed, 1), tooltip, text),)
 
     def _translation_cell_values(self, idx: int) -> tuple[tuple[int, str, str, str], ...]:
         """``(column, text, tooltip, copy_text)`` for the Translation column.
@@ -4094,7 +4188,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if isinstance(item, LearningCandidate):
             effective = self._effective_candidate(idx)
             if effective.study_sentence and effective.study_sentence != effective.source_sentence:
-                return self._enrichment_translation_cell(effective.study_translation or "")
+                return self._enrichment_translation_cell(effective.study_translation or "", is_study=True)
             if effective.sentence_translation:
                 return self._enrichment_translation_cell(
                     effective.sentence_translation, is_cue=self._media_enrichment_view,
@@ -4117,7 +4211,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             study = self._native_study_sentence(idx, item)
             use_study = bool(study and study != item.sentence)
             text = item.study_translation_for(study) if use_study else item.sentence_translation
-            return self._enrichment_translation_cell(text, is_cue=self._media_enrichment_view and not use_study)
+            return self._enrichment_translation_cell(text, is_cue=self._media_enrichment_view and not use_study, is_study=use_study)
         ctx = self._media_context
         if ctx is None or not self._has_translations:
             return ((TRANSLATION_COLUMN, "", "", ""),)
