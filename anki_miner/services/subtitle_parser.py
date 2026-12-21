@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, overload
 
 import pysubs2
 
@@ -717,6 +717,37 @@ def _apply_sami_timing(subs: pysubs2.SSAFile) -> None:
             cues[-1].end = event.start
         cues.append(event)
     subs.events = cues
+
+
+_STYLE_CANCEL_INTERVAL = 64
+
+
+class _StyleAnalysisLines(Sequence[tuple[str, str]]):
+    """Keep the one-argument classifier API while checking as it reads cues."""
+
+    def __init__(self, lines: list[tuple[str, str]], check_cancelled: Callable[[], None]) -> None:
+        self._lines = lines
+        self._check_cancelled = check_cancelled
+
+    def __len__(self) -> int:
+        return len(self._lines)
+
+    @overload
+    def __getitem__(self, index: int) -> tuple[str, str]: ...
+    @overload
+    def __getitem__(self, index: slice) -> Sequence[tuple[str, str]]: ...
+
+    def __getitem__(self, index: int | slice) -> tuple[str, str] | Sequence[tuple[str, str]]:
+        self._check_cancelled()
+        if isinstance(index, slice):
+            return _StyleAnalysisLines(self._lines[index], self._check_cancelled)
+        return self._lines[index]
+
+    def __iter__(self) -> Iterator[tuple[str, str]]:
+        for index, row in enumerate(self._lines):
+            if index % _STYLE_CANCEL_INTERVAL == 0:
+                self._check_cancelled()
+            yield row
 
 
 @dataclass
@@ -2446,16 +2477,33 @@ class SubtitleParserService:
         """
         if self._skip_style_lines is None or not isinstance(subs, pysubs2.SSAFile):
             return frozenset()
-        events = [event for event in subs if getattr(event, "is_comment", None) is not True]
-        if len({event.style for event in events}) < 2:
+        events = []
+        styles: set[str] = set()
+        for index, event in enumerate(subs):
+            if index % _STYLE_CANCEL_INTERVAL == 0:
+                self._check_subtitle_cancelled()
+            if getattr(event, "is_comment", None) is not True:
+                events.append(event)
+                styles.add(event.style)
+        self._check_subtitle_cancelled()
+        if len(styles) < 2:
             return frozenset()
         style_texts = []
         for event in events:
             self._check_subtitle_cancelled()
             style_texts.append((event.style, self._clean_line_text(event.text)))
-        named = self._skip_style_lines(style_texts)
+        lines: Sequence[tuple[str, str]] = style_texts
+        if self._subtitle_cancel_check.get() is not None:
+            lines = _StyleAnalysisLines(style_texts, self._check_subtitle_cancelled)
+        named = self._skip_style_lines(lines)
+        skipped: set[int] = set()
+        for index, (event, skip) in enumerate(zip(events, named, strict=True)):
+            if index % _STYLE_CANCEL_INTERVAL == 0:
+                self._check_subtitle_cancelled()
+            if skip:
+                skipped.add(id(event))
         self._check_subtitle_cancelled()
-        return frozenset(id(event) for event, skip in zip(events, named, strict=True) if skip)
+        return frozenset(skipped)
 
     def _build_line_state(
         self, text: str, start: float, end: float
