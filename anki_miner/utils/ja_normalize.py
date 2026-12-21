@@ -595,12 +595,21 @@ def chinese_style_lines(lines: Sequence[tuple[str, str]]) -> list[bool]:
         count[0] += 1
         count[1] += is_chinese_line(text)
         count[2] += _KANA_RE.search(text) is not None
-    chinese = {
-        style
-        for style, (total, named, kana) in counts.items()
-        if total >= _CHINESE_STYLE_MIN_LINES and named * 5 >= total * 2 and kana * 10 < total * 3
-    }
-    return [bool(text) and style in chinese and _KANA_RE.search(text) is None for style, text in lines]
+    # Resolve each style during the cue-mask pass so both passes keep
+    # observing the caller's iteration checkpoints, even with many styles.
+    chinese: dict[str, bool] = {}
+    mask: list[bool] = []
+    for style, text in lines:
+        if not text:
+            mask.append(False)
+            continue
+        eligible = chinese.get(style)
+        if eligible is None:
+            total, named, kana = counts[style]
+            eligible = total >= _CHINESE_STYLE_MIN_LINES and named * 5 >= total * 2 and kana * 10 < total * 3
+            chinese[style] = eligible
+        mask.append(eligible and _KANA_RE.search(text) is None)
+    return mask
 
 
 # Scene labels a caption rip prints in a box of their own: 回想 (a flashback)

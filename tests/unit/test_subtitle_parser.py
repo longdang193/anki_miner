@@ -7620,3 +7620,33 @@ def test_same_pass_subtitle_stats_match_standalone_counts(tmp_path):
     assert unindexed is not None
     assert (unindexed.lines, unindexed.tokens, unindexed.fronts) == (stats.lines, stats.tokens, None)
     assert len(lines) == 2
+
+
+def test_subtitle_cancel_after_prefetch_discards_pending_results(tmp_path, test_config, monkeypatch):
+    from anki_miner.exceptions import OperationCancelled
+
+    subtitle = tmp_path / "prefetch.srt"
+    subtitle.write_text(
+        "1\n00:00:01,000 --> 00:00:02,000\n猫。\n\n2\n00:00:03,000 --> 00:00:04,000\n犬。\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("anki_miner.services.subtitle_parser.get_shared_tagger", lambda: lambda _text: ())
+    parser = SubtitleParserService(test_config)
+    actions = []
+
+    class Batch:
+        def prefetch(self, lines):
+            actions.append(("prefetch", len(lines)))
+
+        def discard_prefetch(self):
+            actions.append(("discard", 0))
+
+    def unexpected(*_args):
+        pytest.fail("A cancelled prefetched batch must not emit anything")
+
+    monkeypatch.setattr(parser, "_batch_tagger", Batch)
+    monkeypatch.setattr(parser, "_build_line_state", unexpected)
+    with pytest.raises(OperationCancelled), parser.mining_cancellation(lambda: bool(actions)):
+        parser.parse_subtitle_file_with_index(subtitle)
+    assert actions == [("prefetch", 2), ("discard", 0)]
+    assert subtitle.resolve() not in parser._line_cache

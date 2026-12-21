@@ -131,3 +131,53 @@ def test_phase_one_uses_indexed_counts_without_replaying_subtitle(tmp_path, test
     assert ctx.saved_front_counts == {"Hund": 2}
     saved = session.load_parse(_stage_key(session, subtitle))
     assert saved is not None and saved.front_counts == {"Hund": 2}
+
+
+def test_cancelled_fresh_phase_one_preserves_checkpoint_and_can_retry(tmp_path, test_config, monkeypatch):
+    from anki_miner.services.subtitle_parser import SubtitleParserService
+
+    config = replace(test_config, known_words_db_path=tmp_path / "known.sqlite3")
+    subtitle = tmp_path / "example.srt"
+    subtitle.write_text(
+        "1\n00:00:01,000 --> 00:00:02,000\n猫。\n\n2\n00:00:03,000 --> 00:00:04,000\n犬。\n",
+        encoding="utf-8",
+    )
+    prior = MediaMiningSession(config)
+    key = _stage_key(prior, subtitle)
+    previous = MediaParseCheckpoint([TokenizedWord("prior", "prior", "", "prior", 0.0, 1.0, 1.0)], [],
+                                    Counter(prior=1), {})
+    prior.save_parse(key, previous)
+
+    monkeypatch.setattr("anki_miner.services.subtitle_parser.get_shared_tagger", lambda: lambda _text: ())
+    parser = SubtitleParserService(config)
+    proc = SimpleNamespace(
+        config=config, cancelled=False, presenter=Mock(), subtitle_parser=parser, _announce_stage=Mock(),
+        _wants_line_index=lambda: True, _parse_rejects=lambda: parser.last_parse_rejects.copy(),
+        _report_ambiguous_readings=Mock(),
+    )
+    seen = []
+
+    def interrupted(text, start, end):
+        seen.append(text)
+        proc.cancelled = True
+        return text, [], [], start, end, end - start
+
+    monkeypatch.setattr(parser, "_build_line_state", interrupted)
+    ctx = _EpisodeContext(0.0, "", str(subtitle), "episode", "", "episode")
+    fresh = MediaMiningSession(config, start_fresh=True)
+
+    assert EpisodeProcessor._phase1_parse(proc, ctx, subtitle, saved_session=fresh) == ([], None)
+    assert proc.cancelled and len(seen) == 1
+    assert subtitle.resolve() not in parser._line_cache
+    assert prior.load_parse(key) == previous
+    assert ctx.saved_front_counts is None
+
+    def complete(text, start, end):
+        seen.append(text)
+        return text, [], [], start, end, end - start
+
+    # A new run can use the same service; the cancellation scope did not leak.
+    monkeypatch.setattr(parser, "_build_line_state", complete)
+    assert parser.parse_subtitle_file_with_index(subtitle) == ([], [])
+    assert len(seen) == 3
+    assert len(parser._line_cache[subtitle.resolve()][1]) == 2

@@ -365,7 +365,8 @@ def test_cues_of_an_unmined_style_are_not_prefetched(tmp_path):
     events: list[tuple] = []
     parser = _batch_parser(events, skip_style_lines=lambda pairs: [style == "Alt" for style, _text in pairs])
     entries = parser.parse_raw_entries(path)
-    parser.parse_subtitle_file(path)
+    with parser.mining_cancellation(lambda: False):
+        parser.parse_subtitle_file(path)
     assert [text for *_times, text in entries] == ["話す言葉", "看板の文字", "次の言葉"]
     assert events == _expected([["話す言葉", "次の言葉"]])
 
@@ -499,3 +500,40 @@ def test_korean_parses_the_same_batched_and_line_by_line(tmp_path, monkeypatch):
     batched, per_line = _parse_both(monkeypatch, parser, _srt(tmp_path / "ko.srt", lines), units)
     assert batched == per_line
     assert batched[0]
+
+
+@pytest.mark.parametrize("pass_name", ["count", "mask"])
+def test_mining_cancels_inside_large_ass_style_analysis(tmp_path, monkeypatch, pass_name):
+    from anki_miner.exceptions import OperationCancelled
+    from anki_miner.utils import ja_normalize
+
+    size = 4096
+    jp = "\u65e5\u672c\u8a9e\u3067\u3059"
+    zh = "\u8fd9\u662f\u53f0\u8bcd"
+    subs = pysubs2.SSAFile()
+    subs.styles["Alt"] = pysubs2.SSAStyle()
+    for i in range(size):
+        style, text = ("Alt", zh) if i % 2 == 0 else ("Default", jp)
+        subs.append(pysubs2.SSAEvent(start=i * 1000, end=i * 1000 + 900, text=text, style=style))
+    path = tmp_path / "bilingual.ass"
+    subs.save(str(path), encoding="utf-8")
+    events = []
+    parser = _batch_parser(events, skip_style_lines=ja_normalize.chinese_style_lines)
+    seen = 0
+    cancel_at = 1 if pass_name == "count" else size + 1
+    kana_regex = ja_normalize._KANA_RE
+
+    def track_search(text):
+        nonlocal seen
+        seen += 1
+        return kana_regex.search(text)
+
+    # Count exactly one kana search per cue during the first pass, and one
+    # per eligible Chinese cue in the mask pass. Use the real ASS entry point.
+    monkeypatch.setattr(ja_normalize, "is_chinese_line", lambda text: text == zh)
+    monkeypatch.setattr(ja_normalize, "_KANA_RE", SimpleNamespace(search=track_search))
+    with pytest.raises(OperationCancelled), parser.mining_cancellation(lambda: seen >= cancel_at):
+        parser.parse_subtitle_file_with_index(path)
+    assert cancel_at <= seen < cancel_at + 128
+    assert not events
+    assert parser._line_cache == {}

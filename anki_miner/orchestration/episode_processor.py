@@ -30,6 +30,7 @@ from anki_miner.exceptions import (
     AnkiBusyError,
     AnkiConnectionError,
     AnkiMinerException,
+    OperationCancelled,
     SetupError,
     SubtitleParseError,
 )
@@ -1462,6 +1463,8 @@ class EpisodeProcessor:
         self.presenter.show_info(
             tr_format(QCoreApplication.translate("EpisodeProcessor", "Subtitles: %1"), subtitle_file.name)
         )
+        if self.cancelled:
+            return [], None
         line_index: list[LineLemmas] | None = None
         need_index = self._wants_line_index() or want_line_index
         offset = self.config.subtitle_offset if subtitle_offset is None else subtitle_offset
@@ -1480,33 +1483,49 @@ class EpisodeProcessor:
                     QCoreApplication.translate("EpisodeProcessor", "Reused saved subtitle mining results")
                 )
                 return saved.words, saved.lines
-        if need_index:
-            all_words, line_index = self.subtitle_parser.parse_subtitle_file_with_index(subtitle_file, subtitle_offset)
+        parser = self.subtitle_parser
+        # Older injected parsers keep their existing API.
+        cancellation: contextlib.AbstractContextManager[None]
+        if issubclass(type(parser), SubtitleParserService):
+            cancellation = parser.mining_cancellation(lambda: self.cancelled)
         else:
-            all_words = self.subtitle_parser.parse_subtitle_file(subtitle_file, subtitle_offset)
-        rejects = self._parse_rejects()
-        ctx.not_mined.update(rejects)
-        self._report_ambiguous_readings()
-        self.presenter.show_success(
-            QCoreApplication.translate("EpisodeProcessor", "Found %n unique word(s)", "", len(all_words))
-        )
-        ctx.total_words_found = len(all_words)
-        stats = getattr(self.subtitle_parser, "last_subtitle_mining_stats", None)
-        front_counts = None
-        if isinstance(stats, SubtitleMiningStats):
-            represented_lines, produced_tokens = stats.lines, stats.tokens
-            front_counts = ctx.saved_front_counts = stats.fronts
-        else:
-            # Injected parsers may not expose same-pass statistics.
-            represented_lines = len(self.subtitle_parser.parse_raw_entries(subtitle_file, subtitle_offset))
-            produced_tokens = sum(self.subtitle_parser.count_lemmas(subtitle_file).values())
-        if saved_session is not None and key is not None and not self.cancelled:
-            if front_counts is None:
-                front_counts = self.subtitle_parser.count_fronts(subtitle_file)
-                ctx.saved_front_counts = front_counts
-            # Do not publish a result when the source was replaced during parse.
-            if key == saved_session.parse_key(subtitle_file, offset=offset, ranges=chapter_ranges, line_index=need_index):
-                saved_session.save_parse(key, MediaParseCheckpoint(all_words, line_index, front_counts, rejects))
+            cancellation = contextlib.nullcontext()
+        try:
+            with cancellation:
+                if need_index:
+                    all_words, line_index = self.subtitle_parser.parse_subtitle_file_with_index(subtitle_file, subtitle_offset)
+                else:
+                    all_words = self.subtitle_parser.parse_subtitle_file(subtitle_file, subtitle_offset)
+                rejects = self._parse_rejects()
+                ctx.not_mined.update(rejects)
+                self._report_ambiguous_readings()
+                self.presenter.show_success(
+                    QCoreApplication.translate("EpisodeProcessor", "Found %n unique word(s)", "", len(all_words))
+                )
+                ctx.total_words_found = len(all_words)
+                stats = getattr(self.subtitle_parser, "last_subtitle_mining_stats", None)
+                front_counts = None
+                if isinstance(stats, SubtitleMiningStats):
+                    represented_lines, produced_tokens = stats.lines, stats.tokens
+                    front_counts = ctx.saved_front_counts = stats.fronts
+                else:
+                    # Injected parsers may not expose same-pass statistics.
+                    represented_lines = len(self.subtitle_parser.parse_raw_entries(subtitle_file, subtitle_offset))
+                    produced_tokens = sum(self.subtitle_parser.count_lemmas(subtitle_file).values())
+                if saved_session is not None and key is not None and not self.cancelled:
+                    if front_counts is None:
+                        front_counts = self.subtitle_parser.count_fronts(subtitle_file)
+                        ctx.saved_front_counts = front_counts
+                    # Do not publish a result when the source was replaced during parse.
+                    current_key = saved_session.parse_key(subtitle_file, offset=offset, ranges=chapter_ranges, line_index=need_index)
+                    if key == current_key and not self.cancelled:
+                        saved_session.save_parse(key, MediaParseCheckpoint(all_words, line_index, front_counts, rejects))
+        except OperationCancelled:
+            if not self.cancelled:
+                raise
+            # The caller returns the normal cancelled result. A partial parse
+            # never reaches save_parse or replaces the prior checkpoint.
+            return [], None
         log_summary(
             logger,
             "Phase 1 parse",
