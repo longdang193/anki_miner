@@ -2348,6 +2348,101 @@ def test_translation_reply_allowance_uses_supported_bound(monkeypatch, cache, st
     assert requests == saved
 
 
+@pytest.mark.parametrize("language,target,expected_sizes", [
+    ("de", "English", [3, 3]),
+    ("de", "Japanese", [1] * 6),
+    ("en", "English", [1] * 6),
+])
+def test_short_german_translation_packing_batches_without_new_text_cap(
+    monkeypatch, cache, language, target, expected_sizes,
+):
+    from anki_miner.services.ai.client import AIClient
+    from anki_miner.services.enrichment import service
+
+    requests = []
+    writes = []
+    translation = "Long but valid translation. " * 25
+    original_write = cache.put_ai_translations
+
+    def write(translations):
+        writes.append(len(translations))
+        original_write(translations)
+
+    def send(method, url, **kwargs):
+        wire = kwargs["json"]
+        records = json.loads(wire["messages"][-1]["content"])["sentences"]
+        assert all("max_sentence_translation_chars" not in record for record in records)
+        if len(records) > 1:
+            assert wire["max_tokens"] == service._MAX_EXTRACTION_OUTPUT_TOKENS
+        requests.append(len(records))
+        rows = [{"sentence_id": r["sentence_id"], "items": [], "sentence_translation": translation}
+                for r in records]
+        return SimpleNamespace(status_code=200, json=lambda: {"choices": [{"message": {
+            "content": json.dumps({"sentences": rows}),
+        }}]})
+
+    class TestClient(AIClient):
+        def __init__(self, **kwargs):
+            super().__init__(request=send, **kwargs)
+
+    monkeypatch.setattr(cache, "put_ai_translations", write)
+    monkeypatch.setattr(service, "AIClient", TestClient)
+    inputs = [replace(make_sentence(str(i), f"Das ist der Satz mit Nummer {i}."), translation_requested=True)
+              for i in range(6)]
+    setup = options(source_language=language, explanation_language=target, max_items=3, batch_size=10)
+    result = enrich_sentences(inputs, setup, cache)
+    assert all(r.result.sentence_translation == translation.strip() for r in result.sentences)
+    assert requests == writes == expected_sizes
+    assert enrich_sentences(inputs, setup, cache).sentences[0].result.sentence_translation == translation.strip()
+    assert requests == expected_sizes
+
+
+@pytest.mark.parametrize("text", ["Ein Satz. " * 30, "Die Notiz enthält この文."])
+def test_short_translation_reserve_does_not_apply_to_long_or_non_latin_input(text):
+    from anki_miner.services.enrichment import service
+
+    records = [{
+        "text": text, "sentence_id": str(i), "request_sentence_translation": True,
+    } for i in range(2)]
+    assert all(service._short_translation_reserve(record) is None for record in records)
+    for record in records:
+        assert service._estimate_extraction_output(record, 3, compact_translations=True) == (
+            service._estimate_extraction_output(record, 3)
+        )
+
+
+def test_cut_short_translation_batch_recovers_only_missing_rows_with_full_budget(monkeypatch, cache):
+    from anki_miner.services.ai.client import AIClient
+    from anki_miner.services.enrichment import service
+
+    requests = []
+    long_translation = "A" * 2000
+
+    def send(method, url, **kwargs):
+        wire = kwargs["json"]
+        payload = json.loads(wire["messages"][-1]["content"])
+        records = payload["sentences"]
+        ids = [row["sentence_id"] for row in records]
+        requests.append(ids)
+        rows = [{"sentence_id": sid, "items": [], "sentence_translation": long_translation} for sid in ids]
+        content = json.dumps({"sentences": rows}, separators=(",", ":"))[:wire["max_tokens"]]
+        return SimpleNamespace(status_code=200, json=lambda: {"choices": [{"message": {"content": content}}]})
+
+    class TestClient(AIClient):
+        def __init__(self, **kwargs):
+            super().__init__(request=send, **kwargs)
+
+    monkeypatch.setattr(service, "AIClient", TestClient)
+    inputs = [replace(make_sentence(str(i), f"Das ist die Zeile mit Nummer {i}."), translation_requested=True)
+              for i in range(3)]
+    result = enrich_sentences(inputs, options(source_language="de", max_items=3, batch_size=10), cache)
+    assert [r.result.sentence_translation for r in result.sentences] == [long_translation] * 3
+    assert requests[0] == ["0", "1", "2"]
+    assert all(len(batch) == 1 for batch in requests[1:])
+    assert {sid for batch in requests[1:] for sid in batch} == {"1", "2"}
+    assert len(requests) == 3  # Full length in every row: no efficiency gain, no lost valid prefix.
+
+
 def test_legacy_translation_over_requested_limit_does_not_replace_valid_extraction(cache, monkeypatch):
     from anki_miner.services.enrichment import service
 

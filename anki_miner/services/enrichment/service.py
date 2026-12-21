@@ -117,6 +117,10 @@ _LIVE_PROGRESS_INTERVAL_SECONDS = 0.1
 _MAX_EXTRACTION_OUTPUT_TOKENS = 4096
 _EXTRACTION_OUTPUT_ENVELOPE = 128
 _OPTIONAL_TEXT_FIELD_OVERHEAD = 32
+# Initial multi-row requests can budget short German-to-English translations
+# from source length. This is packing headroom, not a validator or a text cap.
+_SHORT_TRANSLATION_SOURCE_CHARS = 200
+_SHORT_TRANSLATION_MIN_OUTPUT = 512
 # Keep the normal approved translation contract on a budget-aware client.
 # On a legacy client, a complete shorter translation is useful; very small
 # allowances are not. These limits are Unicode characters, not tokens.
@@ -223,16 +227,24 @@ def _complete_with_planned_output(
     records: Sequence[Mapping[str, object]],
     *,
     max_items: int,
+    compact_translations: bool = False,
 ) -> str:
     output_limit = _completion_output_limit(budgeted_client)
     item_reply_units = _item_reply_budget(budgeted_client)
     estimate = _EXTRACTION_OUTPUT_ENVELOPE + sum(
-        _estimate_extraction_output(record, max_items, item_reply_units=item_reply_units) for record in records
+        _estimate_extraction_output(
+            record, max_items, item_reply_units=item_reply_units, compact_translations=compact_translations,
+        )
+        for record in records
     )
     if estimate > output_limit:
         raise ValueError("Enrichment request exceeded the planned reply budget")
     if budgeted_client is not None:
-        budget = min(output_limit, max(DEFAULT_COMPLETION_OUTPUT_TOKENS, ((estimate + 255) // 256) * 256))
+        # Keep the entire existing ceiling for an adaptively packed request,
+        # so a faithful translation may be longer than its planning reserve.
+        budget = output_limit if compact_translations and any(
+            _short_translation_reserve(record) is not None for record in records
+        ) else min(output_limit, max(DEFAULT_COMPLETION_OUTPUT_TOKENS, ((estimate + 255) // 256) * 256))
         return budgeted_client.complete_with_output_budget(connection, messages, max_tokens=budget).text
     return client.complete(connection, messages).text
 
@@ -724,6 +736,12 @@ def enrich_sentences(
     output_limit = _completion_output_limit(budgeted_client)
     item_reply_units = _item_reply_budget(budgeted_client)
     output_max_items = options.max_items if options.categories else 0
+    compact_batching = (
+        budgeted_client is not None
+        and options.source_language.casefold().replace("_", "-").split("-")[0] == "de"
+        and options.explanation_language.strip().casefold().replace("_", "-") in {"english", "en", "en-us", "en-gb"}
+        and any(s.translation_requested and s.sentence_id not in translation_by_id for s in pending)
+    )
 
     def _legacy_translation_limit(sentence: SentenceInput) -> int | None:
         if budgeted_client is not None or not sentence.translation_requested:
@@ -749,7 +767,7 @@ def enrich_sentences(
 
     batches, oversized, oversized_replies = _batches(
         pending, options.batch_size, _provider_sentence, output_max_items=output_max_items,
-        output_limit=output_limit, item_reply_units=item_reply_units,
+        output_limit=output_limit, item_reply_units=item_reply_units, compact_translations=compact_batching,
     )
     for rejected, code in (
         (oversized, "sentence_payload_too_large"),
@@ -867,18 +885,24 @@ def enrich_sentences(
             )
         return prompt
 
-    def _complete_extraction(records: Sequence[Mapping[str, object]], content: str) -> str:
+    def _complete_extraction(
+        records: Sequence[Mapping[str, object]], content: str, *, compact_translations: bool = False,
+    ) -> str:
         messages = [
             {"role": "system", "content": _provider_system_prompt(records)},
             {"role": "user", "content": content},
         ]
         return _complete_with_planned_output(
             client, budgeted_client, options.connection, messages, records, max_items=output_max_items,
+            compact_translations=compact_translations,
         )
 
     def request(batch: tuple[SentenceInput, ...]) -> str:
         records = [_provider_sentence(sentence) for sentence in batch]
-        return _complete_extraction(records, _encode_payload({"sentences": records}))
+        return _complete_extraction(
+            records, _encode_payload({"sentences": records}),
+            compact_translations=compact_batching and len(records) > 1,
+        )
 
     def _correction_content(
         record: Mapping[str, object], diag_flags: Sequence[ValidationFlag],
@@ -1173,6 +1197,8 @@ def enrich_sentences(
                         categories=options.categories, provider_item_reply_units=item_reply_units,
                     )
                     new_study_sentences: dict[str, str] = {}
+                    new_translations: dict[str, str] = {}
+                    new_translation_ids: set[str] = set()
                     for validated_sentence in validated.sentences:
                         sid = validated_sentence.sentence_id
                         limit = _legacy_translation_limit(by_id[sid])
@@ -1190,11 +1216,14 @@ def enrich_sentences(
                         if translation_key is None:
                             continue
                         accepted = translation_by_id.setdefault(sid, translation)
-                        if use_cache and cache is not None:
-                            try:
-                                cache.put_ai_translation(translation_key, accepted)
-                            except EnrichmentCacheError:
-                                warnings.add("cache_unavailable")
+                        new_translations.setdefault(translation_key, accepted)
+                        new_translation_ids.add(sid)
+                    if new_translations and use_cache and cache is not None:
+                        try:
+                            cache.put_ai_translations(new_translations)
+                        except EnrichmentCacheError:
+                            warnings.add("cache_unavailable")
+                            for sid in new_translation_ids:
                                 warning_by_id[sid].add("cache_unavailable")
                     if new_study_sentences and use_cache and cache is not None:
                         try:
@@ -2121,8 +2150,22 @@ def _dialogue_context_key(sentence: SentenceInput) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def _short_translation_reserve(record: Mapping[str, object]) -> int | None:
+    text = record.get("text")
+    if (
+        not record.get("request_sentence_translation")
+        or record.get("max_sentence_translation_chars")
+        or not isinstance(text, str)
+        or not 0 < len(text) <= _SHORT_TRANSLATION_SOURCE_CHARS
+        or any(c.isalpha() and ord(c) > 0x024F for c in text)
+    ):
+        return None
+    return max(_SHORT_TRANSLATION_MIN_OUTPUT, 3 * len(text))
+
+
 def _estimate_extraction_output(
     record: Mapping[str, object], max_items: int, *, item_reply_units: int = LEGACY_ITEM_REPLY_UNITS,
+    compact_translations: bool = False,
 ) -> int:
     """Approximate JSON plus bounded item/translation/study text, not model tokenization."""
     # The row allowance includes JSON keys, syntax and the first 24 weighted
@@ -2135,7 +2178,10 @@ def _estimate_extraction_output(
     if record.get("request_sentence_translation"):
         limit = record.get("max_sentence_translation_chars")
         size += _OPTIONAL_TEXT_FIELD_OVERHEAD + (
-            limit if isinstance(limit, int) else MAX_SENTENCE_TRANSLATION_CHARS
+            limit if isinstance(limit, int) else (
+                (_short_translation_reserve(record) if compact_translations else None)
+                or MAX_SENTENCE_TRANSLATION_CHARS
+            )
         )
     if record.get("study_sentence_forms"):
         size += _OPTIONAL_TEXT_FIELD_OVERHEAD + MAX_STUDY_SENTENCE_CHARS
@@ -2145,6 +2191,7 @@ def _estimate_extraction_output(
 def _batches(
     sentences: Sequence[SentenceInput], batch_size: int, record_factory: Callable[[SentenceInput], Mapping[str, object]],
     *, output_max_items: int, output_limit: int, item_reply_units: int, input_envelope: int | None = None,
+    compact_translations: bool = False,
 ) -> tuple[list[tuple[SentenceInput, ...]], list[SentenceInput], list[SentenceInput]]:
     batches: list[tuple[SentenceInput, ...]] = []
     oversized: list[SentenceInput] = []
@@ -2161,10 +2208,17 @@ def _batches(
         if envelope + encoded_size > _MAX_BATCH_CHARS:
             oversized.append(sentence)
             continue
-        expected = _estimate_extraction_output(record, output_max_items, item_reply_units=item_reply_units)
-        if _EXTRACTION_OUTPUT_ENVELOPE + expected > output_limit:
+        # A row still needs to fit the ordinary singleton contract for
+        # cancellation, cache races and recovery after an unreadable batch.
+        standalone = _estimate_extraction_output(record, output_max_items, item_reply_units=item_reply_units)
+        if _EXTRACTION_OUTPUT_ENVELOPE + standalone > output_limit:
             oversized_replies.append(sentence)
             continue
+        expected = (
+            _estimate_extraction_output(
+                record, output_max_items, item_reply_units=item_reply_units, compact_translations=True,
+            ) if compact_translations else standalone
+        )
         if current and (
             len(current) >= batch_size or size + 1 + encoded_size > _MAX_BATCH_CHARS
             or output + expected > output_limit
