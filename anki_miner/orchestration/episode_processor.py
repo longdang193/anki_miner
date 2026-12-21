@@ -6028,6 +6028,7 @@ class EpisodeProcessor:
             if selected_plan is not None and isinstance(unknown_words, list):
                 unknown_words[:] = selected_plan.apply(
                     unknown_words, enrichment.selected_word_repairs, review_drafts=enrichment.selected_word_drafts,
+                    study_translations=enrichment.selected_study_translations,
                 )
             if study_retry is not None:
                 ctx.ai_warning_codes.extend(enrichment.warning_codes)
@@ -6985,6 +6986,7 @@ class EpisodeProcessor:
             selected_plan = enrichment.selected_word_plan
             words[:] = selected_plan.apply(
                 words, enrichment.selected_word_repairs, review_drafts=enrichment.selected_word_drafts,
+                study_translations=enrichment.selected_study_translations,
             )
             unresolved_native = sum(
                 row.state in {"unresolved", "repair"} and not words[row.index].study_sentence

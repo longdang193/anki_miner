@@ -314,6 +314,12 @@ class TokenizedWord:
     study_sentence: str | None = None
     study_sentence_source: Literal["ai", "source_excerpt", "manual", "original"] | None = None
     study_sentence_needs_review: bool = False
+    # Bind translated text to the exact suggestion, not the source occurrence.
+    study_translation_pair: tuple[str, str] | None = None
+
+    def study_translation_for(self, sentence: str | None) -> str:
+        pair = self.study_translation_pair
+        return pair[1] if pair is not None and pair[0] == sentence else ""
 
     @property
     def bold_end(self) -> int:

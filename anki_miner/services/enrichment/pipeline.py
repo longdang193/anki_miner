@@ -97,6 +97,7 @@ class EpisodeEnrichment:
     selected_word_plan: SelectedWordPlan | None = None
     selected_word_repairs: dict[str, str] = field(default_factory=dict)
     selected_word_drafts: dict[str, str] = field(default_factory=dict)
+    selected_study_translations: dict[str, str] = field(default_factory=dict)
     selected_pattern_examples: dict[str, PatternExample] = field(default_factory=dict)
 
 
@@ -570,8 +571,10 @@ def enrich_subtitle_entries(
         )
         run_kwargs: dict[str, Any] = {"cancelled": cancelled}
         repair_inputs = selected_word_plan.repair_inputs if selected_word_plan is not None else ()
+        prior_study_translations: Mapping[str, str] = {}
         if selected_checkpoint is not None and selected_word_plan is selected_checkpoint.selected_word_plan:
             prior_sentences = selected_checkpoint.sentences
+            prior_study_translations = selected_checkpoint.selected_study_translations
             result.selected_word_repairs.update(selected_checkpoint.selected_word_repairs)
             result.selected_word_drafts.update(selected_checkpoint.selected_word_drafts)
             repair_inputs = tuple(
@@ -609,7 +612,54 @@ def enrich_subtitle_entries(
             result.phrase_repair_counts.get(reason, 0)
             for reason in ("provider_failed", "transient_failed", "cancelled_after_dispatch")
         ) or "study_repair_unavailable" in result.warning_codes
+        def translate_study_proposals() -> None:
+            if not getattr(config, "ai_sentence_translation_enabled", False) or retry_study_sentences or cancelled():
+                return
+            proposed_by_candidate: list[tuple[LearningCandidate, list[str]]] = []
+            for candidate in result.candidates:
+                proposals: list[str] = []
+                if (
+                    candidate.study_sentence_source in {"ai", "source_excerpt"}
+                    and candidate.study_sentence and candidate.study_sentence != candidate.source_sentence
+                ):
+                    proposals.append(candidate.study_sentence)
+                proposals.extend(
+                    learning.study_example
+                    for occ in candidate.occurrences
+                    for learning in occ.learning_options()
+                    if learning.study_example_source in {"ai", "source_excerpt"}
+                    and learning.study_example and learning.study_example != occ.source_sentence
+                )
+                if proposals:
+                    proposed_by_candidate.append((candidate, proposals))
+            # A verified repair takes precedence over a stale draft for the
+            # same target; only the selected replacement can reach the UI.
+            selected_texts = {
+                text for repair_id, text in result.selected_word_drafts.items()
+                if repair_id not in result.selected_word_repairs
+            } | set(result.selected_word_repairs.values())
+            texts = list(dict.fromkeys(
+                [*sorted(selected_texts), *(text for _, proposals in proposed_by_candidate for text in proposals)]
+            ))
+            if not texts:
+                return
+            translations = {text: prior_study_translations[text] for text in texts if text in prior_study_translations}
+            pending_study_translations = [text for text in texts if text not in translations]
+            if pending_study_translations:
+                translations.update(translate_study_examples(
+                    pending_study_translations, options=options, cache=cache, cancelled=cancelled,
+                    **({"progress_callback": progress_callback} if progress_callback is not None else {}),
+                ))
+            result.selected_study_translations.update(
+                {text: translations[text] for text in selected_texts if text in translations}
+            )
+            for candidate, proposals in proposed_by_candidate:
+                candidate.study_translations = {text: translations[text] for text in proposals if text in translations}
+            if not cancelled() and any(text not in translations for text in texts):
+                result.warning_codes.append("study_translation_unavailable")
+
         if run is None:
+            translate_study_proposals()
             if cancelled():
                 result.state = "cancelled"
             elif repairs_failed:
@@ -772,34 +822,9 @@ def enrich_subtitle_entries(
             if id(candidate) in candidate_cue_evidence:
                 by_id.setdefault(candidate.candidate_id, []).append(candidate)
         result.candidates = [_merge_candidate_evidence(group, candidate_cue_evidence) for group in by_id.values()]
-        if getattr(config, "ai_sentence_translation_enabled", False) and not retry_study_sentences and not cancelled():
-            proposed_by_candidate: list[tuple[LearningCandidate, list[str]]] = []
-            for candidate in result.candidates:
-                proposals: list[str] = []
-                if (
-                    candidate.study_sentence_source in {"ai", "source_excerpt"}
-                    and candidate.study_sentence and candidate.study_sentence != candidate.source_sentence
-                ):
-                    proposals.append(candidate.study_sentence)
-                proposals.extend(
-                    learning.study_example
-                    for occ in candidate.occurrences
-                    for learning in occ.learning_options()
-                    if learning.study_example_source in {"ai", "source_excerpt"}
-                    and learning.study_example and learning.study_example != occ.source_sentence
-                )
-                if proposals:
-                    proposed_by_candidate.append((candidate, proposals))
-            translations = translate_study_examples(
-                [text for _, texts in proposed_by_candidate for text in texts],
-                options=options, cache=cache, cancelled=cancelled,
-            )
-            for candidate, texts in proposed_by_candidate:
-                candidate.study_translations = {text: translations[text] for text in texts if text in translations}
-            if not cancelled() and any(
-                text not in translations for _, texts in proposed_by_candidate for text in texts
-            ):
-                result.warning_codes.append("study_translation_unavailable")
+        translate_study_proposals()
+        if selected_word_plan is not None and cancelled():
+            result.state = "cancelled"
 
         for item in run.sentences:
             result.sentence_counts[item.cache_state] = result.sentence_counts.get(item.cache_state, 0) + 1

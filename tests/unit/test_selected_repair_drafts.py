@@ -236,3 +236,139 @@ def test_selected_repair_prompt_reopens_old_budget_and_keeps_old_draft(tmp_path,
     assert sent == ["selected"]
     assert verified == {}
     assert drafts == ({"selected": reply or old_draft} if reply or old_draft else {})
+
+
+@pytest.mark.parametrize("mode", ["reading", "video", "audiobook"])
+@pytest.mark.parametrize("enabled,response", [(False, None), (True, None), (True, "You can find top brands here at low prices.")])
+def test_selected_review_draft_translation_uses_exact_suggestion(tmp_path, monkeypatch, mode, enabled, response):
+    source = "Top Marken zu günstigen Preisen"
+    draft = "Hier gibt es Top Marken zu günstigen Preisen."
+    end = 0.0 if mode == "reading" else 1.0
+    entry = (0.0, end, source)
+    word = TokenizedWord("Marken", "Marke", "", source, 0.0, end, end, surface_start=4, surface_end=10)
+    plan = build_selected_word_plan([word], [entry], "de")
+    assert len(plan.repair_inputs) == 1 and not plan.pattern_examples
+    calls = []
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _conn, messages, **_kwargs):
+            payload = json.loads(messages[-1]["content"])
+            [record] = payload["sentences"]
+            if "translation_language" in payload:
+                calls.append("translation")
+                assert record["study_sentence"] == draft
+                assert "text" not in record
+                rows = [{"id": record["id"], "translation": response}] if response else []
+                return SimpleNamespace(text=json.dumps({"translations": rows}))
+            calls.append("repair")
+            assert record["text"] == source
+            return SimpleNamespace(text=json.dumps({"sentences": [{
+                "sentence_id": record["sentence_id"], "items": [], "study_sentence": draft,
+            }]}))
+
+    monkeypatch.setattr(service, "AIClient", Client)
+    cfg = replace(configured(tmp_path, ai_sentence_translation_enabled=enabled), ai_cache_enabled=True)
+    for index in range(2):
+        events = []
+        result = pipeline.enrich_subtitle_entries(
+            cfg, source_key="selected", episode="selected", source_language="de", entries=[entry],
+            reading_units=mode == "reading", selected_word_plan=plan, credential_backend=CredentialBackend(),
+            progress_callback=events.append,
+        )
+        assert getattr(result, "selected_study_translations", {}) == ({draft: response} if response else {})
+        assert ("study_translation_unavailable" in result.warning_codes) is (enabled and response is None)
+        translation_events = [event for event in events if event.stage == "study_translation"]
+        if enabled and (index == 0 or response is None):
+            assert [event.completed_sentences for event in translation_events] == [0, 1]
+            assert translation_events[-1].succeeded_sentences == bool(response)
+        else:
+            assert not translation_events
+        [resolved] = plan.apply(
+            [word], result.selected_word_repairs, review_drafts=result.selected_word_drafts,
+            study_translations=result.selected_study_translations,
+        )
+        assert resolved.sentence == source and resolved.study_sentence == draft and resolved.study_sentence_needs_review
+        assert resolved.study_translation_for(draft) == (response or "")
+        assert not result.sentences  # The draft is never input to pattern discovery.
+    assert calls.count("repair") == 2
+    assert calls.count("translation") == (0 if not enabled else 2 if response is None else 1)
+
+
+def test_native_draft_translation_follows_choice_and_roundtrips(qtbot):
+    from anki_miner.config import AnkiMinerConfig
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import (
+        TRANSLATION_COLUMN,
+        EnrichmentReview,
+        WordCurationDialog,
+    )
+    from anki_miner.services.mining_sessions import decode_session_word, encode_session_word
+
+    draft_text = "We offer affordable small cars."
+    original_text = "Affordable small cars, spacious minibuses, luxury convertibles."
+    word = TokenizedWord(
+        "Kleinwagen", "Kleinwagen", "", _FRAGMENT, 0.0, 0.0, 0.0,
+        study_sentence=_DRAFT, study_sentence_source="ai", study_sentence_needs_review=True,
+        study_translation_pair=(_DRAFT, draft_text),
+    )
+    restored = decode_session_word(json.loads(json.dumps(encode_session_word(word))))
+    assert restored == word
+    dialog = WordCurationDialog([restored], enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}))
+    qtbot.addWidget(dialog)
+    assert not dialog.table.isColumnHidden(TRANSLATION_COLUMN)
+    assert dialog.table.item(0, TRANSLATION_COLUMN).toolTip() == draft_text
+    assert from_tokenized_word(restored).study_translation == draft_text
+    dialog.prefer_study_examples_checkbox.setChecked(False)
+    assert dialog.table.item(0, TRANSLATION_COLUMN).toolTip() == ""
+    [original] = dialog.get_selected_words()
+    assert original.study_translation_pair is None
+
+    cfg = AnkiMinerConfig(anki_fields={"word": "Word", "sentence": "Sentence", "definition": "Meaning",
+                                      "sentence_translation": "Translation"})
+    with_source = replace(restored, sentence_translation=original_text)
+    fields = build_note(CardPayload(word=with_source, media=MediaData(), definition="Test"), cfg, set()).note["fields"]
+    assert fields["Translation"] == draft_text
+    assert original_text in fields["Meaning"]
+    edited = replace(with_source, study_sentence=_FINAL, study_sentence_source="manual")
+    fields = build_note(CardPayload(word=edited, media=MediaData(), definition="Test"), cfg, set()).note["fields"]
+    assert fields.get("Translation", "") == ""
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_resume_reuses_only_exact_draft_translations_without_cache(tmp_path, monkeypatch, changed):
+    entry = (0.0, 0.0, _FRAGMENT)
+    offset = _FRAGMENT.index("Kleinwagen")
+    word = TokenizedWord(
+        "Kleinwagen", "Kleinwagen", "", _FRAGMENT, 0.0, 0.0, 0.0,
+        surface_start=offset, surface_end=offset + len("Kleinwagen"),
+    )
+    plan = build_selected_word_plan([word], [entry], "de")
+    [sentence] = plan.repair_inputs
+    checkpoint = pipeline.EpisodeEnrichment(
+        selected_word_plan=plan, selected_word_drafts={sentence.sentence_id: _DRAFT},
+        selected_study_translations={_DRAFT: "Prior exact translation."},
+    )
+    next_draft = _FINAL if changed else _DRAFT
+    sent = []
+
+    def repair(_inputs, *, review_drafts, **_kwargs):
+        review_drafts[sentence.sentence_id] = next_draft
+        return {}
+
+    def translate(texts, **_kwargs):
+        sent.extend(texts)
+        return {_FINAL: "New exact translation."}
+
+    monkeypatch.setattr(pipeline, "repair_phrase_study_sentences", repair)
+    monkeypatch.setattr(pipeline, "translate_study_examples", translate)
+    result = pipeline.enrich_subtitle_entries(
+        configured(tmp_path, ai_sentence_translation_enabled=True), source_key="selected",
+        episode="selected", source_language="de", entries=[entry], reading_units=True,
+        selected_word_plan=plan, selected_checkpoint=checkpoint, credential_backend=CredentialBackend(),
+    )
+    assert sent == ([_FINAL] if changed else [])
+    assert result.selected_study_translations == (
+        {_FINAL: "New exact translation."} if changed else {_DRAFT: "Prior exact translation."}
+    )

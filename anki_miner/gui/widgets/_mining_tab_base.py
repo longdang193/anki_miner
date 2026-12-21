@@ -1472,6 +1472,17 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         if not isinstance(progress, EnrichmentProgress):
             return
         handle = self._ai_task_handle
+        if progress.stage == "study_translation":
+            label = QCoreApplication.translate("MiningTabBase", "Translating study examples")
+            detail = tr_format(
+                QCoreApplication.translate("MiningTabBase", "%1: %2/%3 processed"),
+                label, progress.completed_sentences, progress.total_sentences,
+            )
+            if handle is not None:
+                handle.count(current=progress.completed_sentences, total=progress.total_sentences, detail=label)
+            if (log_widget := getattr(self, "log_widget", None)) is not None:
+                log_widget.update_ai_activity("in_progress", detail=detail)
+            return
         if progress.stage == "study_repair":
             if handle is not None:
                 handle.count(
