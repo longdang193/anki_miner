@@ -124,7 +124,8 @@ class SentenceEdit:
     target_end: int
 
 
-@dataclass
+# Keep frequent curation alternatives free of per-instance dictionaries.
+@dataclass(slots=True, weakref_slot=True)
 class TokenizedWord:
     """A word extracted from subtitles with timing information."""
 

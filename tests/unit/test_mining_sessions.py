@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import ThreadPoolExecutor
+from copy import copy, deepcopy
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
+from weakref import ref
 
 import pytest
 from PyQt6.QtCore import Qt
@@ -17,7 +19,9 @@ from anki_miner.models.word import SentenceEdit, TokenizedWord
 from anki_miner.services.mining_sessions import (
     MiningSessionStore,
     decode_draft_word,
+    decode_session_word,
     encode_draft_word,
+    encode_session_word,
     enrichment_curation_stage,
     file_identity,
     native_curation_stage,
@@ -76,6 +80,32 @@ def test_parallel_item_checkpoints_do_not_overwrite_each_other(tmp_path):
 
 def _word(text, sentence):
     return TokenizedWord(text, text, "", sentence, 2.5, 3.5, 1.0, surface_start=0, surface_end=len(text))
+
+
+def test_compact_word_preserves_copy_and_saved_alternates(tmp_path):
+    first = replace(
+        _word("Hallo", "Hallo zusammen."),
+        video_file=tmp_path / "source.mp4",
+        sentence_audio_window=(2.6, 3.2),
+        study_sentence="Hallo ihr alle!",
+        study_sentence_source="ai",
+        study_sentence_needs_review=True,
+    )
+    second = replace(first, start_time=4.0, end_time=5.0, sentence_audio_window=(4.1, 4.8))
+    word = replace(first, sentence_candidates=[first, second])
+    assert not hasattr(first, "__dict__")
+    assert ref(first)() is first
+    shallow = copy(word)
+    assert shallow == word and shallow is not word
+    assert shallow.sentence_candidates is word.sentence_candidates
+    deep = deepcopy(word)
+    assert deep == word and deep.sentence_candidates[0] is not first
+    # The repeated text has two different provenances/timing windows.
+    payload = json.loads(json.dumps(encode_session_word(word)))
+    hydrated = decode_session_word(payload)
+    assert hydrated == word
+    assert all(not hasattr(candidate, "__dict__") for candidate in hydrated.sentence_candidates)
+    assert native_curation_stage([hydrated], "chapter") == native_curation_stage([word], "chapter")
 
 
 def test_review_draft_keys_detect_reordered_rows_changed_examples_and_distinct_sources():

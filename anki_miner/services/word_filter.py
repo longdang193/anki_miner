@@ -9,6 +9,7 @@ import sys
 import unicodedata
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from itertools import chain
+from operator import attrgetter
 from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
 
 from anki_miner.config import AnkiMinerConfig
@@ -37,6 +38,15 @@ if TYPE_CHECKING:
     from anki_miner.services.wordset_service import WordsetService
 
 logger = logging.getLogger(__name__)
+
+# The dataclass generates __match_args__ in positional constructor order.
+# If fields later become keyword-only or init=False, use the generic copy
+# path rather than silently dropping their state.
+_WORD_POSITIONAL_STATE = (
+    attrgetter(*TokenizedWord.__match_args__)
+    if TokenizedWord.__match_args__ == tuple(field.name for field in dataclasses.fields(TokenizedWord))
+    else None
+)
 
 #: The JA script predicates, keyed by the option ids ``JaScriptSupport``
 #: declares. Runs when no ``ScriptSupport`` was injected, so a caller with no
@@ -1099,10 +1109,12 @@ class WordFilterService:
             expr_furigana = generate_furigana(new_surface, self.tagger)
             expr_reading = generate_reading(new_surface, self.tagger)
 
-        # TokenizedWord is a plain mutable row. A shallow clone preserves the
-        # untouched fields (as replace() does) without walking the dataclass
-        # schema for every occurrence in a long source.
-        variant = copy.copy(word)
+        # Avoid building a slot-state dictionary on this hot path.
+        variant = (
+            TokenizedWord(*_WORD_POSITIONAL_STATE(word))
+            if _WORD_POSITIONAL_STATE is not None and type(word) is TokenizedWord
+            else copy.copy(word)
+        )
         variant.surface, variant.surface_start, variant.surface_end = new_surface, new_start, new_end
         variant.highlight_end = new_highlight_end
         variant.sentence = match.line_text
