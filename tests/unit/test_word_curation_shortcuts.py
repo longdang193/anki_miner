@@ -1000,3 +1000,25 @@ class TestKnownWordsShortcut:
 
     def test_k_is_bound_to_nothing(self, dialog):
         assert _find_table_shortcut(dialog, "K") is None
+
+
+def test_search_only_changes_visibility_when_a_row_moves(dialog, monkeypatch):
+    writes = []
+    real_set_hidden = dialog.table.setRowHidden
+
+    def track(row, hide):
+        writes.append((row, hide))
+        real_set_hidden(row, hide)
+
+    monkeypatch.setattr(dialog.table, "setRowHidden", track)
+    _apply_search(dialog, "")
+    assert writes == []
+    _apply_search(dialog, "no-match-for-any-row")
+    assert len(writes) == 3 and all(hide for _, hide in writes)
+    assert "3 included" in dialog.word_count_label.text()
+    assert "0 shown of 3" in dialog.word_count_label.text()
+    writes.clear()
+    _apply_search(dialog, "another-no-match")
+    assert writes == []
+    _apply_search(dialog, "")
+    assert len(writes) == 3 and not any(hide for _, hide in writes)

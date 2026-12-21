@@ -113,3 +113,17 @@ def test_post_batch_phase_replaces_the_stale_extraction_counter(qtbot, stage, fi
     assert log.ai_progress_label.text() == expected
     assert not log.ai_cancel_button.isHidden() and log.ai_cancel_button.isEnabled()
     task_handle.count.assert_called_once_with(current=finished, total=None, detail=expected)
+
+
+@pytest.mark.parametrize(("state", "outcome"), [("partial", "partial"), ("failed", "failed")])
+def test_ai_terminal_registry_distinguishes_partial_results_from_failure(state, outcome):
+    handle = Mock()
+    tab = SimpleNamespace(log_widget=Mock(), _ai_cancel_requested=False, _ai_task_handle=handle)
+    accepted = SentenceEnrichment("a", SentenceResult("a", "success", (), ()), "succeeded")
+    missing = SentenceEnrichment("b", SentenceResult("b", "missing", (), ()), "failed", error_code="provider_error")
+    report = EpisodeEnrichment(sentences=(accepted, missing) if state == "partial" else (missing,), state=state)
+
+    MiningTabBase._gui_on_ai_finished(tab, {"enrichment": report})
+
+    assert handle.finish.call_args.args[0].value == outcome
+    assert tab.log_widget.update_ai_activity.call_args.args[0] == state
