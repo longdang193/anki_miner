@@ -26,6 +26,7 @@ from anki_miner.services.mining_sessions import (
     file_identity,
     session_key,
 )
+from anki_miner.services.reading.markdown_source import DEUROPA_PREAMBLE_PROBE_BYTES, has_deuropa_merge_preamble
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -177,8 +178,15 @@ class NovelSession:
             "content": identity[1],
             "part": ref.byte_range,
         }
-        # Refresh only the loaded Markdown document, not its tokenization:
-        # older document checkpoints lack layout but the text is unchanged.
+        if ref.kind == "markdown":
+            with path.open("rb") as stream:
+                if has_deuropa_merge_preamble(stream.read(DEUROPA_PREAMBLE_PROBE_BYTES)):
+                    # Changed text invalidates both checkpoints for this export only.
+                    base["deuropa_merge_preamble"] = 1
+            if _signature(path) != signature:
+                raise OSError("Novel changed during fingerprinting")
+        # Only the loaded Markdown document needs the older layout revision;
+        # that revision did not change tokenized text.
         document_policy = {**base, "markdown_layout": 1} if ref.kind == "markdown" else base
         self.document_key = session_key("novel-source", inputs, document_policy)
         self.key = session_key(
