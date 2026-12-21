@@ -2581,6 +2581,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             source = getattr(worker, "curation_session_item", "")
             resuming = getattr(worker, "curation_session_resuming", False) is True
             stage = None
+            draft_status = "no_session"
+            if isinstance(key, str) or isinstance(store, MiningSessionStore) or (isinstance(source, str) and source):
+                draft_status = "incomplete_binding"
             if isinstance(store, MiningSessionStore) and isinstance(key, str):
                 source_name = source if isinstance(source, str) else ""
                 if enrichment_review is None:
@@ -2592,6 +2595,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                         no_discovery=enrichment_review.no_discovery,
                         enriched=enrichment_review.enriched,
                     )
+                draft_status = "available" if stage is not None else "unsupported_rows"
             # Reopening local review and reviewing AI output must never start
             # an automatic network audio fetch.
             audio_fetch_fn = None if resuming or enrichment_review is not None else self._curation_audio_fetch_fn()
@@ -2622,7 +2626,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             )
             review_ready = False
             if stage is not None and isinstance(store, MiningSessionStore) and isinstance(key, str):
-                dialog.cancel_button.setText(self.tr("Pause session"))
+                caption = self.tr("Pause session")
+                dialog.cancel_button.setText(caption)
+                dialog.cancel_button.setAccessibleName(caption)
                 dialog.cancel_button.setToolTip(self.tr("Save this review and stop the run."))
                 if enrichment_review is not None:
                     dialog.cancel_button.setToolTip(
@@ -2644,6 +2650,14 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 # Save before releasing the waiting worker; this prevents the
                 # following batch item from racing and replacing the source.
                 dialog.finished.connect(save_draft)
+            elif draft_status == "unsupported_rows":
+                dialog.cancel_button.setToolTip(self.tr(
+                    "Cancel without saving these choices. This review's rows could not be matched to a saved draft."
+                ))
+            elif draft_status == "incomplete_binding":
+                dialog.cancel_button.setToolTip(self.tr(
+                    "Cancel without saving these choices. No usable session was attached to this review."
+                ))
 
             self._curation_dialog_seq += 1
             presentation = self._curation_dialog_seq
@@ -2705,6 +2719,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     media=media_context is not None,
                     lookup=lookup_fn is not None,
                     presentation=presentation,
+                    draft_status=draft_status,
                 )
 
             def table_failed(exc: Exception, review: WordCurationDialog = dialog) -> None:

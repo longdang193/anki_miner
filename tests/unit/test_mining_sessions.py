@@ -217,6 +217,7 @@ def test_pausing_actual_curator_restores_inclusions_and_edits_without_prefetch(q
     dialog = first._active_curation_dialog
     assert isinstance(dialog, WordCurationDialog)
     assert dialog.cancel_button.text() == "Pause session"
+    assert dialog.cancel_button.accessibleName() == "Pause session"
     row = dialog._visual_row_for_index(0)
     assert row is not None
     # Keep the first checkbox's pre-Known state, but do not save the pending
@@ -458,3 +459,37 @@ def test_large_review_yields_without_exposing_partial_rows(qtbot, tmp_path, monk
         assert snapshot is not None and snapshot.stage_name == "Filtering"
     screen._curation_audio_fetch_fn.assert_not_called()
     registry.shutdown()
+
+
+@pytest.mark.parametrize("reason", ["incomplete_binding", "unsupported_rows"])
+def test_unavailable_review_draft_explains_cancel_and_does_not_clear_saved_parse(
+    qtbot, tmp_path, monkeypatch, caplog, reason,
+):
+    from anki_miner.gui.widgets import _mining_tab_base as bridge
+
+    screen = _MiningTab()
+    screen.config = create_default_config()
+    screen._init_curation_bridge()
+    qtbot.addWidget(screen)
+    store = MiningSessionStore(tmp_path)
+    store.save("novel-1", "parse-index", {"words": []})
+    screen.worker_thread = SimpleNamespace(
+        curation_session_store=store,
+        curation_session_key="novel-1" if reason == "unsupported_rows" else None,
+        curation_session_item="chapter.md",
+        curation_session_resuming=True,
+        cancel=Mock(),
+    )
+    if reason == "unsupported_rows":
+        monkeypatch.setattr(bridge, "native_curation_stage", lambda *_args: None)
+
+    with caplog.at_level("INFO", logger=bridge.__name__):
+        screen._show_curation_dialog([_word("Buch", "Das Buch.")], None, None)
+    dialog = screen._active_curation_dialog
+    assert isinstance(dialog, WordCurationDialog)
+    assert dialog.cancel_button.text() == "Cancel"
+    assert "Cancel without saving these choices." in dialog.cancel_button.toolTip()
+    assert f"draft_status={reason}" in caplog.text
+    dialog.reject()
+    assert screen._curation_event.is_set()
+    assert store.load("novel-1", "parse-index") == {"words": []}

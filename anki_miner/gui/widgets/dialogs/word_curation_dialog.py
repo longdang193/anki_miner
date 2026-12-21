@@ -6434,6 +6434,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
     def native_session_draft(self) -> dict[str, object]:
         """Capture native review intent, without committing known words or delivery."""
         checked: dict[str, bool] = {}
+        implicit_checks: list[int] = []
         for row in range(self.table.rowCount()):
             cell = self.table.item(row, 0)
             if cell is None:
@@ -6444,9 +6445,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             # A staged Known Words action remains intentionally unsaved.
             # Keep the checkbox as it was before that temporary mark.
             state = self._known_prior_check.get(idx, cell.checkState())
-            checked[str(idx)] = state == Qt.CheckState.Checked and self._corpus_selection_eligible(idx)
+            raw_checked = state == Qt.CheckState.Checked
+            checked[str(idx)] = raw_checked and self._corpus_selection_eligible(idx)
+            if raw_checked and not checked[str(idx)]:
+                implicit_checks.append(idx)
 
-        return {
+        payload: dict[str, object] = {
             "checked": checked,
             "chosen": {str(idx): encode_draft_word(word) for idx, word in self._chosen.items()},
             "edits": {str(idx): encode_draft_word(word) for idx, word in self._sentence_edits.items()},
@@ -6458,6 +6462,39 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             "native_study": {str(idx): choice for idx, choice in self._native_study_choices.items()},
             "native_study_edits": {str(idx): text for idx, text in self._native_study_edits.items()},
         }
+
+        if self.corpus_filters is not None:
+            payload["corpus"] = {
+                "bounds": self.corpus_filters.bounds().to_draft(),
+                "explicit_includes": sorted(self._explicit_corpus_includes),
+                # Keep the effective "checked" map compatible with earlier
+                # builds. These rows had not been unchecked by the user.
+                "implicit_checks": sorted(implicit_checks),
+            }
+        return payload
+
+    def _restore_corpus_draft(self, payload: Mapping[str, Any], checked: dict[int, bool]) -> bool:
+        bar = self.corpus_filters
+        corpus = payload.get("corpus")
+        if bar is None or not isinstance(corpus, dict):
+            return False
+        bounds = CorpusBounds.from_draft(corpus.get("bounds"))
+        explicit = corpus.get("explicit_includes")
+        implicit = corpus.get("implicit_checks")
+        if bounds is None or not isinstance(explicit, list) or not isinstance(implicit, list):
+            return False
+        if not bar.restore_bounds(bounds):
+            return False
+        self._explicit_corpus_includes = {
+            idx for idx in explicit if type(idx) is int and idx in self._corpus_evidence and checked.get(idx) is True
+        }
+        for idx in implicit:
+            if (
+                type(idx) is int and idx in self._corpus_evidence and checked.get(idx) is False
+                and not bounds.accepts(self._corpus_evidence[idx])
+            ):
+                checked[idx] = True
+        return True
 
     def restore_native_session_draft(self, payload: Mapping[str, Any]) -> None:
         """Restore after the caller has verified the exact ordered source rows."""
@@ -6521,6 +6558,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             excluded = payload.get("excluded")
             if isinstance(excluded, list):
                 checked = {idx: False for idx in excluded if type(idx) is int}
+        corpus_restored = self._restore_corpus_draft(payload, checked)
         dirty = self._chosen.keys() | self._sentence_edits.keys() | self._line_expansions.keys()
         sorting = self.table.isSortingEnabled()
         with QSignalBlocker(self.table):
@@ -6548,7 +6586,13 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 if sorting:
                     self.table.setSortingEnabled(True)
                     self._apply_data_surface()
-        self._refresh_summary()
+        if corpus_restored:
+            self._apply_search()
+            focused_row = self.table.currentRow()
+            if focused_row < 0 or self.table.isRowHidden(focused_row):
+                self._focus_first_row()
+        else:
+            self._refresh_summary()
         self._refresh_chosen_sentence()
         self._refresh_candidate_study_control()
 

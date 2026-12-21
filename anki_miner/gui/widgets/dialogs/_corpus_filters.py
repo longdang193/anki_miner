@@ -52,6 +52,21 @@ class CorpusBounds:
     min_rank: int = 0
     max_rank: int = 0
 
+    def to_draft(self) -> list[int]:
+        return [self.min_level, self.max_level, self.min_rank, self.max_rank]
+
+    @classmethod
+    def from_draft(cls, value: object) -> CorpusBounds | None:
+        if not isinstance(value, list) or len(value) != 4 or any(type(item) is not int for item in value):
+            return None
+        min_level, max_level, min_rank, max_rank = value
+        if not (
+            0 <= min_level <= (max_level or len(LEVELS)) <= len(LEVELS)
+            and 0 <= min_rank <= (max_rank or CATEGORICAL_RANK - 1) < CATEGORICAL_RANK
+        ):
+            return None
+        return cls(min_level, max_level, min_rank, max_rank)
+
     @property
     def active(self) -> bool:
         return bool(self.min_level or self.max_level or self.min_rank or self.max_rank)
@@ -171,6 +186,22 @@ class CorpusFilterBar(QWidget):
         return CorpusBounds(
             self.level_min.currentIndex(), self.level_max.currentIndex(), self.rank_min.value(), self.rank_max.value()
         )
+
+    def restore_bounds(self, bounds: CorpusBounds) -> bool:
+        """Restore persisted filters without firing a search per field."""
+        if (bounds.min_level or bounds.max_level) and not self.level_min.isEnabled():
+            return False
+        if (bounds.min_rank or bounds.max_rank) and not self.rank_min.isEnabled():
+            return False
+        with (
+            QSignalBlocker(self.level_min), QSignalBlocker(self.level_max),
+            QSignalBlocker(self.rank_min), QSignalBlocker(self.rank_max),
+        ):
+            self.level_min.setCurrentIndex(bounds.min_level)
+            self.level_max.setCurrentIndex(bounds.max_level)
+            self.rank_min.setValue(bounds.min_rank)
+            self.rank_max.setValue(bounds.max_rank)
+        return True
 
     def _level_min_changed(self, minimum: int) -> None:
         maximum = self.level_max.currentIndex()
