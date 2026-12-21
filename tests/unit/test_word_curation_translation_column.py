@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-from PyQt6.QtWidgets import QToolButton, QWidget
+from PyQt6.QtWidgets import QApplication, QMenu, QToolButton, QWidget
 
+from anki_miner.gui.utils.qt_helpers import COPY_ROLE
 from anki_miner.gui.widgets.dialogs.word_curation_dialog import (
     TRANSLATION_COLUMN,
     CurationMediaContext,
@@ -128,6 +129,18 @@ def test_the_player_receives_the_second_track(qtbot, tmp_path):
     )
 
 
+def _assert_full_cue_copy(dlg, cue):
+    item = dlg.table.item(0, 4)
+    assert item.data(COPY_ROLE) == cue  # Ctrl+C reads the full copy payload.
+    clipboard = MagicMock()
+    with (
+        patch.object(QApplication, "clipboard", return_value=clipboard),
+        patch.object(QMenu, "exec", lambda menu, _pos: menu.actions()[1]),
+    ):
+        dlg._on_table_context_menu(dlg.table.visualItemRect(item).center())
+    clipboard.setText.assert_called_once_with(cue)
+
+
 def test_media_review_shows_exact_excerpt_without_changing_original_or_clip(qtbot):
     from dataclasses import replace
 
@@ -152,6 +165,7 @@ def test_media_review_shows_exact_excerpt_without_changing_original_or_clip(qtbo
     assert dlg.chosen_sentence_label.text() == f"Full source cue: {cue}"
     cell = dlg.table.item(0, 4)
     assert cell.text() == excerpt
+    _assert_full_cue_copy(dlg, cue)
     assert cell.toolTip() == f"Exact excerpt: {excerpt}\n\nFull source cue: {cue}"
     assert not dlg.table.isColumnHidden(TRANSLATION_COLUMN)
     assert dlg.table.item(0, TRANSLATION_COLUMN).text() == "Not translated"
@@ -183,6 +197,7 @@ def test_media_discovery_table_excerpt_does_not_replace_original_audio_or_transl
     qtbot.addWidget(dlg)
     _focus(dlg, 0)
     assert dlg.table.item(0, 4).text() == excerpt
+    _assert_full_cue_copy(dlg, cue)
     assert dlg.table.item(0, 4).toolTip() == f"Exact excerpt: {excerpt}\n\nFull source cue: {cue}"
     assert dlg.table.item(0, TRANSLATION_COLUMN).toolTip() == f"Full source cue translation: {source_translation}"
     assert dlg.chosen_sentence_label.text() == f"Full source cue: {cue}"

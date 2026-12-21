@@ -3765,7 +3765,6 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
     ) -> tuple[tuple[int, str, str, str], ...]:
         sentence = candidate.study_sentence or candidate.source_sentence or ""
         excerpt = self._media_review_excerpt(candidate, sentence)
-        displayed = excerpt or sentence
         if candidate.study_sentence:
             tooltip = self.tr("Study sentence") + ": " + sentence
         elif excerpt:
@@ -3785,7 +3784,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                     f"{excerpt}  ({n_occurrences})" if n_occurrences > 1 else excerpt
                 ) if excerpt else self._sentence_display(sentence, n_occurrences),
                 tooltip,
-                displayed,
+                sentence,
             ),
         )
 
@@ -4189,7 +4188,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 4,
                 display,
                 tooltip,
-                (excerpt or preview or chosen.sentence) if locked_source else chosen.sentence,
+                (preview or chosen.sentence) if locked_source else chosen.sentence,
             ),
         )
 
@@ -6132,7 +6131,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 clipboard.setText(effective.canonical_expression)
             elif action == copy_sentence_action:
                 sentence = effective.study_sentence or effective.source_sentence or ""
-                clipboard.setText(self._media_review_excerpt(effective, sentence) or sentence)
+                clipboard.setText(sentence)
             return
         # BOTH copies read what the row shows: the edit, else the user's sentence
         # pick, else the default — the same resolution as get_selected_words.
@@ -6150,8 +6149,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             clipboard.setText(shown.mined_form)
         elif action == copy_sentence_action:
             text = self._timed_example_preview(shown, original_index) if self._enrichment_review is not None else shown.sentence
-            excerpt = self._media_review_excerpt(shown, text) if text and original_index not in self._sentence_edits else None
-            clipboard.setText(excerpt or text or shown.sentence)
+            clipboard.setText(text or shown.sentence)
 
     # ------------------------------------------------------------------
     # Bulk-action helpers
