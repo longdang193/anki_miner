@@ -526,7 +526,8 @@ def build_note(
             source_details.insert(0, f"<b>Study sentence:</b> {html.escape(native_study)}")
         definition_field = "<br>".join(part for part in (definition_field, *source_details) if part)
         sentence = native_study
-        sentence_furigana = sentence_reading = sentence_translation = ""
+        sentence_furigana = sentence_reading = ""
+        sentence_translation = native_word.study_translation_for(native_study) if native_word is not None else ""
         picture_html = ""
         audio_ref = (
             f"<b>Source audio:</b> {audio_ref}"

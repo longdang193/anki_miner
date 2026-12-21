@@ -273,5 +273,10 @@ def from_tokenized_word(word: TokenizedWord) -> LearningCandidate:
         review_flags=flags,
         study_sentence=word.study_sentence,
         study_sentence_source=study_source,
+        study_translations=(
+            {word.study_sentence: rendered}
+            if word.study_sentence and (rendered := word.study_translation_for(word.study_sentence))
+            else {}
+        ),
         occurrences=[occurrence],
     )

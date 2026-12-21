@@ -1395,7 +1395,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             or any(
                 isinstance(item, LearningCandidate)
                 and (item.study_translations or item.sentence_translation or any(occ.sentence_translation for occ in item.occurrences))
-                or self._enrichment_review is not None and isinstance(item, TokenizedWord) and item.sentence_translation
+                or (
+                    self._enrichment_review is not None and isinstance(item, TokenizedWord)
+                    and (item.sentence_translation or item.study_translation_for(item.study_sentence))
+                )
                 for item in self._words
             )
         )
@@ -3910,7 +3913,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             # a different (possibly AI-generated) study sentence.
             study = self._native_study_sentence(idx, item)
             use_study = bool(study and study != item.sentence)
-            text = "" if use_study else item.sentence_translation
+            text = item.study_translation_for(study) if use_study else item.sentence_translation
             return ((TRANSLATION_COLUMN, self._sentence_display(text, 1), text, text),)
         ctx = self._media_context
         if ctx is None or not self._has_translations:
@@ -6406,10 +6409,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if manual and self._native_study_choices.get(original_index) == "manual":
                 return dataclasses.replace(
                     base, study_sentence=manual, study_sentence_source="manual", study_sentence_needs_review=False,
+                    study_translation_pair=base.study_translation_pair if base.study_translation_for(manual) else None,
                 )
             if base.study_sentence and base.study_sentence != base.sentence and self._native_prefers_original(original_index):
                 return dataclasses.replace(
                     base, study_sentence=None, study_sentence_source="original", study_sentence_needs_review=False,
+                    study_translation_pair=None,
                 )
             return base
         word = self._chosen.get(original_index, base)

@@ -147,6 +147,7 @@ class SelectedWordPlan:
         *,
         originals: Collection[int] = (),
         review_drafts: Mapping[str, str] | None = None,
+        study_translations: Mapping[str, str] | None = None,
     ) -> list[TokenizedWord]:
         """Apply verified suggestions, leaving source, selection, and pattern work intact."""
         repairs = {
@@ -165,6 +166,10 @@ class SelectedWordPlan:
                 request.study_sentence_forms, source_text=request.text,
             ))
         }
+        def translation_pair(text: str) -> tuple[str, str] | None:
+            translated = study_translations.get(text) if study_translations is not None else None
+            return (text, translated) if translated else None
+
         result = list(words)
         for row in self.rows:
             if row.index >= len(result):
@@ -175,6 +180,7 @@ class SelectedWordPlan:
             if row.index in originals:
                 result[row.index] = replace(
                     word, study_sentence=None, study_sentence_source="original", study_sentence_needs_review=False,
+                    study_translation_pair=None,
                 )
                 continue
             if _choice_exists(word):
@@ -184,10 +190,14 @@ class SelectedWordPlan:
                     word, study_sentence=row.source_example, study_sentence_source="source_excerpt",
                 )
             elif row.repair_id is not None and (repair := repairs.get(row.repair_id)):
-                result[row.index] = replace(word, study_sentence=repair, study_sentence_source="ai")
+                result[row.index] = replace(
+                    word, study_sentence=repair, study_sentence_source="ai",
+                    study_translation_pair=translation_pair(repair),
+                )
             elif row.repair_id is not None and (draft := drafts.get(row.repair_id)):
                 result[row.index] = replace(
                     word, study_sentence=draft, study_sentence_source="ai", study_sentence_needs_review=True,
+                    study_translation_pair=translation_pair(draft),
                 )
         return result
 

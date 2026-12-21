@@ -138,6 +138,8 @@ def _curation_stage(words: list[Any], source: str, annotations: dict[str, Any] |
 def encode_session_word(word: TokenizedWord, *, include_examples: bool = True) -> dict[str, Any]:
     """Serialize a token to JSON primitives, with optional alternate occurrences."""
     raw = {name: getattr(word, name) for name in _WORD_FIELDS}
+    if word.study_translation_pair is None:
+        raw.pop("study_translation_pair")
     if not word.study_sentence_needs_review:
         # Preserve stage keys for existing drafts that have no unverified example.
         raw.pop("study_sentence_needs_review")
@@ -162,6 +164,12 @@ def decode_session_word(payload: object) -> TokenizedWord:
     for key in ("clip_override", "sentence_audio_window", "line_expansion", "line_skip"):
         if raw.get(key) is not None:
             raw[key] = tuple(raw[key])
+    if (pair := raw.get("study_translation_pair")) is not None:
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2 or not all(
+            isinstance(value, str) and value for value in pair
+        ):
+            raise ValueError("Invalid mining-session study translation")
+        raw["study_translation_pair"] = tuple(pair)
     if "frequency_sources" in raw:
         raw["frequency_sources"] = [tuple(item) for item in raw["frequency_sources"]]
     if raw.get("sentence_edit") is not None:
