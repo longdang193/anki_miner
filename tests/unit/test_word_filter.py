@@ -2545,3 +2545,14 @@ class TestWordOnLine:
         line = (1.0, 2.0, "やくそくだ")
         word = service.word_on_line(self._word("約束"), line, (0, 4), reading="やくそく")
         assert (word.surface, word.expression_reading) == ("やくそく", "やくそく")
+
+
+def test_empty_curation_partition_does_not_index_subtitle_lines(test_config, monkeypatch):
+    filters = WordFilterService(test_config)
+    line = LineLemmas("one word", frozenset({"word"}), 0.0, 1.0, 1.0)
+
+    def unexpected(_lines):
+        pytest.fail("No sentence variants are needed for an empty word partition")
+
+    monkeypatch.setattr(filters, "_index_lines", unexpected)
+    filters.attach_sentence_candidates([], [line])
