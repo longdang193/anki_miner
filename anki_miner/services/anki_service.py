@@ -113,6 +113,8 @@ _NULL_REASON_CHARS = 120
 
 # The known-words scan reads note fields 1000 notes per notesInfo request, and
 # asks for modification times (a few bytes per note) 5000 at a time.
+# Bound the server-side series of individual searches in each read-only request.
+_CANDIDATE_LOOKUP_BATCH = 24
 _NOTES_INFO_BATCH = 1000
 _NOTES_MOD_TIME_BATCH = 5000
 # A cached row whose mod lies within this many seconds before its own fetch
@@ -250,6 +252,10 @@ def sync_after_run(config: AnkiMinerConfig, cards_created: int, cancelled: Calla
         return False
     log_summary(logger, "Anki sync after run", cards=cards_created)
     return True
+
+
+class _CandidateLookupCancelled(Exception):
+    """Stop between reads before journalling a new Anki write."""
 
 
 class AnkiService:
@@ -770,20 +776,87 @@ class AnkiService:
         )
 
     def _matching_candidate_note_ids(self, candidate: LearningCandidate) -> list[int]:
-        query = self._candidate_note_query(candidate.canonical_expression)
-        matched: list[int] = []
+        return self._matching_candidate_note_ids_batch([candidate])[candidate.candidate_id]
+
+    def _matching_candidate_note_ids_batch(
+        self, candidates: list[LearningCandidate],
+    ) -> dict[str, list[int]]:
+        """Preserve each exact search scope, then verify fields in bulk by note ID.
+
+        Reconciliation must not treat a failed search or malformed reply as an
+        empty baseline: that could misidentify an existing note after a retry.
+        """
+        query_by_candidate = {
+            candidate.candidate_id: self._candidate_note_query(candidate.canonical_expression)
+            for candidate in candidates
+        }
+        queries = list(dict.fromkeys(query_by_candidate.values()))
+        ids_by_query: dict[str, list[int]] = {}
+        multi_supported = True
+        for offset in range(0, len(queries), _CANDIDATE_LOOKUP_BATCH):
+            self._check_candidate_lookup_cancelled()
+            chunk = queries[offset : offset + _CANDIDATE_LOOKUP_BATCH]
+            if len(chunk) > 1 and multi_supported:
+                actions = [{"action": "findNotes", "version": 6, "params": {"query": query}} for query in chunk]
+                try:
+                    replies = _expect_list(
+                        post_multi(self.config.ankiconnect_url, actions, timeout=30), "multi(findNotes)", len(chunk),
+                    )
+                except AnkiActionError as exc:
+                    if _UNSUPPORTED_ACTION_SUBSTRING not in exc.anki_error.lower():
+                        raise
+                    multi_supported = False
+                else:
+                    for query, reply in zip(chunk, replies, strict=True):
+                        if isinstance(reply, dict):
+                            if reply.get("error") or "result" not in reply:
+                                raise AnkiConnectionError("Anki could not verify existing notes before upload.")
+                            reply = reply["result"]
+                        ids_by_query[query] = self._validated_candidate_search_ids(reply)
+                    continue
+            for query in chunk:
+                self._check_candidate_lookup_cancelled()
+                ids_by_query[query] = self._validated_candidate_search_ids(
+                    post_action(self.config.ankiconnect_url, "findNotes", params={"query": query}, timeout=30)
+                )
+
+        all_ids = list(dict.fromkeys(nid for ids in ids_by_query.values() for nid in ids))
+        note_keys: dict[int, str] = {}
         word_field = self.config.anki_fields["word"]
-        for note_id in self._find_note_ids(query):
-            for model, fields in self._notes_fields([note_id]):
-                value = fields.get(word_field)
-                if (
-                    model == self.config.anki_note_type
-                    and isinstance(value, dict)
-                    and self._dedup_key(str(value.get("value", "")))
-                    == self._dedup_key(candidate.canonical_expression)
-                ):
-                    matched.append(note_id)
-        return matched
+        for offset in range(0, len(all_ids), _NOTES_INFO_BATCH):
+            self._check_candidate_lookup_cancelled()
+            chunk_ids = all_ids[offset : offset + _NOTES_INFO_BATCH]
+            notes = self._notes_info_batch(chunk_ids)
+            _expect_list(notes, "notesInfo", len(chunk_ids), dict)
+            for nid, note in zip(chunk_ids, notes, strict=True):
+                if not note:  # AnkiConnect's explicit deleted-note sentinel.
+                    continue
+                if type(note.get("noteId")) is not int or note["noteId"] != nid or not isinstance(note.get("modelName"), str):
+                    raise AnkiConnectionError("Anki sent an unusable reply.")
+                if note["modelName"] != self.config.anki_note_type:
+                    continue
+                fields = note.get("fields")
+                info = fields.get(word_field) if isinstance(fields, dict) else None
+                if not isinstance(info, dict) or not isinstance(info.get("value"), str):
+                    raise AnkiConnectionError("Anki sent an unusable reply.")
+                note_keys[nid] = self._dedup_key(info["value"])
+        snapshots: dict[str, list[int]] = {}
+        for candidate in candidates:
+            key = self._dedup_key(candidate.canonical_expression)
+            query = query_by_candidate[candidate.candidate_id]
+            snapshots[candidate.candidate_id] = [nid for nid in ids_by_query[query] if note_keys.get(nid) == key]
+        return snapshots
+
+    def _check_candidate_lookup_cancelled(self) -> None:
+        if self._cancelled_check is not None and self._cancelled_check():
+            raise _CandidateLookupCancelled
+
+    @staticmethod
+    def _validated_candidate_search_ids(reply: object) -> list[int]:
+        ids = _expect_list(reply, "findNotes", elem_type=int)
+        if any(type(nid) is not int for nid in ids):
+            raise AnkiConnectionError("Anki sent an unusable reply.")
+        return ids
 
     def _reconcile_candidate_add(self, candidate: LearningCandidate) -> tuple[str, int | None]:
         """Return new/confirmed/unresolved for a durable candidate write."""
@@ -799,6 +872,8 @@ class AnkiService:
                 return "confirmed", next(iter(added))
             if not added:
                 return "retry", None
+        except _CandidateLookupCancelled:
+            return "unresolved", None
         except Exception:
             logger.warning("Could not reconcile pending Anki candidate add; leaving it unresolved", exc_info=True)
         return "unresolved", None
@@ -806,7 +881,8 @@ class AnkiService:
     def _save_candidate_add_snapshots(self, payloads: list[CardPayload]) -> None:
         candidates = [item.word for item in payloads if isinstance(item.word, LearningCandidate)]
         if candidates:
-            snapshots = {candidate.candidate_id: self._matching_candidate_note_ids(candidate) for candidate in candidates}
+            snapshots = self._matching_candidate_note_ids_batch(candidates)
+            self._check_candidate_lookup_cancelled()
             self._stats_service.save_pending_anki_candidate_adds(self._candidate_write_target(), snapshots)
 
     def _clear_candidate_add_snapshots(self, payloads: list[CardPayload]) -> None:
@@ -1576,6 +1652,7 @@ class AnkiService:
             candidate_payloads = list(word_data_list)
             scan_admitted = [False] * len(candidate_payloads)
         probed_duplicates = skipped_duplicates
+        prefiltered_count = skipped_duplicates
 
         # Create surviving notes in batches. AnkiConnect accepts arbitrary array
         # sizes; 100 cuts round-trips ~2x vs 50 with no observed errors on a
@@ -1666,6 +1743,17 @@ class AnkiService:
                             # probe itself must not run inside the loop (see below).
                             null_notes.append(note)
 
+        def report_batch(settled: int) -> None:
+            if progress_callback:
+                progress_callback.on_progress(
+                    settled,
+                    tr_format(
+                        QCoreApplication.translate("AnkiService", "Cards created: %1/%2"),
+                        total_created,
+                        len(word_data_list),
+                    ),
+                )
+
         # Persist progress even if a later batch raises. Earlier batches'
         # cards already exist in Anki; on a mid-run failure we must still
         # record their note IDs (so Undo works) and invalidate the now-stale
@@ -1678,6 +1766,7 @@ class AnkiService:
                     break
 
                 candidate_batch = candidate_payloads[i : i + batch_size]
+                settled = prefiltered_count + i + len(candidate_batch)
                 batch_scan_admitted = scan_admitted[i : i + batch_size]
                 # Probe each chunk only after the prior chunk's addNotes response.
                 # A repeated first field crossing the 100-note boundary then sees
@@ -1703,6 +1792,7 @@ class AnkiService:
                     remaining_notes.append(note)
                 candidate_batch, batch_scan_admitted, probe_notes = remaining, remaining_admitted, remaining_notes
                 if not candidate_batch:
+                    report_batch(settled)
                     continue
                 self._validate_notes_addible(
                     [note for note, admitted in zip(probe_notes, batch_scan_admitted, strict=True) if admitted]
@@ -1729,6 +1819,7 @@ class AnkiService:
                 probed_duplicates += batch_duplicates
 
                 if not batch:
+                    report_batch(settled)
                     continue
 
                 # Once per call, before the first batch with card media: does
@@ -1777,7 +1868,11 @@ class AnkiService:
 
                 # A baseline lookup error is not an addNotes rejection. Do not
                 # enter the write fallback unless Anki answered the actual write.
-                self._save_candidate_add_snapshots(batch)
+                try:
+                    self._save_candidate_add_snapshots(batch)
+                except _CandidateLookupCancelled:
+                    cancelled_between_batches = True
+                    break
                 if self._cancelled_check is not None and self._cancelled_check():
                     self._clear_candidate_add_snapshots(batch)
                     cancelled_between_batches = True
@@ -1806,7 +1901,11 @@ class AnkiService:
                         if self._cancelled_check is not None and self._cancelled_check():
                             cancelled_between_batches = True
                             break
-                        self._save_candidate_add_snapshots([item])
+                        try:
+                            self._save_candidate_add_snapshots([item])
+                        except _CandidateLookupCancelled:
+                            cancelled_between_batches = True
+                            break
                         if self._cancelled_check is not None and self._cancelled_check():
                             self._clear_candidate_add_snapshots([item])
                             cancelled_between_batches = True
@@ -1826,20 +1925,7 @@ class AnkiService:
                     settle(batch, notes, note_ids)
                     self._clear_candidate_add_snapshots(batch)
 
-                if progress_callback:
-                    # Report the CUMULATIVE run total, never per-chunk figures:
-                    # a per-batch "{batch_created}/{len(batch)}" reads as
-                    # "100/100 cards done" on every full chunk regardless of
-                    # the real run total (the reported Issue: misleading
-                    # "Cards created: 100/100").
-                    progress_callback.on_progress(
-                        min(i + len(candidate_batch) + skipped_duplicates, len(word_data_list)),
-                        tr_format(
-                            QCoreApplication.translate("AnkiService", "Cards created: %1/%2"),
-                            total_created,
-                            len(word_data_list),
-                        ),
-                    )
+                report_batch(settled)
         finally:
             # Record whatever batches completed (all of them on success, the
             # earlier ones on a mid-run failure). Runs before the exception
