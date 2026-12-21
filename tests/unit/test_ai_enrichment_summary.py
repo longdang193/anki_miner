@@ -33,6 +33,66 @@ def test_ai_summary_distinguishes_empty_extraction_rejected_and_unattempted_repa
     ]
 
 
+def test_reading_diagnostic_summary_groups_a_large_partial_run_without_opaque_details(qtbot):
+    from anki_miner.gui.widgets.log_widget import LogWidget
+    from anki_miner.models.curation import ReadingEnrichmentActivity
+    from anki_miner.services.enrichment.schemas import SentenceDiagnostic, ValidationFlag
+
+    log = LogWidget()
+    qtbot.addWidget(log)
+    tab = SimpleNamespace(log_widget=log, _ai_cancel_requested=False, _ai_task_handle=None)
+    diagnostics = []
+    sentences = []
+    for i in range(2703):
+        sid = f"internal-sentence-{i}"
+        codes = []
+        if i < 402:
+            codes.append("off_target_patterns")
+        if 386 <= i < 426:
+            codes.append("ungrounded_expression")
+        if 426 <= i < 435:
+            codes.append("invalid_item")
+        if 433 <= i < 436:
+            codes.append("missing_response")
+        flags = tuple(ValidationFlag(code, "technical diagnostic details") for code in codes)
+        # Repeated rejected findings and duplicated run/unit records still count once per reason.
+        diagnostics.extend(SentenceDiagnostic(sid, flag.code, flag.message, index)
+                           for flag in flags for index in range(2))
+        result = SentenceResult(sid, "partial" if flags else "success", (), flags)
+        sentences.append(SentenceEnrichment(sid, result, "partial" if flags else "succeeded"))
+    report = EpisodeEnrichment(sentences=tuple(sentences), state="partial", diagnostics=tuple(diagnostics))
+
+    MiningTabBase._gui_on_ai_finished(tab, {
+        "enrichment": report, "reading_activity": ReadingEnrichmentActivity(2703, 2267),
+    })
+
+    summary = (
+        "Source units with diagnostics: 436 (selected target not cited: 402; "
+        "expression not supported by cited text: 40; no usable reply: 3; other response issues: 9). "
+        "Reason counts can overlap."
+    )
+    text = log.text_edit.toPlainText()
+    assert log.ai_activity_state() == "partial"
+    assert log.ai_error_label.text() == summary
+    assert log.ai_error_label.property("status") == "warning"
+    assert "436 not fully verified" in log.ai_progress_label.text()
+    assert "2267/2703" in log.ai_progress_label.text()
+    assert "[WARNING] [AI]" in text and summary in text
+    assert "[ERROR]" not in text and "internal-sentence" not in text and "technical diagnostic details" not in text
+
+
+def test_ai_terminal_issue_reverts_to_error_after_partial_state(qtbot):
+    from anki_miner.gui.widgets.log_widget import LogWidget
+
+    log = LogWidget()
+    qtbot.addWidget(log)
+    log.update_ai_activity("partial", error="Some findings need review.")
+    assert log.ai_error_label.property("status") == "warning"
+    log.update_ai_activity("failed", error="Could not connect.")
+    assert log.ai_error_label.property("status") == "error"
+    assert log.ai_error_label.text() == "Could not connect."
+
+
 def test_no_repair_summary_when_stage_was_not_invoked() -> None:
     log = Mock()
     tab = SimpleNamespace(log_widget=log, _ai_cancel_requested=False, _ai_task_handle=None)

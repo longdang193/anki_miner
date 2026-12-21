@@ -1325,13 +1325,13 @@ class TestActivityResumeAndPartialRecovery:
         assert not tab.log_widget.ai_status_panel.isHidden()
         assert tab.log_widget.ai_activity_state() == "partial"
         assert "1/2" in tab.log_widget.ai_progress_label.text()
-        assert "1 pending/retryable" in tab.log_widget.ai_progress_label.text()
+        assert "1 not fully verified" in tab.log_widget.ai_progress_label.text()
         assert "sk-secret-value-1234" not in tab.log_widget.ai_error_label.text()
         assert "sk-secret-value-1234" not in tab.log_widget.text_edit.toPlainText()
         assert tab.log_widget.ai_resume_button.isEnabled()
         finished_task = tab.registry.snapshot("single_episode.ai")
         assert finished_task is not None
-        assert finished_task.outcome == TaskOutcome.FAILED
+        assert finished_task.outcome == TaskOutcome.PARTIAL
 
         # Now click Resume AI: mock enrich_subtitle_entries + WordCurationDialog + EpisodeProcessor delivery.
         resumed_candidate = _sample_candidate("Wie bitte")

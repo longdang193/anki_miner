@@ -1613,6 +1613,10 @@ QLabel#validation-status[status="success"] {
     color: ${color-success};
 }
 
+QLabel#validation-status[status="warning"] {
+    color: ${color-warning};
+}
+
 QLabel#validation-status[status="error"] {
     color: ${color-error};
 }

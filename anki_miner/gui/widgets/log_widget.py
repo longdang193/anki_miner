@@ -408,13 +408,20 @@ class LogWidget(QWidget):
             else:
                 parts.append(tr_format(self.tr("Retained: %1/%2 succeeded"), succeeded, total))
                 if pending_or_retryable > 0:
-                    parts.append(tr_format(self.tr("%1 pending/retryable"), pending_or_retryable))
+                    gap = self.tr("%1 not fully verified") if state in {"partial", "failed"} else self.tr("%1 pending/retryable")
+                    parts.append(tr_format(gap, pending_or_retryable))
         if detail:
             parts.append(detail)
         self.ai_progress_label.setText(" · ".join(parts))
 
         safe_error = _redact_activity_error(error.strip()) if error else ""
         if safe_error:
+            issue_style = "warning" if state == "partial" else "error"
+            if self.ai_error_label.property("status") != issue_style:
+                self.ai_error_label.setProperty("status", issue_style)
+                if style := self.ai_error_label.style():
+                    style.unpolish(self.ai_error_label)
+                    style.polish(self.ai_error_label)
             self.ai_error_label.setText(safe_error)
             self.ai_error_label.show()
         else:
