@@ -136,6 +136,7 @@ from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seco
 from anki_miner.services.dictionary.preview_html import PREVIEW_CSS, to_preview_html
 from anki_miner.services.media_extractor import resolve_screenshot_time
 from anki_miner.services.mining_sessions import decode_draft_word, encode_draft_word
+from anki_miner.services.reading.source_quality import has_impossible_case_share
 from anki_miner.services.secondary_subtitles import match_secondary_line
 from anki_miner.services.sentence_edit import generated_example_word
 from anki_miner.services.word_filter import MergedLineWindow, find_cue_index, merge_cue_window
@@ -667,6 +668,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         example_suggestion_fn: Callable[[TokenizedWord, Callable[[], bool] | None], ExamplePickerResult] | None = None,
         word_family_index_path: Callable[[], Path] | None = None,
         timed_source_language: str | None = None,
+        source_language: str | None = None,
         enrichment_review: EnrichmentReview | None = None,
         defer_table_population: bool = False,
     ):
@@ -736,6 +738,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._media_context = media_context
         self._lookup_fn = lookup_fn
         self._timed_source_language = timed_source_language
+        self._source_language = source_language or timed_source_language
 
         # Determine whether each optional pane should be shown.
         ctx = media_context
@@ -1120,6 +1123,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             layout.addWidget(self._main_splitter, 1)
         else:
             layout.addWidget(left_pane, 1)
+            layout.addWidget(self._build_source_quality_label())
 
         # Footer buttons (outside the splitter — always visible)
         footer_layout = QHBoxLayout()
@@ -2642,6 +2646,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.chosen_sentence_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         apply_content_font(self.chosen_sentence_label, self._content_style, role=JAPANESE_BODY)
         vbox.addWidget(self.chosen_sentence_label)
+        vbox.addWidget(self._build_source_quality_label())
         if self._timed_source_language is not None:
             self.timed_source_context_label = QLabel()
             self.timed_source_context_label.setTextFormat(Qt.TextFormat.PlainText)
@@ -2710,6 +2715,14 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         vbox.addStretch()
         return container
 
+    def _build_source_quality_label(self) -> QLabel:
+        self.source_quality_label = QLabel(self.tr(
+            "Needs review: the percentage of cases is outside 0–100%. Check the source before using this sentence."
+        ))
+        self.source_quality_label.setWordWrap(True)
+        self.source_quality_label.hide()
+        return self.source_quality_label
+
     def _refresh_chosen_sentence(self) -> None:
         """Show the focused word's sentence in full at the top of the Sentences pane.
 
@@ -2722,10 +2735,13 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         and :meth:`_repaint_expanded_rows` -- and always paints the FOCUSED
         word, whichever row the change was made on. Empty with nothing focused.
         """
-        if not hasattr(self, "chosen_sentence_label"):
+        if not hasattr(self, "source_quality_label"):
             return
+        chosen_label = getattr(self, "chosen_sentence_label", None)
         idx = self._pending_index
-        self._displayed_sentence_index = idx
+        self.source_quality_label.hide()
+        if chosen_label is not None:
+            self._displayed_sentence_index = idx
         context_label = getattr(self, "timed_source_context_label", None)
         complete_button = getattr(self, "complete_example_button", None)
         if complete_button is not None:
@@ -2733,7 +2749,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if context_label is not None:
             context_label.hide()
         if idx is None or not (0 <= idx < len(self._words)):
-            self.chosen_sentence_label.clear()
+            if chosen_label is not None:
+                chosen_label.clear()
             return
         item = self._words[idx]
         if isinstance(item, LearningCandidate):
@@ -2749,7 +2766,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if context_label is not None and preview != shown.sentence:
                 context_label.setText(tr_format(self.tr("Source context (original cue): %1"), shown.sentence))
                 context_label.show()
-        self.chosen_sentence_label.setText(content_phrase_wrap(sentence, self._content_style))
+        if chosen_label is not None:
+            chosen_label.setText(content_phrase_wrap(sentence, self._content_style))
+        if has_impossible_case_share(sentence, self._source_language):
+            self.source_quality_label.show()
 
     def _complete_source_option(self, idx: int, word: TokenizedWord) -> TokenizedWord | None:
         language = self._timed_source_language
@@ -5147,6 +5167,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 details = " / ".join(part for part in (learning.definition, learning.grammar_pattern) if part)
                 meaning = f"{details} ({learning.category})" if details else learning.category
                 text = f"{text} | {meaning}"
+            if has_impossible_case_share(sentence, self._source_language):
+                text = tr_format(self.tr("Needs source review: %1"), text)
             return text, copy_text
 
         text = candidate.sentence
@@ -5173,6 +5195,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 text = tr_format(self.tr("Recommended: %1"), text)
             elif is_original:
                 text = tr_format(self.tr("Original: %1"), text)
+        if has_impossible_case_share(candidate.sentence if preview is None else preview, self._source_language):
+            text = tr_format(self.tr("Needs source review: %1"), text)
         return text, copy_text
 
     def _navigate_sentence_page(self, step: int) -> None:
