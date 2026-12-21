@@ -182,7 +182,7 @@ class NovelSession:
             with path.open("rb") as stream:
                 if has_deuropa_merge_preamble(stream.read(DEUROPA_PREAMBLE_PROBE_BYTES)):
                     # Changed text invalidates both checkpoints for this export only.
-                    base["deuropa_merge_preamble"] = 1
+                    base["deuropa_merge_preamble"] = 2
             if _signature(path) != signature:
                 raise OSError("Novel changed during fingerprinting")
         # Only the loaded Markdown document needs the older layout revision;

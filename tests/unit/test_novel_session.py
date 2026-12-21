@@ -88,6 +88,17 @@ def test_deuropa_preamble_changes_only_its_document_and_parse_checkpoints(tmp_pa
             old_session.save_document(ReadingDocument("Legacy", "book", "", ""))
             old_session.save_parse(False, parsed, diagnostics)
     new_export = NovelSession(config, export_ref, {}, {})
+    original_key = novel_session.session_key
+    def old_format_version(kind, inputs, policy):
+        if policy.get("deuropa_merge_preamble") == 2:
+            policy = {**policy, "deuropa_merge_preamble": 1}
+        return original_key(kind, inputs, policy)
+
+    with monkeypatch.context() as old:
+        old.setattr(novel_session, "session_key", old_format_version)
+        before_footer_fix = NovelSession(config, export_ref, {}, {})
+        before_footer_fix.save_document(ReadingDocument("Previously imported", "book", "", ""))
+        before_footer_fix.save_parse(False, parsed, diagnostics)
     assert new_export.load_document() is None
     assert new_export.load_parse(False) is None
     unchanged = NovelSession(config, ordinary_ref, {}, {})

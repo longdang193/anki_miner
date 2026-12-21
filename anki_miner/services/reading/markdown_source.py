@@ -48,6 +48,10 @@ _DEUROPA_MERGE_PREAMBLE = re.compile(
     rb"[0-9]{1,9} duplicate document\(s\)\. Original and completed versions are kept as separate entries\."
     rb"(?:\r\n\r\n|\n\n|\r\r)## [^\s]"
 )
+_DEUROPA_SESSION_FOOTER = (
+    "Abschicken  Zur\u00fccksetzen  [ Startseite ](https://deuropa.app/index2.html)\n"
+    "\u26a0\ufe0f Ila ma t7rktich ghadi tkhrej mn Session b3d 30s!"
+)
 _FRONTMATTER_OPEN = re.compile(r"\A---[ \t]*(?:\r\n|\r|\n)")
 _FRONTMATTER_END = re.compile(r"(?<![^\r\n])(?:---|\.\.\.)[ \t]*(?:\r\n|\r|\n|$)")
 _FRONTMATTER_KEY = re.compile(r"^[^\W\d][\w.-]{0,80}$")
@@ -331,12 +335,24 @@ def has_deuropa_merge_preamble(prefix: bytes) -> bool:
     return _DEUROPA_MERGE_PREAMBLE.match(prefix) is not None
 
 
+def _without_trailing_footer_children(children: list) -> list:
+    """Drop the last two physical lines, only after matching the source footer."""
+    breaks = 0
+    for index in range(len(children) - 1, -1, -1):
+        if children[index].type in {"softbreak", "hardbreak"}:
+            breaks += 1
+            if breaks == 2:
+                return children[:index]
+    # If Markdown tokenization is unusual, do not remove any genuine content.
+    return children
+
+
 def _parse_blocks(
     text: str,
     *,
     rules: SentenceRules | None,
     cancel_check: Callable[[], bool] | None,
-    skip_deuropa_preamble: bool,
+    is_deuropa_export: bool,
 ) -> Iterator[tuple[tuple[tuple[str, int], ...], str]]:
     try:
         parser = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
@@ -364,11 +380,20 @@ def _parse_blocks(
             heading_level = None
             continue
         if token.type == "inline":
-            if skip_deuropa_preamble and token.map == [2, 3]:
+            if is_deuropa_export and token.map == [2, 3]:
                 # Preserve the source paragraph labels of the remaining blocks.
                 paragraph_number += 1
                 continue
-            markup = _inline_markup(token.children or [], cancel_check)
+            children = token.children or []
+            if is_deuropa_export and heading_level is None and token.level == 1:
+                if token.content == _DEUROPA_SESSION_FOOTER:
+                    paragraph_number += 1
+                    continue
+                if token.content.endswith("\n" + _DEUROPA_SESSION_FOOTER):
+                    # No global text or language filter. These are exact adjacent
+                    # site controls at the end of one exported paragraph.
+                    children = _without_trailing_footer_children(children)
+            markup = _inline_markup(children, cancel_check)
             explicit_fields = frozenset(match["label"].casefold() for match in _FORMATTED_FIELD.finditer(token.content))
         elif token.type == "html_block":
             markup = token.content
@@ -460,7 +485,7 @@ def load(
         except SetupError as exc:
             raise SetupError(f"Cannot decode Markdown book '{path.name}'.") from exc
 
-    skip_deuropa_preamble = has_deuropa_merge_preamble(raw[:DEUROPA_PREAMBLE_PROBE_BYTES])
+    is_deuropa_export = has_deuropa_merge_preamble(raw[:DEUROPA_PREAMBLE_PROBE_BYTES])
     del raw
     raise_if_cancelled(cancel_check, READING_CANCELLED)
     text, title = _frontmatter(text, path.stem)
@@ -470,7 +495,7 @@ def load(
     units: list[ReadingUnit] = []
     paragraph_count = 0
     for runs, location in _parse_blocks(
-        text, rules=rules, cancel_check=cancel_check, skip_deuropa_preamble=skip_deuropa_preamble,
+        text, rules=rules, cancel_check=cancel_check, is_deuropa_export=is_deuropa_export,
     ):
         paragraph_count += 1
         raise_if_cancelled(cancel_check, READING_CANCELLED)
