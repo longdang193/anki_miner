@@ -2604,3 +2604,44 @@ def test_interrupted_ai_handoff_cannot_choose_output(qtbot, button_label, resume
     else:
         assert decision.resume_ai_enrichment is resume
         assert not decision.output_selected and not decision.run_ai_enrichment
+
+
+def test_visible_ai_checkpoint_survives_font_change(qtbot):
+    from anki_miner.gui.widgets.enhanced import ModernButton
+
+    context = PostCurationHandoffContext(
+        12, 12, "book", None, stage="ai_interrupted", checkpointed_ai_units=6,
+    )
+    dialog = PostCurationHandoffDialog(context, AnkiMinerConfig(ai_enabled=True))
+    qtbot.addWidget(dialog)
+    dialog.show()
+    assert dialog.isVisible()
+    font = dialog.font()
+    font.setPointSize(max(1, font.pointSize()) + 4)
+    with qtbot.captureExceptions() as errors:
+        dialog.setFont(font)
+    assert not errors
+
+    review = next(button for button in dialog.findChildren(ModernButton) if button.text() == "Review Completed")
+    review.click()
+    decision = dialog.decision()
+    assert decision is not None
+    assert decision.resume_ai_enrichment is False
+    assert not decision.output_selected
+
+
+def test_visible_output_handoff_still_refits_after_font_change(qtbot):
+    context = PostCurationHandoffContext(1, 1, "book", None, stage="output")
+    dialog = PostCurationHandoffDialog(context, AnkiMinerConfig())
+    qtbot.addWidget(dialog)
+    dialog.show()
+    font = dialog.font()
+    font.setPointSize(max(1, font.pointSize()) + 4)
+    with (
+        patch.object(dialog, "_fit_dialog_to_content", wraps=dialog._fit_dialog_to_content) as fit,
+        qtbot.captureExceptions() as errors,
+    ):
+        dialog.setFont(font)
+    assert not errors
+    fit.assert_called_with(grow_only=True)
+    assert dialog.confirm_output_button.isVisible()

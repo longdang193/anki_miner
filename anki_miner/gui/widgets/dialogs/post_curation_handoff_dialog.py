@@ -432,21 +432,21 @@ class PostCurationHandoffDialog(EnhancedDialog):
         self._scroll_content_layout.addWidget(ai_card)
         self._scroll_content_layout.addStretch(1)
 
-        self._scroll_area = _HandoffScrollArea()
-        self._scroll_area.setObjectName("handoff-scroll")
-        self._scroll_area.setWidgetResizable(True)
-        self._scroll_area.setFrameShape(QFrame.Shape.NoFrame)
-        self._scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._scroll_area.setWidget(self._scroll_content)
-        if viewport := self._scroll_area.viewport():
+        scroll_area = _HandoffScrollArea()
+        scroll_area.setObjectName("handoff-scroll")
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll_area.setWidget(self._scroll_content)
+        if viewport := scroll_area.viewport():
             viewport.setObjectName("handoff-scroll-viewport")
         # Override common.qss's page-background scroll-area fill so the dialog's
         # surface background shows behind the cards across all themes.
-        self._scroll_area.setStyleSheet(
+        scroll_area.setStyleSheet(
             "QScrollArea#handoff-scroll, QWidget#handoff-scroll-viewport, QWidget#handoff-scroll-content "
             "{ background-color: transparent; }"
         )
-        self.add_content(self._scroll_area, 1)
+        self.add_content(scroll_area, 1)
 
         # --- Footer buttons ---
         self.cancel_button = self.add_button(self.tr("Cancel"), "secondary", self.reject)
@@ -465,6 +465,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
             "primary",
             self._on_confirm_output,
         )
+
+        self._scroll_area = scroll_area
 
     def _add_native_study_review(self, layout: QVBoxLayout) -> None:
         self.native_study_list: QListWidget | None = None
@@ -847,6 +849,11 @@ class PostCurationHandoffDialog(EnhancedDialog):
 
     def _fit_dialog_to_content(self, *, grow_only: bool = False) -> None:
         """Size the dialog to show its cards without clipping, clamped to screen bounds."""
+        # The AI checkpoint has its own layout. Qt can also deliver FontChange
+        # while the full handoff UI is still being built.
+        if not hasattr(self, "_scroll_area"):
+            return
+
         self.ensurePolished()
         self._scroll_content_layout.activate()
         self._main_layout.activate()
