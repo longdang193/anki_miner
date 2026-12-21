@@ -97,6 +97,41 @@ from anki_miner.utils.i18n import tr_format
 from anki_miner.utils.logging_ext import log_summary
 
 
+def _ai_diagnostic_summary(enrichment: EpisodeEnrichment, sentences: Sequence[SentenceEnrichment]) -> str:
+    """Summarize affected source units, not individual hidden flag records."""
+    groups: dict[str, set[str]] = {}
+
+    def add(sentence_id: str, code: str) -> None:
+        group = code if code in {"off_target_patterns", "ungrounded_expression", "missing_response"} else "other"
+        groups.setdefault(group, set()).add(sentence_id)
+
+    for diag in enrichment.diagnostics:
+        add(diag.sentence_id, diag.code)
+    for item in sentences:
+        for item_diag in item.diagnostics or item.result.flags:
+            add(item.sentence_id, item_diag.code)
+
+    if not groups:
+        return ""
+    units = set().union(*groups.values())
+    lines: list[str] = []
+    for code, label in (
+        ("off_target_patterns", QCoreApplication.translate("MiningTabBase", "selected target not cited: %1")),
+        ("ungrounded_expression", QCoreApplication.translate("MiningTabBase", "expression not supported by cited text: %1")),
+        ("missing_response", QCoreApplication.translate("MiningTabBase", "no usable reply: %1")),
+        ("other", QCoreApplication.translate("MiningTabBase", "other response issues: %1")),
+    ):
+        if matching := groups.get(code):
+            lines.append(tr_format(label, len(matching)))
+    summary = tr_format(
+        QCoreApplication.translate("MiningTabBase", "Source units with diagnostics: %1 (%2)."),
+        len(units), "; ".join(lines),
+    )
+    if sum(map(len, groups.values())) > len(units):
+        summary += " " + QCoreApplication.translate("MiningTabBase", "Reason counts can overlap.")
+    return summary
+
+
 class _ReportedOutcomeSet:
     """Track reported export outcomes by live object identity without preventing GC."""
 
@@ -1614,39 +1649,13 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         elif selected_path or (not can_resume and reading is None):
             self._retained_ai_run = None
 
-        diag_summaries: list[str] = []
-        raw_diags = list(getattr(enrichment, "diagnostics", ()) or ())
-        if not raw_diags:
-            for item in sentences:
-                item_diags = getattr(item, "diagnostics", ()) or ()
-                if item_diags:
-                    raw_diags.extend(item_diags)
-                else:
-                    for flag in getattr(item.result, "flags", ()) or ():
-                        raw_diags.append(
-                            type(
-                                "_Diag",
-                                (),
-                                {
-                                    "sentence_id": item.sentence_id,
-                                    "code": flag.code,
-                                    "message": flag.message,
-                                    "item_index": flag.item_index,
-                                },
-                            )()
-                        )
-        for diag in raw_diags[:5]:
-            pos = f" item {diag.item_index}" if getattr(diag, "item_index", None) is not None else ""
-            diag_summaries.append(f"{diag.sentence_id}{pos} [{diag.code}]: {diag.message}")
-        if len(raw_diags) > 5:
-            diag_summaries.append(f"(+{len(raw_diags) - 5} more)")
-
-        error_text = redact_activity_error(enrichment.error_detail or "")
-        if diag_summaries:
-            joined_diags = redact_activity_error("; ".join(diag_summaries))
-            error_text = f"{error_text} — {joined_diags}" if error_text else joined_diags
-        elif not error_text and enrichment.warning_codes:
-            error_text = ", ".join(enrichment.warning_codes)
+        error_text = ""
+        if state in {"partial", "failed"}:
+            error_text = redact_activity_error(enrichment.error_detail or "")
+            if diagnostics := _ai_diagnostic_summary(enrichment, sentences):
+                error_text = f"{error_text} - {diagnostics}" if error_text else diagnostics
+            elif not error_text and enrichment.warning_codes:
+                error_text = ", ".join(enrichment.warning_codes)
 
         log_widget = getattr(self, "log_widget", None)
         if log_widget is not None:
@@ -1715,6 +1724,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     log_widget.append_success(f"[AI] {detail}")
                 elif state == "cancelled":
                     log_widget.append_warning(f"[AI] {detail}")
+                elif state == "partial":
+                    log_widget.append_warning(f"[AI] {detail} {error_text}".rstrip())
                 else:
                     log_widget.append_error(f"[AI] {detail} {error_text}".rstrip())
             elif state == "completed":
@@ -1738,10 +1749,11 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     )
                 )
             else:
-                log_widget.append_error(
+                append_issue = log_widget.append_warning if state == "partial" else log_widget.append_error
+                append_issue(
                     tr_format(
                         QCoreApplication.translate(
-                            "MiningTabBase", "[AI] %1 — retained %2/%3 sentence(s); %4 pending/retryable. %5"
+                            "MiningTabBase", "[AI] %1 — retained %2/%3 sentence(s); %4 not fully verified. %5"
                         ),
                         state.capitalize(),
                         succeeded,
