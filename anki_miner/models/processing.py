@@ -235,16 +235,19 @@ class NotMinedReport:
 
     reasons: Mapping[NotMinedReason, frozenset[str]] = field(default_factory=dict)
     mined: frozenset[str] = frozenset()
+    # Optional presentation names, separate from the machine identities used in reasons/mined.
+    display_labels: Mapping[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_drops(
-        cls, drops: Mapping[str, NotMinedReason], *, mined: frozenset[str] = frozenset()
+        cls, drops: Mapping[str, NotMinedReason], *, mined: frozenset[str] = frozenset(),
+        display_labels: Mapping[str, str] | None = None,
     ) -> "NotMinedReport":
         """Group one item's ``{front: reason}`` record by reason."""
         grouped: dict[NotMinedReason, set[str]] = {}
         for front, reason in drops.items():
             grouped.setdefault(reason, set()).add(front)
-        return cls({reason: frozenset(fronts) for reason, fronts in grouped.items()}, mined)
+        return cls({reason: frozenset(fronts) for reason, fronts in grouped.items()}, mined, dict(display_labels or {}))
 
     def forms(self, reason: NotMinedReason) -> frozenset[str]:
         """The fronts to list under ``reason``: never a mined one; known outranks the rest."""
@@ -264,6 +267,7 @@ class NotMinedReport:
         return NotMinedReport(
             {key: self.reasons.get(key, frozenset()) | other.reasons.get(key, frozenset()) for key in keys},
             self.mined | other.mined,
+            {**self.display_labels, **other.display_labels},
         )
 
 

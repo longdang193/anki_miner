@@ -6385,8 +6385,13 @@ class EpisodeProcessor:
                 if state in _NOT_CREATED_REASONS:
                     drops[front] = _NOT_CREATED_REASONS[state]
         forms = getattr(self.anki_service, "last_created_mined_forms", None)
+        labels = {
+            key: candidate.canonical_expression
+            for candidate in ctx.learning_candidates
+            if (key := f"candidate:{candidate.candidate_id}") in drops and candidate.canonical_expression.strip()
+        }
         result.not_mined = NotMinedReport.from_drops(
-            drops, mined=frozenset(forms) if isinstance(forms, list) else frozenset()
+            drops, mined=frozenset(forms) if isinstance(forms, list) else frozenset(), display_labels=labels,
         )
         return result
 

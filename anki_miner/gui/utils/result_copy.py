@@ -21,6 +21,8 @@ cost one extra line and are translatable by anyone.
 
 from __future__ import annotations
 
+from collections import Counter
+
 from PyQt6.QtCore import QCoreApplication
 
 from anki_miner.models.processing import NotMinedReason, NotMinedReport, TerminalOutcome, WhitelistCoverage
@@ -280,11 +282,21 @@ def not_mined_lines(report: NotMinedReport) -> list[tuple[NotMinedReason, str]]:
     for reason in NotMinedReason:
         forms = report.forms(reason)
         if forms:
+            unidentified = QCoreApplication.translate("ResultCopy", "Unidentified AI expression")
+            labels = Counter(
+                report.display_labels.get(form) or (unidentified if form.startswith("candidate:") else form)
+                for form in forms
+            )
+            repeated = QCoreApplication.translate("ResultCopy", "%1 ×%2")
+            rendered = ", ".join(
+                label if count == 1 else tr_format(repeated, label, count)
+                for label, count in sorted(labels.items())
+            )
             text = tr_format(
                 QCoreApplication.translate("ResultCopy", "%1 (%2): %3"),
                 not_mined_label(reason),
                 len(forms),
-                ", ".join(sorted(forms)),
+                rendered,
             )
             lines.append((reason, text))
     return lines

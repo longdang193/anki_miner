@@ -38,3 +38,22 @@ def test_a_run_without_reports_has_none():
 
     assert aggregate is not None
     assert aggregate.not_mined is None
+
+
+def test_not_mined_activity_names_candidates_without_collapsing_distinct_ids() -> None:
+    from anki_miner.gui.utils.result_copy import not_mined_lines
+
+    reason = NotMinedReason.ANKI_DUPLICATE
+    first = NotMinedReport.from_drops(
+        {"candidate:a": reason, "Lernen": reason},
+        display_labels={"candidate:a": "eine Entscheidung treffen"},
+    )
+    second = NotMinedReport.from_drops(
+        {"candidate:b": reason, "candidate:unknown": reason},
+        display_labels={"candidate:b": "eine Entscheidung treffen"},
+    )
+    combined = first.merged(second)
+    assert combined.forms(reason) == {"candidate:a", "candidate:b", "candidate:unknown", "Lernen"}
+    assert not_mined_lines(combined) == [
+        (reason, "Anki already has a card for it (4): Lernen, Unidentified AI expression, eine Entscheidung treffen \u00d72"),
+    ]
