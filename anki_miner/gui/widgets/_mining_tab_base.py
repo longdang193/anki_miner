@@ -1441,6 +1441,11 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             self._ai_task_handle = registry.start(
                 TaskSpec(task_id=self._ai_task_id(), title=title, owner=self.TASK_OWNER)
             )
+            if self._task_handle is not None:
+                self._task_handle.delegate_progress_to(
+                    self._ai_task_handle,
+                    stage=QCoreApplication.translate("MiningTabBase", "Running AI sentence enrichment"),
+                )
         log_widget = getattr(self, "log_widget", None)
         if log_widget is not None:
             log_widget.update_ai_activity("queued", detail=episode_name)

@@ -224,6 +224,11 @@ class TaskHandle:
         """
         self._registry._begin_cancelling(self, now)
 
+    def delegate_progress_to(self, child: TaskHandle, *, stage: str, now: float | None = None) -> None:
+        """Show the active stage, while the child alone owns stall detection."""
+        if child._registry is self._registry:
+            self._registry._delegate_progress(self, child, stage, now)
+
     def set_awaiting_user(self, waiting: bool, now: float | None = None) -> None:
         """Say the run is parked on a person (the Word Curator), not on the machine.
 
@@ -270,6 +275,10 @@ class TaskRegistry(QObject):
         #: Task ids parked on the user (a Word Curator review). Their silence
         #: is a person reading, so it never counts towards STALL_WARN_S.
         self._awaiting_user: set[str] = set()
+        # The child has an independent stall clock; the parent is waiting on
+        # that run, not stalled. Store the parent's token so a late child
+        # cannot shield or change a replacement parent run.
+        self._progress_parents: dict[str, tuple[TaskHandle, str]] = {}
         #: Run tokens whose rejected write has already been reported. Tokens are
         #: unique across the registry, so one set covers every task id and a
         #: worker emitting a hundred trailing signals still costs one line.
@@ -282,6 +291,7 @@ class TaskRegistry(QObject):
     def start(self, spec: TaskSpec, now: float | None = None) -> TaskHandle:
         """Begin a run, superseding any previous run of the same ``task_id``."""
         moment = self._now(now)
+        self._end_progress_delegation(spec.task_id, moment)
         self._next_token += 1
         token = self._next_token
 
@@ -411,12 +421,15 @@ class TaskRegistry(QObject):
         needs to know whether anything is happening.
         """
         moment = self._now(now)
+        delegated = {
+            (parent.task_id, parent.run_token) for parent, _stage in self._progress_parents.values()
+        }
         for task_id, snap in list(self._snapshots.items()):
             if not snap.is_running:
                 continue
             cancelling_at = self._cancelling_at.get(task_id)
-            if task_id in self._awaiting_user:
-                # A review is the user's time, not the worker's silence.
+            if task_id in self._awaiting_user or (task_id, snap.run_token) in delegated:
+                # A review or delegated stage is not this worker's silence.
                 self._last_move_at[task_id] = moment
             updated = replace(
                 snap,
@@ -491,6 +504,37 @@ class TaskRegistry(QObject):
         )
         self.snapshot_changed.emit(handle.task_id)
 
+    def _delegate_progress(
+        self, parent: TaskHandle, child: TaskHandle, stage: str, now: float | None
+    ) -> None:
+        # A child must have been started after its parent, precluding cycles.
+        if child.task_id == parent.task_id or child.run_token <= parent.run_token:
+            return
+        for handle in (parent, child):
+            snap = self._snapshots.get(handle.task_id)
+            if snap is None or snap.run_token != handle.run_token or not snap.is_running:
+                return
+        if child.task_id in self._progress_parents or any(
+            owner.task_id == parent.task_id and owner.run_token == parent.run_token
+            for owner, _stage in self._progress_parents.values()
+        ):
+            return
+        self._progress_parents[child.task_id] = (parent, stage)
+        parent.stage(index=0, total=0, name=stage, now=now)
+
+    def _end_progress_delegation(self, child_id: str, moment: float) -> None:
+        delegation = self._progress_parents.pop(child_id, None)
+        if delegation is None:
+            return
+        parent, stage = delegation
+        snap = self._snapshots.get(parent.task_id)
+        if snap is None or snap.run_token != parent.run_token or not snap.is_running:
+            return
+        # Keep a newer stage (e.g. word review) if it already superseded the AI
+        # stage. Otherwise clear the temporary label for the queue's next update.
+        fields = {"stage_index": None, "stage_total": None, "stage_name": ""} if snap.stage_name == stage else {}
+        self._write(parent, moment, moved=True, **fields)
+
     def _set_awaiting_user(self, handle: TaskHandle, waiting: bool, now: float | None) -> None:
         snap = self._snapshots.get(handle.task_id)
         if snap is None or snap.run_token != handle.run_token or not snap.is_running:
@@ -541,6 +585,7 @@ class TaskRegistry(QObject):
         moment = self._now(now)
         self._clear_stall(handle.task_id, moment)
         self._awaiting_user.discard(handle.task_id)
+        self._end_progress_delegation(handle.task_id, moment)
         # Counts are deliberately retained: a cancelled run still needs to be able
         # to say what it managed to do before it stopped.
         updated = replace(

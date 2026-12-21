@@ -86,3 +86,36 @@ def test_a_finished_handle_cannot_set_the_flag(registry):
     handle.set_awaiting_user(True, now=2.0)
 
     assert "run.single" not in registry._awaiting_user
+
+
+def test_stale_child_cannot_shield_or_clear_a_replacement_parent(registry, caplog):
+    parent = _start(registry)
+    child_spec = TaskSpec("run.single.ai", "Enrichment", CapabilityTarget("video", "single"))
+    child = registry.start(child_spec, now=1.0)
+    parent.delegate_progress_to(child, stage="Enrichment", now=1.0)
+
+    replacement = _start(registry, now=2.0)
+    replacement.stage(index=0, total=0, name="Loading next episode", now=2.0)
+    child.finish(TaskOutcome.CANCELLED, now=30.0)
+    registry.tick(now=63.0)
+
+    snapshot = registry.snapshot(replacement.task_id)
+    assert snapshot is not None and snapshot.stage_name == "Loading next episode"
+    assert len(_stall_lines(caplog)) == 1
+
+
+def test_replacing_child_resumes_monitoring_without_late_finish_side_effects(registry, caplog):
+    parent = _start(registry)
+    child_spec = TaskSpec("run.single.ai", "Enrichment", CapabilityTarget("video", "single"))
+    child = registry.start(child_spec, now=1.0)
+    parent.delegate_progress_to(child, stage="Enrichment", now=1.0)
+
+    second = registry.start(child_spec, now=80.0)
+    child.finish(TaskOutcome.CANCELLED, now=81.0)
+    second.count(current=1, total=2, detail="Working separately", now=120.0)
+    registry.tick(now=141.0)
+
+    snapshot = registry.snapshot(parent.task_id)
+    assert snapshot is not None and snapshot.stage_name == ""
+    assert len(_stall_lines(caplog)) == 1
+    assert "id=run.single " in _stall_lines(caplog)[0]

@@ -82,6 +82,51 @@ class _WorkflowTab(MiningTabBase):
         return len(list(forms))
 
 
+def test_running_ai_owns_stall_warning_instead_of_waiting_queue(qtbot, monkeypatch, caplog):
+    class _ReadingWorkflowTab(_WorkflowTab):
+        TASK_ID = "queue.reading.novels"
+        TASK_OWNER = CapabilityTarget(main_tab="Reading", subtab="Novels")
+
+    tab = _ReadingWorkflowTab()
+    qtbot.addWidget(tab)
+    registry = tab.registry
+    clock = 0.0
+    monkeypatch.setattr(registry, "_now", lambda now: clock if now is None else now)
+    parent = tab._publish_task_start("Reading queue", total=1)
+    assert parent is not None
+    parent.stage(index=0, total=0, name="Checking Anki destination")
+    clock = 2.0
+    tab.on_ai_enrichment_started(None, "Novel")
+    clock = 45.0
+    tab.on_ai_enrichment_progress(
+        EnrichmentProgress("in_progress", 2703, 17, 17, 0, 0, 0, 2686, 100, 1)
+    )
+
+    registry.tick(now=63.0)
+    parent_snapshot = registry.snapshot(tab.TASK_ID)
+    child_snapshot = registry.snapshot(f"{tab.TASK_ID}.ai")
+    assert parent_snapshot is not None and child_snapshot is not None
+    assert (child_snapshot.current, child_snapshot.total) == (17, 2703)
+    assert (parent_snapshot.current, parent_snapshot.total) == (0, 1)
+    assert not [record for record in caplog.records if record.getMessage().startswith("Task stalled:")]
+    assert parent_snapshot.stage_name == "Running AI sentence enrichment"
+
+    registry.tick(now=110.0)
+    stalls = [record.getMessage() for record in caplog.records if record.getMessage().startswith("Task stalled:")]
+    assert len(stalls) == 1
+    assert "id=queue.reading.novels.ai " in stalls[0]
+
+    clock = 120.0
+    tab.on_ai_enrichment_finished(enrichment=EpisodeEnrichment())
+    assert tab._ai_task_handle is None
+    assert registry.snapshot(tab.TASK_ID).stage_name == ""
+    registry.tick(now=180.0)
+    stalls = [record.getMessage() for record in caplog.records if record.getMessage().startswith("Task stalled:")]
+    assert len(stalls) == 2
+    assert "id=queue.reading.novels " in stalls[-1]
+    registry.shutdown()
+
+
 def _sample_candidate(expression: str = "Wie bitte") -> LearningCandidate:
     occ = CandidateOccurrence(
         source="ep01.srt",
