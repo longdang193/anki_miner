@@ -1201,6 +1201,91 @@ def test_subtitle_kind_locks_label_and_image_wording(test_config):
     assert "Preparing page images" not in rec.start_descs
 
 
+@pytest.mark.parametrize(("delivery", "expected_status", "expected_ids"), [
+    ("written", "success", [111]),
+    ("duplicate", "success", []),
+    ("all_blocked", "failed", []),
+    ("write_failed", "failed", [222]),
+    ("ambiguous_null", "failed", [333]),
+])
+def test_reading_target_conflicts_dont_erase_confirmed_delivery(
+    test_config, tmp_path, monkeypatch, caplog, delivery, expected_status, expected_ids,
+):
+    from anki_miner.gui.workers.reading_queue_worker import ReadingQueueWorker
+    from anki_miner.models.learning_candidate import LearningCandidate
+    from anki_miner.models.mining_queue import ReadyItemStatus
+    from anki_miner.models.processing import MiningOutcome, classify_result
+    from anki_miner.models.reading import ReadingSourceRef
+    from anki_miner.models.reading_queue import ReadingQueueItem
+
+    config = replace(test_config, language="de", output_mode="anki_only")
+    words = [_word("aufpassen", 0, pos="VERB")]
+    if delivery != "all_blocked":
+        words.append(_word("lernen", 1, pos="VERB"))
+    if delivery == "ambiguous_null":
+        words.append(_word("lesen", 2, pos="VERB"))
+    parser = MagicMock()
+    parser.parse_text_units.return_value = (words, None, collections.Counter(word.lemma for word in words))
+    anki = _make_anki_service()
+    presenter = MagicMock()
+    processor = _make_processor(config, subtitle_parser=parser, presenter=presenter, anki_service=anki)
+
+    def fake_handoff(ctx, *_args):
+        ctx.learning_candidates = [LearningCandidate(
+            "phrase", "aufpassen", "aufpassen", "fixed_expression",
+            source_sentence="Du musst aufpassen.", curation_state="accepted",
+        )]
+        return PostCurationHandoffDecision(output_mode="anki_only")
+
+    def create(card_data, _progress=None):
+        assert [payload.word.mined_form for payload in card_data] == (
+            [] if delivery == "all_blocked" else ["lernen", "lesen"] if delivery == "ambiguous_null" else ["lernen"]
+        )
+        if delivery in {"duplicate", "ambiguous_null"}:
+            anki.last_skipped_duplicates = 1
+            anki.last_not_created = {"lernen": "duplicate" if delivery == "duplicate" else "refused"}
+        if delivery == "write_failed":
+            anki.last_created_note_ids = [222]
+            anki.anki_write_state = AnkiWriteState.NOTE_WRITE_CONFIRMED
+            raise AnkiMinerException("write failed after a confirmed note")
+        anki.last_created_note_ids = expected_ids
+        if expected_ids:
+            anki.anki_write_state = AnkiWriteState.NOTE_WRITE_CONFIRMED
+        return expected_ids
+
+    monkeypatch.setattr(processor, "_reading_handoff", fake_handoff)
+    anki.create_cards_batch.side_effect = create
+    with caplog.at_level("INFO"):
+        result = processor.process_reading(
+            _document([_unit(i) for i in range(len(words))], kind="book"),
+            handoff_callback=lambda _ctx: PostCurationHandoffDecision(output_mode="anki_only"),
+        )
+
+    assert result.card_ids == expected_ids and result.cards_created == len(expected_ids)
+    if expected_ids:
+        assert result.anki_write_state is AnkiWriteState.NOTE_WRITE_CONFIRMED
+        assert not result.auto_retry_eligible
+    assert classify_result(result) is MiningOutcome(expected_status)
+    assert result.anki_conflict_targets == ("aufpassen",)
+    messages = [str(call.args[0]) for call in presenter.show_warning.call_args_list]
+    assert sum("aufpassen" in msg and "skipped Anki write" in msg for msg in messages) == 1
+    assert f"outcome={expected_status}" in caplog.text
+    if delivery == "all_blocked":
+        assert "skipped Anki write" in result.errors[0]
+    if delivery == "write_failed":
+        assert "write failed after a confirmed note" in result.errors
+        assert not result.auto_retry_eligible
+
+    if delivery == "ambiguous_null":
+        assert "Anki did not confirm writing 1 submitted note(s)." in result.errors
+
+    item = ReadingQueueItem(ReadingSourceRef("markdown", path=tmp_path / "book.md"), "Book", "markdown")
+    worker = ReadingQueueWorker(processor, config, [item], None)
+    worker._record_result(0, item, result)
+    assert item.status is (ReadyItemStatus.COMPLETED if expected_status == "success" else ReadyItemStatus.ERROR)
+    assert item.cards_created == len(expected_ids)
+
+
 def test_partial_failure_carries_partial_ids(test_config):
     """16. Exception mid-phase-5 with partial ids → _partial_failure_result path."""
     words = [_word("犬", 0)]

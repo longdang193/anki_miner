@@ -23,9 +23,11 @@ from anki_miner.models import (
     CardPayload,
     LineLemmas,
     MediaData,
+    MiningOutcome,
     NotMinedReason,
     SentenceEdit,
     TokenizedWord,
+    classify_result,
 )
 from anki_miner.models.processing import CANCELLED_ERROR
 from anki_miner.models.reading import ReadingDocument, ReadingUnit
@@ -4998,6 +5000,25 @@ class TestStatsServiceIntegration:
         assert result.cards_created == 1
         assert result.card_ids == [12345]
         assert not result.errors
+
+
+@pytest.mark.parametrize("partial_ids", [[], [1234]])
+def test_cancelled_discovery_retains_conflicts_and_confirmed_notes(test_config, mock_services, partial_ids):
+    processor = build_processor(config=test_config, **mock_services)
+    mock_services["anki_service"].last_created_note_ids = partial_ids
+    ctx = _EpisodeContext(
+        0.0, "", "test.srt", "episode", "series", "",
+        anki_conflict_targets={"zuerst", "anfangen"},
+    )
+
+    result = processor._discover_cancelled_result(ctx)
+
+    assert classify_result(result) is MiningOutcome.CANCELLED
+    assert result.errors == [CANCELLED_ERROR]
+    assert result.anki_conflict_targets == ("anfangen", "zuerst")
+    assert result.cards_created == len(partial_ids)
+    assert result.card_ids == partial_ids
+    assert not ctx.errors
 
 
 class TestReadingTerminalCancellation:

@@ -567,7 +567,14 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         outcome = self._record_item_outcome(result, error)
         if outcome is MiningOutcome.SUCCESS:
             cards = int(getattr(result, "cards_created", 0) or 0)
-            self.log_widget.append_success(tr_format(self.tr("Mined %1: %2 cards."), item.title, cards))
+            conflicts = getattr(result, "anki_conflict_targets", ())
+            if isinstance(conflicts, tuple) and conflicts:
+                self.log_widget.append_warning(tr_format(
+                    self.tr("Mined %1: %2 cards. Skipped %3 conflicting Anki target(s)."),
+                    item.title, cards, len(conflicts),
+                ))
+            else:
+                self.log_widget.append_success(tr_format(self.tr("Mined %1: %2 cards."), item.title, cards))
             if self._presenter is not None:
                 # Presenter forwarding is best-effort — the worker has already
                 # recorded the result; a broken presenter slot shouldn't take

@@ -186,6 +186,10 @@ def _is_recoverable_anki_scan_error(exc: BaseException) -> bool:
     return cause is not None and not isinstance(cause, requests.exceptions.ConnectionError)
 
 
+def _anki_target_conflict_warning(target: str) -> str:
+    return f"Unresolved cross-kind Anki target conflict for '{target}' (skipped Anki write)"
+
+
 def _pipeline_outcome(result: ProcessingResult) -> str:
     """Classify a finished run for its ``Pipeline end`` receipt.
 
@@ -705,6 +709,8 @@ class _EpisodeContext:
 
     # Accumulator fields populated as phases progress.
     errors: list[str] = field(default_factory=list)
+    anki_conflict_targets: set[str] = field(default_factory=set)
+    anki_confirmed_existing: bool = False
     total_words_found: int = 0
     saved_front_counts: Mapping[str, int] | None = None
     reused_media_parse: bool = False
@@ -780,6 +786,7 @@ class _EpisodeContext:
             "new_words_found": self.new_words_found if self.known_share_assessed else 0,
             "cards_created": 0,
             "errors": list(self.errors),
+            "anki_conflict_targets": tuple(sorted(self.anki_conflict_targets)),
             "elapsed_time": time.time() - self.start_time,
             "comprehension_percentage": self.comprehension_percentage,
             "video_file": self.video_file_str,
@@ -799,6 +806,13 @@ class _EpisodeContext:
             "prepared_export_metadata": self.prepared_export_metadata,
         }
         defaults.update(overrides)
+        if (
+            self.anki_conflict_targets
+            and not defaults["errors"]
+            and not (defaults["cards_created"] or self.anki_confirmed_existing or defaults["exported_count"])
+        ):
+            # Conflicts alone are blocking only if no delivery outcome was confirmed.
+            defaults["errors"] = [_anki_target_conflict_warning(target) for target in defaults["anki_conflict_targets"]]
         return ProcessingResult(**defaults)
 
 
@@ -1263,6 +1277,7 @@ class EpisodeProcessor:
             new_words_found=ctx.new_words_found if ctx.known_share_assessed else 0,
             cards_created=0,
             errors=errors,
+            anki_conflict_targets=tuple(sorted(ctx.anki_conflict_targets)),
             elapsed_time=time.time() - ctx.start_time,
             comprehension_percentage=ctx.comprehension_percentage,
             video_file=ctx.video_file_str,
@@ -3205,11 +3220,7 @@ class EpisodeProcessor:
             )
 
         card_data, conflict_targets = self._filter_unresolved_target_collisions(card_data)
-        for conflict_target in conflict_targets:
-            msg = f"Unresolved cross-kind Anki target conflict for '{conflict_target}' (skipped Anki write)"
-            if msg not in ctx.errors:
-                ctx.errors.append(msg)
-            self.presenter.show_warning(msg)
+        self._warn_anki_target_conflicts(ctx, conflict_targets)
 
         ai_media_temp_folder = self._prepare_ai_candidate_media(
             ctx,
@@ -3240,6 +3251,18 @@ class EpisodeProcessor:
             if ai_media_temp_folder is not None and not os.environ.get("ANKI_MINER_KEEP_TEMP"):
                 shutil.rmtree(ai_media_temp_folder, ignore_errors=True)
         cards_created = len(created_note_ids)
+        if ctx.anki_conflict_targets:
+            # The legacy last_skipped_duplicates counter also includes unexplained
+            # null replies. Only a verified duplicate proves an existing note.
+            not_created = self.anki_service.last_not_created
+            if isinstance(not_created, dict):
+                ctx.anki_confirmed_existing |= "duplicate" in not_created.values()
+                unresolved = sum(reason in {"refused", "uncertain"} for reason in not_created.values())
+                if unresolved and not self.cancelled:
+                    ctx.errors.append(QCoreApplication.translate(
+                        "EpisodeProcessor",
+                        "Anki did not confirm writing %n submitted note(s).", "", unresolved,
+                    ))
         confirmed_mined_forms = list(self.anki_service.last_created_mined_forms)
         if self.cancelled and CANCELLED_ERROR not in ctx.errors:
             ctx.errors.append(CANCELLED_ERROR)
@@ -4424,6 +4447,12 @@ class EpisodeProcessor:
     def _effective_export_path(ctx: _EpisodeContext, config: AnkiMinerConfig) -> Path | None:
         return ctx.effective_rich_export_path if ctx.effective_output_mode is not None else config.rich_export_path
 
+    def _warn_anki_target_conflicts(self, ctx: _EpisodeContext, targets: Collection[str]) -> None:
+        new_targets = set(targets) - ctx.anki_conflict_targets
+        ctx.anki_conflict_targets.update(new_targets)
+        for target in sorted(new_targets):
+            self.presenter.show_warning(_anki_target_conflict_warning(target))
+
     @staticmethod
     def _filter_unresolved_target_collisions(
         card_data: list[CardPayload],
@@ -5177,11 +5206,7 @@ class EpisodeProcessor:
                 anki_words = [item for item in surviving if isinstance(item, TokenizedWord)]
                 anki_candidates = [item for item in surviving if isinstance(item, LearningCandidate)]
 
-            for conflict_target in sorted(conflict_targets):
-                msg = f"Unresolved cross-kind Anki target conflict for '{conflict_target}' (skipped Anki write)"
-                if msg not in ctx.errors:
-                    ctx.errors.append(msg)
-                self.presenter.show_warning(msg)
+            self._warn_anki_target_conflicts(ctx, conflict_targets)
 
             if not anki_words:
                 if not anki_candidates:
@@ -5299,6 +5324,7 @@ class EpisodeProcessor:
             new_words_found=ctx.new_words_found if ctx.known_share_assessed else 0,
             cards_created=len(partial_ids),
             errors=errors,
+            anki_conflict_targets=tuple(sorted(ctx.anki_conflict_targets)),
             elapsed_time=time.time() - ctx.start_time,
             comprehension_percentage=ctx.comprehension_percentage,
             card_ids=partial_ids,
@@ -6272,11 +6298,7 @@ class EpisodeProcessor:
             else list(ctx.learning_candidates)
         )
         if decisions is not None:
-            for conflict_target in sorted(decisions.anki_conflict_targets):
-                msg = f"Unresolved cross-kind Anki target conflict for '{conflict_target}' (skipped Anki write)"
-                if msg not in ctx.errors:
-                    ctx.errors.append(msg)
-                self.presenter.show_warning(msg)
+            self._warn_anki_target_conflicts(ctx, decisions.anki_conflict_targets)
 
         if not anki_candidates:
             return self._stamp_write_provenance(ctx.build_result(cards_created=0))
