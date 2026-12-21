@@ -60,6 +60,38 @@ def test_machine_summary_shape_requires_exact_export_prefix(tmp_path, first, bla
     assert doc.units[-1].text == "Der Pilot kommt."
 
 
+_SESSION_CONTROLS = "Abschicken  Zur\u00fccksetzen  [ Startseite ](https://deuropa.app/index2.html)"
+_SESSION_TIMEOUT = "\u26a0\ufe0f Ila ma t7rktich ghadi tkhrej mn Session b3d 30s!"
+
+
+@pytest.mark.parametrize("join", ["\n", "\n\n"])
+def test_deuropa_session_chrome_does_not_replace_genuine_prose(tmp_path, join):
+    prefix = f"{_DEUROPA_TITLE}\n\n{_DEUROPA_SUMMARY}\n\n## Lesen Teil 1\n\n"
+    body = (
+        "Sie suchen ein Kinderbuch. Er m\u00f6chte mehr erfahren." + join + _SESSION_CONTROLS + "\n"
+        + _SESSION_TIMEOUT + "\n\nDie n\u00e4chste Session kommt.\n\nThis English quotation is genuine."
+    )
+    doc = _load(tmp_path, prefix + body, rules=get_profile("de").sentence_rules)
+    assert [unit.text for unit in doc.units] == [
+        "Sie suchen ein Kinderbuch.", "Er m\u00f6chte mehr erfahren.",
+        "Die n\u00e4chste Session kommt.", "This English quotation is genuine.",
+    ]
+    assert [unit.index for unit in doc.units] == list(range(4))
+    assert doc.units[2].location_label.endswith("\u00b64" if join == "\n\n" else "\u00b63")
+
+
+@pytest.mark.parametrize("deuropa_export, controls, continuation", [
+    (False, _SESSION_CONTROLS, ""),
+    (True, _SESSION_CONTROLS.replace("deuropa.app", "example.invalid"), ""),
+    (True, "", ""),
+    (True, _SESSION_CONTROLS, "\nDer griechische Ausdruck steht hier."),
+])
+def test_deuropa_session_footer_requires_the_exact_trailing_pair(tmp_path, deuropa_export, controls, continuation):
+    prefix = f"{_DEUROPA_TITLE}\n\n{_DEUROPA_SUMMARY}\n\n## Lesen Teil 1\n\n" if deuropa_export else ""
+    doc = _load(tmp_path, prefix + controls + "\n" + _SESSION_TIMEOUT + continuation)
+    assert any("t7rktich" in unit.text for unit in doc.units)
+
+
 def test_markdown_retains_visible_inline_text_and_omits_block_code(tmp_path):
     document = _load(
         tmp_path,
