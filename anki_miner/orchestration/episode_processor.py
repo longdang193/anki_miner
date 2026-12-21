@@ -5897,7 +5897,10 @@ class EpisodeProcessor:
             return checkpoint
         begin = EpisodeProcessor._ai_start_callback(owner, pausable=True)
         done = getattr(owner, "on_ai_enrichment_finished", None)
-        while not self.cancelled and checkpoint.state in {"partial", "failed", "cancelled"}:
+        # "Partial" also describes completed requests whose output failed
+        # validation. Let those results go straight to review instead of
+        # repeatedly treating rejected suggestions as an interrupted run.
+        while not self.cancelled and checkpoint.should_offer_checkpoint_resume:
             if callable(done):
                 done(enrichment=checkpoint)
             finished = sum(
