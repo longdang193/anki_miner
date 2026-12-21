@@ -312,6 +312,11 @@ class EnrichmentRunResult:
     diagnostics: tuple[SentenceDiagnostic, ...] = ()
 
 
+EnrichmentProgressStage = Literal[
+    "extraction", "pattern_correction", "translation_recovery", "finalizing", "study_repair",
+]
+
+
 @dataclass(frozen=True)
 class EnrichmentProgress:
     """Live progress snapshot for an AI sentence enrichment pass."""
@@ -329,7 +334,9 @@ class EnrichmentProgress:
     error_codes: tuple[str, ...] = ()
     error_detail: str = ""
     diagnostics: tuple[SentenceDiagnostic, ...] = ()
-    stage: Literal["extraction", "study_repair"] = "extraction"
+    stage: EnrichmentProgressStage = "extraction"
+    completed_stage_requests: int = 0
+    active_stage_requests: int = 0
 
 
 _SECRET_TOKEN_RE: tuple[re.Pattern[str], ...] = (
@@ -791,16 +798,26 @@ def enrich_sentences(
     stop_code: str | None = None
 
     last_running_update: float | None = None
+    last_running_stage: EnrichmentProgressStage = "extraction"
 
-    def _emit_live(state: Literal["queued", "in_progress"]) -> None:
-        nonlocal last_running_update
+    def _emit_live(
+        state: Literal["queued", "in_progress"],
+        *, stage: EnrichmentProgressStage = "extraction",
+        completed_stage_requests: int = 0,
+        active_stage_requests: int = 0,
+    ) -> None:
+        nonlocal last_running_update, last_running_stage
         if progress_callback is None:
             return
         if state == "in_progress":
             now = monotonic()
-            if last_running_update is not None and now - last_running_update < _LIVE_PROGRESS_INTERVAL_SECONDS:
+            if (
+                stage == last_running_stage
+                and last_running_update is not None
+                and now - last_running_update < _LIVE_PROGRESS_INTERVAL_SECONDS
+            ):
                 return
-            last_running_update = now
+            last_running_update, last_running_stage = now, stage
         counts = _count_progress(outcomes.values())
         for sid in (results_by_id.keys() | errors.keys()) - outcomes.keys():
             result = results_by_id.get(sid)
@@ -832,6 +849,9 @@ def enrich_sentences(
                 pending_sentences=len(inputs) - completed_n,
                 total_batches=len(batches),
                 completed_batches=completed_batches,
+                stage=stage,
+                completed_stage_requests=completed_stage_requests,
+                active_stage_requests=active_stage_requests,
                 error_codes=codes,
                 error_detail=error_details[-1] if error_details else "",
                 diagnostics=live_diags,
@@ -1034,6 +1054,25 @@ def enrich_sentences(
             return f"{_SAFE_DIAGNOSTIC_MESSAGES['connection_error']}."
         return "Response validation or processing failed."
 
+    correction_requests_done = 0
+    translation_requests_done = 0
+
+    def _emit_recovery_progress() -> None:
+        if progress_callback is None or completed_batches < len(batches):
+            return
+        correcting = sum(kind == "correction" for kind, _ in active.values())
+        translating = sum(kind == "translation" for kind, _ in active.values())
+        if correcting:
+            _emit_live(
+                "in_progress", stage="pattern_correction",
+                completed_stage_requests=correction_requests_done, active_stage_requests=correcting,
+            )
+        elif translating:
+            _emit_live(
+                "in_progress", stage="translation_recovery",
+                completed_stage_requests=translation_requests_done, active_stage_requests=translating,
+            )
+
     with ThreadPoolExecutor(max_workers=options.concurrency) as executor:
         active: dict[Future[str], tuple[Literal["batch", "correction", "translation"], tuple[SentenceInput, ...]]] = {}
         compact_limits: dict[str, int] = {}
@@ -1209,9 +1248,14 @@ def enrich_sentences(
                     active[executor.submit(_complete_extraction, batch_records, content)] = ("batch", tuple(ready))
             if not active:
                 break
+            _emit_recovery_progress()
             done, _ = wait(active, return_when=FIRST_COMPLETED)
             for future in done:
                 kind, batch = active.pop(future)
+                if kind == "correction":
+                    correction_requests_done += 1
+                elif kind == "translation":
+                    translation_requests_done += 1
                 try:
                     response = future.result()
                     validated = validate_enrichment_response(
@@ -1491,10 +1535,15 @@ def enrich_sentences(
                             )
                 if kind == "batch":
                     completed_batches += 1
+            # The next dispatch reports actual recovery activity. Don't overwrite
+            # it with an all-batches-complete extraction label.
+            if completed_batches < len(batches):
                 _emit_live("in_progress")
         if cancelled() and stop_code is None:
             stop_code = "cancelled"
 
+    if batches and stop_code is None:
+        _emit_live("in_progress", stage="finalizing")
     for sentence in pending:
         sentence_id = sentence.sentence_id
         if sentence_id in outcomes:

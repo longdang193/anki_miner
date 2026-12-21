@@ -1488,6 +1488,26 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     ),
                 )
             return
+        if progress.stage in {"pattern_correction", "translation_recovery", "finalizing"}:
+            if progress.stage == "finalizing":
+                detail = QCoreApplication.translate("MiningTabBase", "Preparing enrichment results")
+            elif progress.stage == "pattern_correction":
+                detail = tr_format(
+                    QCoreApplication.translate(
+                        "MiningTabBase", "Correcting pattern replies: %1 requests finished, %2 in flight",
+                    ), progress.completed_stage_requests, progress.active_stage_requests,
+                )
+            else:
+                detail = tr_format(
+                    QCoreApplication.translate(
+                        "MiningTabBase", "Retrying missing translations: %1 requests finished, %2 in flight",
+                    ), progress.completed_stage_requests, progress.active_stage_requests,
+                )
+            if handle is not None:
+                handle.count(current=progress.completed_stage_requests, total=None, detail=detail)
+            if (log_widget := getattr(self, "log_widget", None)) is not None:
+                log_widget.update_ai_activity("in_progress", detail=detail, error=progress.error_detail)
+            return
         if handle is not None and progress.state in ("queued", "in_progress"):
             detail = (
                 tr_format(
