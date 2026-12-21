@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, replace
 from threading import Event, get_ident
 from unittest.mock import Mock
 
@@ -356,3 +357,88 @@ def test_complete_example_action_selects_sole_alternative_without_displayed_list
     assert alternative.sentence in dialog.chosen_sentence_label.text()
     assert dialog.complete_example_button.isHidden()
     assert dialog.table.item(row, 0).checkState() == Qt.CheckState.Checked
+
+def test_complete_example_action_recovers_neighbouring_cues_without_silent_repick(qtbot):
+    source = _word("Zuerst wegen der Nachricht", expression="Nachricht", start=10)
+    alternative = _word("Wir alle warteten auf eine Nachricht", expression="Nachricht", start=20)
+    alternative.sentence_audio_window = (20.15, 20.95)
+    suffix = "und hofften auf gute Neuigkeiten."
+    source.sentence_candidates = [source, alternative]
+    entries = [
+        (source.start_time, source.end_time, source.sentence),
+        (11.1, 13, "und dann wegen ihrer Folgen,"),
+        (alternative.start_time, alternative.end_time, alternative.sentence),
+        (21.1, 23, suffix),
+    ]
+    ctx = CurationMediaContext(video_file=None, subtitle_entries=entries)
+    ai = Mock(side_effect=AssertionError("A source pick must not use AI"))
+    dialog = WordCurationDialog([source], media_context=ctx, timed_source_language="de", example_suggestion_fn=ai)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    row = _focus(dialog)
+    assert dialog.get_selected_words() == [source]
+    assert dialog.complete_example_button.isVisible()
+    dialog.complete_example_button.click()
+    [chosen] = dialog.get_selected_words()
+    assert chosen.sentence == alternative.sentence
+    assert (chosen.start_time, chosen.line_expansion) == (alternative.start_time, (0, 1))
+    assert f"{alternative.sentence} {suffix}" in dialog.chosen_sentence_label.text()
+    assert dialog.table.item(row, 4).text().startswith(alternative.sentence)
+    assert dialog.table.item(row, 0).checkState() == Qt.CheckState.Checked
+    ai.assert_not_called()
+
+
+@pytest.mark.parametrize("barrier", ["none", "gap", "speaker", "uncertain", "changed"])
+def test_complete_example_action_uses_only_exact_neighbouring_source(qtbot, barrier):
+    source = _word("Die Nachbarin betrachtet den Garten", expression="Garten", start=10)
+    suffix = "und gießt die Blumen."
+    current_cue = source.sentence if barrier != "changed" else "Ein anderes Wort im Garten"
+    entries = [(10, 11, current_cue), (14 if barrier == "gap" else 11.1, 15, suffix)]
+    if barrier == "speaker":
+        entries[1] = (11.1, 15, f"- {suffix}")
+    elif barrier == "uncertain":
+        entries.insert(1, (10, 11.05, current_cue))
+    ctx = CurationMediaContext(video_file=None, subtitle_entries=entries)
+    dialog = WordCurationDialog([source], media_context=ctx, timed_source_language="de")
+    qtbot.addWidget(dialog)
+    dialog.show()
+    _focus(dialog)
+    assert dialog.complete_example_button.isVisible() == (barrier == "none")
+    if barrier != "none":
+        return
+    assert "nearby cues" in dialog.complete_example_button.text()
+    dialog.complete_example_button.click()
+    [chosen] = dialog.get_selected_words()
+    assert chosen.line_expansion == (0, 1)
+    assert chosen.sentence == source.sentence
+    assert f"{source.sentence} {suffix}" in dialog.chosen_sentence_label.text()
+    reopened = WordCurationDialog([source], media_context=ctx, timed_source_language="de")
+    qtbot.addWidget(reopened)
+    reopened.restore_native_session_draft(json.loads(json.dumps(dialog.native_session_draft())))
+    _focus(reopened)
+    assert reopened.get_selected_words()[0].line_expansion == (0, 1)
+    assert f"{source.sentence} {suffix}" in reopened.chosen_sentence_label.text()
+
+
+def test_expanded_cue_uses_merged_audio_unless_the_user_trimmed_it(qtbot, test_config):
+    from anki_miner.services.media_extractor import resolve_audio_window
+    from anki_miner.services.word_filter import WordFilterService
+
+    source = _word("Ich hab mir nur", expression="hab", start=10)
+    source.sentence_audio_window = (10.15, 10.85)
+    entries = [(10, 11, source.sentence), (11.1, 12, "noch ein Glas Wasser geholt.")]
+    dialog = WordCurationDialog(
+        [source], media_context=CurationMediaContext(video_file=None, subtitle_entries=entries),
+        timed_source_language="de",
+    )
+    qtbot.addWidget(dialog)
+    _focus(dialog)
+    dialog.complete_example_button.click()
+    [chosen] = dialog.get_selected_words()
+    service = WordFilterService(test_config)
+    expanded = service.expand_word_lines(chosen, entries)
+    assert source.sentence_audio_window == (10.15, 10.85)
+    assert expanded.sentence_audio_window is None
+    assert resolve_audio_window(expanded, 0) == (10, 2)
+    trimmed = service.expand_word_lines(replace(chosen, clip_override=(10.1, 11.9)), entries)
+    assert resolve_audio_window(trimmed, 0) == pytest.approx((10.1, 1.8))

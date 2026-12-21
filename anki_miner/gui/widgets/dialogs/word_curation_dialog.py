@@ -10,6 +10,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from functools import partial
+from itertools import chain
 from pathlib import Path
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, Literal
@@ -808,6 +809,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         )
         self._chosen: dict[int, TokenizedWord] = {}
         self._complete_source_options: dict[int, TokenizedWord | None] = {}
+        self._complete_cue_lookup: OrderedDict[
+            tuple[int, float], tuple[list[tuple[float, float, str]], dict[tuple[float, str], int | None]]
+        ] = OrderedDict()
         self._chosen_occurrences: dict[int, OccurrenceChoice] = {}
         self._candidate_occurrence_choices: list[OccurrenceChoice] | None = None
         self._candidate_edits: dict[int, CandidateEdit] = {}
@@ -2765,7 +2769,19 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             preview = self._timed_example_preview(shown, idx)
             sentence = self.tr("No complete example yet") if preview is None else preview
             if preview is None and complete_button is not None:
-                complete_button.setVisible(self._complete_source_option(idx, item) is not None)
+                option = self._complete_example_option(idx, item)
+                if option is not None:
+                    _, expansion = option
+                    complete_button.setText(
+                        self.tr("Use complete example from nearby cues") if expansion else self.tr("Use a complete example")
+                    )
+                    complete_button.setToolTip(
+                        self.tr("Join the original subtitle cues and use their full clip.")
+                        if expansion else self.tr("Switch to the complete source occurrence and its clip.")
+                    )
+                    complete_button.show()
+                    if expansion:
+                        sentence = self.tr("This cue is incomplete. A complete example spans adjacent subtitle cues.")
             if context_label is not None and preview != shown.sentence:
                 context_label.setText(tr_format(self.tr("Source context (original cue): %1"), shown.sentence))
                 context_label.show()
@@ -2787,12 +2803,63 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             ), None)
         return self._complete_source_options[idx]
 
+    def _complete_example_option(
+        self, idx: int, word: TokenizedWord,
+    ) -> tuple[TokenizedWord, tuple[int, int] | None] | None:
+        original = self._complete_source_option(idx, word)
+        if original is not None:
+            return original, None
+        language = self._timed_source_language
+        context = self._media_context
+        if language is None or context is None or self._enrichment_review is not None:
+            return None
+        from anki_miner.services.enrichment.example_selection import complete_timed_cue_expansion
+
+        selected = self._chosen.get(idx, word)
+        for candidate in chain((selected,), word.sentence_candidates):
+            if candidate.mined_form != word.mined_form:
+                continue
+            resolved = self._expansion_entries(candidate)
+            if resolved is None:
+                continue
+            entries, offset = resolved
+            key = (id(entries), offset)
+            cached = self._complete_cue_lookup.get(key)
+            if cached is None:
+                indices: dict[tuple[float, str], int | None] = {}
+                for cue_index, (start, _end, text) in enumerate(entries):
+                    # The materializer identifies a cue by start and text;
+                    # if those are ambiguous, a matching end cannot rescue it.
+                    cue = (round(max(0.0, start + offset), 3), text)
+                    indices[cue] = None if cue in indices else cue_index
+                cached = (entries, indices)
+                self._complete_cue_lookup[key] = cached
+                if len(self._complete_cue_lookup) > 4:
+                    self._complete_cue_lookup.popitem(last=False)
+            else:
+                self._complete_cue_lookup.move_to_end(key)
+            position = cached[1].get((round(candidate.start_time, 3), candidate.sentence))
+            if position is None or round(max(0.0, entries[position][1] + offset), 3) != round(candidate.end_time, 3):
+                continue
+            expansion = complete_timed_cue_expansion(
+                candidate, entries, position, language, audio_padding=context.audio_padding,
+            )
+            if expansion is not None:
+                return candidate, expansion
+        return None
+
     def _choose_complete_source_option(self) -> None:
         word, idx = self._focused_word()
         if not isinstance(word, TokenizedWord) or idx is None or idx != self._displayed_sentence_index:
             return
-        option = self._complete_source_option(idx, word)
-        if option is None:
+        result = self._complete_example_option(idx, word)
+        if result is None:
+            return
+        option, expansion = result
+        if expansion is not None and self._same_pick(option, self._chosen.get(idx, word)):
+            self._line_expansions[idx] = expansion
+            self._unstamped_picks.discard(idx)
+            self._apply_expansion(option, idx, snap=True)
             return
         if self._candidate_list_index != idx:
             self._populate_candidate_list(word, idx)
@@ -2810,7 +2877,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 self.sentence_list.setCurrentRow(target - page)
                 if (item := self.sentence_list.currentItem()) is not None:
                     self.sentence_list.scrollToItem(item)
-            self._apply_candidate_choice(idx, target)
+            self._apply_candidate_choice(idx, target, line_expansion=expansion)
 
     def _effective_candidate(self, idx: int) -> LearningCandidate:
         """Return ``idx``'s ``LearningCandidate`` with staged edits and chosen occurrence."""
@@ -5278,7 +5345,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return
         self._apply_candidate_choice(idx, self._candidate_page_start + list_row)
 
-    def _apply_candidate_choice(self, idx: int, selected_index: int) -> None:
+    def _apply_candidate_choice(
+        self, idx: int, selected_index: int, *, line_expansion: tuple[int, int] | None = None,
+    ) -> None:
         chosen = self._candidate_list_words[selected_index]
         self._candidate_selected_index = selected_index
         if isinstance(chosen, CandidateOccurrence):
@@ -5311,7 +5380,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         # does a picked screenshot frame, chosen while looking at the old scene.
         self._clip_overrides.pop(idx, None)
         self._line_expansions.pop(idx, None)
-        if not self._is_generated_example(chosen):
+        if line_expansion is not None:
+            self._unstamped_picks.discard(idx)
+            self._line_expansions[idx] = line_expansion
+        elif not self._is_generated_example(chosen):
             self._restamp_auto_expansion(chosen, idx)
         self._screenshot_overrides.pop(idx, None)
         # And a sentence edit, written against the old line's text.
@@ -5639,6 +5711,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             secondary_offset=ctx.secondary_offset,
         )
         self._displayed_media_video = ctx.video_file
+        self._refresh_chosen_sentence()
         # The landed context may make the focused word's neighbors resolvable,
         # and it decides whether the frame on screen is the focused word's.
         self._refresh_expansion_buttons()

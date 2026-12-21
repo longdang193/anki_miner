@@ -5,14 +5,18 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from heapq import nsmallest
+from itertools import pairwise
 from typing import Any
 
+from anki_miner.languages.registry import get_profile
 from anki_miner.models.word import TokenizedWord
 from anki_miner.services.ai.client import AIClient, AIError, CancelledError, ConnectionData
+from anki_miner.services.cue_merge import MAX_MERGE_CUES, auto_line_expansion, merge_budget_seconds
 from anki_miner.services.reading.example_sentence import is_usable_single_sentence, usable_source_sentence_span
+from anki_miner.services.word_filter import merge_cue_window
 
 _MAX_OCCURRENCES = 8
 _MAX_CANDIDATES_SCANNED = 128
@@ -201,6 +205,49 @@ def timed_source_preview(word: TokenizedWord, language: str) -> str | None:
         return None
     clean = usable_source_sentence_span(word.sentence, *target, language)
     return None if clean is None else word.sentence[clean[0] : clean[1]]
+
+
+def complete_timed_cue_expansion(
+    word: TokenizedWord,
+    entries: Sequence[tuple[float, float, str]],
+    cue_index: int,
+    language: str,
+    *,
+    audio_padding: float,
+) -> tuple[int, int] | None:
+    """Offer a bounded original subtitle sentence, never a rewrite.
+
+    The caller locates the exact cue. Accept only if the entire joined text
+    passes the same check as an individual cue, so what is offered is what
+    the existing line expansion and clip controls will actually deliver.
+    """
+    if word.example_is_generated or word.sentence_edit is not None or word.line_skip:
+        return None
+    if entries[cue_index][2] != word.sentence:
+        return None
+    rules = get_profile(language).sentence_rules
+    before, after = auto_line_expansion(
+        entries, cue_index, rules, max_seconds=merge_budget_seconds(audio_padding),
+    )
+    if not 0 < before + after <= MAX_MERGE_CUES:
+        return None
+    cues = entries[cue_index - before : cue_index + after + 1]
+    # Do not advertise joins across explicit dialogue turns (or simultaneous
+    # tracks listing separate subtitle variants).
+    if any(text.lstrip().startswith(("-", "\u2013", "\u2014")) for _, _, text in cues[1:]):
+        return None
+    if any(following[0] <= previous[0] for previous, following in pairwise(cues)):
+        return None
+    window = merge_cue_window(entries, cue_index, before, after)
+    spans = _source_target_spans(word, japanese=language == "ja")
+    target = next(spans, None)
+    if target is None or next(spans, None) is not None:
+        return None
+    left, right = target
+    span = usable_source_sentence_span(
+        window.text, left + window.prefix_len, right + window.prefix_len, language,
+    )
+    return (before, after) if span == (0, len(window.text)) else None
 
 
 def _clean_original(word: TokenizedWord, language: str, *, max_chars: int) -> tuple[TokenizedWord, str] | None:
