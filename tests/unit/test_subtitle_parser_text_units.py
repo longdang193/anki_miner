@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from anki_miner.config import AnkiMinerConfig
+from anki_miner.exceptions import OperationCancelled
 from anki_miner.models import LineLemmas
 from anki_miner.models.processing import NotMinedReason
 from anki_miner.models.reading import ReadingUnit
@@ -56,6 +57,46 @@ def _strip_timing(word):
     for key in ("start_time", "end_time", "duration"):
         d.pop(key)
     return d
+
+
+def test_completed_source_unit_progress_is_throttled_and_includes_skipped_units(test_config):
+    service = SubtitleParserService(test_config)
+    units = [
+        ReadingUnit(text, index * 2, "p.1")
+        for index, text in enumerate(["これは本です。", "", "猫がいます。", "犬がいます。", ""])
+    ]
+    baseline = service.parse_text_units(units, True)
+    completed = []
+    with patch("anki_miner.services.subtitle_parser.time.monotonic", side_effect=[0.0, 0.1, 1.1, 1.2]):
+        observed = service.parse_text_units(units, True, on_progress=completed.append)
+
+    assert observed == baseline
+    assert completed == [3, 5]
+
+
+def test_cancel_after_prefetch_discards_batch_without_completion(test_config):
+    service = SubtitleParserService(test_config)
+    units = [ReadingUnit("これは本です。", i, "p.1") for i in range(500)]
+    cancelled = False
+    completed = []
+
+    def cancel_after_prefetch(_texts):
+        nonlocal cancelled
+        cancelled = True
+
+    batch = MagicMock()
+    batch.prefetch.side_effect = cancel_after_prefetch
+    with (
+        patch.object(service, "_batch_tagger", return_value=batch),
+        patch.object(service, "_build_line_state") as build_line,
+        pytest.raises(OperationCancelled),
+    ):
+        service.parse_text_units(units, True, cancel_check=lambda: cancelled, on_progress=completed.append)
+
+    batch.prefetch.assert_called_once()
+    batch.discard_prefetch.assert_called_once()
+    build_line.assert_not_called()
+    assert completed == []
 
 
 class TestParseTextUnits:
