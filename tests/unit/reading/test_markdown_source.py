@@ -24,6 +24,42 @@ def _load(tmp_path: Path, text: str, **kwargs):
     return markdown_source.load(_ref(path), **kwargs)
 
 
+_DEUROPA_TITLE = "# Deuropa B2 - Combined materials"
+_DEUROPA_SUMMARY = (
+    "Merged 278 unique Markdown documents from the full crawls. Excluded 1 index file(s), "
+    "4 pilot sample copies, and 1 duplicate document(s). Original and completed versions are kept as separate entries."
+)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
+def test_deuropa_export_summary_is_not_mined_and_source_labels_are_preserved(tmp_path, newline):
+    text = newline.join([
+        _DEUROPA_TITLE.replace(" - ", " \u2014 ") if newline == "\r\n" else _DEUROPA_TITLE,
+        "", _DEUROPA_SUMMARY, "", "## Lesen Teil 1", "", "Der Pilot kommt.",
+        "", "This English quotation is genuine.", "", _DEUROPA_SUMMARY, "",
+    ])
+    path = tmp_path / "export.md"
+    path.write_bytes(text.encode("utf-8"))
+    doc = markdown_source.load(_ref(path))
+    assert [row.text for row in doc.units[:2]] == ["Der Pilot kommt.", "This English quotation is genuine."]
+    assert any("pilot sample copies" in row.text for row in doc.units[2:])
+    assert doc.units[0].index == 0
+    expected_heading = _DEUROPA_TITLE[2:].replace(" - ", " \u2014 ") if newline == "\r\n" else _DEUROPA_TITLE[2:]
+    assert doc.units[0].location_label == f"{expected_heading} > Lesen Teil 1 \u00b7 \u00b62"
+    assert doc.units[0].study_body_start == 0
+
+
+@pytest.mark.parametrize("first, blank, next_heading", [
+    ("# Journalist's research", "\n\n", "## Chapter 1"),
+    (_DEUROPA_TITLE, "\n", "## Lesen Teil 1"),
+    (_DEUROPA_TITLE, "\n\n", "Not a heading."),
+])
+def test_machine_summary_shape_requires_exact_export_prefix(tmp_path, first, blank, next_heading):
+    doc = _load(tmp_path, first + blank + _DEUROPA_SUMMARY + "\n\n" + next_heading + "\n\nDer Pilot kommt.")
+    assert any("pilot sample copies" in row.text for row in doc.units)
+    assert doc.units[-1].text == "Der Pilot kommt."
+
+
 def test_markdown_retains_visible_inline_text_and_omits_block_code(tmp_path):
     document = _load(
         tmp_path,

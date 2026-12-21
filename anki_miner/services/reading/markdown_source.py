@@ -37,6 +37,17 @@ _MAX_MARKDOWN_BYTES = 32 * 1024 * 1024
 _MARKDOWN_READ_CHUNK_BYTES = 512 * 1024
 _PARSE_CANCEL_CHECK_INTERVAL = 64
 _MAX_FRONTMATTER_CHARS = 64 * 1024
+DEUROPA_PREAMBLE_PROBE_BYTES = 512
+# crawl4ai/merge_markdown.py emits this preamble; the Anki-ready copy uses an em dash.
+# Require the exporter title, entire standalone summary, and following heading;
+# never treat arbitrary English or a matching paragraph elsewhere as metadata.
+_DEUROPA_MERGE_PREAMBLE = re.compile(
+    rb"\A(?:\xef\xbb\xbf)?# Deuropa B2 (?:-|\xe2\x80\x94) Combined materials(?:\r\n\r\n|\n\n|\r\r)"
+    rb"Merged [0-9]{1,9} unique Markdown documents from the full crawls\. "
+    rb"Excluded [0-9]{1,9} index file\(s\), [0-9]{1,9} pilot sample copies, and "
+    rb"[0-9]{1,9} duplicate document\(s\)\. Original and completed versions are kept as separate entries\."
+    rb"(?:\r\n\r\n|\n\n|\r\r)## [^\s]"
+)
 _FRONTMATTER_OPEN = re.compile(r"\A---[ \t]*(?:\r\n|\r|\n)")
 _FRONTMATTER_END = re.compile(r"(?<![^\r\n])(?:---|\.\.\.)[ \t]*(?:\r\n|\r|\n|$)")
 _FRONTMATTER_KEY = re.compile(r"^[^\W\d][\w.-]{0,80}$")
@@ -315,11 +326,17 @@ def _install_parse_cancellation(parser: MarkdownIt, cancel_check: Callable[[], b
     parser.inline.ruler.before("text", "reading_cancel_inline", inline)
 
 
+def has_deuropa_merge_preamble(prefix: bytes) -> bool:
+    """Identify the exact crawl export shape from a small file prefix."""
+    return _DEUROPA_MERGE_PREAMBLE.match(prefix) is not None
+
+
 def _parse_blocks(
     text: str,
     *,
     rules: SentenceRules | None,
     cancel_check: Callable[[], bool] | None,
+    skip_deuropa_preamble: bool,
 ) -> Iterator[tuple[tuple[tuple[str, int], ...], str]]:
     try:
         parser = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
@@ -347,6 +364,10 @@ def _parse_blocks(
             heading_level = None
             continue
         if token.type == "inline":
+            if skip_deuropa_preamble and token.map == [2, 3]:
+                # Preserve the source paragraph labels of the remaining blocks.
+                paragraph_number += 1
+                continue
             markup = _inline_markup(token.children or [], cancel_check)
             explicit_fields = frozenset(match["label"].casefold() for match in _FORMATTED_FIELD.finditer(token.content))
         elif token.type == "html_block":
@@ -439,6 +460,7 @@ def load(
         except SetupError as exc:
             raise SetupError(f"Cannot decode Markdown book '{path.name}'.") from exc
 
+    skip_deuropa_preamble = has_deuropa_merge_preamble(raw[:DEUROPA_PREAMBLE_PROBE_BYTES])
     del raw
     raise_if_cancelled(cancel_check, READING_CANCELLED)
     text, title = _frontmatter(text, path.stem)
@@ -447,7 +469,9 @@ def load(
     raise_if_cancelled(cancel_check, READING_CANCELLED)
     units: list[ReadingUnit] = []
     paragraph_count = 0
-    for runs, location in _parse_blocks(text, rules=rules, cancel_check=cancel_check):
+    for runs, location in _parse_blocks(
+        text, rules=rules, cancel_check=cancel_check, skip_deuropa_preamble=skip_deuropa_preamble,
+    ):
         paragraph_count += 1
         raise_if_cancelled(cancel_check, READING_CANCELLED)
         for run, body_start in runs:
