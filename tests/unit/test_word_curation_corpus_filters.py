@@ -129,3 +129,52 @@ def test_filter_changes_implicit_offers_without_dropping_an_explicit_selection(q
     assert sum(draft["checked"].values()) == 2
     dialog.corpus_filters.rank_max.setValue(0)
     assert {word.mined_form for word in dialog.get_selected_words()} == {"Buch", "Buchruecken", "Bucheinband"}
+
+
+def test_frequency_rank_can_be_typed_directly_from_any_and_cleared(qtbot):
+    from PyQt6.QtWidgets import QLineEdit
+
+    words = [_word("Buch", rank=100), _word("Buchruecken", rank=650), _word("Bucheinband")]
+    dialog = WordCurationDialog(words)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    bar = dialog.corpus_filters
+    assert bar is not None
+    maximum = bar.rank_max if isinstance(bar.rank_max, QLineEdit) else bar.rank_max.findChild(QLineEdit)
+    assert maximum is not None
+    qtbot.waitUntil(dialog.isActiveWindow)
+
+    qtbot.mouseClick(maximum, Qt.MouseButton.LeftButton, pos=maximum.rect().center())
+    assert bar.rank_max.hasFocus() or maximum.hasFocus()
+    qtbot.keyClicks(maximum, "300")
+    assert maximum.text() == "300"
+    assert bar.bounds().max_rank == 0
+    qtbot.keyClick(maximum, Qt.Key.Key_Return)
+    assert bar.bounds().max_rank == 300
+    assert _visible(dialog) == {"Buch"}
+
+    qtbot.mouseClick(maximum, Qt.MouseButton.LeftButton, pos=maximum.rect().center())
+    qtbot.keyClick(maximum, Qt.Key.Key_A, modifier=Qt.KeyboardModifier.ControlModifier)
+    qtbot.keyClick(maximum, Qt.Key.Key_Backspace)
+    dialog.search_input.setFocus()
+    assert bar.bounds().max_rank == 0
+    assert _visible(dialog) == {"Buch", "Buchruecken", "Bucheinband"}
+    assert dialog.isVisible()
+
+
+def test_frequency_rank_range_commits_on_tab_without_prematurely_adjusting_other_bound(qtbot):
+    dialog = WordCurationDialog([_word("Buch", rank=100), _word("Buchruecken", rank=650), _word("Bucheinband")])
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qtbot.waitUntil(dialog.isActiveWindow)
+    bar = dialog.corpus_filters
+    assert bar is not None
+    bar.rank_min.setValue(500)
+    bar.rank_max.setFocus()
+    qtbot.keyClicks(bar.rank_max, "700")
+    assert bar.bounds().min_rank == 500
+    assert bar.bounds().max_rank == 0
+    qtbot.keyClick(bar.rank_max, Qt.Key.Key_Tab)
+    assert (bar.bounds().min_rank, bar.bounds().max_rank) == (500, 700)
+    assert _visible(dialog) == {"Buchruecken"}
+    assert dialog.isVisible()

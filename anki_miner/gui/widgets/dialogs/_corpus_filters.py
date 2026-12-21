@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QSignalBlocker, pyqtSignal
-from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QSpinBox, QWidget
+from PyQt6.QtCore import QSignalBlocker, Qt, pyqtSignal
+from PyQt6.QtGui import QFocusEvent, QIntValidator, QKeyEvent
+from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QWidget
 
 from anki_miner.config.config import AI_INDIVIDUAL_CEFR_LEVELS
 from anki_miner.models import TokenizedWord
@@ -66,6 +67,53 @@ class CorpusBounds:
         )
 
 
+class _RankEdit(QLineEdit):
+    """Optional numeric bound; commit on Enter or when leaving the field."""
+
+    value_changed = pyqtSignal(int)
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self._value = 0
+        self._rank_validator = QIntValidator(0, CATEGORICAL_RANK - 1, self)
+        self.setValidator(self._rank_validator)
+
+    def value(self) -> int:
+        return self._value
+
+    def setValue(self, value: int) -> None:
+        value = min(max(value, 0), CATEGORICAL_RANK - 1)
+        self.setText(str(value) if value else "")
+        if self._value != value:
+            self._value = value
+            self.value_changed.emit(value)
+
+    def _commit(self) -> None:
+        text = self.text()
+        value, valid = self._rank_validator.locale().toInt(text)
+        if not text:
+            self.setValue(0)
+        elif valid and 0 <= value < CATEGORICAL_RANK:
+            self.setValue(value)
+        else:
+            self.setValue(self._value)
+
+    def focusOutEvent(self, event: QFocusEvent | None) -> None:  # noqa: N802 - Qt override
+        self._commit()
+        super().focusOutEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent | None) -> None:  # noqa: N802 - Qt override
+        if (
+            event is not None
+            and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+            and not event.modifiers() & Qt.KeyboardModifier.ControlModifier
+        ):
+            self._commit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class CorpusFilterBar(QWidget):
     """Filter offered rows without touching inclusion or the mining configuration."""
 
@@ -92,8 +140,8 @@ class CorpusFilterBar(QWidget):
 
         self.level_min.currentIndexChanged.connect(self._level_min_changed)
         self.level_max.currentIndexChanged.connect(self._level_max_changed)
-        self.rank_min.valueChanged.connect(self._rank_min_changed)
-        self.rank_max.valueChanged.connect(self._rank_max_changed)
+        self.rank_min.value_changed.connect(self._rank_min_changed)
+        self.rank_max.value_changed.connect(self._rank_max_changed)
 
     def _level_box(self, name: str, enabled: bool) -> QComboBox:
         box = QComboBox(self)
@@ -108,15 +156,13 @@ class CorpusFilterBar(QWidget):
         )
         return box
 
-    def _rank_box(self, name: str, enabled: bool) -> QSpinBox:
-        box = QSpinBox(self)
+    def _rank_box(self, name: str, enabled: bool) -> _RankEdit:
+        box = _RankEdit(self)
         box.setAccessibleName(name)
-        box.setRange(0, CATEGORICAL_RANK - 1)
-        box.setSpecialValueText(self.tr("Any"))
-        box.setKeyboardTracking(False)
+        box.setPlaceholderText(self.tr("Any"))
         box.setEnabled(enabled)
         box.setToolTip(
-            self.tr("Inclusive corpus rank bound. Rank 1 is the most common.")
+            self.tr("Type a rank, or leave blank for Any. Rank 1 is the most common.")
             if enabled else self.tr("No numeric corpus ranks are available for these words.")
         )
         return box
