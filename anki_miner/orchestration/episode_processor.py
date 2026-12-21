@@ -5324,6 +5324,7 @@ class EpisodeProcessor:
             new_words_found=ctx.new_words_found if ctx.known_share_assessed else 0,
             cards_created=len(partial_ids),
             errors=errors,
+            anki_conflict_targets=tuple(sorted(ctx.anki_conflict_targets)),
             elapsed_time=time.time() - ctx.start_time,
             comprehension_percentage=ctx.comprehension_percentage,
             card_ids=partial_ids,
