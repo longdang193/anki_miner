@@ -7161,11 +7161,8 @@ class EpisodeProcessor:
             want_line_index = self._wants_line_index() or any(
                 callback is not None for callback in (curation_callback, ai_review_callback)
             )
-            self._announce_stage(
-                progress_callback,
-                1,
-                QCoreApplication.translate("EpisodeProcessor", "Parsing text"),
-            )
+            parsing_label = QCoreApplication.translate("EpisodeProcessor", "Parsing text")
+            self._announce_stage(progress_callback, 1, parsing_label)
             self.presenter.show_info(
                 tr_format(
                     QCoreApplication.translate("EpisodeProcessor", "Text: %1"),
@@ -7185,9 +7182,23 @@ class EpisodeProcessor:
                         )
                     )
                 else:
-                    all_words, line_index, counts = self.subtitle_parser.parse_text_units(
-                        document.units, want_line_index, subtitle_cleanup=reading_cleanup(document)
-                    )
+                    if progress_callback is not None:
+                        progress_callback.on_start(len(document.units), parsing_label)
+
+                    def report_completed_units(completed: int) -> None:
+                        if progress_callback is not None:
+                            progress_callback.on_progress(completed, "")
+
+                    try:
+                        all_words, line_index, counts = self.subtitle_parser.parse_text_units(
+                            document.units,
+                            want_line_index,
+                            subtitle_cleanup=reading_cleanup(document),
+                            on_progress=report_completed_units if progress_callback is not None else None,
+                            cancel_check=lambda: self.cancelled,
+                        )
+                    except OperationCancelled:
+                        return self._cancelled_result_from_ctx(ctx)
                     rejects = self._parse_rejects()
                     ambiguous = getattr(self.subtitle_parser, "ambiguous_reading_count", 0)
                     if novel_session is not None and not self.cancelled:

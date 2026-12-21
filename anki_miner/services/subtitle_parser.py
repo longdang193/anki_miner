@@ -1891,7 +1891,9 @@ class SubtitleParserService:
         tagger = self._tagger()
         return tagger if isinstance(tagger, LockedTagger) and tagger.can_prefetch else None
 
-    def _prefetch_chunks(self, lines: Sequence[str | None]) -> dict[int, list[str]]:
+    def _prefetch_chunks(
+        self, lines: Sequence[str | None], *, cancel_check: Callable[[], bool] | None = None
+    ) -> dict[int, list[str]]:
         """The tagger inputs of the lines a loop will tag, in chunks: chunk start position -> inputs.
 
         ``lines[i]`` is the stored line at position ``i`` of the caller's loop,
@@ -1903,6 +1905,8 @@ class SubtitleParserService:
         tagged: list[tuple[int, str]] = []
         for position, line in enumerate(lines):
             self._check_subtitle_cancelled()
+            if cancel_check is not None:
+                raise_if_cancelled(cancel_check, "Reading mining cancelled")
             if line is None:
                 continue
             text = self._tokenizer_text(line)
@@ -3718,13 +3722,14 @@ class SubtitleParserService:
         return entries
 
     def _unit_sentences(
-        self, units: Sequence[ReadingUnit], subtitle_cleanup: bool
-    ) -> Iterator[tuple[ReadingUnit, str]]:
+        self, units: Sequence[ReadingUnit], subtitle_cleanup: bool, cancel_check: Callable[[], bool] | None
+    ) -> Iterator[tuple[int, ReadingUnit, str]]:
         """Each unit with its :meth:`reading_sentence`, one at a time; a unit the cleanup empties is left out."""
-        for unit in units:
+        for position, unit in enumerate(units, 1):
+            raise_if_cancelled(cancel_check, "Reading mining cancelled")
             text = self.reading_sentence(unit.text, subtitle_cleanup=subtitle_cleanup)
             if text:
-                yield unit, text
+                yield position, unit, text
 
     def parse_text_units(
         self,
@@ -3734,6 +3739,8 @@ class SubtitleParserService:
         subtitle_cleanup: bool = False,
         count_by_lemma: bool = False,
         every_occurrence: bool = False,
+        on_progress: Callable[[int], None] | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> tuple[list[TokenizedWord], list[LineLemmas] | None, collections.Counter[str]]:
         """Parse reading-tab text units into mining words, index, and lemma counts.
 
@@ -3782,6 +3789,9 @@ class SubtitleParserService:
                 with its own span, instead of one per card front. For callers
                 that score segmentation (the monosashi benchmark adapter),
                 where a word's second occurrence in a sentence is a unit too.
+            on_progress: Receives completed source-unit counts (including skipped
+                units), at most once a second plus a final completion update.
+            cancel_check: Raises OperationCancelled at the next safe boundary.
 
         Returns:
             ``(words, line_index, counts)``. ``words`` is mined_form-deduped
@@ -3793,6 +3803,7 @@ class SubtitleParserService:
             included occurrences (``count_fronts`` / ``count_lemmas``
             semantics, no dedup).
         """
+        raise_if_cancelled(cancel_check, "Reading mining cancelled")
         self._require_engine()
         # Public parse_* convention: reset the per-parse memo caches so a
         # multi-volume queue on one shared processor never serves stale
@@ -3817,15 +3828,19 @@ class SubtitleParserService:
         # subtitle path. A batching engine (spaCy, Kiwi) tags them a chunk ahead,
         # as _iter_parsed_lines does.
         batch = self._batch_tagger() if units else None
-        sentences: Iterable[tuple[ReadingUnit, str]] = self._unit_sentences(units, subtitle_cleanup)
+        sentences: Iterable[tuple[int, ReadingUnit, str]] = self._unit_sentences(units, subtitle_cleanup, cancel_check)
+        next_update = time.monotonic() + 1.0 if on_progress is not None else 0.0
+        total_units = len(units)
         chunks: dict[int, list[str]] = {}
         if batch is not None:
             sentences = list(sentences)
-            chunks = self._prefetch_chunks([text for _unit, text in sentences])
+            chunks = self._prefetch_chunks([text for _position, _unit, text in sentences], cancel_check=cancel_check)
         try:
-            for position, (unit, text) in enumerate(sentences):
+            for position, (completed, unit, text) in enumerate(sentences):
+                raise_if_cancelled(cancel_check, "Reading mining cancelled")
                 if batch is not None and position in chunks:
                     batch.prefetch(chunks[position])
+                    raise_if_cancelled(cancel_check, "Reading mining cancelled")
                 # Dummy timing: the index is both start and end (duration 0.0). No
                 # re-windowing exists — the normalized unit text is the card sentence.
                 line_state = self._build_line_state(text, float(unit.index), float(unit.index))
@@ -3871,10 +3886,18 @@ class SubtitleParserService:
                 all_words.extend(line_words)
                 if line_lemmas_entry is not None:
                     line_index.append(line_lemmas_entry)
+                if on_progress is not None and completed < total_units:
+                    now = time.monotonic()
+                    if now >= next_update:
+                        on_progress(completed)
+                        next_update = now + 1.0
         finally:
             if batch is not None:
                 batch.discard_prefetch()
 
+        raise_if_cancelled(cancel_check, "Reading mining cancelled")
+        if on_progress is not None and total_units:
+            on_progress(total_units)
         fronts = seen_mined_forms if seen_mined_forms is not None else {word.mined_form for word in all_words}
         self.last_parse_rejects = _unmined_rejects(rejects, fronts)
         self._log_parse_probe_timing()

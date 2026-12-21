@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 import requests
 
-from anki_miner.exceptions import AnkiConnectionError, SetupError, SubtitleParseError
+from anki_miner.exceptions import AnkiConnectionError, OperationCancelled, SetupError, SubtitleParseError
 from anki_miner.exceptions.youtube import (
     TranscriptionFailedError,
     TranscriptionProducedNothingError,
@@ -28,7 +28,7 @@ from anki_miner.models import (
     TokenizedWord,
 )
 from anki_miner.models.processing import CANCELLED_ERROR
-from anki_miner.models.reading import ReadingDocument
+from anki_miner.models.reading import ReadingDocument, ReadingUnit
 from anki_miner.models.youtube import FetchedMedia
 from anki_miner.orchestration.episode_processor import (
     EpisodeProcessor,
@@ -5004,6 +5004,53 @@ class TestReadingTerminalCancellation:
     @staticmethod
     def _document() -> ReadingDocument:
         return ReadingDocument(title="Book", kind="book", series="Books", episode="Book")
+
+    def test_reading_parse_keeps_queue_active_and_cancel_does_not_save_partial_work(
+        self, test_config, mock_services, qtbot,
+    ):
+        from anki_miner.gui.capabilities import CapabilityTarget
+        from anki_miner.gui.controllers.task_registry import TaskRegistry, TaskSpec
+        from anki_miner.gui.workers._queue_progress import QueueMiningProgressAdapter
+
+        document = self._document()
+        document.units.extend(ReadingUnit("Test example", i, str(i)) for i in range(3))
+        session = MagicMock()
+        session.load_parse.return_value = None
+        cancel_event = threading.Event()
+        registry = TaskRegistry()
+        handle = registry.start(TaskSpec("reading", "Reading", CapabilityTarget("reading")), now=0)
+        seen = []
+        clock = 0
+
+        def publish(index, label):
+            seen.append((index, label))
+            handle.count(current=0, total=1, detail=label, now=clock)
+
+        progress = QueueMiningProgressAdapter(4, publish)
+
+        def _parse_then_cancel(*_args, on_progress, cancel_check, **_kwargs):
+            nonlocal clock
+            clock = 30
+            on_progress(1)
+            clock = 75
+            on_progress(2)
+            registry.tick(now=90)
+            assert registry.snapshot("reading").no_update_age_s == 15
+            cancel_event.set()
+            assert cancel_check()
+            raise OperationCancelled("Reading mining cancelled")
+
+        mock_services["subtitle_parser"].parse_text_units.side_effect = _parse_then_cancel
+        processor = build_processor(config=test_config, presenter=NullPresenter(), **mock_services)
+        result = processor.process_reading(
+            document, cancel_event=cancel_event, novel_session=session, progress_callback=progress,
+        )
+        assert (4, "Parsing text (1 of 3)") in seen
+        assert not any("3 of 3" in label for _, label in seen)
+        assert result.errors == ["Processing cancelled by user"]
+        session.save_parse.assert_not_called()
+        mock_services["word_filter"].filter_unknown.assert_not_called()
+        registry.shutdown()
 
     def test_empty_parse_after_cancel_is_cancelled(self, test_config, mock_services):
         cancel_event = threading.Event()
