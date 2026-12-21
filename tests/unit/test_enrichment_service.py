@@ -2596,7 +2596,19 @@ def test_compact_partial_keeps_translation_fallback_until_after_correction(monke
 
     monkeypatch.setattr(service, "AIClient", TestClient)
     inputs = [replace(make_sentence(str(i), f"two words number {i}"), translation_requested=True) for i in range(2)]
-    result = enrich_sentences(inputs, options(source_language="de", max_items=3, batch_size=2, concurrency=2), cache)
+    updates = []
+    result = enrich_sentences(
+        inputs, options(source_language="de", max_items=3, batch_size=2, concurrency=2), cache,
+        progress_callback=updates.append,
+    )
+    expected_stages = ["extraction", "pattern_correction"]
+    if not correction_translates:
+        expected_stages.append("translation_recovery")
+    assert [event.stage for event in updates] == expected_stages + ["finalizing", "extraction"]
+    for event in updates[1:-2]:
+        assert event.completed_batches == event.total_batches == 1
+        assert event.completed_stage_requests == 0
+        assert event.active_stage_requests == 1
     assert requests == ["batch", "correction"] + ([] if correction_translates else ["translation"])
     first, second = result.sentences
     assert first.correction_attempted and first.result.items and first.result.state == "success"
@@ -2928,9 +2940,40 @@ def test_fast_enrichment_updates_are_coalesced_but_terminal_counts_are_exact(fak
     updates = []
     sentences = [make_sentence(str(i), f"test phrase {i}") for i in range(30)]
     result = enrich_sentences(sentences, options(cache_enabled=False), None, progress_callback=updates.append)
-    assert [event.state for event in updates] == ["queued", "in_progress", "completed"]
+    assert [(event.state, event.stage) for event in updates] == [
+        ("queued", "extraction"), ("in_progress", "extraction"),
+        ("in_progress", "finalizing"), ("completed", "extraction"),
+    ]
     assert updates[-1].completed_sentences == updates[-1].succeeded_sentences == len(result.sentences)
     assert updates[-1].completed_batches == len(sentences)
+
+
+def test_live_correction_counts_advance_without_inflating_primary_batch_totals(fake_client, monkeypatch):
+    from anki_miner.services.enrichment import service
+
+    ticks = iter(range(50))
+    monkeypatch.setattr(service, "monotonic", lambda: next(ticks))
+
+    def handler(_connection, messages, _cancelled):
+        payload = json.loads(messages[-1]["content"])
+        rows = [valid_record(record, "two words") for record in payload["sentences"]]
+        if "correction_request" not in payload:
+            for row in rows:
+                row["items"].append({})
+        return json.dumps({"sentences": rows})
+
+    fake_client.handler = handler
+    updates = []
+    result = enrich_sentences(
+        [make_sentence(str(i), f"two words number {i}") for i in range(2)],
+        options(batch_size=2, cache_enabled=False), None, progress_callback=updates.append,
+    )
+
+    corrections = [event for event in updates if event.stage == "pattern_correction"]
+    assert [(event.completed_stage_requests, event.active_stage_requests) for event in corrections] == [(0, 1), (1, 1)]
+    assert all(event.completed_batches == event.total_batches == 1 for event in corrections)
+    assert result.state == updates[-1].state == "completed"
+    assert updates[-1].completed_sentences == 2
 
 
 def test_failed_correction_with_an_existing_finding_counts_only_once(fake_client, monkeypatch):
@@ -2953,7 +2996,8 @@ def test_failed_correction_with_an_existing_finding_counts_only_once(fake_client
         [make_sentence("s1", "test phrase")], options(cache_enabled=False), None, progress_callback=updates.append,
     )
     assert result.sentences[0].result.items
-    assert len(updates) == 4  # Slow updates still report both extraction and correction completions.
+    assert [event.stage for event in updates] == ["extraction", "pattern_correction", "finalizing", "extraction"]
+    assert updates[1].active_stage_requests == 1
     assert all(event.completed_sentences <= event.total_sentences for event in updates)
     assert updates[-2].completed_sentences == updates[-2].partial_sentences == 1
     assert updates[-2].failed_sentences == updates[-1].failed_sentences == 0

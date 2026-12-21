@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
 from anki_miner.gui.widgets._mining_tab_base import MiningTabBase
 from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
 from anki_miner.services.enrichment.schemas import SentenceResult
@@ -86,3 +88,28 @@ def test_study_repair_progress_is_labeled_and_keeps_cancel_available(qtbot):
     assert log.ai_progress_label.text() == "Study-example repair: 2/5 processed"
     assert not log.ai_cancel_button.isHidden() and log.ai_cancel_button.isEnabled()
     task_handle.count.assert_called_once_with(current=2, total=5, detail="Repairing study examples")
+
+
+@pytest.mark.parametrize(("stage", "finished", "active", "expected"), [
+    ("pattern_correction", 327, 4, "Correcting pattern replies: 327 requests finished, 4 in flight"),
+    ("translation_recovery", 3, 2, "Retrying missing translations: 3 requests finished, 2 in flight"),
+    ("finalizing", 0, 0, "Preparing enrichment results"),
+])
+def test_post_batch_phase_replaces_the_stale_extraction_counter(qtbot, stage, finished, active, expected):
+    from anki_miner.gui.widgets.log_widget import LogWidget
+    from anki_miner.services.enrichment.service import EnrichmentProgress
+
+    log = LogWidget()
+    qtbot.addWidget(log)
+    task_handle = Mock()
+    tab = SimpleNamespace(log_widget=log, _ai_task_handle=task_handle)
+    MiningTabBase._gui_on_ai_progress(tab, EnrichmentProgress(
+        state="in_progress", stage=stage, total_sentences=2703, completed_sentences=2703,
+        succeeded_sentences=2156, partial_sentences=545, failed_sentences=2, cancelled_sentences=0,
+        pending_sentences=0, total_batches=2703, completed_batches=2703,
+        completed_stage_requests=finished, active_stage_requests=active,
+    ))
+    assert log.ai_activity_state() == "in_progress"
+    assert log.ai_progress_label.text() == expected
+    assert not log.ai_cancel_button.isHidden() and log.ai_cancel_button.isEnabled()
+    task_handle.count.assert_called_once_with(current=finished, total=None, detail=expected)
