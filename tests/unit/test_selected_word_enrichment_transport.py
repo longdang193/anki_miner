@@ -57,11 +57,16 @@ def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
     monkeypatch.setattr(service, "AIClient", Client)
     cfg = replace(configured(tmp_path), ai_cache_enabled=True)
     for _ in range(2):
+        events = []
         result = pipeline.enrich_subtitle_entries(
             cfg, source_key=mode, episode=mode, source_language="de", entries=entries,
             merge_cues=False, reading_units=mode == "reading", selected_word_plan=plan,
-            credential_backend=CredentialBackend(), prefer_ai_study_examples=True,
+            credential_backend=CredentialBackend(), prefer_ai_study_examples=True, progress_callback=events.append,
         )
+        assert all(event.state in {"queued", "in_progress"} for event in events)
+        repairs = [event for event in events if getattr(event, "stage", "") == "study_repair"]
+        assert [(event.completed_sentences, event.total_sentences) for event in repairs] == [(0, 1), (1, 1)]
+        assert repairs[-1].succeeded_sentences == 1
         assert [c.canonical_expression for c in result.candidates] == ["keine Ahnung"]
         assert result.candidates[0].source_sentence == source[2]
         reviewed = plan.apply(selected, result.selected_word_repairs)

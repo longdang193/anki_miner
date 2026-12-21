@@ -324,6 +324,7 @@ class EnrichmentProgress:
     error_codes: tuple[str, ...] = ()
     error_detail: str = ""
     diagnostics: tuple[SentenceDiagnostic, ...] = ()
+    stage: Literal["extraction", "study_repair"] = "extraction"
 
 
 _SECRET_TOKEN_RE: tuple[re.Pattern[str], ...] = (
@@ -1712,6 +1713,7 @@ def repair_phrase_study_sentences(
     repair_counts: dict[str, int] | None = None,
     selected_words: bool = False,
     review_drafts: dict[str, str] | None = None,
+    progress_callback: Callable[[EnrichmentProgress], None] | None = None,
 ) -> dict[str, str]:
     """One bounded study-only pass for already accepted phrases, independent of extraction state."""
     if not sentences:
@@ -1733,6 +1735,33 @@ def repair_phrase_study_sentences(
     counts.update(eligible=len(unique), not_attempted=len(unique))
     if repair_counts is not None:
         repair_counts.update(counts)
+    last_reported: tuple[int, int, int] | None = None
+    last_report_time = 0.0
+
+    def report_progress(*, force: bool = False) -> None:
+        nonlocal last_reported, last_report_time
+        if progress_callback is None:
+            return
+        processed = counts["cached"] + counts["attempted"]
+        ready = counts["cached"] + counts["accepted"]
+        interrupted = counts["cancelled_after_dispatch"]
+        snapshot = processed, ready, interrupted
+        if snapshot == last_reported:
+            return
+        now = monotonic()
+        if not force and now - last_report_time < _LIVE_PROGRESS_INTERVAL_SECONDS:
+            return
+        last_reported, last_report_time = snapshot, now
+        progress_callback(EnrichmentProgress(
+            state="in_progress", stage="study_repair",
+            total_sentences=len(unique), completed_sentences=processed, succeeded_sentences=ready,
+            partial_sentences=0, failed_sentences=processed - ready - interrupted,
+            cancelled_sentences=interrupted, pending_sentences=len(unique) - processed,
+            total_batches=0, completed_batches=0,
+        ))
+
+    if not cancelled():
+        report_progress(force=True)
     if cancelled() or (options.cache_enabled and cache is None):
         return {}
     try:
@@ -1881,6 +1910,7 @@ def repair_phrase_study_sentences(
                     )
             except EnrichmentCacheError:
                 break  # Present valid in-memory work; expired claims remain bounded.
+        report_progress()
         if stop_pass:
             break
     # A peer may publish between our first read and claim, or while we
@@ -1914,6 +1944,7 @@ def repair_phrase_study_sentences(
             )):
                 review_drafts[sentence.sentence_id] = clean
     counts["not_attempted"] = len(unique) - counts["cached"] - counts["attempted"]
+    report_progress(force=True)
     if repair_counts is not None:
         repair_counts.update(counts)
     return {sid: accepted[key] for sid, key in keys.items() if key in accepted}

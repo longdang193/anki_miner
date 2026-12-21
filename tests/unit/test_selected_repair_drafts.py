@@ -64,10 +64,18 @@ def test_first_repair_is_visible_and_later_runs_keep_latest_readable_draft(tmp_p
     monkeypatch.setattr(service, "AIClient", Client)
     cfg = replace(configured(tmp_path), ai_cache_enabled=True)
     for index in range(3):
+        events = []
         result = pipeline.enrich_subtitle_entries(
             cfg, source_key="selected", episode="selected", source_language="de", entries=entries,
             reading_units=mode == "reading", selected_word_plan=plan, credential_backend=CredentialBackend(),
+            progress_callback=events.append,
         )
+        repairs = [event for event in events if event.stage == "study_repair"]
+        assert repairs[0].completed_sentences == 0
+        assert repairs[-1].total_sentences == 2
+        # A readable draft is not verified; exhausted work is not reported as processed.
+        assert repairs[-1].succeeded_sentences == 1
+        assert repairs[-1].completed_sentences == (2 if index < 2 else 1)
         assert result.state == "completed"
         assert len(result.sentences) == 1 and result.sentences[0].result.state == "success"
         words = plan.apply(selected, result.selected_word_repairs, review_drafts=result.selected_word_drafts)
