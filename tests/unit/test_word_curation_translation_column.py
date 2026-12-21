@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
 from PyQt6.QtWidgets import QApplication, QMenu, QToolButton, QWidget
 
-from anki_miner.gui.utils.qt_helpers import COPY_ROLE
+from anki_miner.gui.utils.qt_helpers import COPY_ROLE, SORT_ROLE
 from anki_miner.gui.widgets.dialogs.word_curation_dialog import (
     TRANSLATION_COLUMN,
     CurationMediaContext,
@@ -225,3 +226,54 @@ def test_media_discovery_does_not_guess_when_spans_cross_sentence_boundaries(qtb
     assert dlg.table.item(0, 4).text() == cue
     assert dlg.table.item(0, 4).toolTip() == f"Full source cue: {cue}"
     assert dlg.media_excerpt_label.isHidden()
+
+@pytest.mark.parametrize("media", [True, False])
+def test_candidate_length_tracks_the_correct_text_when_study_sentence_is_edited(qtbot, media):
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+    from anki_miner.models.curation import CandidateEdit
+    from anki_miner.models.learning_candidate import LearningCandidate
+
+    cue = "Das ist der vollst\u00e4ndige Untertitel. Mehr steht hier."
+    study = "Ein Untertitel."
+    replacement = "Ein anderer Untertitel."
+    item = LearningCandidate(
+        "phrase", "Untertitel", "Untertitel", "collocation",
+        source_sentence=cue, study_sentence=study, study_sentence_source="manual",
+    )
+    dlg = WordCurationDialog(
+        [item], timed_source_language="de" if media else None,
+        study_suggestions_allowed=not media,
+        enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
+    )
+    qtbot.addWidget(dlg)
+    def check(expected):
+        cell = dlg.table.item(0, 8)
+        assert cell.text() == str(len(expected))
+        assert cell.data(SORT_ROLE) == float(len(expected))
+    check(cue if media else study)
+    dlg._candidate_edits[0] = CandidateEdit(study_sentence=replacement)
+    dlg._repaint_candidate_row(0)
+    assert dlg.table.item(0, 4).text() == replacement
+    check(cue if media else replacement)
+
+
+def test_native_media_length_uses_original_cue_after_manual_edit(qtbot):
+    from dataclasses import replace
+
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+
+    cue = "Der ganze Untertitel bleibt erhalten. Auch beim Bearbeiten."
+    edited = "Nur ein Satz."
+    word = _word(sentence=cue)
+    dlg = WordCurationDialog(
+        [word], timed_source_language="de", study_suggestions_allowed=False,
+        enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
+    )
+    qtbot.addWidget(dlg)
+    changed = replace(word, sentence=edited)
+    dlg._sentence_edits[0] = changed
+    dlg._apply_pick_to_row(0, changed)
+    assert dlg.table.item(0, 4).text() == edited
+    cell = dlg.table.item(0, 8)
+    assert cell.text() == str(len(cue))
+    assert cell.data(SORT_ROLE) == float(len(cue))

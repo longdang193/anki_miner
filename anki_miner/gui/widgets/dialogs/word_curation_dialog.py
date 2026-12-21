@@ -3666,7 +3666,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._make_readonly_item(str(occ), role=CellRole.NUMBER, sort_value=float(occ)),
         )
 
-        for column, text, sort_value in self._signal_cell_values(shown):
+        for column, text, sort_value in self._signal_cell_values(shown, original=word):
             self.table.setItem(
                 row,
                 column,
@@ -3728,12 +3728,12 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._make_readonly_item(str(occ_count), role=CellRole.NUMBER, sort_value=float(occ_count)),
         )
 
-        sentence = effective.study_sentence or effective.source_sentence or ""
+        sentence_len = self._review_sentence_length(effective.source_sentence, effective.study_sentence)
         self.table.setItem(row, 7, self._make_readonly_item("-", role=CellRole.NUMBER, sort_value=float("inf")))
         self.table.setItem(
             row,
             8,
-            self._make_readonly_item(str(len(sentence)), role=CellRole.NUMBER, sort_value=float(len(sentence))),
+            self._make_readonly_item(str(sentence_len), role=CellRole.NUMBER, sort_value=float(sentence_len)),
         )
 
         for column, text, tooltip, copy_text in self._translation_cell_values(idx):
@@ -3887,7 +3887,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if cell is not None:
                 update_table_item(cell, text, tooltip=tooltip, copy_text=copy_text)
         self._stamp_candidate_form(row, effective)
-        sentence_len = len(effective.study_sentence or effective.source_sentence or "")
+        sentence_len = self._review_sentence_length(effective.source_sentence, effective.study_sentence)
         len_cell = self.table.item(row, 8)
         if len_cell is not None:
             update_table_item(len_cell, str(sentence_len), sort_value=float(sentence_len))
@@ -3956,7 +3956,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             else:
                 update_table_item(level_cell, level_text, tooltip=level_tip)
 
-    def _signal_cell_values(self, chosen: TokenizedWord) -> tuple[tuple[int, str, float], ...]:
+    def _review_sentence_length(self, source: str | None, study: str | None) -> int:
+        """Count what the relevant column header describes, never the display excerpt."""
+        return len((source if self._media_enrichment_view else study or source) or "")
+
+    def _signal_cell_values(self, chosen: TokenizedWord, *, original: TokenizedWord | None = None) -> tuple[tuple[int, str, float], ...]:
         """``(column, text, sort_value)`` for the two sentence-signal columns.
 
         Both describe the sentence, so both move with the picked variant --
@@ -3971,10 +3975,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
         A line-expanded row keeps its own line's unknown count -- the merged
         text spans cues whose lemma sets this dialog never sees -- while the
-        length follows the text actually shown.
+        length follows the pick, except in Media Enrichment where the
+        column explicitly measures the source cue before any study edit.
         """
         unknowns = chosen.line_unknown_count
-        length = len(chosen.sentence)
+        length = self._review_sentence_length((original or chosen).sentence, chosen.sentence)
         return (
             (7, "-" if unknowns <= 0 else str(unknowns), float("inf") if unknowns <= 0 else float(unknowns)),
             (8, str(length), float(length)),
@@ -5589,7 +5594,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 update_table_item(cell, method, tooltip=details)
         # The sort indicator may sit on a signal column too, and these describe
         # the sentence the pick just changed.
-        for column, text, sort_value in self._signal_cell_values(chosen):
+        for column, text, sort_value in self._signal_cell_values(chosen, original=word):
             item = self.table.item(row, column)
             if item is not None:
                 update_table_item(item, text, sort_value=sort_value)
