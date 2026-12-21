@@ -363,8 +363,10 @@ def test_transport_interruption_can_resume_into_quality_only_review():
     assert opened == ["ai_interrupted"]
 
 
-@pytest.mark.parametrize("translation_enabled", [True, False])
-def test_media_translates_full_verbatim_cue_not_pattern_excerpt(tmp_path, monkeypatch, translation_enabled):
+@pytest.mark.parametrize(("translation_enabled", "provider_failure"), [(True, False), (False, False), (True, True)])
+def test_media_translates_full_verbatim_cue_not_pattern_excerpt(
+    tmp_path, monkeypatch, translation_enabled, provider_failure,
+):
     text = " ".join(
         ["Meine Freundinnen trafen sich, um zu besprechen, was sie jetzt tun sollten."] * 9
         + ["Wir machen es eben mit Feingefuehl."]
@@ -386,6 +388,8 @@ def test_media_translates_full_verbatim_cue_not_pattern_excerpt(tmp_path, monkey
         def complete(self, _conn, messages, **_kwargs):
             payload = json.loads(messages[-1]["content"])
             requests.append(payload)
+            if provider_failure:
+                raise service.AIError("The provider returned HTTP 401; check the credential.")
             rows = payload["sentences"]
             if "study_sentence" in rows[0]:
                 return SimpleNamespace(text=json.dumps({
@@ -403,13 +407,13 @@ def test_media_translates_full_verbatim_cue_not_pattern_excerpt(tmp_path, monkey
         cfg, source_key="media", episode="media", source_language="de", entries=[cue, fragment],
         merge_cues=False, media_verbatim=True, selected_word_plan=plan, credential_backend=CredentialBackend(),
     )
-    assert result.state == "completed"
+    assert result.state == ("failed" if provider_failure else "completed")
     assert result.selected_word_drafts == result.selected_word_repairs == {}
     assert plan.apply(words, {}) == words
     assert not result.sentence_translations
     assert requests[0]["sentences"][0]["text"] == "Wir machen es eben mit Feingefuehl."
     assert requests[0]["sentences"][0]["request_sentence_translation"] is False
-    if translation_enabled:
+    if translation_enabled and not provider_failure:
         assert {row["study_sentence"] for row in requests[1]["sentences"]} == {text, fragment[2]}
         assert result.media_source_translations[cue] == ("Translation of: " + text, "ai")
     else:

@@ -663,7 +663,10 @@ def enrich_subtitle_entries(
                     result.media_source_translations[entry] = (subtitle_translation, "subtitle")
                 elif entry in prior:
                     result.media_source_translations[entry] = prior[entry]
-            if not getattr(config, "ai_sentence_translation_enabled", False):
+            if (
+                not getattr(config, "ai_sentence_translation_enabled", False)
+                or result.should_offer_checkpoint_resume
+            ):
                 return
             pending = [entry for entry in media_originals if entry not in result.media_source_translations]
             if not pending:
