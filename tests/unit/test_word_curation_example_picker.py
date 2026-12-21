@@ -405,12 +405,14 @@ def test_complete_example_action_recovers_neighbouring_cues_without_silent_repic
     ai.assert_not_called()
 
 
-@pytest.mark.parametrize("barrier", ["none", "gap", "speaker", "uncertain", "changed"])
+@pytest.mark.parametrize("barrier", ["none", "touching", "overlap", "gap", "speaker", "uncertain", "changed"])
 def test_complete_example_action_uses_only_exact_neighbouring_source(qtbot, barrier):
     source = _word("Die Nachbarin betrachtet den Garten", expression="Garten", start=10)
     suffix = "und gießt die Blumen."
     current_cue = source.sentence if barrier != "changed" else "Ein anderes Wort im Garten"
     entries = [(10, 11, current_cue), (14 if barrier == "gap" else 11.1, 15, suffix)]
+    if barrier in {"touching", "overlap"}:
+        entries[1] = (11 if barrier == "touching" else 10.9, 15, suffix)
     if barrier == "speaker":
         entries[1] = (11.1, 15, f"- {suffix}")
     elif barrier == "uncertain":
@@ -420,8 +422,8 @@ def test_complete_example_action_uses_only_exact_neighbouring_source(qtbot, barr
     qtbot.addWidget(dialog)
     dialog.show()
     _focus(dialog)
-    assert dialog.complete_example_button.isVisible() == (barrier == "none")
-    if barrier != "none":
+    assert dialog.complete_example_button.isVisible() == (barrier in {"none", "touching"})
+    if barrier not in {"none", "touching"}:
         return
     assert "nearby cues" in dialog.complete_example_button.text()
     dialog.complete_example_button.click()
@@ -502,3 +504,28 @@ def test_recovering_same_cue_preserves_existing_manual_trim(qtbot, test_config, 
     assert chosen.clip_override == dialog.clip_editor.current_window() == (10.2, 10.9)
     expanded = WordFilterService(test_config).expand_word_lines(chosen, entries)
     assert resolve_audio_window(expanded, 0) == pytest.approx((10.2, 0.7))
+
+
+def test_complete_example_action_preserves_a_staged_sentence_edit(qtbot):
+    source = _word("Die Nachbarin betrachtet den Garten", expression="Garten", start=10)
+    entries = [(10, 11, source.sentence), (11.1, 12, "und gießt die Blumen.")]
+    dialog = WordCurationDialog(
+        [source], media_context=CurationMediaContext(video_file=None, subtitle_entries=entries),
+        timed_source_language="de",
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+    _focus(dialog)
+    assert dialog.complete_example_button.isVisible()
+    manual = replace(source, sentence="Mein kurzer Garten", surface_start=12, surface_end=18)
+    dialog._apply_sentence_edit(0, manual)
+    assert not dialog.complete_example_button.isVisible()
+
+    # Even a direct/queued invocation cannot consume the staged edit.
+    dialog._choose_complete_source_option()
+    [chosen] = dialog.get_selected_words()
+    assert chosen.sentence_edit is not None
+    assert chosen.sentence_edit.text == manual.sentence
+    assert chosen.line_expansion == (0, 0)
+    dialog._reset_sentence_edit(0)
+    assert dialog.complete_example_button.isVisible()

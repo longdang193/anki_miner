@@ -2810,6 +2810,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
     def _complete_example_option(
         self, idx: int, word: TokenizedWord,
     ) -> tuple[TokenizedWord, tuple[int, int] | None] | None:
+        # The effective selection includes staged edits, but the original
+        # occurrence list does not. Do not recover from it over a manual edit.
+        if idx in self._sentence_edits:
+            return None
         original = self._complete_source_option(idx, word)
         if original is not None:
             return original, None

@@ -239,7 +239,10 @@ def complete_timed_cue_expansion(
     neighbours = cues if before else cues[1:]
     if any(text.lstrip().startswith(("-", "\u2013", "\u2014")) for _, _, text in neighbours):
         return None
-    if any(following[0] <= previous[0] for previous, following in pairwise(cues)):
+    if any(
+        following[0] <= previous[0] or following[0] < previous[1]
+        for previous, following in pairwise(cues)
+    ):
         return None
     window = merge_cue_window(entries, cue_index, before, after)
     spans = _source_target_spans(word, japanese=language == "ja")
