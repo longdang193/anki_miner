@@ -91,6 +91,7 @@ class SpacyTagger:
         post_passes: Sequence[TokenPass] = (),
         relemmatise_capitalised: bool = False,
         relemmatise_pos: frozenset[str] = CAPITALISED_LEMMA_POS,
+        reuse_exact_prefetch: bool = False,
     ) -> None:
         if any(len(key) != 1 or len(value) != 1 for key, value in tag_char_map.items()):
             raise ValueError("tag_char_map must map one character to one character")
@@ -102,6 +103,7 @@ class SpacyTagger:
         self._post_passes = tuple(post_passes)
         self._relemmatise_capitalised = relemmatise_capitalised
         self._relemmatise_pos = relemmatise_pos
+        self._reuse_exact_prefetch = reuse_exact_prefetch and not relemmatise_capitalised
         self._prefetched = PrefetchedResults()
 
     def _tagging_copy(self, text: str) -> str:
@@ -118,9 +120,17 @@ class SpacyTagger:
         (de, 700 cues), and spaCy's CNN pipelines tag each doc of a batch
         independently: every doc's tensor and token attributes are bit-identical
         to a lone ``nlp(copy)`` for all 20 models that build this class
-        (perf audit 2026-11-28, ``tensor_eq.py``). One doc per given text, so
-        a line that repeats gets a doc per occurrence (see ``PrefetchedResults``).
+        (perf audit 2026-11-28, ``tensor_eq.py``). The opted-in German pipeline
+        can also reuse an exact input's read-only doc within this batch.
+        Each occurrence is still queued and converted to independent tokens.
         """
+        if self._reuse_exact_prefetch:
+            unique = list(dict.fromkeys(texts))
+            if len(unique) < len(texts):
+                copies = [self._tagging_copy(text) for text in unique]
+                docs = dict(zip(unique, self.nlp.pipe(copies, batch_size=PREFETCH_BATCH), strict=True))
+                self._prefetched.add(texts, (docs[text] for text in texts))
+                return
         copies = [self._tagging_copy(text) for text in texts]
         self._prefetched.add(texts, self.nlp.pipe(copies, batch_size=PREFETCH_BATCH))
 
@@ -223,6 +233,7 @@ def build_spacy_tagger(
     abbreviations: frozenset[str] | None = None,
     relemmatise_capitalised: bool = False,
     relemmatise_pos: frozenset[str] = CAPITALISED_LEMMA_POS,
+    reuse_exact_prefetch: bool = False,
 ) -> LockedTagger:
     """Build the lock-guarded tagger for one spaCy model package.
 
@@ -255,5 +266,6 @@ def build_spacy_tagger(
             post_passes=post_passes,
             relemmatise_capitalised=relemmatise_capitalised,
             relemmatise_pos=relemmatise_pos,
+            reuse_exact_prefetch=reuse_exact_prefetch,
         )
     )

@@ -50,6 +50,7 @@ def build_tagger() -> LockedTagger:
         tag_char_map=APOSTROPHE_FOLD,
         post_passes=(adjd_as_adjective,),
         abbreviations=DE_ABBREVIATIONS,
+        reuse_exact_prefetch=True,
     )
     _split_es_clitic(tagger.nlp)  # LockedTagger delegates attribute access to the SpacyTagger
     return tagger

@@ -145,10 +145,9 @@ class LockedTagger:
 class PrefetchedResults:
     """An engine's results computed ahead for given texts, handed out one per call of the same text.
 
-    Each text keeps a queue, one result per time it was given: no result is
-    shared by two calls, because a call may change what it got (spaCy's
-    ``relemmatise_capitalised`` rewrites a doc's lemmas). Touched only under the
-    engine's ``LockedTagger`` lock.
+    Each text keeps a queue, one entry per input occurrence. Engines must not
+    share mutable results across calls (e.g. spaCy's ``relemmatise_capitalised``
+    rewrites a doc's lemmas). Touched only under the engine's ``LockedTagger`` lock.
     """
 
     def __init__(self) -> None:
