@@ -568,8 +568,18 @@ def enrich_subtitle_entries(
             run_id=active_run_id,
         )
         run_kwargs: dict[str, Any] = {"cancelled": cancelled}
+        repair_inputs = selected_word_plan.repair_inputs if selected_word_plan is not None else ()
+
+        def report_extraction_progress(progress: EnrichmentProgress) -> None:
+            # The GUI publishes the overall outcome after handoff. Do not mark
+            # extraction as the whole run's completion while selected repairs remain.
+            if progress_callback is not None and (
+                progress.state in {"queued", "in_progress"} or not repair_inputs or cancelled()
+            ):
+                progress_callback(progress)
+
         if progress_callback is not None:
-            run_kwargs["progress_callback"] = progress_callback
+            run_kwargs["progress_callback"] = report_extraction_progress
         if prior_sentences:
             run_kwargs["prior_results"] = {item.sentence_id: item for item in prior_sentences}
         if retry_study_sentences:
@@ -577,12 +587,13 @@ def enrich_subtitle_entries(
         # Independent study repairs must not delay discovery calls on verified source.
         # Keep the existing transport limits and avoid adding competing requests.
         run = enrich_sentences(sentences, options, cache, **run_kwargs) if sentences else None
-        if selected_word_plan is not None and selected_word_plan.repair_inputs and not cancelled():
+        if repair_inputs and not cancelled():
             try:
                 result.selected_word_repairs = dict(repair_phrase_study_sentences(
-                    selected_word_plan.repair_inputs, options=options, cache=cache, cancelled=cancelled,
+                    repair_inputs, options=options, cache=cache, cancelled=cancelled,
                     repair_counts=result.phrase_repair_counts, selected_words=True,
                     review_drafts=result.selected_word_drafts,
+                    **({"progress_callback": progress_callback} if progress_callback is not None else {}),
                 ))
             except AIError:
                 result.warning_codes.append("study_repair_unavailable")

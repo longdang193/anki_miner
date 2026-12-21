@@ -67,3 +67,22 @@ def test_selected_activity_separates_successful_extraction_from_missing_examples
     assert log.ai_progress_label.text().startswith("Study examples: 2 ready, 2 for review, 1 missing.")
     assert "Pattern extraction: 1/1 source units succeeded" in log.ai_progress_label.text()
     assert "Retained" not in log.ai_progress_label.text()
+
+
+def test_study_repair_progress_is_labeled_and_keeps_cancel_available(qtbot):
+    from anki_miner.gui.widgets.log_widget import LogWidget
+    from anki_miner.services.enrichment.service import EnrichmentProgress
+
+    log = LogWidget()
+    qtbot.addWidget(log)
+    task_handle = Mock()
+    tab = SimpleNamespace(log_widget=log, _ai_task_handle=task_handle)
+    MiningTabBase._gui_on_ai_progress(tab, EnrichmentProgress(
+        state="in_progress", stage="study_repair", total_sentences=5, completed_sentences=2,
+        succeeded_sentences=1, partial_sentences=0, failed_sentences=1, cancelled_sentences=0,
+        pending_sentences=3, total_batches=0, completed_batches=0,
+    ))
+    assert log.ai_activity_state() == "in_progress"
+    assert log.ai_progress_label.text() == "Study-example repair: 2/5 processed"
+    assert not log.ai_cancel_button.isHidden() and log.ai_cancel_button.isEnabled()
+    task_handle.count.assert_called_once_with(current=2, total=5, detail="Repairing study examples")
