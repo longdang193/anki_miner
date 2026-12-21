@@ -2535,3 +2535,26 @@ def test_native_study_media_label_tracks_original_and_audio_only_hides_screensho
     fields = dialog._build_decision().rich_export_fields or ()
     assert "audio" in fields and "audio_clip_start" in fields and "audio_clip_end" in fields
     assert ("screenshot" in fields) == (not audio_only)
+
+
+@pytest.mark.parametrize(
+    ("button_label", "resume"),
+    [("Resume AI", True), ("Review Completed", False), ("Cancel Mining", None)],
+)
+def test_interrupted_ai_handoff_cannot_choose_output(qtbot, button_label, resume):
+    from anki_miner.gui.widgets.enhanced import ModernButton
+
+    context = PostCurationHandoffContext(
+        12, 12, "book", None, stage="ai_interrupted", checkpointed_ai_units=6,
+    )
+    dialog = PostCurationHandoffDialog(context, AnkiMinerConfig(ai_enabled=True))
+    qtbot.addWidget(dialog)
+    dialog.show()
+    assert dialog.is_ai_checkpoint
+    next(button for button in dialog.findChildren(ModernButton) if button.text() == button_label).click()
+    decision = dialog.decision()
+    if resume is None:
+        assert decision is None
+    else:
+        assert decision.resume_ai_enrichment is resume
+        assert not decision.output_selected and not decision.run_ai_enrichment

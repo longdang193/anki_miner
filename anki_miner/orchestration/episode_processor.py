@@ -4861,7 +4861,11 @@ class EpisodeProcessor:
                     )
                     ai_progress_cb = getattr(handoff_owner, "on_ai_enrichment_progress", None)
                     ai_cancel_fn = getattr(handoff_owner, "is_ai_enrichment_cancelled", None)
-                    ai_begin_fn = getattr(handoff_owner, "on_ai_enrichment_started", None)
+                    selected_workflow = (
+                        handoff_scope == "with_unknown"
+                        and self._mixed_enrichment_callback(ai_curation_callback) is not None
+                    )
+                    ai_begin_fn = self._ai_start_callback(handoff_owner, pausable=selected_workflow)
                     ai_done_fn = getattr(handoff_owner, "on_ai_enrichment_finished", None)
                     prior_ai_fn = getattr(handoff_owner, "retained_ai_run_for_subtitle", None)
                     prior_run = prior_ai_fn(subtitle_file) if callable(prior_ai_fn) else None
@@ -4903,11 +4907,11 @@ class EpisodeProcessor:
                         run_id=prior_run_id,
                         prefer_ai_study_examples=True,
                         native_studies=native_studies,
-                        selected_workflow=(
-                            handoff_scope == "with_unknown"
-                            and self._mixed_enrichment_callback(ai_curation_callback) is not None
-                        ),
+                        selected_workflow=selected_workflow,
                         load_sentence_audio=load_sentence_audio,
+                        ai_pause_handoff=active_handoff,
+                        ai_pause_context=handoff_context,
+                        ai_pause_owner=handoff_owner,
                     )
                     if callable(ai_done_fn) and first_pass is not None:
                         resolved_handoff_decision = (
@@ -5844,6 +5848,55 @@ class EpisodeProcessor:
             if cancel_event is not None:
                 self._external_cancel = None
 
+    @staticmethod
+    def _ai_start_callback(owner: object | None, *, pausable: bool) -> object:
+        if (
+            pausable and getattr(owner, "supports_ai_checkpoint_resume", False)
+            and callable(start := getattr(owner, "on_pausable_ai_enrichment_started", None))
+        ):
+            return start
+        return getattr(owner, "on_ai_enrichment_started", None)
+
+    def _run_selected_ai_with_checkpoint(
+        self,
+        run: Callable[[EpisodeEnrichment | None], EpisodeEnrichment],
+        *,
+        owner: object | None,
+        handoff: HandoffCallback | None,
+        context: PostCurationHandoffContext | None,
+    ) -> EpisodeEnrichment:
+        """Hold the exact selected plan in the current mining run until the user decides."""
+        checkpoint = run(None)
+        if handoff is None or context is None or not getattr(owner, "supports_ai_checkpoint_resume", False):
+            return checkpoint
+        begin = EpisodeProcessor._ai_start_callback(owner, pausable=True)
+        done = getattr(owner, "on_ai_enrichment_finished", None)
+        while not self.cancelled and checkpoint.state in {"partial", "failed", "cancelled"}:
+            if callable(done):
+                done(enrichment=checkpoint)
+            finished = sum(
+                row.result.state == "success" and row.error_code is None for row in checkpoint.sentences
+            ) + len(checkpoint.selected_word_repairs)
+            decision = handoff(replace(context, stage="ai_interrupted", checkpointed_ai_units=finished))
+            if decision is None:
+                self.cancel()
+                break
+            if self.cancelled or not decision.resume_ai_enrichment:
+                break
+            if callable(begin):
+                begin(context.subtitle_file, context.episode_name)
+            resumed = run(checkpoint)
+            # A preflight failure has no new results; never lose the last usable
+            # checkpoint merely because credentials became unavailable.
+            if resumed.state == "failed" and not resumed.sentences and not resumed.selected_word_repairs:
+                checkpoint = replace(
+                    checkpoint, state="failed", error_detail=resumed.error_detail,
+                    warning_codes=resumed.warning_codes,
+                )
+            else:
+                checkpoint = resumed
+        return checkpoint
+
     def _enrich_episode_sentences(
         self,
         ctx: _EpisodeContext,
@@ -5863,6 +5916,9 @@ class EpisodeProcessor:
         study_retry: tuple[EpisodeEnrichment, list[tuple[float, float, str] | tuple[float, float, str, str]]] | None = None,
         selected_workflow: bool = False,
         load_sentence_audio: Callable[[], Mapping[Cue, tuple[SentenceTiming, ...]]] | None = None,
+        ai_pause_handoff: HandoffCallback | None = None,
+        ai_pause_context: PostCurationHandoffContext | None = None,
+        ai_pause_owner: object | None = None,
     ) -> tuple[EpisodeEnrichment | None, list[tuple[float, float, str] | tuple[float, float, str, str]]]:
         """Run the optional AI branch on cleaned source cues, independently of mined words."""
         selected_entries: list[tuple[float, float, str] | tuple[float, float, str, str]] = []
@@ -5949,15 +6005,23 @@ class EpisodeProcessor:
             if secondary_entries:
                 enrich_kwargs["secondary_entries"] = secondary_entries
                 enrich_kwargs["translation_offset"] = translation_offset
-            enrichment = enrich_subtitle_entries(
-                self.config,
-                subtitle_file=subtitle_file,
-                episode=ctx.episode_name,
-                source_language=config_language(self.config),
-                entries=selected_entries,
-                cancelled=lambda: self.cancelled or (ai_cancel_check() if ai_cancel_check is not None else False),
-                **enrich_kwargs,
-            )
+            def run_enrichment(checkpoint: EpisodeEnrichment | None) -> EpisodeEnrichment:
+                kwargs = enrich_kwargs if checkpoint is None else {
+                    **enrich_kwargs, "selected_checkpoint": checkpoint, "run_id": checkpoint.run_id,
+                }
+                return enrich_subtitle_entries(
+                    self.config,
+                    subtitle_file=subtitle_file,
+                    episode=ctx.episode_name,
+                    source_language=config_language(self.config),
+                    entries=selected_entries,
+                    cancelled=lambda: self.cancelled or (ai_cancel_check() if ai_cancel_check is not None else False),
+                    **kwargs,
+                )
+
+            enrichment = self._run_selected_ai_with_checkpoint(
+                run_enrichment, owner=ai_pause_owner, handoff=ai_pause_handoff, context=ai_pause_context,
+            ) if selected_workflow else run_enrichment(None)
             selected_plan = enrichment.selected_word_plan
             if native_studies is not None:
                 native_studies.accept(enrichment.study_sentences, config_language(self.config))
@@ -6697,7 +6761,7 @@ class EpisodeProcessor:
             plan = _NativeStudyPlan() if document.kind == "book" and not selected_workflow else None
             unresolved, enrichment = self._enrich_reading_entries(
                 ctx, document, words, batch, owner, native_studies=plan, document_key=document_key,
-                selected_workflow=selected_workflow,
+                selected_workflow=selected_workflow, ai_pause_handoff=handoff, ai_pause_context=context,
             )
             if self.cancelled:
                 return self._cancelled_result_from_ctx(ctx)
@@ -6861,9 +6925,11 @@ class EpisodeProcessor:
         retry_of: EpisodeEnrichment | None = None,
         document_key: str | None = None,
         selected_workflow: bool = False,
+        ai_pause_handoff: HandoffCallback | None = None,
+        ai_pause_context: PostCurationHandoffContext | None = None,
     ) -> tuple[int, EpisodeEnrichment]:
         # Keep document positions inside the enrichment adapter; they are not audio timestamps.
-        begin = getattr(owner, "on_ai_enrichment_started", None)
+        begin = self._ai_start_callback(owner, pausable=selected_workflow)
         progress = getattr(owner, "on_ai_enrichment_progress", None)
         cancelled = getattr(owner, "is_ai_enrichment_cancelled", None)
         done = getattr(owner, "on_ai_enrichment_finished", None)
@@ -6888,24 +6954,32 @@ class EpisodeProcessor:
                 words, set(entries), language, body_starts=body_starts,
                 english_tagger=getattr(self.subtitle_parser, "tagger", None) if language == "en" else None,
             )
-        enrichment = enrich_subtitle_entries(
-            self.config,
-            source_key=document_key,
-            reading_units=True,
-            reading_study_body_starts=body_starts or None,
-            episode=ctx.episode_name,
-            source_language=language,
-            entries=entries,
-            merge_cues=False,
-            cancelled=lambda: self.cancelled or (callable(cancelled) and cancelled()),
-            progress_callback=progress if callable(progress) and retry_of is None else None,
-            unit_translations=unit_translations or None,
-            prefer_ai_study_examples=True,
-            prior_sentences=retry_of.sentences if retry_of is not None else None,
-            retry_study_sentences=retry_of is not None,
-            study_sentence_forms=(native_studies.forms or None) if native_studies is not None else None,
-            **selected_plan_kwargs,
-        )
+        def run_enrichment(checkpoint: EpisodeEnrichment | None) -> EpisodeEnrichment:
+            kwargs = selected_plan_kwargs if checkpoint is None else {
+                **selected_plan_kwargs, "selected_checkpoint": checkpoint, "run_id": checkpoint.run_id,
+            }
+            return enrich_subtitle_entries(
+                self.config,
+                source_key=document_key,
+                reading_units=True,
+                reading_study_body_starts=body_starts or None,
+                episode=ctx.episode_name,
+                source_language=language,
+                entries=entries,
+                merge_cues=False,
+                cancelled=lambda: self.cancelled or (callable(cancelled) and cancelled()),
+                progress_callback=progress if callable(progress) and retry_of is None else None,
+                unit_translations=unit_translations or None,
+                prefer_ai_study_examples=True,
+                prior_sentences=retry_of.sentences if retry_of is not None else None,
+                retry_study_sentences=retry_of is not None,
+                study_sentence_forms=(native_studies.forms or None) if native_studies is not None else None,
+                **kwargs,
+            )
+
+        enrichment = self._run_selected_ai_with_checkpoint(
+            run_enrichment, owner=owner, handoff=ai_pause_handoff, context=ai_pause_context,
+        ) if selected_workflow else run_enrichment(None)
         unresolved_native = 0
         if enrichment.selected_word_plan is not None:
             selected_plan = enrichment.selected_word_plan

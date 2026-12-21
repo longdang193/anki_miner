@@ -407,6 +407,7 @@ def enrich_subtitle_entries(
     reading_units: bool = False,
     reading_study_body_starts: Mapping[SubtitleEntry, int] | None = None,
     selected_word_plan: SelectedWordPlan | None = None,
+    selected_checkpoint: EpisodeEnrichment | None = None,
 ) -> EpisodeEnrichment:
     """Enrich source text with caller-supplied windows (times or document positions)."""
     if source_key is None:
@@ -569,6 +570,13 @@ def enrich_subtitle_entries(
         )
         run_kwargs: dict[str, Any] = {"cancelled": cancelled}
         repair_inputs = selected_word_plan.repair_inputs if selected_word_plan is not None else ()
+        if selected_checkpoint is not None and selected_word_plan is selected_checkpoint.selected_word_plan:
+            prior_sentences = selected_checkpoint.sentences
+            result.selected_word_repairs.update(selected_checkpoint.selected_word_repairs)
+            result.selected_word_drafts.update(selected_checkpoint.selected_word_drafts)
+            repair_inputs = tuple(
+                item for item in repair_inputs if item.sentence_id not in result.selected_word_repairs
+            )
 
         def report_extraction_progress(progress: EnrichmentProgress) -> None:
             # The GUI publishes the overall outcome after handoff. Do not mark
@@ -589,7 +597,7 @@ def enrich_subtitle_entries(
         run = enrich_sentences(sentences, options, cache, **run_kwargs) if sentences else None
         if repair_inputs and not cancelled():
             try:
-                result.selected_word_repairs = dict(repair_phrase_study_sentences(
+                result.selected_word_repairs.update(repair_phrase_study_sentences(
                     repair_inputs, options=options, cache=cache, cancelled=cancelled,
                     repair_counts=result.phrase_repair_counts, selected_words=True,
                     review_drafts=result.selected_word_drafts,
@@ -597,9 +605,15 @@ def enrich_subtitle_entries(
                 ))
             except AIError:
                 result.warning_codes.append("study_repair_unavailable")
+        repairs_failed = any(
+            result.phrase_repair_counts.get(reason, 0)
+            for reason in ("provider_failed", "transient_failed", "cancelled_after_dispatch")
+        ) or "study_repair_unavailable" in result.warning_codes
         if run is None:
             if cancelled():
                 result.state = "cancelled"
+            elif repairs_failed:
+                result.state = "partial" if result.selected_word_repairs else "failed"
             return result
         result.sentences = tuple(run.sentences)
         run_state = getattr(run, "state", None)
@@ -609,6 +623,8 @@ def enrich_subtitle_entries(
                 cancelled_requested=cancelled(),
             )
         result.state = "cancelled" if selected_word_plan is not None and cancelled() else run_state
+        if repairs_failed and result.state == "completed":
+            result.state = "partial"
         result.error_detail = getattr(run, "error_detail", "")
         run_diags = getattr(run, "diagnostics", None)
         if run_diags is None:

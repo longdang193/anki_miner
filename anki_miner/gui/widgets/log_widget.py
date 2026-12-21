@@ -363,6 +363,13 @@ class LogWidget(QWidget):
         """Return the current AI enrichment activity state shown in the console."""
         return self._ai_state
 
+    def set_ai_pausable(self, pausable: bool) -> None:
+        self.ai_cancel_button.setText(self.tr("Pause AI") if pausable else self.tr("Cancel AI"))
+        self.ai_cancel_button.setToolTip(
+            self.tr("Pause AI requests and keep completed results for this mining run.")
+            if pausable else self.tr("Stop the AI enrichment pass and keep completed sentence results.")
+        )
+
     def update_ai_activity(
         self,
         state: str,

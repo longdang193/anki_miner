@@ -105,6 +105,9 @@ class PostCurationHandoffDialog(EnhancedDialog):
         self._picker_open = False
         self._seeding = True
         self._decision: PostCurationHandoffDecision | None = None
+        if context.stage == "ai_interrupted":
+            self._build_ai_checkpoint()
+            return
         ai_ok, _ = self._is_ai_ready()
         if self._context.stage == "output":
             self._step = "output"
@@ -118,6 +121,31 @@ class PostCurationHandoffDialog(EnhancedDialog):
         self._apply_header_for_step()
         self._sync_ui()
         self._fit_dialog_to_content()
+
+    def _build_ai_checkpoint(self) -> None:
+        self._step = "ai_interrupted"
+        self.setWindowTitle(self.tr("AI Enrichment Interrupted"))
+        self.set_header(
+            "info", self.tr("AI Enrichment Interrupted"),
+            tr_format(
+                self.tr("%1 completed enrichment unit(s) are held for this run. Resume or review what finished."),
+                self._context.checkpointed_ai_units,
+            ),
+        )
+        buttons = QHBoxLayout()
+        cancel = ModernButton(self.tr("Cancel Mining"), "secondary")
+        cancel.clicked.connect(self.reject)
+        review = ModernButton(self.tr("Review Completed"), "secondary")
+        review.clicked.connect(lambda: self._resolve_ai_checkpoint(resume=False))
+        resume = ModernButton(self.tr("Resume AI"), "primary")
+        resume.clicked.connect(lambda: self._resolve_ai_checkpoint(resume=True))
+        for button in (cancel, review, resume):
+            buttons.addWidget(button)
+        self._main_layout.addLayout(buttons)
+
+    def _resolve_ai_checkpoint(self, *, resume: bool) -> None:
+        self._decision = PostCurationHandoffDecision(output_selected=False, resume_ai_enrichment=resume)
+        self.accept()
 
     def _apply_header_for_step(self) -> None:
         path = self._context.subtitle_file
@@ -1018,6 +1046,10 @@ class PostCurationHandoffDialog(EnhancedDialog):
                 ),
             ),
         )
+
+    @property
+    def is_ai_checkpoint(self) -> bool:
+        return self._context.stage == "ai_interrupted"
 
     def decision(self) -> PostCurationHandoffDecision | None:
         """Return the confirmed handoff decision, or None if cancelled."""
