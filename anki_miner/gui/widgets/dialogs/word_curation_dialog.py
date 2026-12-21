@@ -4277,56 +4277,55 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._corpus_outside = {
             index for index, evidence in self._corpus_evidence.items() if not bounds.accepts(evidence)
         } if bounds.active else set()
+        # Resolve the columns once; read full COPY_ROLE text for truncated cells.
+        columns = (
+            (1, 2, 3, 4)
+            + ((TRANSLATION_COLUMN,) if self._has_translations else ())
+            + ((KIND_COLUMN, MEANING_COLUMN, METHOD_COLUMN) if self._has_learning_candidates else ())
+            + ((self._corpus_level_column,) if self._corpus_level_column is not None else ())
+        ) if text_lower else ()
+        visible_rows: list[int] = []
         for row in range(self.table.rowCount()):
-            check = self.table.item(row, 0)
-            index = check.data(Qt.ItemDataRole.UserRole) if check is not None else None
-            if isinstance(index, int) and index in self._corpus_outside:
-                self.table.setRowHidden(row, True)
-                continue
-            if not text:
-                self.table.setRowHidden(row, False)
-                continue
-
-            # Check surface, lemma/expression, reading, sentence, translation, and
-            # candidate metadata columns when present. Truncated cells store full
-            # text in COPY_ROLE.
-            columns = (
-                (1, 2, 3, 4)
-                + ((TRANSLATION_COLUMN,) if self._has_translations else ())
-                + ((KIND_COLUMN, MEANING_COLUMN, METHOD_COLUMN) if self._has_learning_candidates else ())
-                + ((self._corpus_level_column,) if self._corpus_level_column is not None else ())
-            )
-            visible = False
-            for col in columns:
-                cell = self.table.item(row, col)
-                value = (
-                    cell.data(COPY_ROLE)
-                    if cell and col in (4, TRANSLATION_COLUMN, MEANING_COLUMN)
-                    else cell.text()
-                    if cell
-                    else ""
-                )
-                if text_lower in str(value).lower():
-                    visible = True
-                    break
-            self.table.setRowHidden(row, not visible)
+            eligible = True
+            if self._corpus_outside:
+                check = self.table.item(row, 0)
+                index = check.data(Qt.ItemDataRole.UserRole) if check is not None else None
+                eligible = not (isinstance(index, int) and index in self._corpus_outside)
+            visible = eligible and not text_lower
+            if eligible and text_lower:
+                for col in columns:
+                    cell = self.table.item(row, col)
+                    value = (
+                        cell.data(COPY_ROLE)
+                        if cell and col in (4, TRANSLATION_COLUMN, MEANING_COLUMN)
+                        else cell.text()
+                        if cell
+                        else ""
+                    )
+                    if text_lower in str(value).lower():
+                        visible = True
+                        break
+            if self.table.isRowHidden(row) == visible:
+                self.table.setRowHidden(row, not visible)
+            if visible:
+                visible_rows.append(row)
 
         if self._enrichment_review is not None:
             current = self.table.currentRow()
             if current < 0 or self.table.isRowHidden(current):
-                first_visible = next(iter(self._visible_rows()), None)
-                if first_visible is None:
+                if not visible_rows:
                     with QSignalBlocker(self.table):
                         self.table.setCurrentCell(-1, -1)
                     self._clear_enrichment_focus()
                 else:
-                    # Move only the cursor; filtering must not change card inclusion.
-                    self.table.setCurrentCell(first_visible, 1, QItemSelectionModel.SelectionFlag.NoUpdate)
-                    self._on_row_focus_changed()
+                    # Move only the cursor. Refresh once from the same visibility
+                    # snapshot rather than rescanning through the cursor signal.
+                    with QSignalBlocker(self.table):
+                        self.table.setCurrentCell(visible_rows[0], 1, QItemSelectionModel.SelectionFlag.NoUpdate)
+                    self._on_row_focus_changed(visible_rows=visible_rows)
+                    return
 
-        # The filter is what "visible" means, so both the bulk target and the
-        # counter change under it.
-        self._refresh_summary()
+        self._refresh_summary(visible_rows)
 
     def _clear_enrichment_focus(self) -> None:
         """Invalidate the old panes and any queued lookup when no result is visible."""
@@ -4350,7 +4349,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
     # Signal handlers — row focus → player + dictionary
     # ------------------------------------------------------------------
 
-    def _on_row_focus_changed(self) -> None:
+    def _on_row_focus_changed(self, *, visible_rows: list[int] | None = None) -> None:
         """Handle a cursor or highlight change — refresh the summary, debounce the panes.
 
         The target/position summary is pure string work, so it updates immediately:
@@ -4361,7 +4360,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         MUST NOT read or write checkbox state; checkbox changes are handled by
         _on_item_changed (itemChanged signal) and kept independent.
         """
-        self._refresh_summary()
+        self._refresh_summary(visible_rows)
 
         word, original_index = self._focused_word()
         if word is None or original_index is None:
@@ -6303,21 +6302,21 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                 forms.add(word_item.text())
         self._pending_known_forms = forms
 
-    def _refresh_summary(self) -> None:
+    def _refresh_summary(self, visible_rows: list[int] | None = None) -> None:
         """Re-derive everything on screen that describes the current state.
 
         Called after every selection, sort, filter and checkbox change, because
         the bulk-button labels and the counter are the only places the user can
         read what a bulk action is about to do.
         """
-        self._refresh_bulk_labels()
-        self._update_word_count()
+        visible = self._visible_rows() if visible_rows is None else visible_rows
+        self._refresh_bulk_labels(len(visible))
+        self._update_word_count(visible)
         self._refresh_example_control()
         self._refresh_candidate_study_control()
 
-    def _refresh_bulk_labels(self) -> None:
+    def _refresh_bulk_labels(self, visible: int) -> None:
         """Put each bulk verb's own live count on its own button."""
-        visible = len(self._visible_rows())
         highlighted = len(self._highlighted_rows())
         for button, text in (
             (self.select_all_button, tr_format(self.tr("Include visible (%1)"), visible)),
@@ -6368,16 +6367,15 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.add_known_button.setEnabled(can_mark)
         self.add_known_button.setAccessibleName(self.add_known_button.text())
 
-    def _update_word_count(self) -> None:
+    def _update_word_count(self, visible: list[int]) -> None:
         """Update the counter line: position, included total, filtered total."""
         included = sum(
             1
             for row in range(self.table.rowCount())
             if (item := self.table.item(row, 0)) and item.checkState() == Qt.CheckState.Checked
-            and self._corpus_selection_eligible(item.data(Qt.ItemDataRole.UserRole))
+            and (not self._corpus_outside or self._corpus_selection_eligible(item.data(Qt.ItemDataRole.UserRole)))
         )
         total = len(self._words)
-        visible = self._visible_rows()
         shown = len(visible)
         current = self.table.currentRow()
         if current in visible:
