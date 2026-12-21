@@ -361,3 +361,73 @@ def test_transport_interruption_can_resume_into_quality_only_review():
     assert result is reviewable
     assert prior_runs == [None, interrupted]
     assert opened == ["ai_interrupted"]
+
+
+@pytest.mark.parametrize(("translation_enabled", "provider_failure"), [(True, False), (False, False), (True, True)])
+def test_media_translates_full_verbatim_cue_not_pattern_excerpt(
+    tmp_path, monkeypatch, translation_enabled, provider_failure,
+):
+    text = " ".join(
+        ["Meine Freundinnen trafen sich, um zu besprechen, was sie jetzt tun sollten."] * 9
+        + ["Wir machen es eben mit Feingefuehl."]
+    )
+    cue = (251.185, 273.985, text)
+    fragment = (280.0, 283.0, "eine eingebaute Lupe fuer genaue Arbeit")
+    words = [_word(cue, "Feingefuehl"), _word(fragment, "Lupe")]
+    plan = build_selected_word_plan(
+        words, [cue, fragment], "de", allow_repairs=False, show_source_excerpts=False,
+    )
+    assert [example.text for example in plan.pattern_examples] == ["Wir machen es eben mit Feingefuehl."]
+    assert not plan.repair_inputs
+    requests = []
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _conn, messages, **_kwargs):
+            payload = json.loads(messages[-1]["content"])
+            requests.append(payload)
+            if provider_failure:
+                raise service.AIError("The provider returned HTTP 401; check the credential.")
+            rows = payload["sentences"]
+            if "study_sentence" in rows[0]:
+                return SimpleNamespace(text=json.dumps({
+                    "translations": [{"id": row["id"], "translation": "Translation of: " + row["study_sentence"]}
+                                     for row in rows],
+                }))
+            return SimpleNamespace(text=json.dumps({
+                "sentences": [{"sentence_id": row["sentence_id"], "items": [],
+                               "sentence_translation": "Wrong-length excerpt translation."} for row in rows],
+            }))
+
+    monkeypatch.setattr(service, "AIClient", Client)
+    cfg = replace(configured(tmp_path), ai_cache_enabled=False, ai_sentence_translation_enabled=translation_enabled)
+    result = pipeline.enrich_subtitle_entries(
+        cfg, source_key="media", episode="media", source_language="de", entries=[cue, fragment],
+        merge_cues=False, media_verbatim=True, selected_word_plan=plan, credential_backend=CredentialBackend(),
+    )
+    assert result.state == ("failed" if provider_failure else "completed")
+    assert result.selected_word_drafts == result.selected_word_repairs == {}
+    assert plan.apply(words, {}) == words
+    assert not result.sentence_translations
+    assert requests[0]["sentences"][0]["text"] == "Wir machen es eben mit Feingefuehl."
+    assert requests[0]["sentences"][0]["request_sentence_translation"] is False
+    if translation_enabled and not provider_failure:
+        assert {row["study_sentence"] for row in requests[1]["sentences"]} == {text, fragment[2]}
+        assert result.media_source_translations[cue] == ("Translation of: " + text, "ai")
+    else:
+        assert len(requests) == 1
+        assert not result.media_source_translations
+
+
+def test_reading_repair_switch_preserves_original_without_touching_pattern_scope():
+    source = (0.0, 0.0, "Ich habe keine Ahnung.")
+    fragment = (1.0, 1.0, "eine Lupe fuer genaue Arbeit")
+    words = [_word(source, "Ahnung"), _word(fragment, "Lupe")]
+    enabled = build_selected_word_plan(words, [source, fragment], "de")
+    disabled = build_selected_word_plan(words, [source, fragment], "de", allow_repairs=False)
+    assert enabled.pattern_examples == disabled.pattern_examples
+    assert len(enabled.repair_inputs) == 1
+    assert not disabled.repair_inputs
+    assert disabled.apply(words, {}) == words

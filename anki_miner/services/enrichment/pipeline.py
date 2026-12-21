@@ -106,6 +106,7 @@ class EpisodeEnrichment:
     selected_word_drafts: dict[str, str] = field(default_factory=dict)
     selected_study_translations: dict[str, str] = field(default_factory=dict)
     selected_pattern_examples: dict[str, PatternExample] = field(default_factory=dict)
+    media_source_translations: dict[SubtitleEntry, tuple[str, TranslationSource]] = field(default_factory=dict)
 
     @property
     def study_repair_interrupted(self) -> bool:
@@ -429,6 +430,7 @@ def enrich_subtitle_entries(
     study_sentence_forms: Mapping[SubtitleEntry, tuple[str, ...]] | None = None,
     plan_merged_study_forms: Callable[[StudyCueBindings], Mapping[SubtitleEntry, tuple[str, ...]]] | None = None,
     retry_study_sentences: bool = False,
+    media_verbatim: bool = False,
     unit_translations: Mapping[float, str] | None = None,
     prefer_ai_study_examples: bool = False,
     reading_units: bool = False,
@@ -441,6 +443,10 @@ def enrich_subtitle_entries(
         if subtitle_file is None:
             raise ValueError("Enrichment requires a source identity")
         source_key = str(subtitle_file.resolve()).casefold()
+    if media_verbatim:
+        prefer_ai_study_examples = False
+        study_sentence_forms = None
+        plan_merged_study_forms = None
     active_run_id = run_id or str(uuid.uuid4())
     result = EpisodeEnrichment(run_id=active_run_id, selected_word_plan=selected_word_plan)
     provider_name = config.ai_provider
@@ -573,7 +579,11 @@ def enrich_subtitle_entries(
             source_texts[sentence_id] = entry[3] if len(entry) == 4 else text
             analysis_texts[sentence_id] = text
             cue_ranges_by_id[sentence_id] = cue_ranges
-        if not sentences and (selected_word_plan is None or not selected_word_plan.repair_inputs):
+        media_originals = tuple(dict.fromkeys(
+            row.original for row in selected_word_plan.rows
+            if row.state in {"source", "preserved"} and row.reason != "edited_example"
+        )) if media_verbatim and selected_word_plan is not None else ()
+        if not sentences and not media_originals and (selected_word_plan is None or not selected_word_plan.repair_inputs):
             return result
         cache: EnrichmentCache | None = None
         if config.ai_cache_enabled:
@@ -596,7 +606,7 @@ def enrich_subtitle_entries(
             run_id=active_run_id,
         )
         run_kwargs: dict[str, Any] = {"cancelled": cancelled}
-        repair_inputs = selected_word_plan.repair_inputs if selected_word_plan is not None else ()
+        repair_inputs = selected_word_plan.repair_inputs if selected_word_plan is not None and not media_verbatim else ()
         prior_study_translations: Mapping[str, str] = {}
         if selected_checkpoint is not None and selected_word_plan is selected_checkpoint.selected_word_plan:
             prior_sentences = selected_checkpoint.sentences
@@ -635,6 +645,43 @@ def enrich_subtitle_entries(
             except AIError:
                 result.warning_codes.append("study_repair_unavailable")
         repairs_failed = result.study_repair_interrupted
+        def translate_media_originals() -> None:
+            # Pattern extraction may use a precise text excerpt. It cannot
+            # supply a translation for a different, longer audio-backed cue.
+            if not media_originals or cancelled():
+                return
+            prior = selected_checkpoint.media_source_translations if selected_checkpoint is not None else {}
+            for entry in media_originals:
+                if entry in result.media_source_translations:
+                    continue
+                start, end, _ = entry
+                subtitle_translation = (
+                    match_secondary_line(secondary_entries, start, end, offset=translation_offset)
+                    if secondary_entries else None
+                )
+                if subtitle_translation:
+                    result.media_source_translations[entry] = (subtitle_translation, "subtitle")
+                elif entry in prior:
+                    result.media_source_translations[entry] = prior[entry]
+            if (
+                not getattr(config, "ai_sentence_translation_enabled", False)
+                or result.should_offer_checkpoint_resume
+            ):
+                return
+            pending = [entry for entry in media_originals if entry not in result.media_source_translations]
+            if not pending:
+                return
+            translated = translate_study_examples(
+                [entry[2] for entry in pending], options=options, cache=cache, cancelled=cancelled,
+                max_source_chars=1500,
+                **({"progress_callback": progress_callback} if progress_callback is not None else {}),
+            )
+            for entry in pending:
+                if text := translated.get(entry[2]):
+                    result.media_source_translations[entry] = (text, "ai")
+            if not cancelled() and any(entry not in result.media_source_translations for entry in pending):
+                result.warning_codes.append("translation_unavailable")
+
         def translate_study_proposals() -> None:
             if not getattr(config, "ai_sentence_translation_enabled", False) or retry_study_sentences or cancelled():
                 return
@@ -682,6 +729,7 @@ def enrich_subtitle_entries(
                 result.warning_codes.append("study_translation_unavailable")
 
         if run is None:
+            translate_media_originals()
             translate_study_proposals()
             if cancelled():
                 result.state = "cancelled"
@@ -744,8 +792,14 @@ def enrich_subtitle_entries(
                 result.study_sentences[study_key] = study
             translation = subtitle_translations.get(item.sentence_id) or item.result.sentence_translation
             if translation:
-                provenance = "subtitle" if item.sentence_id in subtitle_translations else "ai"
+                if media_verbatim and analysis_texts[item.sentence_id] != source_texts[item.sentence_id]:
+                    continue
+                provenance: TranslationSource = "subtitle" if item.sentence_id in subtitle_translations else "ai"
                 result.sentence_translations[item.sentence_id] = (unit_start, unit_end, translation, provenance)
+                if media_verbatim and unit_start is not None and unit_end is not None:
+                    result.media_source_translations[(unit_start, unit_end, analysis_texts[item.sentence_id])] = (
+                        translation, provenance,
+                    )
         for candidate in additions:
             if candidate.sentence_id in result.sentence_translations:
                 _s, _e, translation, raw_provenance = result.sentence_translations[candidate.sentence_id]
@@ -790,7 +844,7 @@ def enrich_subtitle_entries(
                     tuple((start + offset, end + offset) for start, end in analysis_char_spans)
                     if source_text[offset:offset + len(analysis_text)] == analysis_text else None
                 )
-                if mapped_char_spans is not None:
+                if mapped_char_spans is not None and not media_verbatim:
                     candidate.study_sentence = analysis_text
                     candidate.study_sentence_source = "source_excerpt"
                     candidate.occurrences = [
@@ -845,6 +899,7 @@ def enrich_subtitle_entries(
             if id(candidate) in candidate_cue_evidence:
                 by_id.setdefault(candidate.candidate_id, []).append(candidate)
         result.candidates = [_merge_candidate_evidence(group, candidate_cue_evidence) for group in by_id.values()]
+        translate_media_originals()
         translate_study_proposals()
         if selected_word_plan is not None and cancelled():
             result.state = "cancelled"

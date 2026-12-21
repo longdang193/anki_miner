@@ -1858,7 +1858,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 progress_callback=_progress,
                 prior_sentences=retained.sentences,
                 run_id=retained.run_id,
-                prefer_ai_study_examples=True,
+                media_verbatim=True,
             )
 
         def _report(res: EpisodeEnrichment, *, present: bool = False) -> None:

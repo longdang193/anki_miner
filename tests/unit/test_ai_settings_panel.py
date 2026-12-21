@@ -662,27 +662,39 @@ class TestSentenceTranslationSettingsUI:
         assert panel.ai_sentence_translation_checkbox.isEnabled() is False
 
 
-def test_example_recommendation_toggle_is_separate_and_default_off(qtbot):
+def test_reading_sentence_repair_toggle_is_separate_and_default_on(qtbot):
     panel = AISettingsPanel(credential_backend=_FakeCredentialBackend(secure=True))
     qtbot.addWidget(panel)
     config = create_default_config()
     panel.load_from_config(config)
-    toggle = panel.ai_example_recommendation_checkbox
-    assert toggle.isVisibleTo(panel) and not toggle.isEnabled() and not toggle.isChecked()
+    toggle = panel.ai_reading_sentence_repair_checkbox
+    assert toggle.isVisibleTo(panel) and not toggle.isEnabled() and toggle.isChecked()
 
     panel.ai_enabled_checkbox.setChecked(True)
-    assert toggle.isEnabled() and not toggle.isChecked()
+    assert toggle.isEnabled() and toggle.isChecked()
     assert not panel.contribute(config).can_recommend_examples
 
-    toggle.setChecked(True)
+    toggle.setChecked(False)
     saved = panel.contribute(config)
-    assert saved.can_recommend_examples
+    assert not saved.ai_reading_sentence_repair_enabled
+    assert not saved.ai_example_recommendation_enabled
     panel.load_from_config(saved)
-    assert toggle.isChecked() and toggle.isEnabled()
+    assert not toggle.isChecked() and toggle.isEnabled()
 
     panel.ai_enabled_checkbox.setChecked(False)
     saved = panel.contribute(saved)
-    assert saved.ai_example_recommendation_enabled
-    assert not saved.can_recommend_examples
+    assert not saved.ai_reading_sentence_repair_enabled
     panel.load_from_config(saved)
-    assert toggle.isChecked() and not toggle.isEnabled()
+    assert not toggle.isChecked() and not toggle.isEnabled()
+
+
+def test_reading_repair_toggle_does_not_change_legacy_novel_recommendation(qtbot):
+    panel = AISettingsPanel(credential_backend=_FakeCredentialBackend(secure=True))
+    qtbot.addWidget(panel)
+    config = AnkiMinerConfig(ai_enabled=True, ai_example_recommendation_enabled=True)
+    panel.load_from_config(config)
+
+    panel.ai_reading_sentence_repair_checkbox.setChecked(False)
+    saved = panel.contribute(config)
+    assert not saved.ai_reading_sentence_repair_enabled
+    assert saved.can_recommend_examples
