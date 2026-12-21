@@ -1047,6 +1047,10 @@ def enrich_sentences(
                 # Finish dispatching untouched batches before spending capacity on corrections.
                 if next_batch >= len(batches):
                     if not pending_corrections:
+                        # In-flight extraction may still yield required corrections. Finish those
+                        # before dispatching optional work, including corrections for these same rows.
+                        if any(kind != "translation" for kind, _ in active.values()):
+                            break
                         sentence = pending_translations.popleft()
                         if sentence.sentence_id not in translation_by_id:
                             # This pass fills an optional field only; never reopen pattern extraction.
@@ -1271,6 +1275,8 @@ def enrich_sentences(
                         response_recovery: list[SentenceInput] = []
                         for item in validated.sentences:
                             sid = item.sentence_id
+                            if item.state != "missing" and sid in compact_limits and sid not in translation_by_id:
+                                pending_translations.append(by_id[sid])
                             before = prior_items.get(sid, ())
                             merged_items = _merge_items_bounded(before, item.items, options.max_items, by_id[sid].pattern_target_ranges)
                             remaining_grounding = _unrepaired_grounding_flags(
@@ -1286,8 +1292,6 @@ def enrich_sentences(
                                 errors.pop(sid, None)
                                 warning_by_id[sid] -= _UNRESOLVED_WARNING_CODES
                                 _persist_sentence_state(sid, items=merged_items, cache_state="succeeded")
-                                if sid in compact_limits and sid not in translation_by_id:
-                                    pending_translations.append(by_id[sid])
                             elif item.state != "missing":
                                 diag_flags = bound_validation_flags([*remaining_grounding, *item.flags])
                                 if not diag_flags:
@@ -1312,8 +1316,6 @@ def enrich_sentences(
                                     and not cancelled()
                                 ):
                                     pending_corrections.append(((by_id[sid],), diag_flags))
-                                elif sid in compact_limits and sid not in translation_by_id:
-                                    pending_translations.append(by_id[sid])
                             else:
                                 code = batch_failure_code or "missing_response"
                                 diag_flags = bound_validation_flags([*remaining_grounding, _safe_diagnostic_flag(code)])
@@ -1410,13 +1412,13 @@ def enrich_sentences(
                             )
                 except AIError as exc:
                     code = _ai_error_code(exc)
+                    if kind == "translation":
+                        if code == "connection_error":
+                            pending_translations.clear()  # Avoid repeating an optional service failure.
+                        continue
                     detail = _safe_error_detail(code, exc)
                     if detail and detail not in error_details:
                         error_details.append(detail)
-                    if kind == "translation":
-                        if code == "connection_error":
-                            stop_code = code
-                        continue
                     for sentence in batch:
                         sid = sentence.sentence_id
                         errors[sid] = code

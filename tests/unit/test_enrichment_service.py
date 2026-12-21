@@ -2510,6 +2510,109 @@ def test_compact_translation_omission_does_not_repeat_or_undo_extraction(monkeyp
         assert len(requests) == 3
 
 
+@pytest.mark.parametrize("correction_translates", [False, True])
+def test_compact_partial_keeps_translation_fallback_until_after_correction(monkeypatch, cache, correction_translates):
+    from anki_miner.services.ai.client import AIClient
+    from anki_miner.services.enrichment import service
+
+    requests = []
+
+    def send(method, url, **kwargs):
+        payload = json.loads(kwargs["json"]["messages"][-1]["content"])
+        records = payload["sentences"]
+        if len(records) > 1:
+            requests.append("batch")
+            first, second = [valid_record(record, "two words") for record in records]
+            first["items"].append({})
+            second["sentence_translation"] = "Already translated."
+            rows = [first, second]
+        else:
+            [record] = records
+            assert record["sentence_id"] == "0" and "max_sentence_translation_chars" not in record
+            if "correction_request" in payload:
+                requests.append("correction")
+                row = valid_record(record, "two words")
+                if correction_translates:
+                    row["sentence_translation"] = "Full translation."
+            else:
+                requests.append("translation")
+                assert not record["tokens"]
+                row = {"sentence_id": "0", "items": [], "sentence_translation": "Full translation."}
+            rows = [row]
+        content = json.dumps({"sentences": rows})
+        return SimpleNamespace(status_code=200, json=lambda: {"choices": [{"message": {"content": content}}]})
+
+    class TestClient(AIClient):
+        def __init__(self, **kwargs):
+            super().__init__(request=send, **kwargs)
+
+    monkeypatch.setattr(service, "AIClient", TestClient)
+    inputs = [replace(make_sentence(str(i), f"two words number {i}"), translation_requested=True) for i in range(2)]
+    result = enrich_sentences(inputs, options(source_language="de", max_items=3, batch_size=2, concurrency=2), cache)
+    assert requests == ["batch", "correction"] + ([] if correction_translates else ["translation"])
+    first, second = result.sentences
+    assert first.correction_attempted and first.result.items and first.result.state == "success"
+    assert first.result.sentence_translation == "Full translation."
+    assert second.result.sentence_translation == "Already translated."
+
+
+def test_optional_translation_connection_failure_does_not_stop_queued_correction(monkeypatch, cache):
+    from anki_miner.services.ai.client import AIClient
+    from anki_miner.services.enrichment import service
+
+    allow_second_batch = threading.Event()
+    real_wait = service.wait
+    requests = []
+
+    def ordered_wait(active, *, return_when):
+        if not allow_second_batch.is_set():
+            for kind_to_finish in ("batch", "translation"):
+                for future, (kind, sentences) in active.items():
+                    if kind == kind_to_finish and sentences[0].sentence_id == "0":
+                        result = real_wait((future,), return_when=return_when)
+                        if kind == "translation":
+                            allow_second_batch.set()
+                        return result
+            # A fixed scheduler waits on required work before dispatching optional requests.
+            allow_second_batch.set()
+        return real_wait(active, return_when=return_when)
+
+    def send(method, url, **kwargs):
+        payload = json.loads(kwargs["json"]["messages"][-1]["content"])
+        records = payload["sentences"]
+        sid = records[0]["sentence_id"]
+        if len(records) > 1:
+            if sid == "2":
+                assert allow_second_batch.wait(timeout=5)
+            first, second = [valid_record(record, "two words") for record in records]
+            second["sentence_translation"] = "Second translation."
+            if sid == "2":
+                first["items"].append({})
+                first["sentence_translation"] = "Third translation."
+            rows = [first, second]
+        elif "correction_request" in payload:
+            requests.append(("correction", sid))
+            rows = [valid_record(records[0], "two words")]
+        else:
+            requests.append(("translation", sid))
+            raise AIError("The provider returned HTTP 401; check the credential.")
+        content = json.dumps({"sentences": rows})
+        return SimpleNamespace(status_code=200, json=lambda: {"choices": [{"message": {"content": content}}]})
+
+    class TestClient(AIClient):
+        def __init__(self, **kwargs):
+            super().__init__(request=send, **kwargs)
+
+    monkeypatch.setattr(service, "AIClient", TestClient)
+    monkeypatch.setattr(service, "wait", ordered_wait)
+    inputs = [replace(make_sentence(str(i), f"two words number {i}"), translation_requested=True) for i in range(4)]
+    result = enrich_sentences(inputs, options(source_language="de", batch_size=2, concurrency=2), cache)
+    assert requests == [("correction", "2"), ("translation", "0")]
+    assert result.sentences[2].correction_attempted and result.sentences[2].result.state == "success"
+    assert result.sentences[0].result.state == "success"
+    assert result.sentences[0].result.translation_warning == "translation_unavailable"
+
+
 def test_legacy_translation_over_requested_limit_does_not_replace_valid_extraction(cache, monkeypatch):
     from anki_miner.services.enrichment import service
 
