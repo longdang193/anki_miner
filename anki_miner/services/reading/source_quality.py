@@ -42,3 +42,26 @@ def repeated_german_clause_marker(text: str, language: str | None) -> str | None
         return None
     match = _REPEATED_GERMAN_CLAUSE_MARKER.search(text)
     return " ".join(match[0].split()) if match else None
+
+
+# A narrowly scoped advisory: the previous sentence ends in an unfilled
+# "did not consider" construction and a dependent clause follows in the cue.
+# This is not a general grammar validator or an instruction to join speakers.
+_GERMAN_UNFILLED_COMPLEMENT = re.compile(
+    r"(?:(?:(?:allerdings|jedoch)\s+)?(?:hatte|hatten|hat|haben)\s+[^\W\d_]+"
+    r"|(?:ich|wir|er|sie|du|ihr)\s+(?:hatte|hatten|hat|haben|hast|habt))\s+"
+    r"nicht\s+(?:bedacht|ber\u00fccksichtigt)\.",
+    re.IGNORECASE,
+)
+_GERMAN_DETACHED_COMPLEMENT = re.compile(
+    r'(?:^\s*|[.!?]\s+)[\u201e\u201c"]?(?:dass|ob)\b', re.IGNORECASE,
+)
+
+
+def has_detached_german_complement(cue: str, excerpt: str, language: str | None) -> bool:
+    if not _is_german(language) or not _GERMAN_UNFILLED_COMPLEMENT.fullmatch(excerpt.strip()):
+        return False
+    if cue.count(excerpt) != 1:
+        return False
+    remainder = cue.split(excerpt, 1)[1]
+    return bool(_GERMAN_DETACHED_COMPLEMENT.search(remainder[:180]))

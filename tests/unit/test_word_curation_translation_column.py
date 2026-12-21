@@ -307,3 +307,86 @@ def test_media_review_flags_repeated_clause_marker_without_changing_cue(qtbot):
     assert repeated_german_clause_marker(cue, "en") is None
     assert repeated_german_clause_marker("wenn, wenn jemand kommt", "de") is None
     assert repeated_german_clause_marker("das das Kind kennt", "de") is None
+
+def test_media_review_labels_cue_timing_and_flags_detached_complement(qtbot):
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import POSITION_COLUMN, EnrichmentReview
+    from anki_miner.models.learning_candidate import LearningCandidate
+    from anki_miner.services.enrichment.schemas import tokenize_whitespace
+    from anki_miner.services.reading.source_quality import has_detached_german_complement
+
+    excerpt = "Allerdings hatte Eddie nicht bedacht."
+    cue = f"Die zweite Runde lief. {excerpt} Wen ich schon immer gemocht hab. Dass Susan noch jemanden hatte."
+    left = next(i for i, t in enumerate(tokenize_whitespace(cue)) if t.text == "Allerdings")
+    candidate = LearningCandidate(
+        "phrase", "etwas nicht bedacht haben", "hatte Eddie nicht bedacht", "collocation",
+        source_sentence=cue, cue_start=2143.11, cue_end=2153.595,
+        source_spans=((left + 1, left + 4),), sentence_translation="The second round was underway.",
+    )
+    dlg = WordCurationDialog(
+        [candidate], timed_source_language="de", study_suggestions_allowed=False,
+        enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
+    )
+    qtbot.addWidget(dlg)
+    _focus(dlg, 0)
+    assert dlg.table.horizontalHeaderItem(POSITION_COLUMN).text() == "Cue start"
+    assert dlg.table.horizontalHeaderItem(TRANSLATION_COLUMN).text() == "Cue translation"
+    position = dlg.table.item(0, POSITION_COLUMN)
+    assert position.text() == "00:35:43"
+    assert position.data(SORT_ROLE) == 2143.11
+    assert "00:35:43.110 to 00:35:53.595" in position.toolTip()
+    assert "before audio padding" in dlg.media_timing_label.text()
+    assert "Verified" not in dlg.media_timing_label.text()
+    assert not dlg.source_quality_label.isHidden()
+    assert "Needs context" in dlg.source_quality_label.text()
+    assert not has_detached_german_complement(cue, excerpt, "en")
+    assert not has_detached_german_complement("Das hatte Eddie nicht bedacht. Dass Susan ging.", "Das hatte Eddie nicht bedacht.", "de")
+
+
+def test_media_only_labels_verified_clip_when_original_assets_still_match(qtbot, tmp_path):
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+    from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate
+    from anki_miner.services.sentence_audio import audio_source_stamp
+
+    media = tmp_path / "source.wav"
+    subtitle = tmp_path / "source.srt"
+    media.write_bytes(b"synthetic audio")
+    subtitle.write_text("Das ist der Satz.", encoding="utf-8")
+    sentence = "Das ist der Satz."
+    original = "Das ist der Anfang. Das ist der Satz."
+    occ = CandidateOccurrence(
+        source=str(subtitle), source_sentence=sentence, cue_start=5, cue_end=15,
+        video_file=media, sentence_audio_window=(8.1, 10.1),
+        sentence_audio_sources=(audio_source_stamp(subtitle), audio_source_stamp(media)),
+        sentence_audio_original=(original, ((7, 7),)),
+    )
+    candidate = LearningCandidate(
+        "phrase", "Satz", "Satz", "collocation", source_sentence=sentence,
+        cue_start=5, cue_end=15, video_file=media, occurrences=[occ],
+    )
+    dlg = WordCurationDialog(
+        [candidate], timed_source_language="de",
+        enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
+    )
+    qtbot.addWidget(dlg)
+    _focus(dlg, 0)
+    assert "Verified sentence audio: 00:00:08.100 to 00:00:10.100" in dlg.media_timing_label.text()
+    assert dlg.chosen_sentence_label.text() == f"Full source cue: {original}"
+    media.write_bytes(b"changed")
+    _focus(dlg, 0)
+    assert "Verified sentence audio" not in dlg.media_timing_label.text()
+
+
+def test_media_review_discloses_manual_clip_separately_from_cue(qtbot):
+    from dataclasses import replace
+
+    from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
+
+    word = replace(_word(sentence="Das ist der Satz."), clip_override=(5.25, 6.5))
+    dlg = WordCurationDialog(
+        [word], timed_source_language="de", enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
+    )
+    qtbot.addWidget(dlg)
+    _focus(dlg, 0)
+    assert "Source cue: 00:00:05.000 to 00:00:07.000" in dlg.media_timing_label.text()
+    assert "Manual audio clip: 00:00:05.250 to 00:00:06.500" in dlg.media_timing_label.text()
+    assert dlg.get_selected_words()[0].clip_override == (5.25, 6.5)

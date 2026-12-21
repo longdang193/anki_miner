@@ -1571,10 +1571,13 @@ class EpisodeProcessor:
         load_timings: Callable[[], Mapping[Cue, tuple[SentenceTiming, ...]]],
         *,
         preserve_source_cues: Collection[Cue] = frozenset(),
+        preserve_reviewed_cues: bool = False,
     ) -> list[LearningCandidate]:
         from anki_miner.services.sentence_audio import apply_candidate_sentence_audio
 
-        if not candidates or media is None:
+        # Do not silently introduce a different audio window after curation.
+        # Already verified windows remain in the selected occurrences.
+        if not candidates or media is None or preserve_reviewed_cues:
             return candidates
         return apply_candidate_sentence_audio(
             candidates, load_timings(), subtitle=subtitle, media=media, preserve_source_cues=preserve_source_cues,
@@ -4768,6 +4771,7 @@ class EpisodeProcessor:
                 subtitle_file, video_file, subtitle_offset, audio_track_override,
             )
             reviewed_native_examples: Collection[Cue] = frozenset()
+            reviewed_discovery_audio = False
             if active_handoff is not None and fixed_subset is None:
                 confirmed_native_words = list(unknown_words)
                 ctx.new_words_found = len(confirmed_native_words)
@@ -4905,6 +4909,7 @@ class EpisodeProcessor:
                     if isinstance(mixed_outcome, ProcessingResult):
                         return mixed_outcome
                     if mixed_outcome is not None:
+                        reviewed_discovery_audio = True
                         confirmed_native_words = mixed_outcome
                         decisions_fn = getattr(handoff_owner, "last_curation_decisions", None)
                         if callable(decisions_fn):
@@ -4919,6 +4924,7 @@ class EpisodeProcessor:
                                 or getattr(cb_owner, "curates_learning_candidates", False)
                             )
                             if supports_candidates:
+                                reviewed_discovery_audio = True
                                 ai_review_outcome = self._run_curation(
                                     ctx,
                                     [],
@@ -5004,7 +5010,7 @@ class EpisodeProcessor:
             )
             ctx.learning_candidates = self._prepare_candidate_sentence_audio(
                 ctx.learning_candidates, subtitle_file, video_file, load_sentence_audio,
-                preserve_source_cues=reviewed_native_examples,
+                preserve_source_cues=reviewed_native_examples, preserve_reviewed_cues=reviewed_discovery_audio,
             )
             # Outside the curation branch: the merge can now be stamped with no
             # curator in the loop (Review words off, batch). Both
@@ -5077,7 +5083,7 @@ class EpisodeProcessor:
                 ]
                 anki_candidates = self._prepare_candidate_sentence_audio(
                     anki_candidates, subtitle_file, video_file, load_sentence_audio,
-                    preserve_source_cues=reviewed_native_examples,
+                    preserve_source_cues=reviewed_native_examples, preserve_reviewed_cues=reviewed_discovery_audio,
                 )
                 conflict_targets.update(curation_decisions.anki_conflict_targets)
 
@@ -6125,6 +6131,7 @@ class EpisodeProcessor:
         subtitle_offset: float | None = None,
         audio_only: bool = False,
         cancelled_check: Callable[[], bool] | None = None,
+        preserve_reviewed_cues: bool = False,
     ) -> ProcessingResult:
         """Deliver curated AI candidates (e.g. from resumed Activity work) to chosen destinations."""
         resolved_episode = episode_name or (video_file.stem if video_file is not None else subtitle_file.stem)
@@ -6152,6 +6159,7 @@ class EpisodeProcessor:
         )
         ctx.learning_candidates = self._prepare_candidate_sentence_audio(
             ctx.learning_candidates, subtitle_file, video_file, load_sentence_audio,
+            preserve_reviewed_cues=preserve_reviewed_cues,
         )
 
         if decision.output_mode in {"export_only", "anki_and_export"}:
@@ -6166,6 +6174,7 @@ class EpisodeProcessor:
             self._prepare_candidate_sentence_audio(
                 [item for item in decisions.items_for_anki if isinstance(item, LearningCandidate)],
                 subtitle_file, video_file, load_sentence_audio,
+                preserve_reviewed_cues=preserve_reviewed_cues,
             )
             if decisions is not None and decisions.anki_accepted is not None
             else list(ctx.learning_candidates)

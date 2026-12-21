@@ -2035,6 +2035,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     candidates,
                     effective_decision,
                     subtitle_file=retained.subtitle_file,
+                    preserve_reviewed_cues=True,
                     video_file=retained.video_file,
                     video_source_expected=True,
                     episode_name=retained.episode_name,

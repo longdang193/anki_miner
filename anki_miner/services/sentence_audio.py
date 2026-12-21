@@ -45,14 +45,13 @@ def apply_sentence_audio(
             if not source_paths[word.video_file]:
                 return word
         cue = (word.start_time, word.end_time, word.sentence)
+        if cue in preserve_source_cues:
+            # The review showed this cue's boundaries. Keep them even if a
+            # later sentence alignment could shift them a little.
+            return word
         choices = timings.get(cue, ())
         if len(choices) == 1 and choices[0].text == word.sentence:
             return replace(word, sentence_audio_window=choices[0].audio_window)
-        if cue in preserve_source_cues:
-            # A post-AI comparison already exposed this exact source and its clip.
-            # Neither picking Original nor keeping the study text can silently
-            # substitute a narrower/different quotation at export.
-            return word
         candidate = next((choice for choice in choices if choice.covers(word.surface_start, word.bold_end)), None)
         if candidate is None or word.sentence_translation:
             # An already-provided translation applies to the cue, not a shorter/longer sentence.
