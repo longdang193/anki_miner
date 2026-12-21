@@ -426,8 +426,49 @@ def test_reading_repair_switch_preserves_original_without_touching_pattern_scope
     fragment = (1.0, 1.0, "eine Lupe fuer genaue Arbeit")
     words = [_word(source, "Ahnung"), _word(fragment, "Lupe")]
     enabled = build_selected_word_plan(words, [source, fragment], "de")
-    disabled = build_selected_word_plan(words, [source, fragment], "de", allow_repairs=False)
+    disabled = build_selected_word_plan(
+        words, [source, fragment], "de", allow_repairs=False, show_source_excerpts=False,
+    )
     assert enabled.pattern_examples == disabled.pattern_examples
     assert len(enabled.repair_inputs) == 1
     assert not disabled.repair_inputs
+    assert not disabled.show_source_excerpts
     assert disabled.apply(words, {}) == words
+
+@pytest.mark.parametrize("show_recommendations", [True, False])
+def test_reading_discovery_uses_excerpt_only_when_recommendations_are_enabled(
+    tmp_path, monkeypatch, show_recommendations,
+):
+    cue = (0.0, 0.0, "Heute ist Montag. Er steht unter Druck.")
+    words = [_word(cue, "Druck")]
+    plan = build_selected_word_plan(
+        words, [cue], "de", allow_repairs=show_recommendations, show_source_excerpts=show_recommendations,
+    )
+    [excerpt] = plan.pattern_examples
+    assert excerpt.text == "Er steht unter Druck."
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def complete(self, _conn, messages, **_kwargs):
+            [row] = json.loads(messages[-1]["content"])["sentences"]
+            return SimpleNamespace(text=json.dumps({
+                "sentences": [{"sentence_id": row["sentence_id"], "items": [{
+                    "expression": "unter Druck", "category": "collocation",
+                    "meaning": "Under pressure.", "evidence_ranges": [{"start": 2, "end": 3}],
+                }]}],
+            }))
+
+    monkeypatch.setattr(service, "AIClient", Client)
+    cfg = replace(configured(tmp_path), ai_cache_enabled=False, ai_sentence_translation_enabled=False)
+    result = pipeline.enrich_subtitle_entries(
+        cfg, source_key="reading", episode="reading", source_language="de", entries=[cue],
+        merge_cues=False, reading_units=True, selected_word_plan=plan, credential_backend=CredentialBackend(),
+    )
+    [discovery] = result.candidates
+    assert discovery.source_sentence == cue[2]
+    assert discovery.study_sentence == (excerpt.text if show_recommendations else None)
+    [native] = plan.apply(words, result.selected_word_repairs)
+    assert native.sentence == cue[2]
+    assert native.study_sentence == (excerpt.text if show_recommendations else None)

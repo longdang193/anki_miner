@@ -844,7 +844,10 @@ def enrich_subtitle_entries(
                     tuple((start + offset, end + offset) for start, end in analysis_char_spans)
                     if source_text[offset:offset + len(analysis_text)] == analysis_text else None
                 )
-                if mapped_char_spans is not None and not media_verbatim:
+                if (
+                    mapped_char_spans is not None and not media_verbatim
+                    and selected_word_plan is not None and selected_word_plan.show_source_excerpts
+                ):
                     candidate.study_sentence = analysis_text
                     candidate.study_sentence_source = "source_excerpt"
                     candidate.occurrences = [

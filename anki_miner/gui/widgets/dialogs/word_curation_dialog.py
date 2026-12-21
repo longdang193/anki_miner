@@ -671,6 +671,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         timed_source_language: str | None = None,
         source_language: str | None = None,
         enrichment_review: EnrichmentReview | None = None,
+        study_suggestions_allowed: bool = True,
         defer_table_population: bool = False,
     ):
         super().__init__(parent)
@@ -679,6 +680,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             items.extend(candidates)
         self._words: list[CurationItem] = items
         self._enrichment_review = enrichment_review
+        self._study_suggestions_allowed = study_suggestions_allowed
         self._show_enrichment_details = False
         self._native_study_choices: dict[int, StudySentenceChoice] = {}
         self._native_study_edits: dict[int, str] = {}
@@ -816,7 +818,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self._candidate_occurrence_choices: list[OccurrenceChoice] | None = None
         self._candidate_edits: dict[int, CandidateEdit] = {}
         self._candidate_study_choices: dict[int, StudySentenceChoice] = {}
-        self._prefer_study_examples = True
+        self._prefer_study_examples = study_suggestions_allowed
         self._candidate_editor: _CandidateEditDialog | None = None
         self._native_study_editor: _StudySentenceEditor | None = None
         # Per-word audio clip windows the user edited, keyed by original word
@@ -2619,9 +2621,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self.prefer_study_examples_checkbox.setToolTip(self.tr(
                 "Uncheck to show and use original source sentences by default. Explicit choices and manual edits stay unchanged."
             ))
-            self.prefer_study_examples_checkbox.setChecked(True)
+            self.prefer_study_examples_checkbox.setChecked(self._prefer_study_examples)
             self.prefer_study_examples_checkbox.toggled.connect(self._change_study_default)
-            self.prefer_study_examples_checkbox.setVisible(self._enrichment_review is not None)
+            self.prefer_study_examples_checkbox.setVisible(
+                self._study_suggestions_allowed and self._enrichment_review is not None
+            )
             vbox.addWidget(self.prefer_study_examples_checkbox)
             self.study_review_label = QLabel(self.tr("Needs review: no safe study example was found. Original kept."))
             self.study_review_label.setWordWrap(True)
@@ -2899,8 +2903,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         )
 
     def _candidate_study_choice(self, idx: int) -> StudySentenceChoice | None:
-        if idx in self._candidate_study_choices:
-            return self._candidate_study_choices[idx]
+        choice = self._candidate_study_choices.get(idx)
+        if choice is not None and (self._study_suggestions_allowed or choice != "suggested"):
+            return choice
         if self._prefer_study_examples:
             return None
         item = self._words[idx]
@@ -2942,7 +2947,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             return
         word, idx = self._focused_word()
         present = idx is not None and isinstance(word, LearningCandidate) and word.extraction_method in ("ai", "both")
-        self.prefer_study_examples_checkbox.setVisible(present or self._enrichment_review is not None)
+        self.prefer_study_examples_checkbox.setVisible(
+            self._study_suggestions_allowed and (present or self._enrichment_review is not None)
+        )
         self.study_review_label.hide()
         if self._enrichment_review is not None and idx is not None and isinstance(word, TokenizedWord):
             self._refresh_native_study_control(idx, word)
@@ -2951,7 +2958,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._set_study_options(None, ())
             return
         effective = self._effective_candidate(idx)
-        suggestion, suggestion_source, draft = study_suggestion(word, self._chosen_occurrences.get(idx))
+        suggestion, suggestion_source, draft = (
+            study_suggestion(word, self._chosen_occurrences.get(idx))
+            if self._study_suggestions_allowed else (None, None, False)
+        )
         edit = self._candidate_edits.get(idx)
         manual = (
             edit.study_sentence if edit is not None and edit.study_sentence is not None
@@ -2973,6 +2983,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             else "manual" if effective.study_sentence_source == "manual" else "original"
         )
         self._set_study_options(idx, tuple(options), selected)
+        if not self._study_suggestions_allowed:
+            return
         if STUDY_INFERRED_SPELLING_FLAG in effective.review_flags and suggestion:
             if effective.study_sentence:
                 self.study_review_label.setText(self.tr("Needs review: verify the inferred spelling in this study example."))
@@ -2996,18 +3008,25 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
 
     def _native_prefers_original(self, idx: int) -> bool:
         choice = self._native_study_choices.get(idx)
+        if not self._study_suggestions_allowed:
+            return choice != "manual"
         return choice == "original" if choice is not None else not self._prefer_study_examples
 
     def _native_study_sentence(self, idx: int, word: TokenizedWord) -> str | None:
         if self._native_study_choices.get(idx) == "manual":
             return self._native_study_edits.get(idx)
+        if (
+            not self._study_suggestions_allowed and word.study_sentence_source == "manual"
+            and self._native_study_choices.get(idx) != "original"
+        ):
+            return word.study_sentence
         return None if self._native_prefers_original(idx) else word.study_sentence
 
     def _refresh_native_study_control(self, idx: int, word: TokenizedWord) -> None:
         """Show card-text choices while keeping the confirmed source occurrence fixed."""
         assert self._enrichment_review is not None
         options: list[tuple[StudySentenceChoice, str, str]] = [("original", self.tr("Original source"), word.sentence)]
-        if word.study_sentence and word.study_sentence != word.sentence:
+        if self._study_suggestions_allowed and word.study_sentence and word.study_sentence != word.sentence:
             if word.study_sentence_needs_review:
                 label = self.tr("AI draft (needs review)")
             elif word.study_sentence_source == "ai":
@@ -3025,7 +3044,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         if selected == "suggested" and word.study_sentence_needs_review:
             self.study_review_label.setText(self.tr("Needs review: AI draft. Check it against the original."))
             self.study_review_label.show()
-        elif selected == "original" and idx in self._enrichment_review.needing_example:
+        elif (
+            self._study_suggestions_allowed and selected == "original"
+            and idx in self._enrichment_review.needing_example
+        ):
             self.study_review_label.setText(self.tr("Needs example: no usable replacement was found. Original kept."))
             self.study_review_label.show()
 
@@ -3043,6 +3065,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self._refresh_candidate_definition(idx)
 
     def _change_study_default(self, preferred: bool) -> None:
+        if not self._study_suggestions_allowed:
+            return
         self._prefer_study_examples = preferred
         sorting = self.table.isSortingEnabled()
         with QSignalBlocker(self.table):
@@ -6492,7 +6516,9 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
                     base, study_sentence=manual, study_sentence_source="manual", study_sentence_needs_review=False,
                     study_translation_pair=base.study_translation_pair if base.study_translation_for(manual) else None,
                 )
-            if base.study_sentence and base.study_sentence != base.sentence and self._native_prefers_original(original_index):
+            if base.study_sentence and base.study_sentence != base.sentence and self._native_study_sentence(
+                original_index, base,
+            ) is None:
                 return dataclasses.replace(
                     base, study_sentence=None, study_sentence_source="original", study_sentence_needs_review=False,
                     study_translation_pair=None,
@@ -6638,7 +6664,7 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             if isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value):
                 self._dictionary_picks[idx] = (value[0], value[1])
 
-        preferred = payload.get("prefer_study")
+        preferred = payload.get("prefer_study") if self._study_suggestions_allowed else None
         preference_changed = isinstance(preferred, bool) and preferred != self._prefer_study_examples
         if isinstance(preferred, bool):
             self._prefer_study_examples = preferred

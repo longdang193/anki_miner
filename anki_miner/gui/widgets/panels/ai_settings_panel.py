@@ -623,12 +623,12 @@ class AISettingsPanel(FormPanel):
             anchor_text=lambda: ("Sentence Translation", "AI Sentence Translation"),
         )
 
-        self.ai_reading_sentence_repair_checkbox = QCheckBox(self.tr("Repair study examples in Reading"))
+        self.ai_reading_sentence_repair_checkbox = QCheckBox(self.tr("Suggest and repair study examples in Reading"))
         self.add_field(
             "",
             self.ai_reading_sentence_repair_checkbox,
             helper=self.tr(
-                "Allows AI enrichment to repair unusable examples in Reading. "
+                "Suggests verified examples and lets AI repair unusable ones in Reading. "
                 "Video and Audiobooks keep the original wording so it stays aligned with the audio."
             ),
             anchor="ai_reading_sentence_repair_enabled",

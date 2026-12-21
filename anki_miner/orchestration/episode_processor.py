@@ -6852,7 +6852,8 @@ class EpisodeProcessor:
         selected_plan_kwargs: dict[str, Any] = {}
         if selected_workflow:
             selected_plan_kwargs["selected_word_plan"] = build_selected_word_plan(
-                words, set(entries), language, body_starts=body_starts, allow_repairs=allow_repair,
+                words, set(entries), language, body_starts=body_starts,
+                allow_repairs=allow_repair, show_source_excerpts=allow_repair,
                 english_tagger=getattr(self.subtitle_parser, "tagger", None) if language == "en" else None,
             )
         def run_enrichment(checkpoint: EpisodeEnrichment | None) -> EpisodeEnrichment:
