@@ -5,11 +5,12 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from anki_miner.models.export import DEFAULT_EXPORT_POLICY, RichExportPolicy
 from anki_miner.models.learning_candidate import (
@@ -20,7 +21,7 @@ from anki_miner.models.learning_candidate import (
     representative_occurrence_id,
 )
 from anki_miner.models.processing import RichExportAttemptResult
-from anki_miner.utils.atomic_io import atomic_write_new_path, atomic_write_path
+from anki_miner.utils.atomic_io import atomic_write_path, stage_new_file
 
 _FORMAT_LABELS: dict[str, str] = {
     "markdown": "Markdown",
@@ -160,30 +161,28 @@ def write_rich_export(
     whose first non-whitespace character is ``= + - @`` gain a leading
     apostrophe; JSON values remain unchanged.
     """
-    data, expected_count, _serialized_count, failed_count = _serialize_rich_export(
-        candidates, format=format, fields=fields, title=title, metadata=metadata, policy=policy,
-    )
-    if failed_count > 0:
-        label = export_format_label(format)
-        raise RichExportSerializationError(
-            f"{label} export serialization failed for {failed_count} of {expected_count} record(s)."
-        )
-
+    counts = _SerializationCounts()
     with atomic_write_path(path) as staged:
-        staged.write_bytes(data)
-    return expected_count
+        with staged.open("wb") as stream:
+            _write_records(stream, candidates, format, fields, title, metadata, policy, counts)
+        if counts.failed:
+            raise RichExportSerializationError(_serialization_message(format, counts.failed, len(candidates)))
+    return counts.serialized
 
 
-def _publish_without_overwrite(path: Path, data: bytes, cancelled: Callable[[], bool]) -> Path:
-    """Publish atomically to *path* or the next available numbered sibling."""
+def _serialization_message(format_name: str, failed: int, expected: int) -> str:
+    return f"{export_format_label(format_name)} export serialization failed for {failed} of {expected} record(s)."
+
+
+def _publish_without_overwrite(staged: Path, path: Path, cancelled: Callable[[], bool]) -> Path:
+    """Link the same completed stage to the next vacant name, never rewriting it."""
     suffix = 1
     while True:
+        if cancelled():
+            raise RichExportCancelledError("cancelled before publication")
         candidate = path if suffix == 1 else path.with_name(f"{path.stem} ({suffix}){path.suffix}")
         try:
-            with atomic_write_new_path(candidate) as staged:
-                staged.write_bytes(data)
-                if cancelled():
-                    raise RichExportCancelledError("cancelled before publication")
+            os.link(staged, candidate)
             return candidate
         except FileExistsError:
             suffix += 1
@@ -209,136 +208,52 @@ def export_rich_candidates(
     """
     expected_count = len(candidates)
     label = export_format_label(format)
+    counts = _SerializationCounts()
+
+    def failure(
+        error_code: str, error_message: str, *, was_cancelled: bool = False,
+    ) -> RichExportAttemptResult:
+        return RichExportAttemptResult(
+            format=format,
+            status="cancelled" if was_cancelled else "failed",
+            path="",
+            expected_count=expected_count,
+            serialized_count=counts.serialized,
+            published_count=0,
+            failed_count=expected_count,
+            error_code=error_code,
+            error_message=error_message,
+            attempt=attempt,
+            is_retry=is_retry,
+        )
+
     if path is None:
-        return RichExportAttemptResult(
-            format=format,
-            status="failed",
-            path="",
-            expected_count=expected_count,
-            serialized_count=0,
-            published_count=0,
-            failed_count=expected_count,
-            error_code="export_destination_missing",
-            error_message="Export destination path is required.",
-            attempt=attempt,
-            is_retry=is_retry,
-        )
-
-    if cancelled():
-        return RichExportAttemptResult(
-            format=format,
-            status="cancelled",
-            path="",
-            expected_count=expected_count,
-            serialized_count=0,
-            published_count=0,
-            failed_count=expected_count,
-            error_code="export_cancelled",
-            error_message=f"{label} export was cancelled before publication.",
-            attempt=attempt,
-            is_retry=is_retry,
-        )
+        return failure("export_destination_missing", "Export destination path is required.")
 
     try:
-        data, expected_count, serialized_count, failed_count = _serialize_rich_export(
-            candidates, format=format, fields=fields, title=title, metadata=metadata, policy=policy,
-        )
-    except ValueError:
-        return RichExportAttemptResult(
-            format=format,
-            status="failed",
-            path="",
-            expected_count=expected_count,
-            serialized_count=0,
-            published_count=0,
-            failed_count=expected_count,
-            error_code="export_configuration_invalid",
-            error_message="Export format, field selection, or metadata is invalid.",
-            attempt=attempt,
-            is_retry=is_retry,
-        )
-    except Exception:  # noqa: BLE001 - safe template prevents leaking record/dialogue/exception text
-        return RichExportAttemptResult(
-            format=format,
-            status="failed",
-            path="",
-            expected_count=expected_count,
-            serialized_count=0,
-            published_count=0,
-            failed_count=expected_count,
-            error_code="export_serialization_failed",
-            error_message=f"{label} export serialization failed for {expected_count} of {expected_count} record(s).",
-            attempt=attempt,
-            is_retry=is_retry,
-        )
-
-    if failed_count > 0:
-        return RichExportAttemptResult(
-            format=format,
-            status="failed",
-            path="",
-            expected_count=expected_count,
-            serialized_count=serialized_count,
-            published_count=0,
-            failed_count=expected_count,
-            error_code="export_serialization_failed",
-            error_message=f"{label} export serialization failed for {failed_count} of {expected_count} record(s).",
-            attempt=attempt,
-            is_retry=is_retry,
-        )
-
-    if cancelled():
-        return RichExportAttemptResult(
-            format=format,
-            status="cancelled",
-            path="",
-            expected_count=expected_count,
-            serialized_count=serialized_count,
-            published_count=0,
-            failed_count=expected_count,
-            error_code="export_cancelled",
-            error_message=f"{label} export was cancelled before publication.",
-            attempt=attempt,
-            is_retry=is_retry,
-        )
-
-    try:
-        published_path = _publish_without_overwrite(path, data, cancelled)
+        if cancelled():
+            raise RichExportCancelledError("cancelled before serialization")
+        with stage_new_file(path) as staged:
+            with staged.open("wb") as stream:
+                _write_records(stream, candidates, format, fields, title, metadata, policy, counts, cancelled)
+            if counts.failed:
+                return failure("export_serialization_failed", _serialization_message(format, counts.failed, expected_count))
+            published_path = _publish_without_overwrite(staged, path, cancelled)
     except RichExportCancelledError:
-        return RichExportAttemptResult(
-            format=format,
-            status="cancelled",
-            path="",
-            expected_count=expected_count,
-            serialized_count=serialized_count,
-            published_count=0,
-            failed_count=expected_count,
-            error_code="export_cancelled",
-            error_message=f"{label} export was cancelled before publication.",
-            attempt=attempt,
-            is_retry=is_retry,
-        )
+        return failure("export_cancelled", f"{label} export was cancelled before publication.", was_cancelled=True)
+    except ValueError:
+        return failure("export_configuration_invalid", "Export format, field selection, or metadata is invalid.")
     except OSError:
-        return RichExportAttemptResult(
-            format=format,
-            status="failed",
-            path="",
-            expected_count=expected_count,
-            serialized_count=serialized_count,
-            published_count=0,
-            failed_count=expected_count,
-            error_code="export_publish_failed",
-            error_message=f"{label} export could not be written to the destination file.",
-            attempt=attempt,
-            is_retry=is_retry,
-        )
+        return failure("export_publish_failed", f"{label} export could not be written to the destination file.")
+    except Exception:  # noqa: BLE001 - never disclose record content or raw exception text
+        return failure("export_serialization_failed", _serialization_message(format, expected_count, expected_count))
 
     return RichExportAttemptResult(
         format=format,
         status="succeeded",
         path=str(published_path),
         expected_count=expected_count,
-        serialized_count=serialized_count,
+        serialized_count=counts.serialized,
         published_count=expected_count,
         failed_count=0,
         error_code=None,
@@ -348,15 +263,24 @@ def export_rich_candidates(
     )
 
 
-def _serialize_rich_export(
+@dataclass
+class _SerializationCounts:
+    serialized: int = 0
+    failed: int = 0
+
+
+def _write_records(
+    stream: BinaryIO,
     candidates: Sequence[ExportRecord],
-    *,
     format: str,  # noqa: A002 - matches public contract
     fields: Sequence[str],
     title: str | None,
     metadata: Mapping[str, Any] | None,
     policy: RichExportPolicy,
-) -> tuple[bytes, int, int, int]:
+    counts: _SerializationCounts,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> None:
+    """Encode each row once, retaining at most one formatted row in memory."""
     columns = tuple(field for field in SUPPORTED_FIELDS if field in fields)
     unknown = set(fields).difference(SUPPORTED_FIELDS)
     if unknown:
@@ -370,71 +294,59 @@ def _serialize_rich_export(
     if policy.media_policy == "available":
         columns += tuple(field for field in _MEDIA_STATUS_FIELDS if field.removesuffix("_status") in fields)
 
-    expected_count = len(candidates)
-    serialized_count = 0
-    failed_count = 0
+    full_provenance = format == "json" and policy.json_scope == "full_provenance"
+
+    def json_text(value: Any) -> str:
+        return json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False)
 
     if format == "csv":
-        buffer = io.StringIO(newline="")
-        writer = csv.writer(buffer)
-        writer.writerow(columns)
-        for candidate in candidates:
-            try:
-                record = _record(candidate)
-                row = [_csv_value(record.get(field)) for field in columns]
-                row_buf = io.StringIO(newline="")
-                csv.writer(row_buf).writerow(row)
-                row_buf.getvalue().encode("utf-8")
-                writer.writerow(row)
-                serialized_count += 1
-            except Exception:  # noqa: BLE001 - isolate per-record serialization failure
-                failed_count += 1
-        if failed_count > 0:
-            return b"", expected_count, serialized_count, failed_count
-        return buffer.getvalue().encode("utf-8-sig"), expected_count, serialized_count, 0
+        row_buffer = io.StringIO(newline="")
+        writer = csv.writer(row_buffer)
+
+        def csv_row(values: Sequence[str]) -> bytes:
+            row_buffer.seek(0)
+            row_buffer.truncate()
+            writer.writerow(values)
+            return row_buffer.getvalue().encode("utf-8")
+
+        stream.write(b"\xef\xbb\xbf")
+        stream.write(csv_row(columns))
+    elif format == "json":
+        header: dict[str, Any] = {"schema_version": 2}
+        if metadata and full_provenance:
+            header.update({key: value for key, value in metadata.items() if key not in {"schema_version", "records"}})
+        elif metadata and isinstance(discovery_id := metadata.get("discovery_id"), str):
+            header["discovery_id"] = discovery_id
+        stream.write((json_text(header).removesuffix("\n}") + ',\n  "records": [').encode("utf-8"))
+    elif title:
+        heading = f"# {_markdown_value(title)}"
+        stream.write((heading + "\n\n" if candidates else heading.rstrip() + "\n").encode("utf-8"))
+
+    for index in range(len(candidates)):
+        if cancelled():
+            raise RichExportCancelledError("cancelled during serialization")
+        try:
+            record = _record(candidates[index], full_provenance=full_provenance)
+            if format == "csv":
+                data = csv_row([_csv_value(record.get(field)) for field in columns])
+            elif format == "json":
+                row = {field: record.get(field) for field in columns}
+                if full_provenance:
+                    row.update({field: record[field] for field in _JSON_METADATA_FIELDS if field in record})
+                data = ("    " + json_text(row).replace("\n", "\n    ")).encode("utf-8")
+            else:
+                section = "\n".join(_markdown_record_lines(index + 1, record, columns))
+                data = ((section.rstrip() if index + 1 == len(candidates) else section) + "\n").encode("utf-8")
+        except Exception:  # noqa: BLE001 - isolate record errors, not destination I/O errors
+            counts.failed += 1
+            continue
+        if format == "json":
+            stream.write(b",\n" if counts.serialized else b"\n")
+        stream.write(data)
+        counts.serialized += 1
 
     if format == "json":
-        json_records: list[dict[str, Any]] = []
-        for candidate in candidates:
-            try:
-                record = _record(candidate)
-                json_record = {field: record.get(field) for field in columns}
-                if policy.json_scope == "full_provenance":
-                    json_record.update({field: record[field] for field in _JSON_METADATA_FIELDS if field in record})
-                json.dumps(json_record, ensure_ascii=False, allow_nan=False)
-                json_records.append(json_record)
-                serialized_count += 1
-            except Exception:  # noqa: BLE001 - isolate per-record serialization failure
-                failed_count += 1
-        if failed_count > 0:
-            return b"", expected_count, serialized_count, failed_count
-        document: dict[str, Any] = {"schema_version": 2}
-        if metadata and policy.json_scope == "selected_fields":
-            discovery_id = metadata.get("discovery_id")
-            if isinstance(discovery_id, str):
-                document["discovery_id"] = discovery_id
-        elif metadata:
-            for key, value in metadata.items():
-                if key not in {"schema_version", "records"}:
-                    document[key] = value
-        document["records"] = json_records
-        data = (json.dumps(document, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
-        return data, expected_count, serialized_count, 0
-
-    sections: list[str] = [f"# {_markdown_value(title)}", ""] if title else []
-    for index, candidate in enumerate(candidates, start=1):
-        try:
-            record = _record(candidate)
-            section_lines = _markdown_record_lines(index, record, columns)
-            "\n".join(section_lines).encode("utf-8")
-            sections.extend(section_lines)
-            serialized_count += 1
-        except Exception:  # noqa: BLE001 - isolate per-record serialization failure
-            failed_count += 1
-    if failed_count > 0:
-        return b"", expected_count, serialized_count, failed_count
-    text = "\n".join(sections).rstrip() + ("\n" if sections else "")
-    return text.encode("utf-8"), expected_count, serialized_count, 0
+        stream.write(b"\n  ]\n}\n" if counts.serialized else b"]\n}\n")
 
 
 def _csv_value(value: Any) -> str:
@@ -444,9 +356,9 @@ def _csv_value(value: Any) -> str:
     return text
 
 
-def _record(candidate: ExportRecord) -> Mapping[str, Any]:
+def _record(candidate: ExportRecord, *, full_provenance: bool) -> Mapping[str, Any]:
     if isinstance(candidate, ExportMediaCandidate):
-        return {**_record(candidate.candidate), **candidate.fields}
+        return {**_record(candidate.candidate, full_provenance=full_provenance), **candidate.fields}
     if isinstance(candidate, LearningCandidate):
         rep_occ = representative_occurrence(candidate)
         rep_source_sentence = (
@@ -525,8 +437,10 @@ def _record(candidate: ExportRecord) -> Mapping[str, Any]:
             "extraction_method": candidate.extraction_method,
             "review_flags": sorted(candidate.review_flags),
             "curation_state": candidate.curation_state,
-            "representative_occurrence_id": representative_occurrence_id(candidate),
-            "occurrences": [
+        }
+        if full_provenance:
+            record["representative_occurrence_id"] = representative_occurrence_id(candidate)
+            record["occurrences"] = [
                 {
                     "occurrence_id": occurrence_identity(item),
                     "source": item.source,
@@ -542,8 +456,7 @@ def _record(candidate: ExportRecord) -> Mapping[str, Any]:
                     "sentence_translation_source": item.sentence_translation_source,
                 }
                 for item in candidate.occurrences
-            ],
-        }
+            ]
         if source_translation is not None:
             record["source_sentence_translation"] = source_translation
             record["source_sentence_translation_source"] = source_translation_origin
@@ -554,7 +467,7 @@ def _record(candidate: ExportRecord) -> Mapping[str, Any]:
         if candidate.study_sentence_source:
             record["study_sentence_source"] = candidate.study_sentence_source
         return record
-    if "occurrences" in candidate and isinstance(candidate["occurrences"], list):
+    if full_provenance and "occurrences" in candidate and isinstance(candidate["occurrences"], list):
         normalized = dict(candidate)
         normalized["occurrences"] = [
             {
@@ -587,13 +500,6 @@ def _markdown_record_lines(index: int, candidate: Mapping[str, Any], fields: Seq
             lines.append(f"- **{label}:** {formatted}")
     lines.append("")
     return lines
-
-
-def _markdown(candidates: Sequence[Mapping[str, Any]], fields: Sequence[str], title: str | None) -> str:
-    lines = [f"# {_markdown_value(title)}", ""] if title else []
-    for index, candidate in enumerate(candidates, start=1):
-        lines.extend(_markdown_record_lines(index, candidate, fields))
-    return "\n".join(lines).rstrip() + ("\n" if lines else "")
 
 
 def _markdown_value(value: Any) -> str:

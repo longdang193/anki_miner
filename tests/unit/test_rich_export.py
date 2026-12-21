@@ -11,7 +11,7 @@ from anki_miner.models.curation import resolve_candidate
 from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate, from_tokenized_word
 from anki_miner.models.word import TokenizedWord
 from anki_miner.services.rich_export import DEFAULT_FIELDS, export_rich_candidates, write_rich_export
-from anki_miner.utils.atomic_io import atomic_write_new_path, atomic_write_path
+from anki_miner.utils.atomic_io import atomic_write_path
 
 
 def test_csv_is_bom_encoded_quoted_ordered_and_formula_protected(tmp_path: Path) -> None:
@@ -283,13 +283,10 @@ def test_export_rich_candidates_success_failure_cancellation_and_safe_templates(
     assert "sk-secret-body" not in ser_res.error_message
 
     # Publication failure -> zero published, safe message, destination untouched.
-    @contextmanager
-    def fail_publish(destination: Path) -> Iterator[Path]:
-        with atomic_write_path(destination) as staged:
-            yield staged
-            raise OSError("disk error /secret/path")
+    def fail_publish(staged, destination, cancelled):
+        raise OSError("disk error /secret/path")
 
-    monkeypatch.setattr(rich_export, "atomic_write_new_path", fail_publish)
+    monkeypatch.setattr(rich_export, "_publish_without_overwrite", fail_publish)
     pub_dest = tmp_path / f"pub_fail.{ext}"
     pub_res = export_rich_candidates(pub_dest, good, fmt)
     assert pub_res.status == "failed"
@@ -318,29 +315,25 @@ def test_export_rich_candidates_success_failure_cancellation_and_safe_templates(
 
 def test_rich_export_does_not_overwrite_destination_created_during_publication(tmp_path, monkeypatch) -> None:
     destination = tmp_path / "racing.json"
-    original = atomic_write_new_path
-    raced = False
+    original = rich_export.os.link
+    staged_paths = []
 
-    @contextmanager
-    def create_destination_then_publish(path: Path) -> Iterator[Path]:
-        nonlocal raced
-        if not raced:
-            raced = True
-            with original(path) as staged:
-                staged.write_text("concurrent owner", encoding="utf-8")
-            with original(path) as staged:
-                yield staged
-        else:
-            with original(path) as staged:
-                yield staged
+    def create_destination_then_link(staged: Path, path: Path) -> None:
+        if not staged_paths:
+            destination.write_text("concurrent owner", encoding="utf-8")
+        staged_paths.append(staged)
+        original(staged, path)
 
-    monkeypatch.setattr(rich_export, "atomic_write_new_path", create_destination_then_publish)
+    monkeypatch.setattr(rich_export.os, "link", create_destination_then_link)
     result = export_rich_candidates(destination, [{"expression": "phrase"}], "json")
 
     assert result.status == "succeeded"
     assert Path(result.path) == tmp_path / "racing (2).json"
     assert destination.read_text(encoding="utf-8") == "concurrent owner"
     assert Path(result.path).is_file()
+    assert len(staged_paths) == 2 and staged_paths[0] == staged_paths[1]
+    assert not staged_paths[0].exists()
+
 
 
 def test_json_v2_preserves_v1_fields_and_occurrence_translation_provenance_independent_of_fields(
@@ -598,3 +591,40 @@ def test_missing_translation_and_mixed_occurrences_never_leak_and_preserve_nativ
     assert native_rec["sentence_translation_source"] == "ai"
     assert native_rec["occurrences"][0]["sentence_translation"] == "That is a house."
     assert native_rec["occurrences"][0]["sentence_translation_source"] == "ai"
+
+@pytest.mark.parametrize("fmt", ["markdown", "csv", "json"])
+def test_large_export_cancels_between_records_without_publishing(tmp_path, monkeypatch, fmt):
+    original_record = rich_export._record
+    seen = 0
+
+    def observe(record, **kwargs):
+        nonlocal seen
+        seen += 1
+        return original_record(record, **kwargs)
+
+    monkeypatch.setattr(rich_export, "_record", observe)
+    destination = tmp_path / "existing"
+    destination.write_text("leave intact", encoding="utf-8")
+    result = export_rich_candidates(
+        destination, [{"expression": "example"}] * 5_480, fmt, cancelled=lambda: seen >= 7,
+    )
+    assert result.status == "cancelled"
+    assert (seen, result.serialized_count, result.published_count) == (7, 7, 0)
+    assert destination.read_text(encoding="utf-8") == "leave intact"
+    assert list(tmp_path.iterdir()) == [destination]
+
+
+def test_unicode_encoding_failure_is_counted_on_the_json_record(tmp_path):
+    result = export_rich_candidates(
+        tmp_path / "out.json", [{"expression": "good"}, {"expression": chr(0xD800)}], "json",
+    )
+    assert result.error_code == "export_serialization_failed"
+    assert (result.serialized_count, result.published_count) == (1, 0)
+    assert not list(tmp_path.iterdir())
+
+
+def test_json_stream_preserves_unicode_line_separator_inside_a_field(tmp_path):
+    value = "before" + chr(0x2028) + "after"
+    path = tmp_path / "out.json"
+    assert write_rich_export(path, [{"expression": value}], "json") == 1
+    assert json.loads(path.read_bytes())["records"][0]["expression"] == value

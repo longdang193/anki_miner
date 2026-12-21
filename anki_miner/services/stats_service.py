@@ -5,7 +5,7 @@ import json
 import logging
 import sqlite3
 import threading
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -201,13 +201,22 @@ class StatsService:
 
     def save_pending_anki_candidate_add(self, candidate_id: str, target: str, note_ids: Sequence[int]) -> None:
         """Durably save the pre-add note IDs for one secret-free candidate target."""
+        self.save_pending_anki_candidate_adds(target, {candidate_id: note_ids})
+
+    def save_pending_anki_candidate_adds(self, target: str, snapshots: Mapping[str, Sequence[int]]) -> None:
+        """Commit a complete batch of baselines before sending any of its notes."""
+        if not snapshots:
+            return
         if not self._ensure_loaded():
             raise RuntimeError("Stats database is unavailable")
         with self._connect() as conn:
-            conn.execute(
+            conn.executemany(
                 """INSERT INTO pending_anki_candidate_adds (candidate_id, target, note_ids)
                    VALUES (?, ?, ?) ON CONFLICT(candidate_id, target) DO UPDATE SET note_ids=excluded.note_ids""",
-                (candidate_id, target, json.dumps([int(note_id) for note_id in note_ids])),
+                (
+                    (candidate_id, target, json.dumps([int(note_id) for note_id in note_ids]))
+                    for candidate_id, note_ids in snapshots.items()
+                ),
             )
 
     def get_pending_anki_candidate_add(self, candidate_id: str, target: str) -> list[int] | None:
@@ -228,12 +237,18 @@ class StatsService:
 
     def clear_pending_anki_candidate_add(self, candidate_id: str, target: str) -> None:
         """Clear a candidate's pending add after a definite outcome."""
+        self.clear_pending_anki_candidate_adds(target, [candidate_id])
+
+    def clear_pending_anki_candidate_adds(self, target: str, candidate_ids: Sequence[str]) -> None:
+        """Clear baselines together, only after a definite response from Anki."""
+        if not candidate_ids:
+            return
         if not self._ensure_loaded():
             raise RuntimeError("Stats database is unavailable")
         with self._connect() as conn:
-            conn.execute(
+            conn.executemany(
                 "DELETE FROM pending_anki_candidate_adds WHERE candidate_id=? AND target=?",
-                (candidate_id, target),
+                ((candidate_id, target) for candidate_id in candidate_ids),
             )
 
     @staticmethod
