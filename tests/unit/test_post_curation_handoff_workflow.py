@@ -2078,7 +2078,8 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
         assert result.cards_created == 1
         submitted = mock_services["anki_service"].create_cards_batch.call_args.args[0]
         assert [p.word.lemma for p in submitted] == ["lernen"]
-        assert any("aufpassen" in err for err in result.errors)
+        assert result.success, result.errors
+        assert result.anki_conflict_targets == ("aufpassen",)
 
     @pytest.mark.parametrize("start_fresh", [False, True])
     def test_resume_ai_cancelled_before_dispatch_keeps_recovery_unless_run_superseded(

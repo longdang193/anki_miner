@@ -528,6 +528,19 @@ class TestPerItemSignalsReadOnly:
         assert "5 cards" in tab.log_widget.text_edit.toPlainText()
         tab._presenter.show_processing_result.assert_called_once_with(result)
 
+    def test_item_finished_with_conflicts_reports_cards_and_skips_without_failure(self, tmp_path, tab):
+        from anki_miner.models.processing import ProcessingResult
+
+        _run(tab, _book_file(tmp_path), [_make_ref("epub", "Solo Book")])
+        result = ProcessingResult(5, 5, 3, card_ids=[1, 2, 3], anki_conflict_targets=("conflict",))
+        tab._on_item_finished(0, result, None, 1)
+
+        log = tab.log_widget.text_edit.toPlainText()
+        assert "Mined Solo Book: 3 cards. Skipped 1 conflicting Anki target(s)." in log
+        assert "Failed Solo Book" not in log
+        assert tab._run_succeeded == 1 and tab._run_failed_count == 0
+        tab._presenter.show_processing_result.assert_called_once_with(result)
+
     def test_item_finished_does_not_write_state(self, tmp_path, tab):
         _run(tab, _book_file(tmp_path), [_make_ref()])
         item = tab._run_items[0]

@@ -317,6 +317,8 @@ class ProcessingResult:
     prepared_export_fields: tuple[str, ...] | None = None
     prepared_export_policy: RichExportPolicy = RichExportPolicy()
     prepared_export_metadata: dict[str, str] | None = None
+    #: Cross-kind targets deliberately not written to Anki; not a write failure.
+    anki_conflict_targets: tuple[str, ...] = ()
 
     @property
     def success(self) -> bool:
