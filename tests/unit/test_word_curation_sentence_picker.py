@@ -855,3 +855,50 @@ class TestPhraseWrappedDisplay:
         # actually gain a boundary or the transform is wired to nothing.
         assert saw_joiner
         assert all(WORD_JOINER not in cand.sentence for cand in cands)
+
+@pytest.mark.parametrize(("sentence", "expected"), [
+    ("Nur in 454 Prozent der F\u00e4lle wurde das Bild erkannt.", True),
+    ("In 100,1 Prozent der F\u00e4lle wurde das Bild erkannt.", True),
+    ("In \u22121 Prozent der F\u00e4lle.", True),
+    ("In 100,0 Prozent der F\u00e4lle stieg der Wert um 454 Prozent.", False),
+    ("Die Zahl ist um 454 Prozent gegen\u00fcber dem Vorjahr gestiegen.", False),
+    ("Der Umsatz lag bei 454 Prozent des Vorjahreswerts.", False),
+    ("Die Prozentzahl stand im Text.", False),
+])
+def test_german_case_share_warning_is_narrow(sentence, expected):
+    from anki_miner.services.reading.source_quality import has_impossible_case_share
+
+    assert has_impossible_case_share(sentence, "de-DE") is expected
+    assert not has_impossible_case_share(sentence, "en")
+
+
+def test_review_warns_about_impossible_original_without_altering_selection(qtbot):
+    impossible = "Nur in 454 Prozent der F\u00e4lle wurde das Bild erkannt."
+    clean = "Der Umsatz ist um 454 Prozent gestiegen."
+    word = _leaf("Prozent", impossible, 1.0)
+    word.sentence_candidates = [word, _leaf("Prozent", clean, 5.0)]
+    dlg = WordCurationDialog([word], source_language="de")
+    qtbot.addWidget(dlg)
+    _select_and_fire(dlg, 0)
+    assert not dlg.source_quality_label.isHidden()
+    assert dlg.sentence_list.item(0).text().startswith("Needs source review:")
+    assert dlg.sentence_list.item(0).data(COPY_ROLE) == impossible
+    assert dlg.get_selected_words()[0].sentence == impossible
+
+    dlg.sentence_list.setCurrentRow(1)
+    assert dlg.source_quality_label.isHidden()
+    assert dlg.get_selected_words()[0].sentence == clean
+
+    dlg.sentence_list.setCurrentRow(0)
+    assert not dlg.source_quality_label.isHidden()
+    assert dlg.get_selected_words()[0].sentence == impossible
+
+
+def test_source_review_warning_is_shown_even_without_a_sentence_pane(qtbot):
+    word = _leaf("Prozent", "Nur in 454 Prozent der F\u00e4lle wurde das Bild erkannt.", 1.0)
+    dlg = WordCurationDialog([word], source_language="de")
+    qtbot.addWidget(dlg)
+    _select_and_fire(dlg, 0)
+    assert not hasattr(dlg, "chosen_sentence_label")
+    assert not dlg.source_quality_label.isHidden()
+    assert dlg.get_selected_words()[0].sentence == word.sentence

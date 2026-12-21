@@ -1882,6 +1882,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             candidates=candidates,
             media_context=media_context,
             content_style=get_profile(config_language(retained.config)).content_style,
+            source_language=config_language(retained.config),
             key_bindings=retained.config.key_bindings,
         )
         self._ai_resume_dialog = dialog
@@ -2602,9 +2603,11 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 timed_source_options["defer_table_population"] = True
             if enrichment_review is not None:
                 timed_source_options["enrichment_review"] = enrichment_review
-            elif self.TIMED_SOURCE_PREVIEW and not any(isinstance(word, LearningCandidate) for word in words):
-                processor = getattr(worker, "curation_processor", None)
-                active_config = getattr(processor, "config", self.config)
+            processor = getattr(worker, "curation_processor", None)
+            active_config = getattr(processor, "config", self.config)
+            if enrichment_review is None and self.TIMED_SOURCE_PREVIEW and not any(
+                isinstance(word, LearningCandidate) for word in words
+            ):
                 timed_source_options["timed_source_language"] = config_language(active_config)
             dialog = WordCurationDialog(
                 words,
@@ -2613,6 +2616,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 media_context=media_context,
                 lookup_fn=lookup_fn,
                 content_style=get_profile(config_language(self.config)).content_style,
+                source_language=config_language(active_config),
                 parse_sentence_fn=self._curation_parse_fn() if enrichment_review is None else None,
                 expression_audio_fetch_fn=audio_fetch_fn,
                 example_suggestion_fn=example_suggestion_fn,
