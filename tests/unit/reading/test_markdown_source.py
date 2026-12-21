@@ -179,6 +179,35 @@ def test_markdown_source_observes_cancellation_inside_parser_rule_loops(tmp_path
         markdown_source.load(_ref(path), cancel_check=lambda: inside_parse)
 
 
+def test_markdown_can_cancel_inside_a_single_long_sentence_split(tmp_path, monkeypatch):
+    split = markdown_source.split_sentences
+    splitting = False
+    checks = 0
+
+    def observed_split(*args, **kwargs):
+        nonlocal splitting
+        splitting = True
+        try:
+            return split(*args, **kwargs)
+        finally:
+            splitting = False
+
+    def cancel_after_split_starts():
+        nonlocal checks
+        if not splitting:
+            return False
+        checks += 1
+        return checks == 2
+
+    monkeypatch.setattr(markdown_source, "split_sentences", observed_split)
+    with pytest.raises(OperationCancelled, match=markdown_source.READING_CANCELLED):
+        _load(
+            tmp_path, "Large paragraph " * 3000 + "ends here.",
+            rules=get_profile("en").sentence_rules, cancel_check=cancel_after_split_starts,
+        )
+    assert checks == 2
+
+
 def test_markdown_source_observes_cancellation_while_converting_tokens(tmp_path, monkeypatch):
     inline_markup = markdown_source._inline_markup
     converting = False

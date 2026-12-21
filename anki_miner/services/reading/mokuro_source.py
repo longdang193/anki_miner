@@ -239,7 +239,9 @@ def _page_unit_entries(
             continue
         box = _block_box(block)
         if len(cleaned) > _BLOCK_SPLIT_THRESHOLD:
-            pieces = split_sentences(cleaned, split_adjacent_quotes=True, rules=rules)
+            pieces = split_sentences(
+                cleaned, split_adjacent_quotes=True, rules=rules, cancel_check=cancel_check,
+            )
         else:
             pieces = [cleaned]
         entries.extend((piece, box) for piece in pieces if _is_mineable(piece, has_target_script))

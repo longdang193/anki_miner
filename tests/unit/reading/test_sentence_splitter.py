@@ -1,7 +1,12 @@
 """Golden table for the depth-gated sentence splitter."""
 
+from itertools import product
+
 import pytest
 
+from anki_miner.exceptions import OperationCancelled
+from anki_miner.languages.registry import get_profile
+from anki_miner.services.reading import sentence_splitter
 from anki_miner.services.reading.sentence_splitter import split_sentences
 
 # (label, text, kwargs, expected) golden cases.
@@ -204,3 +209,40 @@ def test_real_mokuro_cover_blurb_no_longer_one_wall():
 )
 def test_a_full_width_point_between_digits_is_a_decimal(text: str, expected: list[str]) -> None:
     assert split_sentences(text) == expected
+
+@pytest.mark.parametrize("openers,closers", [
+    (frozenset("(["), frozenset(")]")),
+    (frozenset("([|"), frozenset(")]|")),
+])
+def test_reverse_pairing_matches_the_legacy_stack_for_malformed_and_nested_text(openers, closers):
+    # This includes cross-family pairs, stray and consecutive openers/closers,
+    # and a custom policy where one delimiter is both an opener and a closer.
+    for chars in product("()[]|x", repeat=5):
+        text = "".join(chars)
+        unmatched = []
+        expected = set()
+        for index, char in enumerate(text):
+            if char in openers:
+                unmatched.append(index)
+            elif char in closers and unmatched:
+                expected.add(unmatched.pop())
+        assert sentence_splitter._matched_openers(text, openers, closers) == expected
+
+
+@pytest.mark.parametrize("cancel_in_prescan", [True, False])
+def test_long_punctuation_run_can_cancel_during_prescan_and_sentence_walk(cancel_in_prescan):
+    # The forward pass treats this as one run, so a check only between outer
+    # loop iterations wouldn't observe a new cancellation before it finishes.
+    interval = sentence_splitter._CANCEL_CHECK_INTERVAL
+    text = "." * (interval * 3)
+    cancel_at = 2 if cancel_in_prescan else 4
+    checks = 0
+
+    def cancel():
+        nonlocal checks
+        checks += 1
+        return checks == cancel_at
+
+    with pytest.raises(OperationCancelled, match="Reading load cancelled"):
+        split_sentences(text, rules=get_profile("de").sentence_rules, cancel_check=cancel)
+    assert checks == cancel_at

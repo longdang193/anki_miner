@@ -27,7 +27,11 @@ uncased script has no lowercase letter to trip it.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import TYPE_CHECKING
+
+from anki_miner.exceptions import raise_if_cancelled
+from anki_miner.services.reading._util import READING_CANCELLED
 
 if TYPE_CHECKING:
     from anki_miner.languages.profile import SentenceRules
@@ -41,6 +45,7 @@ _ELLIPSIS = frozenset("…‥")
 _SENTENCE_PUNCT = _HARD_TERMINATORS | _ELLIPSIS | {_DOT}
 # The ASCII period of a language's period model (SentenceRules.abbreviations).
 _ASCII_DOT = "."
+_CANCEL_CHECK_INTERVAL = 16_384
 # What follows a space_aware terminator run: whitespace, an optional dialogue
 # dash (hyphen, en dash, em dash, or the "--" plain-text books write for the em
 # dash) and its optional space, then the next character.
@@ -206,22 +211,27 @@ def _run_is_terminating(run: str, terminators: frozenset[str]) -> bool:
     return False
 
 
-def _matched_openers(text: str, openers: frozenset[str], closers: frozenset[str]) -> set[int]:
-    """Indices of openers that have a matching closer later in ``text``.
-
-    A plain LIFO stack: any closer pops the nearest still-open opener (bracket
-    *family* is not checked — a shorter split on cross-family OCR garbage is
-    harmless). Openers still on the stack at the end are unmatched and must not
-    gate depth, so an unbalanced ``「`` no longer suppresses every terminator
-    after it (the mokuro cover-blurb "wall of text" bug).
-    """
-    stack: list[int] = []
+def _matched_openers(
+    text: str, openers: frozenset[str], closers: frozenset[str], cancel_check: Callable[[], bool] | None = None,
+) -> set[int]:
+    """Indices paired by the nearest-opener rule, without stacking unmatched openers."""
     matched: set[int] = set()
-    for i, ch in enumerate(text):
+    # Scan backwards: a pending closer pairs with the next opener encountered
+    # to its left. This is equivalent to popping the nearest opener forwards,
+    # including cross-family pairs and the opener precedence for overlapping sets.
+    pending_closers = 0
+    last_index = len(text) - 1
+    next_check = _CANCEL_CHECK_INTERVAL if cancel_check is not None else len(text)
+    for offset, ch in enumerate(reversed(text)):
+        if offset >= next_check:
+            raise_if_cancelled(cancel_check, READING_CANCELLED)
+            next_check = offset + _CANCEL_CHECK_INTERVAL
         if ch in openers:
-            stack.append(i)
-        elif ch in closers and stack:
-            matched.add(stack.pop())
+            if pending_closers:
+                matched.add(last_index - offset)
+                pending_closers -= 1
+        elif ch in closers:
+            pending_closers += 1
     return matched
 
 
@@ -230,21 +240,25 @@ def split_sentences(
     *,
     split_adjacent_quotes: bool = False,
     rules: SentenceRules | None = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> list[str]:
     """Split ``text`` into sentences; empty/whitespace-only results dropped.
 
     ``split_adjacent_quotes`` inserts a break between an adjacent ``」「`` pair
     at depth 0 (used only by the mokuro overflow fallback). ``rules`` is the
     mining language's character policy; ``None`` is the Japanese module
-    constants and the pre-multilanguage behaviour, verbatim.
+    constants and the pre-multilanguage behaviour, verbatim. Readers may
+    supply a cooperative cancellation callback for long paragraphs.
     """
+    if cancel_check is not None:
+        raise_if_cancelled(cancel_check, READING_CANCELLED)
     terminators, openers, closers, punct, space_aware, abbreviations = _policy(rules)
     # S9, read from `rules` rather than through _policy: services/cue_merge.py:71
     # unpacks the same six values, so the tuple's shape is shared API.
     split_on_whitespace = rules is not None and rules.split_on_whitespace
     ordinal_leads = rules.ordinal_leads if rules is not None else frozenset()
     joiners = rules.whitespace_joiners if rules is not None else frozenset()
-    matched_openers = _matched_openers(text, openers, closers)
+    matched_openers = _matched_openers(text, openers, closers, cancel_check)
     restart_words = rules.sentence_restart_words if rules is not None else frozenset()
     segments: list[str] = []
     # Emit slices of the original text rather than buffering each character.
@@ -253,7 +267,11 @@ def split_sentences(
     token_start = 0
     i = 0
     n = len(text)
+    next_check = _CANCEL_CHECK_INTERVAL if cancel_check is not None else n
     while i < n:
+        if i >= next_check:
+            raise_if_cancelled(cancel_check, READING_CANCELLED)
+            next_check = i + _CANCEL_CHECK_INTERVAL
         c = text[i]
         if i and text[i - 1].isspace():
             token_start = i
@@ -291,6 +309,9 @@ def split_sentences(
         elif depth == 0 and c in punct:
             j = i
             while j < n and text[j] in punct:  # absorb the run
+                if j >= next_check:
+                    raise_if_cancelled(cancel_check, READING_CANCELLED)
+                    next_check = j + _CANCEL_CHECK_INTERVAL
                 j += 1
             run = text[i:j]
             # A lone ． between digits (３．５) is a decimal point, not a full stop.
@@ -361,6 +382,9 @@ def split_sentences(
             # A joiner on either side (th ๆ, a numeral) keeps the run in the sentence.
             start = i
             while i < n and text[i].isspace():
+                if i >= next_check:
+                    raise_if_cancelled(cancel_check, READING_CANCELLED)
+                    next_check = i + _CANCEL_CHECK_INTERVAL
                 i += 1
             if not (joiners and ((start > 0 and text[start - 1] in joiners) or (i < n and text[i] in joiners))):
                 if segment_start < start:

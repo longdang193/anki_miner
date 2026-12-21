@@ -72,7 +72,7 @@ def load(
             skipped += 1
             continue
         para_no += 1
-        for sentence in split_sentences(stripped, rules=rules):
+        for sentence in split_sentences(stripped, rules=rules, cancel_check=cancel_check):
             raise_if_cancelled(cancel_check, READING_CANCELLED)
             units.append(
                 ReadingUnit(
