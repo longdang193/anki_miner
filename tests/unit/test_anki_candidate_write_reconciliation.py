@@ -1,10 +1,12 @@
 """Durable reconciliation for uncertain AI candidate adds."""
 
+import json as json_lib
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import replace
 
 import pytest
+import requests
 
 import anki_miner.services.anki_service as anki_module
 from anki_miner.exceptions import AnkiActionError, AnkiConnectionError
@@ -294,22 +296,51 @@ def test_bad_batched_search_response_never_becomes_an_empty_baseline(test_config
     assert service.last_not_created == {}
 
 
-def test_candidate_lookup_falls_back_only_for_unsupported_multi(test_config, monkeypatch):
+@pytest.mark.parametrize(
+    ("multi_reply", "expected_actions"),
+    [
+        ({"result": None, "error": "Unsupported action"}, ["multi", "findNotes", "findNotes", "addNotes"]),
+        ({"result": None, "error": "API key required"}, ["multi"]),
+        ({"result": [[]], "error": None}, ["multi"]),
+        (requests.exceptions.Timeout("read timed out"), ["multi"]),
+    ],
+    ids=["unsupported", "api-rejection", "malformed", "timeout"],
+)
+def test_candidate_lookup_fallback_uses_real_anki_http_response_handler(
+    test_config, monkeypatch, multi_reply, expected_actions,
+):
     service = AnkiService(test_config)
     candidates = [_candidate(), replace(_candidate(), candidate_id="b", canonical_expression="anderes")]
     actions = []
 
-    def multi(*args, **kwargs):
-        raise AnkiActionError("unsupported action", "Unsupported action")
-
-    def read(_url, action, *, params, timeout):
+    def post(_url, *, json, timeout):
+        action = json["action"]
         actions.append(action)
-        return []
+        if action == "multi":
+            if isinstance(multi_reply, Exception):
+                raise multi_reply
+            payload = multi_reply
+        elif action == "findNotes":
+            payload = {"result": [], "error": None}
+        elif action == "addNotes":
+            payload = {"result": [501, 502], "error": None}
+        else:
+            pytest.fail(f"unexpected Anki action: {action}")
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json_lib.dumps(payload).encode("utf-8")
+        return response
 
-    monkeypatch.setattr(anki_module, "post_multi", multi)
-    monkeypatch.setattr(anki_module, "post_action", read)
-    assert service._matching_candidate_note_ids_batch(candidates) == {c.candidate_id: [] for c in candidates}
-    assert actions == ["findNotes", "findNotes"]
+    monkeypatch.setattr("anki_miner.services._ankiconnect.requests.post", post)
+    monkeypatch.setattr(service, "_start_duplicate_run", lambda: None)
+    monkeypatch.setattr(service, "_probe_duplicates", lambda notes: [False] * len(notes))
+    monkeypatch.setattr(service, "_validate_notes_addible", lambda notes: None)
+    if len(expected_actions) > 1:
+        assert service.create_cards_batch([_payload(c) for c in candidates]) == [501, 502]
+    else:
+        with pytest.raises(AnkiConnectionError):
+            service.create_cards_batch([_payload(c) for c in candidates])
+    assert actions == expected_actions
 
 
 def test_candidate_lookup_stops_between_groups(test_config, monkeypatch):

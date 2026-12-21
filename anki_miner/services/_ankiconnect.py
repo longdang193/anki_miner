@@ -373,7 +373,8 @@ def post_multi(
     """Send a ``multi`` envelope to AnkiConnect and return per-action results.
 
     Per-sub-action errors are returned in the list as-is (dicts with an
-    ``"error"`` key); only top-level transport / AnkiConnect failures raise.
+    ``"error"`` key). Top-level AnkiConnect rejections preserve their error
+    text in ``AnkiActionError``, as in :func:`post_action`.
 
     A ``?key=…`` in the URL (AI-02) goes on the envelope AND on every
     sub-action: AnkiConnect's ``multi`` runs each sub-action through its
@@ -391,7 +392,8 @@ def post_multi(
 
     Raises:
         AnkiConnectionError: on connection failure, HTTP/JSON parse failure,
-            or a top-level AnkiConnect error on the ``multi`` envelope itself.
+            or a malformed response.
+        AnkiActionError: on a top-level rejection of the ``multi`` envelope.
     """
     logger.debug(
         "AnkiConnect request: action=multi actions=%d timeout=%d",
@@ -451,7 +453,7 @@ def post_multi(
             time.monotonic() - started,
             result["error"],
         )
-        raise AnkiConnectionError(f"AnkiConnect error in 'multi': {result['error']}")
+        raise AnkiActionError(f"AnkiConnect error in 'multi': {result['error']}", str(result["error"]))
     _log_ready(log_url, "multi", result)
     return _expect_list(result.get("result"), "multi", len(actions))
 
