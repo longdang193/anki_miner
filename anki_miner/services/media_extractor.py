@@ -579,6 +579,11 @@ class MediaExtractorService:
         screenshot_path = output_dir / screenshot_file
         audio_path = output_dir / audio_file
 
+        # Resolve the source window for both ordinary encoding and verified
+        # prepared-media reuse. The range is requested source bounds, not a
+        # claim about how much audio was available at EOF.
+        audio_start, audio_duration = resolve_audio_window(word, self.config.audio_padding)
+
         if (
             self.prepared_media
             and not audio_only
@@ -608,6 +613,7 @@ class MediaExtractorService:
                     audio_path=audio_path,
                     screenshot_filename=screenshot_file,
                     audio_filename=audio_file,
+                    audio_source_range=(audio_start, audio_start + audio_duration),
                 )
 
         # OVH-049: two separate ffmpeg invocations each re-open the source
@@ -621,11 +627,6 @@ class MediaExtractorService:
         # multi-GB MKV sources, the container-open cost is unquantified and
         # the precision/quality risk is non-zero.  Deferred; leave as-is.
 
-        # The audio window, resolved once: a user-edited clip_override (curator
-        # audio clip strip) or the padded subtitle window. Threaded into BOTH
-        # the audio encode and the animated screenshot, so a clip that is
-        # configured to match the audio still matches it after an edit.
-        audio_start, audio_duration = resolve_audio_window(word, self.config.audio_padding)
         # The static frame's instant, resolved once: a frame the user picked in
         # the curator, or the configured offset from the line's start.
         screenshot_time = resolve_screenshot_time(word, word.start_time, word.duration, self.config.screenshot_offset)

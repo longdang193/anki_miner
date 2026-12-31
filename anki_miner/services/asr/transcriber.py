@@ -74,6 +74,16 @@ class Ct2ModelSession:
         self.backend = None
 
 
+@dataclass
+class SpeechMaskOutcome:
+    """Whether the independent speech mask ran in the engine that completed this decode.
+
+    Separate from DecodeDetail so cache callers incur no extra language detection.
+    """
+
+    applied: bool = False
+
+
 @dataclass(frozen=True)
 class DecodedSegment:
     """One segment as the engine emitted it, with the engine's own numbers.
@@ -679,6 +689,7 @@ def transcribe(
     detail: DecodeDetail | None = None,
     on_word: Callable[[WordTiming], None] | None = None,
     whole_file: bool = True,
+    mask_outcome: SpeechMaskOutcome | None = None,
 ) -> list[tuple[float, float, str]]:
     """Transcribe *audio* using the specified faster-whisper model.
 
@@ -718,6 +729,8 @@ def transcribe(
         whole_file: False for one window of a longer track. A whole file with
             no detected speech transcribes to nothing; a window keeps its
             segments, because the rest of the track can hold speech.
+        mask_outcome: Optional lightweight report of whether the independent
+            speech mask ran in the engine that completed the decode.
 
     Returns:
         A list of ``(start_s, end_s, text)`` tuples in chronological order.
@@ -726,6 +739,8 @@ def transcribe(
     # (e.g. resampling before passing the array); faster-whisper infers it
     # from the audio array's shape directly.
     del sample_rate
+    if mask_outcome is not None:
+        mask_outcome.applied = False
 
     if cancel_event is not None and cancel_event.is_set():
         if progress_cb is not None:
@@ -764,6 +779,7 @@ def transcribe(
                 detail=detail,
                 on_word=on_word,
                 whole_file=whole_file,
+                mask_outcome=mask_outcome,
             )
         else:
             # CT2 only understands cpu/cuda/auto; a 'vulkan' request that did not
@@ -793,6 +809,7 @@ def transcribe(
                     detail=detail,
                     on_word=on_word,
                     whole_file=whole_file,
+                    mask_outcome=mask_outcome,
                     # Only 'auto' reconsiders: it committed to CT2 on CUDA-device
                     # PRESENCE alone, before knowing CUDA can initialise (another
                     # app may own the VRAM; cuDNN may be absent). Explicit
@@ -825,6 +842,7 @@ def transcribe(
                         detail=detail,
                         on_word=on_word,
                         whole_file=whole_file,
+                        mask_outcome=mask_outcome,
                     )
                 else:
                     logger.warning("ASR: CUDA unusable (%s) and no whisper.cpp route; using CPU.", exc)
@@ -847,6 +865,7 @@ def transcribe(
                         detail=detail,
                         on_word=on_word,
                         whole_file=whole_file,
+                        mask_outcome=mask_outcome,
                     )
 
     log_summary(
@@ -924,6 +943,7 @@ def _transcribe_cpp(
     detail: DecodeDetail | None = None,
     on_word: Callable[[WordTiming], None] | None = None,
     whole_file: bool = True,
+    mask_outcome: SpeechMaskOutcome | None = None,
 ) -> list[tuple[float, float, str]]:
     """Transcribe via the whisper.cpp (pywhispercpp) engine, with a CT2 CPU fallback.
 
@@ -1008,6 +1028,8 @@ def _transcribe_cpp(
             device="vulkan",
             devices=_engine.vulkan_device_count(),
         )
+        if mask_outcome is not None and not (cancel_event is not None and cancel_event.is_set()):
+            mask_outcome.applied = speech is not None
         return results
     except MemoryError:
         raise  # never re-decode on CPU from a memory-starved interpreter (service_factory.py policy)
@@ -1031,6 +1053,7 @@ def _transcribe_cpp(
             detail=detail,
             on_word=on_word,
             whole_file=whole_file,
+            mask_outcome=mask_outcome,
         )
 
 
@@ -1052,6 +1075,7 @@ def _transcribe_ct2(
     detail: DecodeDetail | None = None,
     on_word: Callable[[WordTiming], None] | None = None,
     whole_file: bool = True,
+    mask_outcome: SpeechMaskOutcome | None = None,
 ) -> list[tuple[float, float, str]]:
     """The faster-whisper (ctranslate2) transcription path — unchanged behaviour.
 
@@ -1240,4 +1264,6 @@ def _transcribe_ct2(
     if progress_cb is not None:
         progress_cb(1.0)
 
+    if mask_outcome is not None and not (cancel_event is not None and cancel_event.is_set()):
+        mask_outcome.applied = speech is not None
     return results

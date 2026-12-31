@@ -34,8 +34,12 @@ logger = logging.getLogger(__name__)
 
 #: Bumped whenever what a transcription produces changes shape (MS-21's
 #: re-break is part of version 1, its ordinal and speech-tag rules of version
-#: 2), so older entries miss instead of serving stale segments.
-CACHE_FORMAT = 2
+#: 2, actual successful mask provenance of version 3), so older entries
+#: miss when their contents cannot meet the requested quality.
+CACHE_FORMAT = 3
+#: Version 2 recorded VAD availability rather than successful masking. Its
+#: segments remain usable when no mask is required, but its mask flag is untrusted.
+_LEGACY_MASK_FORMAT = 2
 #: Bytes of the media hashed into the key, besides its path, size and mtime.
 HEAD_BYTES = 1024 * 1024
 #: The folder is pruned to this size, oldest entries first (R16: 2 GB).
@@ -92,9 +96,12 @@ def _load_transcript(
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError):
         return None
-    if not isinstance(payload, dict) or payload.get("format") != CACHE_FORMAT:
+    if not isinstance(payload, dict):
         return None
-    if speech_mask and not payload.get("speech_mask"):
+    version = payload.get("format")
+    if version != CACHE_FORMAT and (speech_mask or version != _LEGACY_MASK_FORMAT):
+        return None
+    if speech_mask and payload.get("speech_mask") is not True:
         return None
     raw = payload.get("segments")
     if not isinstance(raw, list):
