@@ -303,6 +303,12 @@ class SeparableVerbPass:
             else:
                 particle, head.feature.lemma = chosen
                 particle.token.feature.pos1 = "PART"
+                # Phrase mining captures dependency metadata only when enabled.
+                # Preserve the exact consumed token before clearing the stash;
+                # no lexical search can tell which identical/competing particle
+                # was actually selected by this join.
+                if hasattr(head.feature, "dependency"):
+                    head.feature.joined_particle = particle.token
             head.feature.particle = ""
             head.feature.particles = []
         return tokens
