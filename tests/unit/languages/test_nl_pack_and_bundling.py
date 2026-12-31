@@ -6,10 +6,10 @@ from pathlib import Path
 
 from anki_miner.gui import app as app_module
 from anki_miner.services.language_pack_installer import load_pack
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
 
 ROOT = Path(__file__).resolve().parents[3]
 NL_WHEEL_SHA256 = "a76978477821f213ca76a46c686df1b1d41462905d4868bc53eac086adca8b7e"
-SEED_ANCHOR = 'fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds"'
 
 
 def test_the_model_pack_requires_the_engine():
@@ -27,12 +27,12 @@ def test_the_model_pack_requires_the_engine():
 
 def test_the_release_workflow_seeds_and_smokes_dutch():
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    seed_lines = [line for line in workflow.splitlines() if SEED_ANCHOR in line]
+    seed_lines = stable_release_seed_commands(workflow)
     assert seed_lines
     for line in seed_lines:
         codes = line.split('"$RUNNER_TEMP/lang_pack_seeds"', 1)[1].split()
         assert "nl" in codes and codes.index("nl") < codes.index("asr")  # contract item 15: before asr
-    requested = [line.split(":", 1)[1].split() for line in workflow.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    requested = stable_release_smoke_languages(workflow)
     assert requested and all("nl" in group for group in requested)
 
 

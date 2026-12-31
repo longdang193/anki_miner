@@ -43,6 +43,7 @@ from anki_miner.gui.widgets.subtitle_creation_tab import SubtitleCreationTab
 from anki_miner.gui.widgets.subtitle_retime_tab import SubtitleRetimeTab
 from anki_miner.gui.widgets.tracks_tab import TracksTab
 from anki_miner.gui.widgets.video_ocr_tab import VideoOcrTab
+from anki_miner.gui.widgets.volume_tab import VolumeTab
 from anki_miner.gui.widgets.youtube_tab import YouTubeTab
 
 #: Rows within this many pixels count as the same line, so a label and the
@@ -91,6 +92,8 @@ def _build(name: str, config: AnkiMinerConfig) -> QWidget:
         return TracksTab(config, suppress_optional_startup=True)
     if name == "videoocr":
         return VideoOcrTab(config, suppress_optional_startup=True)
+    if name == "volume":
+        return VolumeTab(config)
     if name in {"condense", "generate", "retime"}:
         return {"condense": CondenseTab, "generate": SubtitleCreationTab, "retime": SubtitleRetimeTab}[name](config)
     return {
@@ -122,6 +125,7 @@ SCREENS = [
     "readability",
     "tracks",
     "videoocr",
+    "volume",
 ]
 
 
@@ -157,9 +161,21 @@ def _chain_order(root: QWidget) -> list[QWidget]:
     return ordered
 
 
-def _reading_key(widget: QWidget, root: QWidget) -> tuple[int, int]:
-    point = widget.mapTo(root, widget.rect().topLeft())
-    return (point.y() // _ROW_TOLERANCE, point.x())
+def _reading_order(chain: list[QWidget], root: QWidget) -> list[QWidget]:
+    """``chain`` top to bottom, then left to right inside a row.
+
+    A row is a run of tops no further apart than the tolerance. Fixed bands of
+    that height would cut a row in two wherever a band edge falls between two
+    tops a pixel apart, which depends on the font of the machine.
+    """
+    tops = {w: w.mapTo(root, w.rect().topLeft()) for w in chain}
+    row_of: dict[QWidget, int] = {}
+    row, previous = 0, None
+    for w in sorted(chain, key=lambda w: tops[w].y()):
+        if previous is not None and tops[w].y() - previous > _ROW_TOLERANCE:
+            row += 1
+        row_of[w], previous = row, tops[w].y()
+    return sorted(chain, key=lambda w: (row_of[w], tops[w].x()))
 
 
 def _describe(widget: QWidget) -> str:
@@ -185,6 +201,8 @@ def screen(request, qtbot, test_config: AnkiMinerConfig):
         stack.enter_context(patch("anki_miner.gui.widgets.backfill_tab.FetchDecksWorker"))
         stack.enter_context(patch("anki_miner.gui.widgets.deck_filter_tab.AnkiService"))
         stack.enter_context(patch("anki_miner.gui.widgets.deck_filter_tab.FetchDecksWorker"))
+        stack.enter_context(patch("anki_miner.gui.widgets.volume_tab.AnkiService"))
+        stack.enter_context(patch("anki_miner.gui.widgets.volume_tab.FetchDecksWorker"))
         widget = _build(request.param, test_config)
         qtbot.addWidget(widget)
         widget.resize(1000, 800)
@@ -199,7 +217,7 @@ def test_tab_follows_reading_order(screen):
     chain = _chain_order(widget)
     assert chain, f"{name} exposes nothing to the keyboard"
 
-    reading = sorted(chain, key=lambda w: _reading_key(w, widget))
+    reading = _reading_order(chain, widget)
 
     assert [_describe(w) for w in chain] == [_describe(w) for w in reading], f"{name} tabs out of reading order"
 
@@ -241,5 +259,5 @@ def test_single_with_a_picked_video_tabs_in_reading_order(qtbot, test_config: An
 
     assert widget.card_source_edit in chain
     assert widget.tracks_button in chain
-    reading = sorted(chain, key=lambda w: _reading_key(w, widget))
+    reading = _reading_order(chain, widget)
     assert [_describe(w) for w in chain] == [_describe(w) for w in reading], "single tabs out of reading order"

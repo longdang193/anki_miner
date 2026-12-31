@@ -20,7 +20,7 @@ pre-switch panel state on top of it.
 from dataclasses import replace
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QWidget
+from PyQt6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from anki_miner.gui.resources.styles import SPACING
 from anki_miner.gui.utils.language_choices import MiningLanguageChoice, bidi_isolated, mining_language_choices
@@ -69,8 +69,6 @@ class MiningLanguageSettingsPanel(FormPanel):
         # bound.
         self._language_gate_pairs: list[tuple[QWidget, str]] = []
 
-        self.add_section(self.tr("Language"))
-
         self.mining_language_combo = QComboBox()
         self._populate_mining_languages()
         self.mining_language_combo.currentIndexChanged.connect(self._on_mining_language_changed)
@@ -89,24 +87,28 @@ class MiningLanguageSettingsPanel(FormPanel):
 
         # D12: shown when a language that needs its pack is picked.
         self.pending_download_row = QWidget()
-        pending = QHBoxLayout(self.pending_download_row)
-        pending.setContentsMargins(0, 0, 0, 0)
-        pending.setSpacing(SPACING.xs)
+        offer = QVBoxLayout(self.pending_download_row)
+        offer.setContentsMargins(0, SPACING.xxs, 0, 0)
+        offer.setSpacing(SPACING.xs)
         self.pending_download_label = QLabel()
         self.pending_download_label.setWordWrap(True)
-        pending.addWidget(self.pending_download_label, 1)
+        offer.addWidget(self.pending_download_label)
+        pending = QHBoxLayout()
+        pending.setSpacing(SPACING.xs)
+        offer.addLayout(pending)
         self.download_and_switch_button = ModernButton(self.tr("Download and switch"), variant="primary")
         self.download_and_switch_button.clicked.connect(self._on_download_and_switch_clicked)
         pending.addWidget(self.download_and_switch_button)
         self.pending_download_status = QLabel()
         self.pending_download_status.setObjectName("validation-status")
         pending.addWidget(self.pending_download_status)
+        pending.addStretch()
         self.pending_download_row.setVisible(False)
         # The combo above is the setting (and its search anchor); this row is
-        # only the offer that follows one pick.
-        self.add_widget(
-            self.pending_download_row, anchor_ignore="download offer for the picked language, not a setting"
-        )
+        # only the offer that follows one pick, so it sits right under it.
+        form = self._active_form_layout
+        form.setWidget(form.rowCount(), QFormLayout.ItemRole.FieldRole, self.pending_download_row)
+        self.ignore_setting_widget(self.pending_download_row, "download offer for the picked language, not a setting")
 
         # Chinese script preference (T10, moved from Word Filters). Generic,
         # language-scoped field - ja and ko carry "" here and never see this
@@ -168,7 +170,9 @@ class MiningLanguageSettingsPanel(FormPanel):
         Signals blocked: this runs from ``load_from_config`` and from the
         window's re-point after a refused switch, and an emit there would ask
         for the switch that was just refused. Any pending download offer is
-        dropped: the language in force changed under it. A language in force
+        dropped: the language in force changed under it. A language in force that
+        needs its pack (an app update moved the pin) gets the offer itself: it is
+        already selected, so picking it again would propose nothing. A language in force
         that cannot be offered here selects nothing (index -1), so the combo
         never names another language as current and any pick proposes a switch.
         """
@@ -180,6 +184,7 @@ class MiningLanguageSettingsPanel(FormPanel):
             self.mining_language_combo.setCurrentIndex(index)
         finally:
             self.mining_language_combo.blockSignals(False)
+        self.propose_download(code)
 
     def _on_mining_language_changed(self, index: int) -> None:
         """Propose a switch, or offer the download a language still needs (D12)."""
@@ -207,9 +212,9 @@ class MiningLanguageSettingsPanel(FormPanel):
                 name = choice.native_name
                 label = tr_format(self.tr("%1 (download)"), name) if choice.needs_download else name
                 combo.addItem(label, choice.code)
-            index = combo.findData(current)
-            if index >= 0:
-                combo.setCurrentIndex(index)
+            # -1 included: Qt selected item 0 on the first insert, and a list
+            # that rested on nothing must not name that language as current.
+            combo.setCurrentIndex(combo.findData(current))
         finally:
             combo.blockSignals(False)
 

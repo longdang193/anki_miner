@@ -8,6 +8,7 @@ import tomllib
 from pathlib import Path
 
 from anki_miner.services.language_pack_installer import load_pack
+from tests.unit.languages.test_pack_manifests import TORCH_CPU_PREFIXES
 from tests.unit.languages.test_zh_bundling import _list_body
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -68,8 +69,12 @@ def test_the_transformer_runtime_pack_is_shared_cpu_only_and_additive():
         ("darwin", "arm64"),
         ("darwin", "x86_64"),
     }
-    assert all("download.pytorch.org/whl/cpu/" in artifact.url for artifact in torch.per_platform.values())
-    assert all({"functorch/", "torchgen/"} <= set(artifact.root_members) for artifact in torch.per_platform.values())
+    assert all(artifact.url.startswith(TORCH_CPU_PREFIXES) for artifact in torch.per_platform.values())
+    assert all(set(artifact.root_members) == {"functorch/", "torchgen/"} for artifact in torch.per_platform.values())
+    curated = next(comp for comp in pack.components if comp.import_name == "spacy_curated_transformers")
+    assert curated.universal is not None
+    version = curated.universal.url.rsplit("/", 1)[-1].split("-")[1]
+    assert curated.universal.root_members == (f"spacy_curated_transformers-{version}.dist-info/",)
     excludes = _list_body("excludes")
     assert '"functorch",' in excludes and '"torchgen",' in excludes
 

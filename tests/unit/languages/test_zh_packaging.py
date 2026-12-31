@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 ZH_PACKAGES = ("jieba", "pypinyin", "opencc")
+# The transformer fork uses PyTorch's official CPU index, while upstream needs
+# no extra index. Either command must still install the entire languages extra.
+LANGUAGE_CI_INSTALL = re.compile(
+    r'(?m)^\s*- run: pip install (?:--extra-index-url https://download\.pytorch\.org/whl/cpu )?-e "\.\[dev,languages\]"$'
+)
 
 
 def _pyproject() -> dict:
@@ -35,7 +41,8 @@ def test_ci_test_job_installs_the_zh_extra() -> None:
     # `anki-miner[zh]` (pinned by test_zh_extra_names_every_runtime_package),
     # and the ko engine arrives with it so no fixture is silently skipped.
     ci = (PROJECT_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert 'pip install -e ".[dev,languages]"' in ci
+    test_job = ci.split("\n  test:", 1)[1].split("\n  wheel-assets:", 1)[0]
+    assert LANGUAGE_CI_INSTALL.search(test_job)
 
 
 #: The versions the project's own venv resolved, pinned so a release bundle
@@ -52,7 +59,7 @@ def test_the_lock_pins_the_zh_engine() -> None:
 #: Same for the Korean engine: the lock's regeneration recipe installs `.[asr]`,
 #: so kiwipiepy needs a pinned block of its own or a bundle floats onto a
 #: tokenizer the Sejong POS tables were never run against.
-KO_LOCK_PINS = ("kiwipiepy==0.23.2", "kiwipiepy-model==0.23.0")
+KO_LOCK_PINS = ("kiwipiepy==0.26.0", "kiwipiepy-model==0.26.0")
 
 
 def test_the_lock_pins_the_ko_engine() -> None:

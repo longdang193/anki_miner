@@ -380,6 +380,9 @@ _DOUBLE_PAREN_CLOSE_RE = re.compile(r"\)\)|））")
 # note), and a doubled closer. The closer of a nested single group, as in
 # (水篠(みずしの)), has no doubled opener and is never matched.
 _DOUBLE_PAREN_PAIR_RE = re.compile(r"(?:\(\(|（（)((?:[^()（）]|[(（][^()（）]*[)）])*)(?:\)\)|））)")
+# A doubled closer with only whole single groups before it. Read from the start,
+# so in 水篠(みずしの))) the reading keeps its own closer.
+_DOUBLE_PAREN_LATE_CLOSE_RE = re.compile(r"((?:[^()（）]|[(（][^()（）]*[)）])*)(?:\)\)|））)")
 _SINGLE_PAREN_GROUP_RE = re.compile(r"[(（][^()（）]*[)）]")
 
 
@@ -402,11 +405,9 @@ def rewrite_double_parens(text: str) -> str:
         rest = _SINGLE_PAREN_GROUP_RE.sub("", text[opener.end() :])
         if not any(char in rest for char in _PAREN_OPENERS + _PAREN_CLOSERS):
             text = f"{text[: opener.start()]}｟{text[opener.end() :]}"
-    closer = _DOUBLE_PAREN_CLOSE_RE.search(text)
+    closer = _DOUBLE_PAREN_LATE_CLOSE_RE.match(text)
     if closer is not None:
-        before = _SINGLE_PAREN_GROUP_RE.sub("", text[: closer.start()])
-        if not any(char in before for char in _PAREN_OPENERS + _PAREN_CLOSERS):
-            text = f"{text[: closer.start()]}｠{text[closer.end() :]}"
+        text = f"{closer.group(1)}｠{text[closer.end() :]}"
     return text
 
 
@@ -450,6 +451,11 @@ def strip_leading_dots(text: str) -> str:
     return _LEADING_DOT_RE.sub("", text) if "・" in text else text
 
 
+# Most cues contain none of the halfwidth punctuation/kana, CJK compatibility
+# characters, radicals or strokes touched by the four Python conversion passes.
+_NEEDS_CONVERSION = re.compile(r"[\u2e80-\u2eff\u2f00-\u2fdf\u31c0-\u31ef\u3300-\u33ff\uff61-\uff9f]")
+
+
 def normalize_for_tokenization(text: str) -> str:
     """Ordered pre-tokenization normalization chain (Yomitan ja preprocessor order).
 
@@ -462,10 +468,11 @@ def normalize_for_tokenization(text: str) -> str:
     than an intermediate step, and the decoration strip).
     """
     text = strip_decoration_glyphs(text)
-    text = convert_halfwidth_katakana(text)
-    text = convert_halfwidth_punctuation(text)
-    text = normalize_cjk_compat(text)
-    text = normalize_radicals(text)
+    if _NEEDS_CONVERSION.search(text):
+        text = convert_halfwidth_katakana(text)
+        text = convert_halfwidth_punctuation(text)
+        text = normalize_cjk_compat(text)
+        text = normalize_radicals(text)
     return unicodedata.normalize("NFC", text)
 
 

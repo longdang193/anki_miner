@@ -30,7 +30,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QGuiApplication
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
@@ -38,7 +38,7 @@ from anki_miner.gui.resources.styles import SPACING
 from anki_miner.gui.utils.ankiconnect_help import ankiconnect_install_help
 from anki_miner.gui.utils.language_choices import bidi_isolated
 from anki_miner.gui.utils.language_gate import apply_language_gate
-from anki_miner.gui.widgets.base import EnhancedDialog, StatusBadge
+from anki_miner.gui.widgets.base import EnhancedDialog, StatusBadge, VerticalScrollArea
 from anki_miner.models import ValidationResult
 from anki_miner.utils.i18n import tr_format
 
@@ -397,27 +397,6 @@ class HealthReport:
         return replace(self, checks=checks)
 
 
-class _RowsScrollArea(QScrollArea):
-    """A vertical scroller that asks for its rows' full width.
-
-    A plain ``QScrollArea`` asks for almost nothing, so the window never learnt
-    how wide the rows are: in German the reserved state, time and Fix columns
-    outgrew the 600px window and every row scrolled sideways, cutting off the
-    Install button and the diagnostics (Z.5). Asking for the rows' minimum
-    width plus the vertical bar lets the window's layout size the window.
-    """
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802
-        hint = super().minimumSizeHint()
-        rows = self.widget()
-        if rows is None:
-            return hint
-        bar = self.verticalScrollBar()
-        bar_width = bar.sizeHint().width() if bar is not None else 0
-        width = rows.minimumSizeHint().width() + bar_width + 2 * self.frameWidth()
-        return QSize(max(hint.width(), width), hint.height())
-
-
 class _HealthRow(QFrame):
     """One rendered row. Built once; repainted in place on every report."""
 
@@ -428,13 +407,12 @@ class _HealthRow(QFrame):
         self._key = key
         self.setObjectName("health-row")
 
-        # The horizontal margin is the row's own padding: without it the badge
-        # sits flush against the scroll viewport's left edge and the time
-        # against the scrollbar. The vertical one is deliberately small — the
+        # No left margin: the badges share the dialog title's left edge. The right
+        # one keeps the time off the scrollbar. The vertical one is deliberately small — the
         # column that owns these rows sets no spacing of its own, so this is
         # the entire gap between two sibling rows.
         column = QVBoxLayout(self)
-        column.setContentsMargins(SPACING.xs, SPACING.xxs, SPACING.xs, SPACING.xxs)
+        column.setContentsMargins(0, SPACING.xxs, SPACING.xs, SPACING.xxs)
         column.setSpacing(SPACING.xxs)
 
         top = QHBoxLayout()
@@ -477,6 +455,8 @@ class _HealthRow(QFrame):
         self.checked_label.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
         )
+        # Most rows have no time of their own; its column goes to the name then.
+        self.checked_label.hide()
         top.addWidget(self.checked_label)
 
         from anki_miner.gui.widgets.enhanced.modern_button import ModernButton
@@ -523,6 +503,7 @@ class _HealthRow(QFrame):
         self.badge.set_name(state_text)
         self.badge.set_status(_BADGE_STATUS.get(check.state, "pending"))
         self.checked_label.setText(checked_text)
+        self.checked_label.setVisible(bool(checked_text))
         self.detail_label.setText(check.detail)
         self.detail_label.setVisible(bool(check.detail))
         # Nothing to repair while a row is healthy or unreported, and no route
@@ -561,7 +542,7 @@ class SystemHealthWindow(EnhancedDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(self.tr("System Health"))
-        # A floor the rows can raise (_RowsScrollArea). setMinimumWidth would
+        # A floor the rows can raise (VerticalScrollArea). setMinimumWidth would
         # replace the layout's minimum instead of flooring it (Z.5).
         margins = self._main_layout.contentsMargins()
         self._main_layout.addStrut(560 - margins.left() - margins.right())
@@ -632,11 +613,6 @@ class SystemHealthWindow(EnhancedDialog):
                 column.addSpacing(SPACING.lg)
             title = QLabel(self._group_titles()[group_key])
             title.setObjectName("heading3")
-            # Matches ``_HealthRow``'s own left padding, so a heading starts at
-            # the same x as the badges beneath it. ``heading3`` already carries
-            # the weight; a QFont set here would not have been applied anyway,
-            # because a stylesheet outranks setFont().
-            title.setContentsMargins(SPACING.xs, 0, 0, 0)
             column.addWidget(title)
             column.addSpacing(SPACING.xxs)
             for key in keys:
@@ -652,7 +628,7 @@ class SystemHealthWindow(EnhancedDialog):
         column.addStretch()
         self._align_columns()
 
-        scroll = _RowsScrollArea()
+        scroll = VerticalScrollArea()
         scroll.setObjectName("health-scroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)

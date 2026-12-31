@@ -17,8 +17,13 @@ def test_ai_summary_distinguishes_empty_extraction_rejected_and_unattempted_repa
     report = EpisodeEnrichment(
         sentences=(empty, pending),
         phrase_repair_counts={
-            "eligible": 20, "cached": 2, "accepted": 3, "no_usable_result": 4,
-            "transient_failed": 1, "provider_failed": 1, "cancelled_after_dispatch": 1,
+            "eligible": 20,
+            "cached": 2,
+            "accepted": 3,
+            "no_usable_result": 4,
+            "transient_failed": 1,
+            "provider_failed": 1,
+            "cancelled_after_dispatch": 1,
             "not_attempted": 8,
         },
     )
@@ -56,15 +61,20 @@ def test_reading_diagnostic_summary_groups_a_large_partial_run_without_opaque_de
             codes.append("missing_response")
         flags = tuple(ValidationFlag(code, "technical diagnostic details") for code in codes)
         # Repeated rejected findings and duplicated run/unit records still count once per reason.
-        diagnostics.extend(SentenceDiagnostic(sid, flag.code, flag.message, index)
-                           for flag in flags for index in range(2))
+        diagnostics.extend(
+            SentenceDiagnostic(sid, flag.code, flag.message, index) for flag in flags for index in range(2)
+        )
         result = SentenceResult(sid, "partial" if flags else "success", (), flags)
         sentences.append(SentenceEnrichment(sid, result, "partial" if flags else "succeeded"))
     report = EpisodeEnrichment(sentences=tuple(sentences), state="partial", diagnostics=tuple(diagnostics))
 
-    MiningTabBase._gui_on_ai_finished(tab, {
-        "enrichment": report, "reading_activity": ReadingEnrichmentActivity(2703, 2267),
-    })
+    MiningTabBase._gui_on_ai_finished(
+        tab,
+        {
+            "enrichment": report,
+            "reading_activity": ReadingEnrichmentActivity(2703, 2267),
+        },
+    )
 
     summary = (
         "Source units with diagnostics: 436 (selected target not cited: 402; "
@@ -108,21 +118,32 @@ def test_selected_activity_separates_successful_extraction_from_missing_examples
     log = LogWidget()
     qtbot.addWidget(log)
     tab = SimpleNamespace(log_widget=log, _ai_cancel_requested=False, _ai_task_handle=None)
-    plan = SelectedWordPlan("de", (
-        SelectedExampleRow(0, (0.0, 0.0, "source"), "source", 0, 6, "source"),
-        SelectedExampleRow(1, (0.0, 0.0, "repair"), "repair", 0, 6, "repair", repair_id="fixed"),
-        SelectedExampleRow(2, (0.0, 0.0, "draft"), "draft", 0, 5, "repair", repair_id="draft"),
-        SelectedExampleRow(3, (0.0, 0.0, "draft"), "draft", 0, 5, "repair", repair_id="draft"),
-        SelectedExampleRow(4, (0.0, 0.0, "absent"), "absent", 0, 6, "unresolved"),
-    ), (), ())
+    plan = SelectedWordPlan(
+        "de",
+        (
+            SelectedExampleRow(0, (0.0, 0.0, "source"), "source", 0, 6, "source"),
+            SelectedExampleRow(1, (0.0, 0.0, "repair"), "repair", 0, 6, "repair", repair_id="fixed"),
+            SelectedExampleRow(2, (0.0, 0.0, "draft"), "draft", 0, 5, "repair", repair_id="draft"),
+            SelectedExampleRow(3, (0.0, 0.0, "draft"), "draft", 0, 5, "repair", repair_id="draft"),
+            SelectedExampleRow(4, (0.0, 0.0, "absent"), "absent", 0, 6, "unresolved"),
+        ),
+        (),
+        (),
+    )
     empty = SentenceEnrichment("a", SentenceResult("a", "success", (), ()), "succeeded")
     report = EpisodeEnrichment(
-        sentences=(empty,), selected_word_plan=plan, selected_word_repairs={"fixed": "Verified."},
+        sentences=(empty,),
+        selected_word_plan=plan,
+        selected_word_repairs={"fixed": "Verified."},
         selected_word_drafts={"draft": "Provisional."},
     )
-    MiningTabBase._gui_on_ai_finished(tab, {
-        "enrichment": report, "reading_activity": ReadingEnrichmentActivity(extracted_total=1, extracted_success=1),
-    })
+    MiningTabBase._gui_on_ai_finished(
+        tab,
+        {
+            "enrichment": report,
+            "reading_activity": ReadingEnrichmentActivity(extracted_total=1, extracted_success=1),
+        },
+    )
 
     assert log.ai_activity_state() == "completed_with_review"
     assert log.ai_resume_button.isHidden()
@@ -139,22 +160,36 @@ def test_study_repair_progress_is_labeled_and_keeps_cancel_available(qtbot):
     qtbot.addWidget(log)
     task_handle = Mock()
     tab = SimpleNamespace(log_widget=log, _ai_task_handle=task_handle)
-    MiningTabBase._gui_on_ai_progress(tab, EnrichmentProgress(
-        state="in_progress", stage="study_repair", total_sentences=5, completed_sentences=2,
-        succeeded_sentences=1, partial_sentences=0, failed_sentences=1, cancelled_sentences=0,
-        pending_sentences=3, total_batches=0, completed_batches=0,
-    ))
+    MiningTabBase._gui_on_ai_progress(
+        tab,
+        EnrichmentProgress(
+            state="in_progress",
+            stage="study_repair",
+            total_sentences=5,
+            completed_sentences=2,
+            succeeded_sentences=1,
+            partial_sentences=0,
+            failed_sentences=1,
+            cancelled_sentences=0,
+            pending_sentences=3,
+            total_batches=0,
+            completed_batches=0,
+        ),
+    )
     assert log.ai_activity_state() == "in_progress"
     assert log.ai_progress_label.text() == "Study-example repair: 2/5 processed"
     assert not log.ai_cancel_button.isHidden() and log.ai_cancel_button.isEnabled()
     task_handle.count.assert_called_once_with(current=2, total=5, detail="Repairing study examples")
 
 
-@pytest.mark.parametrize(("stage", "finished", "active", "expected"), [
-    ("pattern_correction", 327, 4, "Correcting pattern replies: 327 requests finished, 4 in flight"),
-    ("translation_recovery", 3, 2, "Retrying missing translations: 3 requests finished, 2 in flight"),
-    ("finalizing", 0, 0, "Preparing enrichment results"),
-])
+@pytest.mark.parametrize(
+    ("stage", "finished", "active", "expected"),
+    [
+        ("pattern_correction", 327, 4, "Correcting pattern replies: 327 requests finished, 4 in flight"),
+        ("translation_recovery", 3, 2, "Retrying missing translations: 3 requests finished, 2 in flight"),
+        ("finalizing", 0, 0, "Preparing enrichment results"),
+    ],
+)
 def test_post_batch_phase_replaces_the_stale_extraction_counter(qtbot, stage, finished, active, expected):
     from anki_miner.gui.widgets.log_widget import LogWidget
     from anki_miner.services.enrichment.service import EnrichmentProgress
@@ -163,12 +198,24 @@ def test_post_batch_phase_replaces_the_stale_extraction_counter(qtbot, stage, fi
     qtbot.addWidget(log)
     task_handle = Mock()
     tab = SimpleNamespace(log_widget=log, _ai_task_handle=task_handle)
-    MiningTabBase._gui_on_ai_progress(tab, EnrichmentProgress(
-        state="in_progress", stage=stage, total_sentences=2703, completed_sentences=2703,
-        succeeded_sentences=2156, partial_sentences=545, failed_sentences=2, cancelled_sentences=0,
-        pending_sentences=0, total_batches=2703, completed_batches=2703,
-        completed_stage_requests=finished, active_stage_requests=active,
-    ))
+    MiningTabBase._gui_on_ai_progress(
+        tab,
+        EnrichmentProgress(
+            state="in_progress",
+            stage=stage,
+            total_sentences=2703,
+            completed_sentences=2703,
+            succeeded_sentences=2156,
+            partial_sentences=545,
+            failed_sentences=2,
+            cancelled_sentences=0,
+            pending_sentences=0,
+            total_batches=2703,
+            completed_batches=2703,
+            completed_stage_requests=finished,
+            active_stage_requests=active,
+        ),
+    )
     assert log.ai_activity_state() == "in_progress"
     assert log.ai_progress_label.text() == expected
     assert not log.ai_cancel_button.isHidden() and log.ai_cancel_button.isEnabled()

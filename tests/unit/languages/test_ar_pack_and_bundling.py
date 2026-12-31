@@ -6,20 +6,21 @@ import hashlib
 import tomllib
 from pathlib import Path
 
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
+
 ROOT = Path(__file__).resolve().parents[3]
-SEED_ANCHOR = 'fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds"'
 CAMEL_NOTICE = ("licenses/camel-tools/LICENSE", "licenses/camel-tools/README.md")
 CALIMA_LICENSE_SHA256 = "7a71f85f07e46759dcc1c16dba64352d9932447759cf71ca3deae3729d85d23e"
 
 
 def test_the_release_workflow_seeds_and_smokes_arabic():
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    seed_lines = [line for line in workflow.splitlines() if SEED_ANCHOR in line]
+    seed_lines = stable_release_seed_commands(workflow)
     assert seed_lines
     for line in seed_lines:
         codes = line.split('"$RUNNER_TEMP/lang_pack_seeds"', 1)[1].split()
         assert "ar" in codes and codes.index("ar") < codes.index("asr")
-    requested = [line.split(":", 1)[1].split() for line in workflow.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    requested = stable_release_smoke_languages(workflow)
     assert requested and all("ar" in group for group in requested)
 
 

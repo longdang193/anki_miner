@@ -38,6 +38,7 @@ from anki_miner.gui.widgets.subtitle_creation_tab import SubtitleCreationTab
 from anki_miner.gui.widgets.subtitle_retime_tab import SubtitleRetimeTab
 from anki_miner.gui.widgets.tracks_tab import TracksTab
 from anki_miner.gui.widgets.video_ocr_tab import VideoOcrTab
+from anki_miner.gui.widgets.volume_tab import VolumeTab
 from anki_miner.gui.workers.file_queue_worker import UNMEASURED
 
 #: Every screen W1-T6 left unpublished, with the id and owner it now declares.
@@ -61,6 +62,7 @@ PUBLISHING_SCREENS = [
     (ReadabilityTab, "tools.readability", ("subtitles", "readability")),
     (TracksTab, "tools.tracks", ("subtitles", "tracks")),
     (VideoOcrTab, "tools.videoocr", ("subtitles", "videoocr")),
+    (VolumeTab, "tools.volume", ("subtitles", "volume")),
 ]
 
 
@@ -254,6 +256,52 @@ def test_a_new_run_starts_from_zero_not_the_last_runs_position(one_video_run, re
     one_video_run._on_file_progress(0, UNMEASURED, "Reading subtitles: 0:01")
 
     assert registry.snapshot("tools.videoocr").percent == 0
+
+
+@pytest.mark.parametrize("tab_cls", [BookSyncTab, VideoOcrTab], ids=lambda cls: cls.__name__)
+def test_one_file_runs_screen_bar_follows_the_measured_position(tab_cls, qtbot, test_config, registry):
+    """P4: Audiobook Sync's own bar sat at 0% through transcription while the registry moved.
+
+    The screen bar now shows what the registry is given: the measured percent,
+    capped at 99, held through an unmeasured emit, 100 once the file is done.
+    """
+    tab = tab_cls(test_config, suppress_optional_startup=True)
+    qtbot.addWidget(tab)
+    tab.bind_task_registry(registry)
+    tab._total_files = 1
+    tab._begin_tool_run(1)
+    bar = tab.progress_widget
+
+    tab._on_file_progress(0, UNMEASURED, "Extracting audio: book.m4b")
+    assert bar.progress_bar.value() == 0
+    tab._on_file_progress(0, 41, "Transcribing: 41%")
+    assert (bar._last_percent, bar.status_label.text()) == (41, "Transcribing: 41%")
+    tab._on_file_progress(0, UNMEASURED, "Aligning to the book…")
+    assert bar._last_percent == 41
+    tab._on_file_progress(0, 100, "Done")
+    assert bar._last_percent == 99
+    tab._on_file_finished(0, "/tmp/out.srt", None)
+    assert bar._last_percent == 100
+
+    tab.deleteLater()
+
+
+@pytest.mark.parametrize("tab_cls", [BookSyncTab, VideoOcrTab], ids=lambda cls: cls.__name__)
+def test_a_several_file_runs_screen_bar_still_counts_finished_files(tab_cls, qtbot, test_config, registry):
+    """D18: across files the bar counts files; one file's percent is not folded in."""
+    tab = tab_cls(test_config, suppress_optional_startup=True)
+    qtbot.addWidget(tab)
+    tab.bind_task_registry(registry)
+    tab._total_files = 2
+    tab._begin_tool_run(2)
+
+    tab._on_file_progress(0, 80, "Transcribing: 80%")
+    assert tab.progress_widget._last_percent == 0
+    tab._on_file_finished(0, "/tmp/a.srt", None)
+    tab._on_file_progress(1, 30, "Transcribing: 30%")
+    assert tab.progress_widget._last_percent == 50
+
+    tab.deleteLater()
 
 
 def test_cancel_freezes_a_one_file_runs_position(one_video_run, registry):

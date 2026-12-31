@@ -47,7 +47,7 @@ from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayou
 
 from anki_miner.gui.resources.styles import SPACING
 from anki_miner.gui.utils import file_dialogs, session_state
-from anki_miner.gui.utils.dialog_paths import resolve_start_dir
+from anki_miner.gui.utils.dialog_paths import display_path, resolve_start_dir
 from anki_miner.gui.utils.keyboard_shortcuts import primary_action_shortcut
 from anki_miner.gui.utils.run_off_thread import run_off_thread, still_running
 from anki_miner.gui.widgets.base import (
@@ -56,7 +56,9 @@ from anki_miner.gui.widgets.base import (
     ScreenIssueHost,
     TaskPublisherMixin,
     WorkflowActionBar,
+    cap_row_field,
     configure_card_layout,
+    field_label,
     install_workflow_shell,
 )
 from anki_miner.gui.widgets.enhanced import ModernButton, SectionHeader
@@ -80,6 +82,12 @@ class _ToolTabStrings:
     Built in each subclass via ``self.tr(...)`` so every literal stays in that
     tab's tr-context (see the module docstring). ``output_default`` is the
     "no custom folder" placeholder, which differs per tab.
+
+    The three completion lines are callables taking the counts: Qt picks a
+    plural form (``%n``) inside ``tr()`` itself, so the count must be known
+    when the string is translated. Each is a lambda around a literal
+    ``self.tr("…%n…", "", n)`` in the subclass, which keeps it in that tab's
+    tr-context and visible to pylupdate.
     """
 
     progress: str
@@ -98,14 +106,15 @@ class _ToolTabStrings:
     #: Banner summary for a file the run could not process. The failing file's
     #: message goes in Details, never here (D24).
     run_problem: str
-    complete_template: str
-    #: Completion line when some (but not all) files were skipped:
-    #: ``%1`` = processed count, ``%2`` = skipped count.
-    complete_skipped_template: str
-    #: Completion line when EVERY file was skipped: ``%1`` = skipped count.
+    #: Completion line from the processed count.
+    complete_line: Callable[[int], str]
+    #: Completion line when some (but not all) files were skipped, from the
+    #: processed and the skipped count.
+    complete_skipped_line: Callable[[int, int], str]
+    #: Completion line when EVERY file was skipped, from the skipped count.
     #: Per-tab wording so the remedy can be tool-specific (e.g. Retime names
     #: the Overwrite checkbox).
-    all_skipped_template: str
+    all_skipped_line: Callable[[int], str]
     select_output_folder: str
     output_default: str
     #: What this tool's run is called on a surface that is not this screen
@@ -118,6 +127,12 @@ class _ToolTabStrings:
     #: The Output value once a folder is chosen: ``%1`` = the folder. Empty
     #: shows the bare path; Retime keeps its naming rule beside it.
     output_custom_template: str = ""
+    #: The full path when ``output_default`` is a folder (Download), shown as
+    #: the value's tooltip; empty when the default is a sentence.
+    output_default_path: str = ""
+    #: Completion line when a ONE-item run skipped its item, from the logged
+    #: file name and the reason. ``None`` keeps ``all_skipped_line``.
+    skipped_single_line: Callable[[str, str], str] | None = None
 
 
 class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
@@ -145,6 +160,8 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
     #: here rather than read back from the worker so the completion line never
     #: races the worker thread's teardown.
     _run_skipped: int = 0
+    #: File name and reason of the last skip, for a one-item run's completion line.
+    _last_skip: tuple[str, str] = ("", "")
     #: Files finished or skipped in the current run (reset when the run
     #: starts): the bar's count. Not the item index, because a tool that runs
     #: several files at once finishes them in any order.
@@ -201,6 +218,27 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
     #: disabled until that scan has started its worker or been refused, so a
     #: config refresh cannot re-arm it for a second, overlapping run.
     _folder_scan_pending: bool = False
+    #: True when a config arrived while this tool was hidden: check at the next show.
+    _engine_check_due: bool = False
+
+    def _queue_engine_check(self) -> None:
+        """Check the engine for a new config: now if the tool is on show or busy, else when next shown.
+
+        A hidden tool with a run (or its folder scan) in flight still checks at
+        once: a problem that run reports picks its repair from the verdict.
+        """
+        if self.isVisible() or self._folder_scan_pending or still_running(self.worker_thread):
+            self._engine_check_due = False
+            self._refresh_engine_state()
+        else:
+            self._engine_check_due = True
+
+    def showEvent(self, a0) -> None:  # noqa: N802 - Qt override
+        """Run the check a config change left due while the tool was hidden."""
+        super().showEvent(a0)
+        if self._engine_check_due:
+            self._engine_check_due = False
+            self._refresh_engine_state()
 
     def _refresh_engine_state(self) -> None:
         """Disable the primary action, then probe availability off the GUI thread.
@@ -320,6 +358,8 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
         """
         fatal = getattr(self.worker_thread, "fatal_exception", None)
         summary = self._typed_problem_summary(fatal) if isinstance(fatal, BaseException) else None
+        if summary is None and self._item_total() == 1:
+            summary = self._item_status_summary(getattr(self.worker_thread, "item_status", None))
         if summary is None:
             single = self._item_total() == 1 and bool(self._strings.run_problem_single)
             summary = self._strings.run_problem_single if single else self._strings.run_problem
@@ -331,6 +371,10 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
 
     def _typed_problem_summary(self, exc: BaseException) -> str | None:
         """A translated sentence for a typed fault this tool knows, else ``None``."""
+        return None
+
+    def _item_status_summary(self, status: object) -> str | None:
+        """A translated sentence for why a one-item run's item failed, else ``None``."""
         return None
 
     def _problem_repair(self) -> tuple[str, str, Callable[[], None]] | None:
@@ -365,7 +409,8 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
                 session_state.remember_accepted_path(self.OUTPUT_HISTORY_KEY, folder, file_mode=False)
                 self._custom_output_dir = Path(folder)
                 template = self._strings.output_custom_template
-                self.output_location_label.setText(tr_format(template, folder) if template else folder)
+                shown = display_path(folder)
+                self._show_output_value(tr_format(template, shown) if template else shown, folder)
                 self.clear_output_button.show()
 
         file_dialogs.pick_directory(
@@ -381,8 +426,30 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
 
     def _on_clear_output(self) -> None:
         self._custom_output_dir = None
-        self.output_location_label.setText(self._strings.output_default)
+        self._show_output_value(self._strings.output_default, self._strings.output_default_path)
         self.clear_output_button.hide()
+
+    def _show_output_value(self, text: str, full_path: str) -> None:
+        """Show where the output goes, a folder home-abbreviated, with its full path on hover."""
+        self.output_location_label.setText(text)
+        self.output_location_label.setToolTip(full_path)
+
+    @staticmethod
+    def _add_value_row(layout: QVBoxLayout) -> QHBoxLayout:
+        """Add a row for a value and its buttons, ending where the file rows end; return it to fill.
+
+        Run to the card's edge, the button lands a window away from what it changes.
+        """
+        row = QWidget()
+        inner = QHBoxLayout(row)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(SPACING.xs)
+        cap_row_field(row, 0)
+        holder = QHBoxLayout()
+        holder.addWidget(row, 1)
+        holder.addStretch()
+        layout.addLayout(holder)
+        return inner
 
     def _build_output_row(
         self,
@@ -392,18 +459,19 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
         choose_label: str,
         reset_label: str,
     ) -> None:
-        """Add the Output row: caption, current folder, Choose Folder…, and a hidden Reset.
+        """Add the Output row: current folder, Choose Folder…, and a hidden Reset.
 
-        The three captions come from the caller's ``self.tr(...)``, so each keeps
-        the calling tab's tr-context (see the module docstring). The row starts on
+        The card's "Output" heading is the row's caption, so ``output_label``
+        only names the value for a screen reader. The three captions come from
+        the caller's ``self.tr(...)``, so each keeps the calling tab's tr-context
+        (see the module docstring). The row starts on
         ``self._strings.output_default`` and is driven by the two slots above.
         """
-        out_row = QHBoxLayout()
-        out_row.setSpacing(SPACING.xs)
-        out_row.addWidget(QLabel(output_label))
-
-        self.output_location_label = QLabel(self._strings.output_default)
+        out_row = self._add_value_row(layout)
+        self.output_location_label = QLabel()
+        self.output_location_label.setAccessibleName(output_label)
         self.output_location_label.setObjectName("output-location-value")
+        self._show_output_value(self._strings.output_default, self._strings.output_default_path)
         out_row.addWidget(self.output_location_label, 1)
 
         self.choose_output_button = ModernButton(choose_label, variant="secondary")
@@ -414,8 +482,6 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
         self.clear_output_button.clicked.connect(self._on_clear_output)
         self.clear_output_button.hide()
         out_row.addWidget(self.clear_output_button)
-
-        layout.addLayout(out_row)
 
     # ------------------------------------------------------------------
     # Single-file / folder mode
@@ -430,15 +496,18 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
         folder_label: str,
         single_tip: str,
         folder_tip: str,
+        label_width: int,
     ) -> None:
         """Add the Mode row: two checkable buttons, Single File checked.
 
         Every caption and tooltip comes from the caller's ``self.tr(...)`` so it
         keeps the calling tab's tr-context. The buttons drive :meth:`_set_mode`.
+        ``label_width`` is the card's label column, so the buttons start where
+        the path fields under them do.
         """
         mode_row = QHBoxLayout()
         mode_row.setSpacing(SPACING.xs)
-        mode_row.addWidget(QLabel(mode_label))
+        mode_row.addWidget(field_label(mode_label, label_width))
 
         self.file_mode_button = ModernButton(single_label, variant="secondary")
         self.file_mode_button.setCheckable(True)
@@ -477,6 +546,12 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
     # ------------------------------------------------------------------
     # Run lifecycle
     # ------------------------------------------------------------------
+
+    def _clear_last_attempt(self) -> None:
+        """Drop the last attempt's banner and result line: the new attempt answers for itself, refused or not."""
+        self.clear_screen_issue()
+        if self.action_bar is not None:
+            self.action_bar.set_last_result("")
 
     def _begin_tool_run(self, total: int) -> None:
         """Open a run: clear the cancel flag and publish it to the registry.
@@ -578,7 +653,12 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
             self._folder_scan_pending = True
         run_off_thread(self, _scan, _apply, _on_error)
 
-    def _output_dir_writable(self, check_dir: Path, summary: str) -> bool:
+    @staticmethod
+    def _capped_names(files: list[Path]) -> tuple[str, int]:
+        """The first ten file names as one list, and how many more there are."""
+        return ", ".join(f.name for f in files[:10]), max(0, len(files) - 10)
+
+    def _output_dir_writable(self, check_dir: Path, summary: str, *, missing_summary: str) -> bool:
         """Refuse a run whose output folder cannot be written; return whether it can.
 
         The refusal is its own banner, not a logged ERROR: nothing was processed,
@@ -588,9 +668,13 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
         Args:
             check_dir: The folder the run would write into.
             summary: The refusal sentence, from the caller's ``self.tr``.
+            missing_summary: The same for a folder that is gone (deleted, or its
+                drive unplugged), which ``os.access`` also calls unwritable.
         """
         if os.access(check_dir, os.W_OK):
             return True
+        if not check_dir.exists():
+            summary = missing_summary
         self.show_screen_issue(ScreenIssue(summary=summary, details=str(check_dir)))
         return False
 
@@ -605,14 +689,18 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
         # where a real denominator exists"): the file's measured position is
         # the run's, so a two-hour video no longer reads 0% until it ends.
         # Capped at 99 so 100% waits for file_finished; an UNMEASURED emit
-        # (negative) holds the last measured value.
+        # (negative) holds the last measured value. The screen's own bar shows
+        # the same position the registry is given.
         total = self._item_total()
-        self.progress_widget.set_composed(self._run_done, total, message)
         percent = None
         if total == 1:
             if pct >= 0:
                 self._run_measured_pct = min(pct, 99)
             percent = self._run_measured_pct
+        if percent is None:
+            self.progress_widget.set_composed(self._run_done, total, message)
+        else:
+            self.progress_widget.set_percent(percent, message)
         self._publish_task_count(current=self._run_done, total=total, detail=message, percent=percent)
 
     def _on_file_finished(self, idx: int, out_path: object, error_str: object) -> None:
@@ -638,6 +726,7 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
         if total:
             self.progress_widget.set_percent(int(self._run_done / total * 100))
         self._run_skipped += 1
+        self._last_skip = (Path(str(out_path)).name if out_path else "", reason)
         # The reason rides the task detail (Activity / global surfaces), not
         # the old empty string — a skip must say why it skipped.
         self._publish_task_count(current=self._run_done, total=total or None, detail=reason)
@@ -685,12 +774,15 @@ class _ToolTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
             # An honest completion line: a skipped file was not "processed".
             # All-skipped runs (the same-folder Retime case) name the remedy
             # instead of claiming success.
-            if all_skipped:
-                line = tr_format(self._strings.all_skipped_template, skipped)
+            single_line = self._strings.skipped_single_line
+            if all_skipped and total == 1 and single_line is not None:
+                line = single_line(*self._last_skip)
+            elif all_skipped:
+                line = self._strings.all_skipped_line(skipped)
             elif skipped:
-                line = tr_format(self._strings.complete_skipped_template, total - skipped, skipped)
+                line = self._strings.complete_skipped_line(total - skipped, skipped)
             else:
-                line = tr_format(self._strings.complete_template, total)
+                line = self._strings.complete_line(total)
             self.progress_widget.show_completion(line)
         # D1: the result line the user reads, above the fold, until the next run.
         if self.action_bar is not None:

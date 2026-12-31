@@ -121,8 +121,7 @@ class EnrichmentCache:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with closing(sqlite3.connect(self.path, timeout=5)) as db:
-                db.executescript(
-                    """
+                db.executescript("""
                     CREATE TABLE IF NOT EXISTS sentences (
                         cache_key TEXT NOT NULL,
                         sentence_id TEXT NOT NULL,
@@ -178,8 +177,7 @@ class EnrichmentCache:
                         FOREIGN KEY (cache_key, sentence_id)
                             REFERENCES sentences (cache_key, sentence_id) ON DELETE CASCADE
                     );
-                    """
-                )
+                    """)
                 cols = {row[1] for row in db.execute("PRAGMA table_info(sentences)").fetchall()}
                 if "diagnostics" not in cols:
                     db.execute("ALTER TABLE sentences ADD COLUMN diagnostics TEXT NOT NULL DEFAULT '[]'")
@@ -194,14 +192,16 @@ class EnrichmentCache:
                     "AND correction_budgets.sentence_id=sentences.sentence_id "
                     "AND correction_budgets.logical_run_id != '__sentence_budget__' "
                     "ORDER BY updated_at DESC LIMIT 1), NULLIF(owner_id, ''), "
-                    "'legacy:' || cache_key || ':' || sentence_id) WHERE logical_run_id=''")
+                    "'legacy:' || cache_key || ':' || sentence_id) WHERE logical_run_id=''"
+                )
                 db.execute(
                     "INSERT OR IGNORE INTO correction_budgets "
                     "(cache_key, sentence_id, logical_run_id, consumed, updated_at) "
                     "SELECT budget.cache_key, budget.sentence_id, sentence.logical_run_id, "
                     "budget.consumed, budget.updated_at FROM correction_budgets AS budget "
                     "JOIN sentences AS sentence USING (cache_key, sentence_id) "
-                    "WHERE budget.logical_run_id='__sentence_budget__'")
+                    "WHERE budget.logical_run_id='__sentence_budget__'"
+                )
                 db.execute("DELETE FROM correction_budgets WHERE logical_run_id='__sentence_budget__'")
                 db.commit()
         except (OSError, sqlite3.Error) as exc:
@@ -267,7 +267,9 @@ class EnrichmentCache:
                 return False
             if not same_tokens:
                 db.execute("DELETE FROM items WHERE cache_key=? AND sentence_id=?", (cache_key, sentence_id))
-                db.execute("DELETE FROM correction_budgets WHERE cache_key=? AND sentence_id=?", (cache_key, sentence_id))
+                db.execute(
+                    "DELETE FROM correction_budgets WHERE cache_key=? AND sentence_id=?", (cache_key, sentence_id)
+                )
                 db.execute(
                     "UPDATE sentences SET state='running', token_texts=?, attempt_count=attempt_count+1, "
                     "owner_id=?, updated_at=?, error_code=NULL, diagnostics='[]', logical_run_id=? "
@@ -278,7 +280,14 @@ class EnrichmentCache:
                 db.execute(
                     "UPDATE sentences SET state='running', token_texts=?, attempt_count=attempt_count+1, "
                     "owner_id=?, updated_at=?, error_code=NULL, logical_run_id=? WHERE cache_key=? AND sentence_id=?",
-                    (encoded_tokens, owner_id, now, logical_run_id or stored_logical_run_id or owner_id, cache_key, sentence_id),
+                    (
+                        encoded_tokens,
+                        owner_id,
+                        now,
+                        logical_run_id or stored_logical_run_id or owner_id,
+                        cache_key,
+                        sentence_id,
+                    ),
                 )
             return True
 
@@ -299,7 +308,9 @@ class EnrichmentCache:
                 )
             elif _decode_tokens(row[0]) != tokens:
                 db.execute("DELETE FROM items WHERE cache_key=? AND sentence_id=?", (cache_key, sentence_id))
-                db.execute("DELETE FROM correction_budgets WHERE cache_key=? AND sentence_id=?", (cache_key, sentence_id))
+                db.execute(
+                    "DELETE FROM correction_budgets WHERE cache_key=? AND sentence_id=?", (cache_key, sentence_id)
+                )
                 db.execute(
                     "UPDATE sentences SET state='pending', token_texts=?, owner_id=NULL, updated_at=?, "
                     "error_code=NULL, diagnostics='[]', logical_run_id='' WHERE cache_key=? AND sentence_id=?",
@@ -404,8 +415,7 @@ class EnrichmentCache:
             if row is None or row[0] not in {"running", "partial"}:
                 raise EnrichmentCacheError("sentence is not owned by this enrichment run")
             existing = db.execute(
-                "SELECT consumed FROM correction_budgets "
-                "WHERE cache_key=? AND sentence_id=? AND logical_run_id=?",
+                "SELECT consumed FROM correction_budgets " "WHERE cache_key=? AND sentence_id=? AND logical_run_id=?",
                 (cache_key, sentence_id, logical_run_id),
             ).fetchone()
             if existing is not None and existing[0]:
@@ -438,7 +448,7 @@ class EnrichmentCache:
                 db.execute("BEGIN")
                 # Stay comfortably below SQLite's compatibility limit for SQL bind parameters.
                 for start in range(0, len(pairs), 200):
-                    block = pairs[start:start + 200]
+                    block = pairs[start : start + 200]
                     values = ",".join("(?,?)" for _ in block)
                     parameters = [value for pair in block for value in pair]
                     rows = db.execute(
@@ -454,15 +464,37 @@ class EnrichmentCache:
                         (*parameters, override_run_id, fallback_run_id),
                     )
                     for row in rows:
-                        (sid, state, tokens, attempts, owner, updated, error, diagnostics, run_id, translation,
-                         correction_consumed, item_id, payload) = row
+                        (
+                            sid,
+                            state,
+                            tokens,
+                            attempts,
+                            owner,
+                            updated,
+                            error,
+                            diagnostics,
+                            run_id,
+                            translation,
+                            correction_consumed,
+                            item_id,
+                            payload,
+                        ) = row
                         entry = entries.get(sid)
                         if entry is None:
                             if state not in {"pending", "running", "succeeded", "partial", "failed", "cancelled"}:
                                 raise ValueError("unknown cache state")
                             entry = CacheEntry(
-                                state, attempts, owner, updated, error, _decode_tokens(tokens), {},
-                                _decode_diagnostics(diagnostics), run_id, translation, bool(correction_consumed),
+                                state,
+                                attempts,
+                                owner,
+                                updated,
+                                error,
+                                _decode_tokens(tokens),
+                                {},
+                                _decode_diagnostics(diagnostics),
+                                run_id,
+                                translation,
+                                bool(correction_consumed),
                             )
                             entries[sid] = entry
                         if item_id is not None:
@@ -482,9 +514,7 @@ class EnrichmentCache:
             return None
         return entry
 
-    def set_sentence_translation(
-        self, cache_key: str, sentence_id: str, *, owner_id: str, translation: str
-    ) -> None:
+    def set_sentence_translation(self, cache_key: str, sentence_id: str, *, owner_id: str, translation: str) -> None:
         """Persist a validated AI translation without changing extraction state."""
         if not translation.strip():
             raise ValueError("translation must be non-empty")
@@ -517,7 +547,6 @@ class EnrichmentCache:
                 (translation_key, translation.strip()),
             )
 
-
     def get_ai_translations(self, keys: Sequence[str]) -> dict[str, str]:
         found: dict[str, str] = {}
         if not keys:
@@ -527,10 +556,12 @@ class EnrichmentCache:
                 for start in range(0, len(keys), 500):
                     chunk = keys[start : start + 500]
                     placeholders = ",".join("?" for _ in chunk)
-                    found.update(db.execute(
-                        f"SELECT translation_key, translation FROM ai_translations WHERE translation_key IN ({placeholders})",
-                        chunk,
-                    ))
+                    found.update(
+                        db.execute(
+                            f"SELECT translation_key, translation FROM ai_translations WHERE translation_key IN ({placeholders})",
+                            chunk,
+                        )
+                    )
             return found
         except (OSError, sqlite3.Error) as exc:
             raise EnrichmentCacheError("could not read translation cache") from exc
@@ -545,7 +576,6 @@ class EnrichmentCache:
                     ((key, value.strip()) for key, value in translations.items()),
                 )
 
-
     def get_study_sentences(self, study_keys: Sequence[str]) -> dict[str, str]:
         if not study_keys:
             return {}
@@ -556,10 +586,12 @@ class EnrichmentCache:
                 for start in range(0, len(study_keys), 500):
                     chunk = study_keys[start : start + 500]
                     placeholders = ",".join("?" for _ in chunk)
-                    found.update(db.execute(
-                        f"SELECT study_key, study_sentence FROM ai_study_sentences WHERE study_key IN ({placeholders})",
-                        chunk,
-                    ))
+                    found.update(
+                        db.execute(
+                            f"SELECT study_key, study_sentence FROM ai_study_sentences WHERE study_key IN ({placeholders})",
+                            chunk,
+                        )
+                    )
             return found
         except (OSError, sqlite3.Error) as exc:
             raise EnrichmentCacheError("could not read study sentence cache") from exc
@@ -573,10 +605,13 @@ class EnrichmentCache:
                 for start in range(0, len(study_keys), 500):
                     chunk = study_keys[start : start + 500]
                     placeholders = ",".join("?" for _ in chunk)
-                    found.update(key for (key,) in db.execute(
-                        f"SELECT study_key FROM ai_study_retry_budget WHERE study_key IN ({placeholders})",
-                        chunk,
-                    ))
+                    found.update(
+                        key
+                        for (key,) in db.execute(
+                            f"SELECT study_key FROM ai_study_retry_budget WHERE study_key IN ({placeholders})",
+                            chunk,
+                        )
+                    )
             return found
         except (OSError, sqlite3.Error) as exc:
             raise EnrichmentCacheError("could not read study sentence retry budget") from exc
@@ -610,9 +645,7 @@ class EnrichmentCache:
         now = time.time()
         with self._write() as db:
             for key in dict.fromkeys(study_keys):
-                saved = db.execute(
-                    "SELECT study_sentence FROM ai_study_sentences WHERE study_key=?", (key,)
-                ).fetchone()
+                saved = db.execute("SELECT study_sentence FROM ai_study_sentences WHERE study_key=?", (key,)).fetchone()
                 if saved and (observed is None or saved[0] != observed.get(key)):
                     continue  # Another worker published after our read.
                 row = db.execute(
@@ -622,10 +655,13 @@ class EnrichmentCache:
                 if row is None:
                     # Older releases wrote untimed markers. Honor spent
                     # recovery and salvage only their already-spent initial.
-                    legacy = {row[0] for row in db.execute(
-                        "SELECT study_key FROM ai_study_retry_budget WHERE study_key IN (?, ?)",
-                        (f"phrase-initial:{key}", f"phrase-recovery:{key}"),
-                    )}
+                    legacy = {
+                        row[0]
+                        for row in db.execute(
+                            "SELECT study_key FROM ai_study_retry_budget WHERE study_key IN (?, ?)",
+                            (f"phrase-initial:{key}", f"phrase-recovery:{key}"),
+                        )
+                    }
                     attempts = 2 if f"phrase-recovery:{key}" in legacy else int(bool(legacy))
                     owner, until = None, 0
                 else:
@@ -669,13 +705,15 @@ class EnrichmentCache:
         try:
             with closing(sqlite3.connect(self.path, timeout=5)) as db:
                 for start in range(0, len(keys), 500):
-                    chunk = keys[start:start + 500]
+                    chunk = keys[start : start + 500]
                     placeholders = ",".join("?" for _ in chunk)
-                    result.update(db.execute(
-                        "SELECT study_key, study_sentence FROM phrase_study_drafts "
-                        f"WHERE study_key IN ({placeholders})",
-                        chunk,
-                    ))
+                    result.update(
+                        db.execute(
+                            "SELECT study_key, study_sentence FROM phrase_study_drafts "
+                            f"WHERE study_key IN ({placeholders})",
+                            chunk,
+                        )
+                    )
         except (OSError, sqlite3.Error) as exc:
             raise EnrichmentCacheError("could not read final study drafts") from exc
         return result
@@ -693,8 +731,7 @@ class EnrichmentCache:
         with self._write() as db:
             for key in study_keys:
                 done = db.execute(
-                    "UPDATE phrase_study_attempts SET owner_id=NULL, lease_until=0 "
-                    "WHERE study_key=? AND owner_id=?",
+                    "UPDATE phrase_study_attempts SET owner_id=NULL, lease_until=0 " "WHERE study_key=? AND owner_id=?",
                     (key, owner_id),
                 )
                 if done.rowcount != 1:
@@ -718,7 +755,10 @@ class EnrichmentCache:
                     )
 
     def put_study_sentences(
-        self, study_sentences: Mapping[str, str], *, replacing: Mapping[str, str] | None = None,
+        self,
+        study_sentences: Mapping[str, str],
+        *,
+        replacing: Mapping[str, str] | None = None,
     ) -> None:
         """Store validated values, optionally replacing an exact previously read unsafe value."""
         if any(not value.strip() for value in study_sentences.values()):
@@ -733,7 +773,11 @@ class EnrichmentCache:
             if replacing:
                 db.executemany(
                     "UPDATE ai_study_sentences SET study_sentence=? WHERE study_key=? AND study_sentence=?",
-                    ((value.strip(), key, replacing[key]) for key, value in study_sentences.items() if key in replacing),
+                    (
+                        (value.strip(), key, replacing[key])
+                        for key, value in study_sentences.items()
+                        if key in replacing
+                    ),
                 )
 
 
@@ -745,7 +789,11 @@ def _encode_items(items: Mapping[str, object]) -> list[tuple[str, str]]:
 
 
 def _store_items(
-    db: sqlite3.Connection, cache_key: str, sentence_id: str, encoded: Sequence[tuple[str, str]], *,
+    db: sqlite3.Connection,
+    cache_key: str,
+    sentence_id: str,
+    encoded: Sequence[tuple[str, str]],
+    *,
     replace_existing: bool,
 ) -> None:
     if replace_existing:
@@ -782,10 +830,7 @@ def _json(value: object) -> str:
 
 def _encode_diagnostics(flags: Sequence[ValidationFlag]) -> str:
     bounded = bound_validation_flags(flags)
-    payload = [
-        {"code": flag.code, "message": flag.message, "item_index": flag.item_index}
-        for flag in bounded
-    ]
+    payload = [{"code": flag.code, "message": flag.message, "item_index": flag.item_index} for flag in bounded]
     return _json(payload)
 
 
@@ -809,7 +854,9 @@ def _decode_diagnostics(raw: object) -> tuple[ValidationFlag, ...]:
         item_index = entry.get("item_index")
         if not isinstance(code, str) or not code or not isinstance(message, str):
             continue
-        if item_index is not None and (isinstance(item_index, bool) or not isinstance(item_index, int) or item_index < 0):
+        if item_index is not None and (
+            isinstance(item_index, bool) or not isinstance(item_index, int) or item_index < 0
+        ):
             item_index = None
         flags.append(ValidationFlag(code, message, item_index))
     return bound_validation_flags(flags)

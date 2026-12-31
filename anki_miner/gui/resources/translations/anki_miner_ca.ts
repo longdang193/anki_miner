@@ -542,6 +542,10 @@ Voleu suprimir-les de l'Anki? El seu historial de repàs se suprimeix amb elles.
 </context><context>
     <name>AnkiSettingsPanel</name>
     <message>
+        <source>Select a note type…</source>
+        <translation>Seleccioneu un tipus de nota…</translation>
+    </message>
+    <message>
         <source>Measure Word Field</source>
         <translation>Camp de classificador nominal</translation>
     </message>
@@ -742,10 +746,6 @@ Voleu suprimir-les de l'Anki? El seu historial de repàs se suprimeix amb elles.
         <translation>Baralla de destinació de les targetes noves.</translation>
     </message>
     <message>
-        <source>Select a note type…</source>
-        <translation>Seleccioneu un tipus de nota…</translation>
-    </message>
-    <message>
         <source>Note Type</source>
         <translation>Tipus de nota</translation>
     </message>
@@ -870,8 +870,8 @@ Voleu suprimir-les de l'Anki? El seu historial de repàs se suprimeix amb elles.
         <translation>Camp d'àudio de l'expressió</translation>
     </message>
     <message>
-        <source>Word pronunciation audio; blank disables. Configure sources under Audio settings.</source>
-        <translation>Àudio de pronunciació de la paraula; en blanc, es desactiva. Configureu les fonts als paràmetres d'àudio.</translation>
+        <source>Word pronunciation audio; blank disables. Sources are in Settings → Word Audio.</source>
+        <translation>Àudio de pronunciació de la paraula; en blanc = desactivat. Les fonts són a Paràmetres → Àudio de paraules.</translation>
     </message>
     <message>
         <source>Expression Furigana Field</source>
@@ -982,8 +982,8 @@ Voleu suprimir-les de l'Anki? El seu historial de repàs se suprimeix amb elles.
         <translation>Camp de traducció</translation>
     </message>
     <message>
-        <source>Stores the secondary-language subtitle line for the sentence (Video -&gt; Single, with secondary subtitles enabled under Sentences). Blank = skip.</source>
-        <translation>Desa la línia de subtítol en la llengua secundària per a la frase (Vídeo -&gt; Individual, amb els subtítols secundaris activats a Frases). En blanc = s'omet.</translation>
+        <source>Stores the translation line from the second subtitle. Turn it on in Settings → Sentences. Blank = skip.</source>
+        <translation>Desa la línia de traducció del segon subtítol. Activeu-ho a Paràmetres → Frases. En blanc = s'omet.</translation>
     </message>
     <message>
         <source>Language Field</source>
@@ -1142,6 +1142,14 @@ Voleu continuar igualment?</translation>
         <translation>S'està baixant l'Anki Miner v%1</translation>
     </message>
     <message>
+        <source>The update could not be downloaded. %1</source>
+        <translation>No s'ha pogut baixar l'actualització. %1</translation>
+    </message>
+    <message>
+        <source>The update could not be installed: %1</source>
+        <translation>No s'ha pogut instal·lar l'actualització: %1</translation>
+    </message>
+    <message>
         <source>Finish or cancel the running task, then restart to update.</source>
         <translation>Acabeu o cancel·leu la tasca en curs i reinicieu per actualitzar.</translation>
     </message>
@@ -1234,8 +1242,20 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
 Formats compatibles: AJT (index.json + media/), NHK16 (entries.json + audio/), Forvo (subdirectoris per locutor), JPod antic (noms {reading} - {expression}).</translation>
     </message>
     <message>
+        <source>This audio pack is already installed.</source>
+        <translation>Aquest paquet d'àudio ja està instal·lat.</translation>
+    </message>
+    <message>
         <source>Pack %1 of %2: %3</source>
         <translation>Paquet %1 de %2: %3</translation>
+    </message>
+    <message>
+        <source>The audio pack could not be imported.</source>
+        <translation>No s'ha pogut importar el paquet d'àudio.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>No s'ha importat res.</translation>
     </message>
     <message>
         <source>Imported %1 audio pack(s):</source>
@@ -1250,10 +1270,6 @@ Formats compatibles: AJT (index.json + media/), NHK16 (entries.json + audio/), F
         <translation>S'ha cancel·lat abans dels paquets restants.</translation>
     </message>
     <message>
-        <source>Nothing was imported.</source>
-        <translation>No s'ha importat res.</translation>
-    </message>
-    <message>
         <source>Audio Packs Added</source>
         <translation>Paquets d'àudio afegits</translation>
     </message>
@@ -1264,10 +1280,6 @@ Formats compatibles: AJT (index.json + media/), NHK16 (entries.json + audio/), F
     <message>
         <source>Cancelling…</source>
         <translation>S'està cancel·lant…</translation>
-    </message>
-    <message>
-        <source>The audio pack could not be imported.</source>
-        <translation>No s'ha pogut importar el paquet d'àudio.</translation>
     </message>
     <message>
         <source>The import stopped before it finished. Try again.</source>
@@ -1296,6 +1308,10 @@ Formats compatibles: AJT (index.json + media/), NHK16 (entries.json + audio/), F
     <message>
         <source>The Android audio database could not be added.</source>
         <translation>No s'ha pogut afegir la base de dades d'àudio d'Android.</translation>
+    </message>
+    <message>
+        <source>This Android audio database is already installed.</source>
+        <translation>Aquesta base de dades d'àudio d'Android ja està instal·lada.</translation>
     </message>
     <message>
         <source>Another import is still finishing. Wait for it to finish and try again.</source>
@@ -1443,7 +1459,7 @@ Formats compatibles: AJT (index.json + media/), NHK16 (entries.json + audio/), F
     </message>
     <message>
         <source>Re-try words an online source had no audio for on the next run</source>
-        <translation type="unfinished" />
+        <translation>Torna a provar a la propera execució les paraules sense àudio en una font en línia</translation>
     </message>
     <message>
         <source>Restore from Disk</source>
@@ -1968,6 +1984,10 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>S'està extraient la sèrie %1 de %2: %3</translation>
     </message>
     <message>
+        <source>Some episodes could not be mined.</source>
+        <translation>No s'han pogut extreure alguns episodis.</translation>
+    </message>
+    <message>
         <source>Folder not found: %1</source>
         <translation>No s'ha trobat la carpeta: %1</translation>
     </message>
@@ -2042,17 +2062,26 @@ No se suprimeix cap fitxer d'índex.</translation>
         <source>This audio file could not be synced.</source>
         <translation>No s'ha pogut sincronitzar aquest fitxer d'àudio.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) synced</source>
-        <translation>Completat: %1 fitxers sincronitzats</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) synced</source>
+        <translation>
+            <numerusform>Completat: %n fitxer sincronitzat</numerusform>
+            <numerusform>Completat: %n fitxers sincronitzats</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 synced, %2 skipped</source>
-        <translation>Completat: %1 sincronitzats, %2 omesos</translation>
+    <message numerus="yes">
+        <source>Complete — %n synced, %1 skipped</source>
+        <translation>
+            <numerusform>Completat: %n sincronitzat, %1 omesos</numerusform>
+            <numerusform>Completat: %n sincronitzats, %1 omesos</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles written — all %1 skipped; see log.</source>
-        <translation>No s'han escrit subtítols: s'han omès tots %1; vegeu el registre.</translation>
+    <message numerus="yes">
+        <source>No subtitles written — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>No s'han escrit subtítols: s'ha omès %n fitxer; vegeu el registre.</numerusform>
+            <numerusform>No s'han escrit subtítols: s'han omès tots %n; vegeu el registre.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -2067,6 +2096,22 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Sincronització d'audiollibres</translation>
     </message>
     <message>
+        <source>No subtitles written — %1: %2.</source>
+        <translation>No s'han escrit subtítols — %1: %2.</translation>
+    </message>
+    <message>
+        <source>Nothing in this audio matched the book.</source>
+        <translation>Res d'aquest àudio coincideix amb el llibre.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>No s'ha pogut llegir l'àudio d'aquest fitxer.</translation>
+    </message>
+    <message>
+        <source>The book could not be opened.</source>
+        <translation>No s'ha pogut obrir el llibre.</translation>
+    </message>
+    <message>
         <source>Audiobook</source>
         <translation>Audiollibre</translation>
     </message>
@@ -2077,6 +2122,10 @@ No se suprimeix cap fitxer d'índex.</translation>
     <message>
         <source>Transcribes the audiobook and times the book's own sentences to it, writing an .srt beside each audio file. A folder is read as one book in file-name order.</source>
         <translation>Transcriu l'audiollibre i hi sincronitza les frases del llibre, escrivint un .srt al costat de cada fitxer d'àudio. Una carpeta es llegeix com un sol llibre per ordre de nom de fitxer.</translation>
+    </message>
+    <message>
+        <source>EPUB or Text File:</source>
+        <translation>Fitxer EPUB o de text:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -2097,10 +2146,6 @@ No se suprimeix cap fitxer d'índex.</translation>
     <message>
         <source>Every audio file in the folder, in file-name order, one .srt each. A folder of book folders (each with its EPUB and audio) syncs every book in turn.</source>
         <translation>Cada fitxer d'àudio de la carpeta, per ordre de nom de fitxer, amb un .srt per a cadascun. Una carpeta de carpetes de llibres (cadascuna amb el seu EPUB i el seu àudio) sincronitza cada llibre per torns.</translation>
-    </message>
-    <message>
-        <source>EPUB or Text File:</source>
-        <translation>Fitxer EPUB o de text:</translation>
     </message>
     <message>
         <source>Audio File:</source>
@@ -2211,6 +2256,10 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>No es pot escriure a la carpeta de sortida.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Aquesta carpeta de sortida ja no existeix.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>El model de transcripció %1 no està a punt.</translation>
     </message>
@@ -2225,6 +2274,10 @@ No se suprimeix cap fitxer d'índex.</translation>
     <message>
         <source>Books: %1 — %2</source>
         <translation>Llibres: %1 — %2</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>No s'ha pogut utilitzar la targeta gràfica. Es transcriu amb el processador, que és més lent.</translation>
     </message>
     <message>
         <source>%1: sentences %2%, audio %3% — grade %4</source>
@@ -2245,12 +2298,12 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>No s'ha pogut carregar %1: %2</translation>
     </message>
     <message>
-        <source>Its book could not be loaded</source>
-        <translation>No s'ha pogut carregar el seu llibre</translation>
+        <source>its book could not be loaded</source>
+        <translation>no s'ha pogut carregar el seu llibre</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Omès, ja existeix</translation>
+        <source>already exists</source>
+        <translation>ja existeix</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -2277,8 +2330,8 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>%1 frases sincronitzades, %2 intermèdies no tenien àudio</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>No s'ha detectat veu</translation>
+        <source>no speech detected</source>
+        <translation>no s'ha detectat veu</translation>
     </message>
     <message>
         <source>Nothing in %1 matched the book</source>
@@ -2599,8 +2652,8 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Extracció de frases i+1</translation>
     </message>
     <message>
-        <source>Mine only sentences that contain exactly one unknown word.</source>
-        <translation>Extreu només les frases que contenen exactament una paraula desconeguda.</translation>
+        <source>Mine only sentences that contain exactly one unknown word, or up to two or three (i+2, i+3).</source>
+        <translation>Extreu només les frases que contenen exactament una paraula desconeguda, o fins a dues o tres (i+2, i+3).</translation>
     </message>
     <message>
         <source>Keep words inside a frequency band</source>
@@ -2692,35 +2745,35 @@ No se suprimeix cap fitxer d'índex.</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>Extreu estructures gramaticals</translation>
     </message>
     <message>
         <source>Card sentence grammar such as んだ, でしょう and ください. Turn it off to mine words only.</source>
-        <translation type="unfinished" />
+        <translation>Crea targetes d'estructures gramaticals de la frase, com ara んだ, でしょう i ください. Desactiveu-ho per extreure només paraules.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>Extreu interjeccions</translation>
     </message>
     <message>
         <source>Card the interjections the dictionary lists, such as えっと, ねえ, あっ and ははは. Off by default.</source>
-        <translation type="unfinished" />
+        <translation>Crea targetes de les interjeccions que recull el diccionari, com ara えっと, ねえ, あっ i ははは. Desactivat per defecte.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>Extreu noms de persona</translation>
     </message>
     <message>
         <source>Card people's names, such as 佐藤, 美咲 and 山田太郎. Off by default: a name is no card even when proper nouns are mined.</source>
-        <translation type="unfinished" />
+        <translation>Crea targetes de noms de persona, com ara 佐藤, 美咲 i 山田太郎. Desactivat per defecte: un nom no es converteix en targeta ni tan sols quan s'extreuen noms propis.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>Extreu paraules després d'una forma て</translation>
     </message>
     <message>
         <source>Card やる, いただく, くださる and いい after a て-form, such as 見ていただく and 渡ってもいい. On by default.</source>
-        <translation type="unfinished" />
+        <translation>Crea targetes de やる, いただく, くださる i いい després d'una forma て, com ara 見ていただく i 渡ってもいい. Activat per defecte.</translation>
     </message>
     <message>
         <source>Blacklist / whitelist words</source>
@@ -2875,12 +2928,12 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Genera subtítols a partir d'àudio amb un model Whisper local quan no n'hi ha.</translation>
     </message>
     <message>
-        <source>Move the resource storage folder</source>
-        <translation>Mou la carpeta d'emmagatzematge de recursos</translation>
+        <source>Change the dictionary storage folder</source>
+        <translation>Canvia la carpeta d'emmagatzematge dels diccionaris</translation>
     </message>
     <message>
-        <source>Relocate where dictionaries and other indexed resources are stored, restore them from disk, or reimport everything.</source>
-        <translation>Canvieu on es desen els diccionaris i altres recursos indexats, restaureu-los des del disc o reimporteu-ho tot.</translation>
+        <source>Choose where dictionaries are stored. Dictionaries already installed are not moved. Restore from Disk and Reimport All are on the same page.</source>
+        <translation>Trieu on es desen els diccionaris. Els diccionaris ja instal·lats no es mouen. Restaura des del disc i Reimporta-ho tot són a la mateixa pàgina.</translation>
     </message>
     <message>
         <source>Speed up subtitle generation (GPU)</source>
@@ -2947,8 +3000,8 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Captureu un fotograma de l'escena per posar-lo a la targeta. Retalla les imatges de manga a la bafarada mostra la bafarada i el dibuix que l'envolta en lloc de la pàgina sencera.</translation>
     </message>
     <message>
-        <source>Animated clips (GIF/WebP)</source>
-        <translation>Clips animats (GIF/WebP)</translation>
+        <source>Animated clips (AVIF/WebP)</source>
+        <translation>Clips animats (AVIF/WebP)</translation>
     </message>
     <message>
         <source>Use a short animated clip instead of a still screenshot.</source>
@@ -2983,8 +3036,8 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Estil de les targetes / CSS</translation>
     </message>
     <message>
-        <source>Apply a built-in card style or your own CSS.</source>
-        <translation>Apliqueu un estil de targeta integrat o el vostre propi CSS.</translation>
+        <source>Definitions are styled automatically, including each dictionary's own style. To refresh the styling on older cards, use Styling in Utilities → Card Backfill.</source>
+        <translation>Les definicions reben l'estil automàticament, inclòs el propi de cada diccionari. Per actualitzar l'estil de les targetes més antigues, feu servir Estil a Utilitats → Completa targetes.</translation>
     </message>
     <message>
         <source>Furigana / readings</source>
@@ -3035,6 +3088,14 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Definiu l'adreça de l'AnkiConnect; Actualitza torna a comprovar la connexió amb l'Anki en execució. Si l'AnkiConnect està configurat amb una clau d'API, afegiu-la a l'adreça: http://127.0.0.1:8765/?key=YOUR_KEY. L'Anki Miner l'envia amb cada sol·licitud i mai no l'escriu al registre.</translation>
     </message>
     <message>
+        <source>Open Anki with Anki Miner</source>
+        <translation>Obre l'Anki amb l'Anki Miner</translation>
+    </message>
+    <message>
+        <source>Start Anki when Anki Miner opens, if it isn't already running.</source>
+        <translation>Inicia l'Anki quan s'obre l'Anki Miner, si encara no s'està executant.</translation>
+    </message>
+    <message>
         <source>Sync Anki after mining</source>
         <translation>Sincronitza l'Anki després de l'extracció</translation>
     </message>
@@ -3051,12 +3112,36 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Emplena automàticament llegeix els camps del vostre tipus de nota i emplena totes les assignacions. Lapis, Kiku i Senren (només japonès) i Anki Miner Note es reconeixen i s'emplenen completament.</translation>
     </message>
     <message>
+        <source>Choose the card type</source>
+        <translation>Tria el tipus de targeta</translation>
+    </message>
+    <message>
+        <source>For note types with marker fields, such as JP Mining Note, choose which card each word becomes: word and sentence, click, sentence or audio.</source>
+        <translation>Per als tipus de nota amb camps marcadors, com ara JP Mining Note, trieu en quina targeta es converteix cada paraula: paraula i frase, clic, frase o àudio.</translation>
+    </message>
+    <message>
+        <source>Create cards in order of appearance</source>
+        <translation>Crea les targetes per ordre d'aparició</translation>
+    </message>
+    <message>
+        <source>Add cards to Anki in the order their words appear in the media.</source>
+        <translation>Afegiu les targetes a l'Anki en l'ordre en què les seves paraules apareixen al contingut.</translation>
+    </message>
+    <message>
         <source>Bold the mined word in the sentence</source>
         <translation>Posa en negreta la paraula extreta a la frase</translation>
     </message>
     <message>
         <source>Wrap the mined word in bold inside the sentence fields on your cards.</source>
         <translation>Posa en negreta la paraula extreta dins dels camps de frase de les targetes.</translation>
+    </message>
+    <message>
+        <source>Mine full sentences across subtitle lines</source>
+        <translation>Extreu frases completes entre línies de subtítols</translation>
+    </message>
+    <message>
+        <source>Join neighbouring subtitle lines, so the card has the whole sentence instead of a fragment.</source>
+        <translation>Uniu les línies de subtítols veïnes perquè la targeta tingui la frase sencera en lloc d'un fragment.</translation>
     </message>
     <message>
         <source>Themes, dark mode &amp; zoom</source>
@@ -3135,8 +3220,8 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Sincronitza un audiollibre amb el seu EPUB</translation>
     </message>
     <message>
-        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobook tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
-        <translation>Transcriviu un audiollibre i sincronitzeu-hi les frases del mateix llibre, escrivint un .srt que poden fer servir la pestanya Audiollibre, Lectura → Fitxers de subtítols o un lector. Una segona execució sobre el mateix àudio reutilitza la transcripció desada en lloc de tornar a transcriure.</translation>
+        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobooks tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
+        <translation>Transcriviu un audiollibre i sincronitzeu-hi les frases del llibre, escrivint un .srt que poden fer servir la pestanya Audiollibres, Lectura → Fitxers de subtítols o un lector. Una segona execució amb el mateix àudio reutilitza la transcripció desada en lloc de tornar a transcriure.</translation>
     </message>
     <message>
         <source>Sync a shelf of audiobooks in one run</source>
@@ -3169,6 +3254,14 @@ No se suprimeix cap fitxer d'índex.</translation>
     <message>
         <source>Pick an .mkv or another video, or a folder of them, tick its subtitle or audio tracks and save each as its own file, copied without re-encoding. A single subtitle is named after its video, so Video mining finds it. The video is never changed.</source>
         <translation>Trieu un .mkv o un altre vídeo, o una carpeta de vídeos, marqueu-ne les pistes de subtítols o d'àudio i deseu cadascuna com a fitxer propi, copiada sense recodificar. Un subtítol únic rep el nom del seu vídeo, perquè l'extracció de Vídeo el trobi. El vídeo no es modifica mai.</translation>
+    </message>
+    <message>
+        <source>Even out the volume of existing cards</source>
+        <translation>Iguala el volum de les targetes existents</translation>
+    </message>
+    <message>
+        <source>Measure the sentence audio on cards already in Anki, then bring the clips that are too quiet or too loud to one loudness. Only the audio files change, never the notes. There is no undo.</source>
+        <translation>Mesureu l'àudio de la frase de les targetes que ja són a l'Anki i porteu els clips massa fluixos o massa forts a un mateix volum. Només canvien els fitxers d'àudio, mai les notes. Aquesta acció no es pot desfer.</translation>
     </message>
     <message>
         <source>System health check</source>
@@ -3329,8 +3422,8 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Els paràmetres han canviat des d'aquesta anàlisi; torneu a analitzar abans d'aplicar.</translation>
     </message>
     <message>
-        <source>Couldn't fetch deck names from Anki — scanning all decks.</source>
-        <translation>No s'han pogut obtenir els noms de les baralles de l'Anki; s'analitzen totes les baralles.</translation>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>No s'han pogut obtenir els noms de les baralles de l'Anki. L'Anki s'està executant?</translation>
     </message>
     <message>
         <source>Card Backfill could not finish.</source>
@@ -3531,8 +3624,8 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Aquests camps no són al tipus de nota: {fields}. Corregiu-los a Paràmetres → Targetes i Anki.</translation>
     </message>
     <message>
-        <source>Skipped (resource not loaded): {fields}.</source>
-        <translation>Omesos (recurs no carregat): {fields}.</translation>
+        <source>Skipped, no source set up in Settings: {fields}.</source>
+        <translation>Omesos, sense cap font configurada a Paràmetres: {fields}.</translation>
     </message>
     <message numerus="yes">
         <source>%n note(s) skipped — empty Expression field.</source>
@@ -3588,8 +3681,8 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         </translation>
     </message>
     <message>
-        <source>Tagging failed for some notes (see log).</source>
-        <translation>Ha fallat l'etiquetatge d'algunes notes (vegeu el registre).</translation>
+        <source>Tagging failed for some notes.</source>
+        <translation>Ha fallat l'etiquetatge d'algunes notes.</translation>
     </message>
     <message numerus="yes">
         <source>%n note update(s) were not confirmed by Anki; scan again to retry.</source>
@@ -3600,8 +3693,16 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
     </message>
     <message numerus="yes">
         <source>%n media file(s) could not be added to Anki; scan again to retry.</source>
-        <translation type="unfinished">
-            <numerusform />
+        <translation>
+            <numerusform>No s'ha pogut afegir %n fitxer multimèdia a l'Anki; torneu a analitzar per reintentar-ho.</numerusform>
+            <numerusform>No s'han pogut afegir %n fitxers multimèdia a l'Anki; torneu a analitzar per reintentar-ho.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Card Backfill could not finish. %n note(s) were already updated.</source>
+        <translation>
+            <numerusform>Completa targetes no ha pogut acabar. %n nota ja s'havia actualitzat.</numerusform>
+            <numerusform>Completa targetes no ha pogut acabar. %n notes ja s'havien actualitzat.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -3700,17 +3801,26 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <source>This file could not be condensed.</source>
         <translation>No s'ha pogut condensar aquest fitxer.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Completat: s'han processat %1 fitxers</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Completat: s'ha processat %n fitxer</numerusform>
+            <numerusform>Completat: s'han processat %n fitxers</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Completat: %1 processats, %2 omesos</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Completat: %n processat, %1 omesos</numerusform>
+            <numerusform>Completat: %n processats, %1 omesos</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing condensed — all %1 skipped because their output already exists. Enable Overwrite to condense again.</source>
-        <translation>No s'ha condensat res: s'han omès tots %1 perquè la seva sortida ja existeix. Activeu Sobreescriu per tornar a condensar.</translation>
+    <message numerus="yes">
+        <source>Nothing condensed — all %n skipped because their output already exists. Enable Overwrite to condense again.</source>
+        <translation>
+            <numerusform>No s'ha condensat res: s'ha omès %n fitxer perquè la seva sortida ja existeix. Activeu Sobreescriu per tornar a condensar.</numerusform>
+            <numerusform>No s'ha condensat res: s'han omès tots %n perquè la seva sortida ja existeix. Activeu Sobreescriu per tornar a condensar.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -3725,12 +3835,32 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <translation>Condensació d'àudio</translation>
     </message>
     <message>
-        <source>This ffmpeg build cannot condense audio. Install a different ffmpeg build.</source>
-        <translation>Aquesta compilació de l'ffmpeg no pot condensar àudio. Instal·leu una altra compilació de l'ffmpeg.</translation>
-    </message>
-    <message>
         <source>This ffmpeg build cannot write the chosen format. Pick another format, or install a different ffmpeg build.</source>
         <translation>Aquesta compilació de l'ffmpeg no pot escriure el format triat. Trieu un altre format o instal·leu una altra compilació de l'ffmpeg.</translation>
+    </message>
+    <message>
+        <source>No subtitles found for this file. Choose a subtitle file.</source>
+        <translation>No s'han trobat subtítols per a aquest fitxer. Trieu un fitxer de subtítols.</translation>
+    </message>
+    <message>
+        <source>The chosen subtitle track is not in this file.</source>
+        <translation>La pista de subtítols triada no és en aquest fitxer.</translation>
+    </message>
+    <message>
+        <source>This file only has image subtitles, which can't be condensed.</source>
+        <translation>Aquest fitxer només té subtítols d'imatge, que no es poden condensar.</translation>
+    </message>
+    <message>
+        <source>The subtitles inside this file could not be read. Choose a subtitle file.</source>
+        <translation>No s'han pogut llegir els subtítols incrustats en aquest fitxer. Trieu un fitxer de subtítols.</translation>
+    </message>
+    <message>
+        <source>No dialogue found in the subtitles for this file.</source>
+        <translation>No s'ha trobat cap diàleg als subtítols d'aquest fitxer.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>Aquest fitxer no té cap pista d'àudio.</translation>
     </message>
     <message>
         <source>Input</source>
@@ -3743,22 +3873,6 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
     <message>
         <source>Condense a video or audio file down to just its spoken dialogue.</source>
         <translation>Condensa un fitxer de vídeo o d'àudio i en deixa només el diàleg parlat.</translation>
-    </message>
-    <message>
-        <source>Media File:</source>
-        <translation>Fitxer multimèdia:</translation>
-    </message>
-    <message>
-        <source>Subtitle File:</source>
-        <translation>Fitxer de subtítols:</translation>
-    </message>
-    <message>
-        <source>Media Folder:</source>
-        <translation>Carpeta multimèdia:</translation>
-    </message>
-    <message>
-        <source>Subtitle Folder:</source>
-        <translation>Carpeta de subtítols:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -3781,6 +3895,10 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <translation>Condensa tots els fitxers multimèdia d'una carpeta seleccionada.</translation>
     </message>
     <message>
+        <source>Media File:</source>
+        <translation>Fitxer multimèdia:</translation>
+    </message>
+    <message>
         <source>This field takes a video or audio file.</source>
         <translation>Aquest camp necessita un fitxer de vídeo o d'àudio.</translation>
     </message>
@@ -3801,6 +3919,10 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <translation>Trieu quina pista d'àudio o de subtítols incrustats es condensa.</translation>
     </message>
     <message>
+        <source>Subtitle File:</source>
+        <translation>Fitxer de subtítols:</translation>
+    </message>
+    <message>
         <source>Optional — found automatically</source>
         <translation>Opcional: es troba automàticament</translation>
     </message>
@@ -3809,16 +3931,32 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <translation>Aquest camp necessita un fitxer de subtítols.</translation>
     </message>
     <message>
+        <source>Media Folder:</source>
+        <translation>Carpeta multimèdia:</translation>
+    </message>
+    <message>
+        <source>Subtitle Folder:</source>
+        <translation>Carpeta de subtítols:</translation>
+    </message>
+    <message>
         <source>Optional. When set, media is paired to subtitles by episode number; otherwise each file auto-detects.</source>
         <translation>Opcional. Si s'indica, el multimèdia s'aparella amb els subtítols pel número d'episodi; si no, cada fitxer es detecta automàticament.</translation>
     </message>
     <message>
-        <source>Options</source>
-        <translation>Opcions</translation>
-    </message>
-    <message>
         <source>Padding:</source>
         <translation>Marge:</translation>
+    </message>
+    <message>
+        <source>Subtitle offset:</source>
+        <translation>Desfasament dels subtítols:</translation>
+    </message>
+    <message>
+        <source>Format:</source>
+        <translation>Format:</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Opcions</translation>
     </message>
     <message>
         <source> ms</source>
@@ -3829,20 +3967,12 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <translation>Silenci que es conserva a cada costat de cada línia de diàleg abans d'unir-les.</translation>
     </message>
     <message>
-        <source>Subtitle offset:</source>
-        <translation>Desfasament dels subtítols:</translation>
-    </message>
-    <message>
         <source> seconds</source>
         <translation> segons</translation>
     </message>
     <message>
         <source>Adjust subtitle timing (positive = later, negative = earlier)</source>
         <translation>Ajusta la sincronització dels subtítols (positiu = més tard, negatiu = més d'hora)</translation>
-    </message>
-    <message>
-        <source>Format:</source>
-        <translation>Format:</translation>
     </message>
     <message>
         <source>Also write condensed subtitles (SRT + LRC)</source>
@@ -3945,12 +4075,20 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <translation>Aquest fitxer unit ja existeix. Canvieu-li el nom o marqueu Sobreescriu.</translation>
     </message>
     <message>
+        <source>No media files were found in that folder.</source>
+        <translation>No s'ha trobat cap fitxer multimèdia en aquesta carpeta.</translation>
+    </message>
+    <message>
         <source>Multiple media files would write to the same output file.</source>
         <translation>Diversos fitxers multimèdia s'escriurien al mateix fitxer de sortida.</translation>
     </message>
     <message>
         <source>Output folder is not writable.</source>
         <translation>No es pot escriure a la carpeta de sortida.</translation>
+    </message>
+    <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Aquesta carpeta de sortida ja no existeix.</translation>
     </message>
     <message>
         <source>Choose a media file before condensing.</source>
@@ -3973,10 +4111,6 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <translation>Aquesta carpeta de subtítols ja no existeix.</translation>
     </message>
     <message>
-        <source>No media files were found in that folder.</source>
-        <translation>No s'ha trobat cap fitxer multimèdia en aquesta carpeta.</translation>
-    </message>
-    <message>
         <source>That media folder could not be scanned.</source>
         <translation>No s'ha pogut analitzar aquesta carpeta multimèdia.</translation>
     </message>
@@ -3985,8 +4119,12 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <translation>S'han aparellat %1 de %2 fitxers multimèdia.</translation>
     </message>
     <message>
-        <source>Unmatched media files: %1.</source>
-        <translation>Fitxers multimèdia sense parella: %1.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>No s'han trobat subtítols per a: %1 i %2 més.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>No s'han trobat subtítols per a: %1.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any media file in those folders.</source>
@@ -4015,8 +4153,8 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <translation>S'està unint: %1%</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Omès, ja existeix</translation>
+        <source>already exists</source>
+        <translation>ja existeix</translation>
     </message>
     <message>
         <source>Condensing: %1%</source>
@@ -4057,6 +4195,10 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
     <message>
         <source>No dialogue lines found in %1</source>
         <translation>No s'han trobat línies de diàleg a %1</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>%1 no té cap pista d'àudio.</translation>
     </message>
     <message>
         <source>Condensing failed for %1</source>
@@ -4141,10 +4283,6 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <translation>Cancel·la</translation>
     </message>
     <message>
-        <source>Season folders</source>
-        <translation>Carpetes de la temporada</translation>
-    </message>
-    <message>
         <source>Video Folder:</source>
         <translation>Carpeta de vídeos:</translation>
     </message>
@@ -4165,6 +4303,18 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <translation>Desfasament de la traducció:</translation>
     </message>
     <message>
+        <source>Deck Name:</source>
+        <translation>Nom de la baralla:</translation>
+    </message>
+    <message>
+        <source>Word Selection:</source>
+        <translation>Selecció de paraules:</translation>
+    </message>
+    <message>
+        <source>Season folders</source>
+        <translation>Carpetes de la temporada</translation>
+    </message>
+    <message>
         <source> seconds</source>
         <translation> segons</translation>
     </message>
@@ -4179,14 +4329,6 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
     <message>
         <source>Deck Settings</source>
         <translation>Paràmetres de la baralla</translation>
-    </message>
-    <message>
-        <source>Deck Name:</source>
-        <translation>Nom de la baralla:</translation>
-    </message>
-    <message>
-        <source>Word Selection:</source>
-        <translation>Selecció de paraules:</translation>
     </message>
     <message>
         <source>Enter deck name…</source>
@@ -4356,12 +4498,16 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <translation>Baralla d'origen:</translation>
     </message>
     <message>
-        <source>Select a deck…</source>
-        <translation>Seleccioneu una baralla…</translation>
-    </message>
-    <message>
         <source>Word field:</source>
         <translation>Camp de la paraula:</translation>
+    </message>
+    <message>
+        <source>New deck:</source>
+        <translation>Baralla nova:</translation>
+    </message>
+    <message>
+        <source>Select a deck…</source>
+        <translation>Seleccioneu una baralla…</translation>
     </message>
     <message>
         <source>(first field)</source>
@@ -4374,10 +4520,6 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
     <message>
         <source>(none — generate)</source>
         <translation>(cap; genera-la)</translation>
-    </message>
-    <message>
-        <source>New deck:</source>
-        <translation>Baralla nova:</translation>
     </message>
     <message>
         <source>Name for the filtered deck</source>
@@ -4484,7 +4626,7 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
     </message>
     <message>
         <source>The new deck can't be inside the source deck.</source>
-        <translation type="unfinished" />
+        <translation>La baralla nova no pot ser dins de la baralla d'origen.</translation>
     </message>
     <message>
         <source>Deck filter scan</source>
@@ -4578,10 +4720,17 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         </translation>
     </message>
     <message numerus="yes">
-        <source>%n note(s) were not accepted by Anki (see log).</source>
+        <source>%n note(s) were not accepted by Anki.</source>
         <translation>
-            <numerusform>L'Anki no ha acceptat %n nota (vegeu el registre).</numerusform>
-            <numerusform>L'Anki no ha acceptat %n notes (vegeu el registre).</numerusform>
+            <numerusform>L'Anki no ha acceptat %n nota.</numerusform>
+            <numerusform>L'Anki no ha acceptat %n notes.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Deck Filter could not finish. %n note(s) were already copied.</source>
+        <translation>
+            <numerusform>Filtra baralla no ha pogut acabar. %n nota ja s'havia copiat.</numerusform>
+            <numerusform>Filtra baralla no ha pogut acabar. %n notes ja s'havien copiat.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -4659,12 +4808,20 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
         <translation>Diccionaris (*.zip *.ifo *.tar.gz *.tgz *.tar.bz2 *.tar.xz *.csv *.tsv)</translation>
     </message>
     <message>
+        <source>This dictionary is already installed.</source>
+        <translation>Aquest diccionari ja està instal·lat.</translation>
+    </message>
+    <message>
         <source>Dictionary %1 of %2: %3</source>
         <translation>Diccionari %1 de %2: %3</translation>
     </message>
     <message>
         <source>The dictionary could not be imported.</source>
         <translation>No s'ha pogut importar el diccionari.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>No s'ha importat res.</translation>
     </message>
     <message>
         <source>Dictionary added</source>
@@ -4685,10 +4842,6 @@ Això modificarà %n notes (%1) i les etiquetarà amb %2. Voleu continuar?</nume
     <message>
         <source>Cancelled before remaining dictionaries.</source>
         <translation>S'ha cancel·lat abans dels diccionaris restants.</translation>
-    </message>
-    <message>
-        <source>Nothing was imported.</source>
-        <translation>No s'ha importat res.</translation>
     </message>
     <message>
         <source>Dictionaries added</source>
@@ -5059,6 +5212,14 @@ No se suprimeix cap fitxer del disc.</translation>
         <translation>S'està baixant el yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>No s'ha pogut baixar el yt-dlp.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Torna-ho a provar</translation>
+    </message>
+    <message>
         <source>Progress</source>
         <translation>Progrés</translation>
     </message>
@@ -5106,17 +5267,26 @@ No se suprimeix cap fitxer del disc.</translation>
         <source>This URL could not be downloaded.</source>
         <translation>No s'ha pogut baixar aquest URL.</translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded</source>
-        <translation>Completat: %1 baixats</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded</source>
+        <translation>
+            <numerusform>Completat: %n baixat</numerusform>
+            <numerusform>Completat: %n baixats</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded, %2 already present</source>
-        <translation>Completat: %1 baixats, %2 ja existien</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded, %1 already present</source>
+        <translation>
+            <numerusform>Completat: %n baixat, %1 ja existien</numerusform>
+            <numerusform>Completat: %n baixats, %1 ja existien</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing downloaded — all %1 already present in the download folder.</source>
-        <translation>No s'ha baixat res: tots %1 ja eren a la carpeta de baixades.</translation>
+    <message numerus="yes">
+        <source>Nothing downloaded — all %n already present in the download folder.</source>
+        <translation>
+            <numerusform>No s'ha baixat res: %n element ja era a la carpeta de baixades.</numerusform>
+            <numerusform>No s'ha baixat res: tots %n ja eren a la carpeta de baixades.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Download Folder</source>
@@ -5167,6 +5337,14 @@ No se suprimeix cap fitxer del disc.</translation>
         <translation>Qualitat:</translation>
     </message>
     <message>
+        <source>Custom format:</source>
+        <translation>Format personalitzat:</translation>
+    </message>
+    <message>
+        <source>Audio language:</source>
+        <translation>Llengua de l'àudio:</translation>
+    </message>
+    <message>
         <source>Best available</source>
         <translation>La millor disponible</translation>
     </message>
@@ -5199,10 +5377,6 @@ No se suprimeix cap fitxer del disc.</translation>
         <translation>Format personalitzat…</translation>
     </message>
     <message>
-        <source>Custom format:</source>
-        <translation>Format personalitzat:</translation>
-    </message>
-    <message>
         <source>yt-dlp format string, e.g. bv*[height&lt;=480]+ba</source>
         <translation>Cadena de format del yt-dlp, p. ex. bv*[height&lt;=480]+ba</translation>
     </message>
@@ -5225,10 +5399,6 @@ No se suprimeix cap fitxer del disc.</translation>
     <message>
         <source>Pick subtitle languages by name.</source>
         <translation>Trieu les llengües dels subtítols pel nom.</translation>
-    </message>
-    <message>
-        <source>Audio language:</source>
-        <translation>Llengua de l'àudio:</translation>
     </message>
     <message>
         <source>Preferred audio track on videos that carry several. A video without this language still downloads, with its default audio.</source>
@@ -5356,10 +5526,6 @@ No se suprimeix cap fitxer del disc.</translation>
         <source>Already downloaded</source>
         <translation>Ja baixat</translation>
     </message>
-    <message>
-        <source>Cancelled</source>
-        <translation>Cancel·lat</translation>
-    </message>
 </context><context>
     <name>EnhancedDialog</name>
     <message>
@@ -5401,6 +5567,10 @@ No se suprimeix cap fitxer del disc.</translation>
         <translation>El TTS d'àudio de frases ha retornat respostes que no són àudio (probablement per límit de peticions); s'ha omès l'àudio de frases en aquesta execució i es tornarà a provar a la següent</translation>
     </message>
     <message>
+        <source>%1 is not answering. It is skipped for the rest of this run; the next run tries it again.</source>
+        <translation>%1 no respon. S'omet durant la resta d'aquesta execució; es tornarà a provar a la següent.</translation>
+    </message>
+    <message>
         <source>Fetching expression audio</source>
         <translation>S'està obtenint l'àudio de les expressions</translation>
     </message>
@@ -5439,6 +5609,14 @@ No se suprimeix cap fitxer del disc.</translation>
     <message>
         <source>hanja-containing</source>
         <translation>amb hanja</translation>
+    </message>
+    <message>
+        <source>Waiting for Anki to finish syncing…</source>
+        <translation>S'està esperant que l'Anki acabi de sincronitzar-se…</translation>
+    </message>
+    <message>
+        <source>Anki is not running. Open Anki to continue.</source>
+        <translation>L'Anki no s'està executant. Obriu l'Anki per continuar.</translation>
     </message>
     <message>
         <source>This document contains no %1 text</source>
@@ -5517,13 +5695,6 @@ No se suprimeix cap fitxer del disc.</translation>
         <translation>Comprensió: ja coneixeu el %1% de les paraules</translation>
     </message>
     <message numerus="yes">
-        <source>All %n word(s) from this run are already known — no new cards created</source>
-        <translation>
-            <numerusform>La paraula d'aquesta execució (%n) ja és coneguda; no s'ha creat cap targeta nova</numerusform>
-            <numerusform>Totes les %n paraules d'aquesta execució ja són conegudes; no s'ha creat cap targeta nova</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
         <source>Whitelist: force-included %n word(s)</source>
         <translation>
             <numerusform>Llista blanca: s'ha inclòs forçadament %n paraula</numerusform>
@@ -5533,6 +5704,10 @@ No se suprimeix cap fitxer del disc.</translation>
     <message>
         <source>Including words already known</source>
         <translation>S'inclouen les paraules ja conegudes</translation>
+    </message>
+    <message>
+        <source>Your known-words list could not be read. Words you marked as known may appear in this run.</source>
+        <translation>No s'ha pogut llegir la llista de paraules conegudes. Poden aparèixer en aquesta execució paraules que heu marcat com a conegudes.</translation>
     </message>
     <message>
         <source>Known word DB synced: %1 new words (%2 total)</source>
@@ -5545,6 +5720,14 @@ No se suprimeix cap fitxer del disc.</translation>
     <message>
         <source>Only %1% of the first %2 words have an entry in your dictionaries. Is this file in the language you are mining?</source>
         <translation>Només el %1% de les primeres %2 paraules té una entrada als vostres diccionaris. Aquest fitxer és en la llengua que esteu extraient?</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2.</source>
+        <translation>No s'ha trobat cap pista d'àudio en %1. S'utilitza la pista %2.</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2 (%3).</source>
+        <translation>No s'ha trobat cap pista d'àudio en %1. S'utilitza la pista %2 (%3).</translation>
     </message>
     <message>
         <source>Frequency cutoff ignored — no ranked frequency source is loaded (Settings → Frequency).</source>
@@ -5563,8 +5746,8 @@ No se suprimeix cap fitxer del disc.</translation>
         <translation>Filtre de llistes de noms: s'han eliminat %1 paraules</translation>
     </message>
     <message>
-        <source>i+1 filter: kept %1/%2 words (%3%)</source>
-        <translation>Filtre i+1: s'han conservat %1/%2 paraules (%3%)</translation>
+        <source>i+%1 filter: kept %2/%3 words (%4%)</source>
+        <translation>Filtre i+%1: s'han conservat %2/%3 paraules (%4%)</translation>
     </message>
     <message>
         <source>Sentence deduplication: removed %1 duplicate-sentence words</source>
@@ -5640,10 +5823,10 @@ No se suprimeix cap fitxer del disc.</translation>
         </translation>
     </message>
     <message numerus="yes">
-        <source>Skipped %n word(s) Anki flagged as duplicates (same Expression)</source>
+        <source>Skipped %n word(s) already in Anki</source>
         <translation>
-            <numerusform>S'ha omès %n paraula que l'Anki ha marcat com a duplicada (mateixa expressió)</numerusform>
-            <numerusform>S'han omès %n paraules que l'Anki ha marcat com a duplicades (mateixa expressió)</numerusform>
+            <numerusform>S'ha omès %n paraula que ja és a l'Anki</numerusform>
+            <numerusform>S'han omès %n paraules que ja són a l'Anki</numerusform>
         </translation>
     </message>
     <message>
@@ -5945,20 +6128,20 @@ No se suprimeix cap fitxer del disc.</translation>
         <translation>Les paraules continuen conegudes encara que les seves targetes de l'Anki se suprimeixin, se suspenguin o es moguin a una baralla exclosa. Reconstrueix (a Gestiona les paraules conegudes) les oblida.</translation>
     </message>
     <message>
-        <source>Manage Known Words…</source>
-        <translation>Gestiona les paraules conegudes…</translation>
-    </message>
-    <message>
-        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
-        <translation>Mostra, elimina, exporta o restableix les paraules que heu afegit a la llista local de paraules conegudes des del Curador de paraules.</translation>
-    </message>
-    <message>
         <source>Treat Kana Spellings of Known Words as Known</source>
         <translation>Tracta com a conegudes les grafies en kana de paraules conegudes</translation>
     </message>
     <message>
         <source>When a subtitle spells a word in kana (e.g. うなずく) and the kanji dictionary form (頷く) is already in your collection or known list, skip it instead of creating a second card. Kanji spellings are never merged this way.</source>
         <translation>Quan un subtítol escriu una paraula en kana (p. ex. うなずく) i la forma de diccionari en kanji (頷く) ja és a la vostra col·lecció o llista de conegudes, l'omet en lloc de crear una segona targeta. Les grafies en kanji no es fusionen mai d'aquesta manera.</translation>
+    </message>
+    <message>
+        <source>Manage Known Words…</source>
+        <translation>Gestiona les paraules conegudes…</translation>
+    </message>
+    <message>
+        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
+        <translation>Mostra, elimina, exporta o restableix les paraules que heu afegit a la llista local de paraules conegudes des del Curador de paraules.</translation>
     </message>
     <message>
         <source>Excluded Decks</source>
@@ -6078,39 +6261,39 @@ No se suprimeix cap fitxer del disc.</translation>
     </message>
     <message>
         <source>Grammar</source>
-        <translation type="unfinished" />
+        <translation>Gramàtica</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>Extreu estructures gramaticals</translation>
     </message>
     <message>
         <source>Sentence grammar such as んだ, でしょう and ください becomes cards.</source>
-        <translation type="unfinished" />
+        <translation>Les estructures gramaticals de la frase, com ara んだ, でしょう i ください, es converteixen en targetes.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>Extreu interjeccions</translation>
     </message>
     <message>
         <source>Interjections the dictionary lists become cards: えっと, ねえ, あっ, ははは. Stammers and sounds with no dictionary entry never do.</source>
-        <translation type="unfinished" />
+        <translation>Les interjeccions que recull el diccionari es converteixen en targetes: えっと, ねえ, あっ, ははは. Els quequeigs i els sons sense entrada al diccionari, mai.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>Extreu noms de persona</translation>
     </message>
     <message>
         <source>People's names become cards: 佐藤, 美咲, 山田太郎. Off, a name is never a card, even when proper nouns are mined. Whitelisted names are mined either way.</source>
-        <translation type="unfinished" />
+        <translation>Els noms de persona es converteixen en targetes: 佐藤, 美咲, 山田太郎. Si està desactivat, un nom no es converteix mai en targeta, ni tan sols quan s'extreuen noms propis. Els noms de la llista blanca s'extreuen en tots dos casos.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>Extreu paraules després d'una forma て</translation>
     </message>
     <message>
         <source>やる, いただく and くださる after て, and いい after て or ても, become cards: 見ていただく, 渡ってもいい. ている and てしまう never do.</source>
-        <translation type="unfinished" />
+        <translation>やる, いただく i くださる després de て, i いい després de て o ても, es converteixen en targetes: 見ていただく, 渡ってもいい. ている i てしまう, mai.</translation>
     </message>
     <message>
         <source>Reading</source>
@@ -6185,6 +6368,10 @@ No se suprimeix cap fitxer del disc.</translation>
     <message>
         <source>The frequency source could not be imported.</source>
         <translation>No s'ha pogut importar la font de freqüència.</translation>
+    </message>
+    <message>
+        <source>This frequency source is already installed.</source>
+        <translation>Aquesta font de freqüència ja està instal·lada.</translation>
     </message>
     <message>
         <source>Frequency Source Added</source>
@@ -6723,6 +6910,14 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Gestiona les paraules conegudes</translation>
     </message>
     <message>
+        <source>Loading…</source>
+        <translation>S'està carregant…</translation>
+    </message>
+    <message>
+        <source>The known words list could not be opened.</source>
+        <translation>No s'ha pogut obrir la llista de paraules conegudes.</translation>
+    </message>
+    <message>
         <source>Local Known Words</source>
         <translation>Paraules conegudes locals</translation>
     </message>
@@ -6791,6 +6986,10 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Afegida per vós: %1 · Extreta per l'Anki Miner: %2 · De l'Anki: %3</translation>
     </message>
     <message>
+        <source>The known words list could not be changed.</source>
+        <translation>No s'ha pogut modificar la llista de paraules conegudes.</translation>
+    </message>
+    <message>
         <source>jpdb review export</source>
         <translation>exportació de revisions de jpdb</translation>
     </message>
@@ -6820,7 +7019,7 @@ No se suprimeix cap fitxer d'índex.</translation>
     </message>
     <message>
         <source>Anki Miner known words export</source>
-        <translation type="unfinished" />
+        <translation>Exportació de paraules conegudes de l'Anki Miner</translation>
     </message>
     <message>
         <source>plain word list</source>
@@ -6837,18 +7036,18 @@ No se suprimeix cap fitxer d'índex.</translation>
     <message>
         <source>Detected: %1 — every entry is imported.
 
-Words to add: %2. Continue?</source>
-        <translation>S'ha detectat: %1; s'importen totes les entrades.
+Words found: %2. Continue?</source>
+        <translation>S'ha detectat: %1 — s'importen totes les entrades.
 
-Paraules que s'afegiran: %2. Voleu continuar?</translation>
+Paraules trobades: %2. Voleu continuar?</translation>
     </message>
     <message>
         <source>Detected: %1 — %2 entries, %3 qualify as known.
 
-Words to add: %3. Continue?</source>
-        <translation>S'ha detectat: %1; %2 entrades, de les quals %3 es consideren conegudes.
+Words found: %3. Continue?</source>
+        <translation>S'ha detectat: %1 — %2 entrades, %3 es consideren conegudes.
 
-Paraules que s'afegiran: %3. Voleu continuar?</translation>
+Paraules trobades: %3. Voleu continuar?</translation>
     </message>
     <message>
         <source>Import Complete</source>
@@ -7212,6 +7411,14 @@ Paraules que s'afegiran: %3. Voleu continuar?</translation>
         <translation>OCR de vídeo</translation>
     </message>
     <message>
+        <source>Volume</source>
+        <translation>Volum d'àudio</translation>
+    </message>
+    <message>
+        <source>Settings are busy with a download or import. Try again when it finishes.</source>
+        <translation>Els paràmetres estan ocupats amb una baixada o una importació. Torneu-ho a provar quan acabi.</translation>
+    </message>
+    <message>
         <source>Anki Miner updated</source>
         <translation>S'ha actualitzat l'Anki Miner</translation>
     </message>
@@ -7320,10 +7527,6 @@ Paraules que s'afegiran: %3. Voleu continuar?</translation>
         <translation>Uneix-te al Discord</translation>
     </message>
     <message>
-        <source>Settings are busy with a download or import. Try again when it finishes.</source>
-        <translation>Els paràmetres estan ocupats amb una baixada o una importació. Torneu-ho a provar quan acabi.</translation>
-    </message>
-    <message>
         <source>The desktop shortcut could not be created.</source>
         <translation>No s'ha pogut crear la drecera a l'escriptori.</translation>
     </message>
@@ -7380,8 +7583,20 @@ Paraules que s'afegiran: %3. Voleu continuar?</translation>
         <translation>Cap dels vostres diccionaris publica actualitzacions.</translation>
     </message>
     <message>
-        <source>Dictionaries are up to date (%1 could not be checked).</source>
-        <translation>Els diccionaris estan actualitzats (no s'han pogut comprovar %1).</translation>
+        <source>Could not check for dictionary updates. Check your internet connection.</source>
+        <translation>No s'han pogut cercar actualitzacions dels diccionaris. Comproveu la connexió a Internet.</translation>
+    </message>
+    <message>
+        <source>Could not check for dictionary updates. Try again later.</source>
+        <translation>No s'han pogut cercar actualitzacions dels diccionaris. Torneu-ho a provar més tard.</translation>
+    </message>
+    <message>
+        <source>Could not check %1. The others are up to date.</source>
+        <translation>No s'ha pogut comprovar %1. Els altres estan actualitzats.</translation>
+    </message>
+    <message>
+        <source>Could not check %1 dictionaries. The others are up to date.</source>
+        <translation>No s'han pogut comprovar %1 diccionaris. Els altres estan actualitzats.</translation>
     </message>
     <message>
         <source>Dictionaries are up to date.</source>
@@ -7472,6 +7687,10 @@ Paraules que s'afegiran: %3. Voleu continuar?</translation>
         <translation>JMdict a punt (%1 entrades)</translation>
     </message>
     <message>
+        <source>The JMdict dictionary could not be prepared.</source>
+        <translation>No s'ha pogut preparar el diccionari JMdict.</translation>
+    </message>
+    <message>
         <source>Version %1 is available.</source>
         <translation>Hi ha disponible la versió %1.</translation>
     </message>
@@ -7560,10 +7779,6 @@ Paraules que s'afegiran: %3. Voleu continuar?</translation>
         <translation>S'està extraient el contingut multimèdia: %1</translation>
     </message>
     <message>
-        <source>audio extraction failed</source>
-        <translation>ha fallat l'extracció d'àudio</translation>
-    </message>
-    <message>
         <source>No audio: %1</source>
         <translation>Sense àudio: %1</translation>
     </message>
@@ -7571,9 +7786,23 @@ Paraules que s'afegiran: %3. Voleu continuar?</translation>
         <source>No screenshot: %1</source>
         <translation>Sense captura de pantalla: %1</translation>
     </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s): %1</source>
+        <translation>
+            <numerusform>Ha fallat l'àudio o la imatge de %n paraula: %1</numerusform>
+            <numerusform>Ha fallat l'àudio o la imatge de %n paraules: %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s).</source>
+        <translation>
+            <numerusform>Ha fallat l'àudio o la imatge de %n paraula.</numerusform>
+            <numerusform>Ha fallat l'àudio o la imatge de %n paraules.</numerusform>
+        </translation>
+    </message>
     <message>
-        <source>media extraction failed — see log</source>
-        <translation>ha fallat l'extracció multimèdia; vegeu el registre</translation>
+        <source>Cards without audio: %1</source>
+        <translation>Targetes sense àudio: %1</translation>
     </message>
 </context><context>
     <name>MediaSettingsPanel</name>
@@ -7812,10 +8041,6 @@ Paraules que s'afegiran: %3. Voleu continuar?</translation>
         <translation>Llengua d'extracció</translation>
     </message>
     <message>
-        <source>Language</source>
-        <translation>Llengua</translation>
-    </message>
-    <message>
         <source>Switching swaps dictionaries, filters, deck and card fields to that language's own settings. The interface language is separate (Settings → General).</source>
         <translation>En canviar se substitueixen els diccionaris, els filtres, la baralla i els camps de les targetes pels paràmetres propis d'aquesta llengua. La llengua de la interfície és independent (Paràmetres → General).</translation>
     </message>
@@ -7886,6 +8111,54 @@ Paraules que s'afegiran: %3. Voleu continuar?</translation>
         <translation>No es pot connectar a l'AnkiConnect. S'està executant l'Anki?</translation>
     </message>
     <message>
+        <source>Anki is syncing. Wait for it to finish, then try again.</source>
+        <translation>L'Anki s'està sincronitzant. Espereu que acabi i torneu-ho a provar.</translation>
+    </message>
+    <message>
+        <source>Anki is busy and did not answer. Wait for it to finish, then try again.</source>
+        <translation>L'Anki està ocupat i no ha respost. Espereu que acabi i torneu-ho a provar.</translation>
+    </message>
+    <message>
+        <source>Deck '%1' is not in Anki. Pick an existing deck in Settings → Cards &amp; Anki.</source>
+        <translation>La baralla «%1» no és a l'Anki. Trieu una baralla existent a Paràmetres → Targetes i Anki.</translation>
+    </message>
+    <message>
+        <source>No note type is chosen yet. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>Encara no s'ha triat cap tipus de nota. Trieu-ne un a Paràmetres → Targetes i Anki.</translation>
+    </message>
+    <message>
+        <source>Note type '%1' is not in Anki. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>El tipus de nota «%1» no és a l'Anki. Trieu-ne un a Paràmetres → Targetes i Anki.</translation>
+    </message>
+    <message>
+        <source>The card fields don't fit your note type. Fix them in Settings → Cards &amp; Anki.</source>
+        <translation>Els camps de la targeta no coincideixen amb el tipus de nota. Corregiu-los a Paràmetres → Targetes i Anki.</translation>
+    </message>
+    <message>
+        <source>This file has no video picture.</source>
+        <translation>Aquest fitxer no té imatge de vídeo.</translation>
+    </message>
+    <message>
+        <source>This video file cannot be read.</source>
+        <translation>No es pot llegir aquest fitxer de vídeo.</translation>
+    </message>
+    <message>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>L'extracció necessita un diccionari. Afegiu-ne un a Paràmetres → Diccionaris.</translation>
+    </message>
+    <message>
+        <source>%1 must be reimported after the app update. In Settings, use More → Reimport All.</source>
+        <translation>%1: cal reimportar després de l'actualització de l'aplicació. A Paràmetres, feu servir Més → Reimporta-ho tot.</translation>
+    </message>
+    <message>
+        <source>Failed: %1 — %2</source>
+        <translation>Ha fallat: %1 — %2</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Obre els paràmetres</translation>
+    </message>
+    <message>
         <source>Mining failed.</source>
         <translation>Ha fallat l'extracció.</translation>
     </message>
@@ -7908,10 +8181,6 @@ Paraules que s'afegiran: %3. Voleu continuar?</translation>
     <message>
         <source>Waiting for your word review</source>
         <translation>S'està esperant que reviseu les paraules</translation>
-    </message>
-    <message>
-        <source>Failed: %1 — %2</source>
-        <translation>Ha fallat: %1 — %2</translation>
     </message>
 </context><context>
     <name>ModernButton</name>
@@ -8021,17 +8290,26 @@ Paraules que s'afegiran: %3. Voleu continuar?</translation>
         <source>This volume could not be processed.</source>
         <translation>No s'ha pogut processar aquest volum.</translation>
     </message>
-    <message>
-        <source>Complete — %1 volume(s) processed</source>
-        <translation>Completat: s'han processat %1 volums</translation>
+    <message numerus="yes">
+        <source>Complete — %n volume(s) processed</source>
+        <translation>
+            <numerusform>Completat: s'ha processat %n volum</numerusform>
+            <numerusform>Completat: s'han processat %n volums</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 already had a .mokuro file</source>
-        <translation>Completat: %1 processats, %2 ja tenien un fitxer .mokuro</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 already had a .mokuro file</source>
+        <translation>
+            <numerusform>Completat: %n processat, %1 ja tenien un fitxer .mokuro</numerusform>
+            <numerusform>Completat: %n processats, %1 ja tenien un fitxer .mokuro</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing processed — all %1 already have a .mokuro file. Tick Redo to run OCR again.</source>
-        <translation>No s'ha processat res: els %1 ja tenen un fitxer .mokuro. Marqueu Refés per tornar a executar l'OCR.</translation>
+    <message numerus="yes">
+        <source>Nothing processed — all %n already have a .mokuro file. Tick Redo to run OCR again.</source>
+        <translation>
+            <numerusform>No s'ha processat res: %n volum ja té un fitxer .mokuro. Marqueu Refés per tornar a executar l'OCR.</numerusform>
+            <numerusform>No s'ha processat res: els %n ja tenen un fitxer .mokuro. Marqueu Refés per tornar a executar l'OCR.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Manga OCR</source>
@@ -8040,6 +8318,14 @@ Paraules que s'afegiran: %3. Voleu continuar?</translation>
     <message>
         <source>mokuro is not installed. Install it in the Manga OCR setup section.</source>
         <translation>El mokuro no està instal·lat. Instal·leu-lo a la secció de configuració de l'OCR de manga.</translation>
+    </message>
+    <message>
+        <source>The graphics card ran out of memory. Untick Use GPU when available and run again.</source>
+        <translation>La targeta gràfica s'ha quedat sense memòria. Desmarqueu Utilitza la GPU si està disponible i torneu a executar.</translation>
+    </message>
+    <message>
+        <source>The OCR models could not be downloaded. Check your connection.</source>
+        <translation>No s'han pogut baixar els models d'OCR. Comproveu la connexió.</translation>
     </message>
     <message>
         <source>Manga</source>
@@ -8171,20 +8457,20 @@ Paraules que s'afegiran: %3. Voleu continuar?</translation>
         <translation>Aquesta carpeta ja no existeix.</translation>
     </message>
     <message>
-        <source>Manga folder is not writable.</source>
-        <translation>No es pot escriure a la carpeta de manga.</translation>
-    </message>
-    <message>
-        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
-        <translation>El mokuro escriu els fitxers .mokuro al costat dels volums; comproveu els permisos de %1.</translation>
-    </message>
-    <message>
         <source>No manga volumes found in that folder.</source>
         <translation>No s'ha trobat cap volum de manga en aquella carpeta.</translation>
     </message>
     <message>
         <source>A volume is a folder of page images (.jpg, .png, .webp, .avif) or a .cbz/.zip archive. A series folder holds one of those per volume.</source>
         <translation>Un volum és una carpeta d'imatges de pàgines (.jpg, .png, .webp, .avif) o un arxiu .cbz/.zip. Una carpeta de sèrie conté un d'aquests per volum.</translation>
+    </message>
+    <message>
+        <source>Manga folder is not writable.</source>
+        <translation>No es pot escriure a la carpeta de manga.</translation>
+    </message>
+    <message>
+        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
+        <translation>El mokuro escriu els fitxers .mokuro al costat dels volums; comproveu els permisos de %1.</translation>
     </message>
     <message>
         <source>That folder could not be scanned.</source>
@@ -8347,6 +8633,10 @@ Paraules que s'afegiran: %3. Voleu continuar?</translation>
     <message>
         <source>The pitch source could not be imported.</source>
         <translation>No s'ha pogut importar la font d'accent.</translation>
+    </message>
+    <message>
+        <source>This pitch source is already installed.</source>
+        <translation>Aquesta font d'accent tonal ja està instal·lada.</translation>
     </message>
     <message>
         <source>Pitch Source Added</source>
@@ -8669,6 +8959,14 @@ No se suprimeix cap fitxer d'índex.</translation>
     <message>
         <source>Added %1 videos from playlist '%2'.</source>
         <translation>S'han afegit %1 vídeos de la llista de reproducció «%2».</translation>
+    </message>
+    <message>
+        <source>%1 is private or deleted.</source>
+        <translation>%1: vídeo privat o suprimit.</translation>
+    </message>
+    <message>
+        <source>%1 are private or deleted.</source>
+        <translation>%1: vídeos privats o suprimits.</translation>
     </message>
 </context><context>
     <name>PlaylistPickerDialog</name>
@@ -9228,13 +9526,19 @@ No se suprimeix cap fitxer d'índex.</translation>
         <source>This file could not be read.</source>
         <translation>No s'ha pogut llegir aquest fitxer.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) checked</source>
-        <translation>Completat: s'han comprovat %1 fitxers</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) checked</source>
+        <translation>
+            <numerusform>Completat: s'ha comprovat %n fitxer</numerusform>
+            <numerusform>Completat: s'han comprovat %n fitxers</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 checked, %2 skipped (no words in the mining language)</source>
-        <translation>Completat: %1 comprovats, %2 omesos (sense paraules en la llengua d'extracció)</translation>
+    <message numerus="yes">
+        <source>Complete — %n checked, %1 skipped (no words in the mining language)</source>
+        <translation>
+            <numerusform>Completat: %n comprovat, %1 omesos (sense paraules en la llengua d'extracció)</numerusform>
+            <numerusform>Completat: %n comprovats, %1 omesos (sense paraules en la llengua d'extracció)</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing to report — no file had words in the mining language.</source>
@@ -9498,6 +9802,10 @@ No se suprimeix cap fitxer d'índex.</translation>
     <message>
         <source>No Picture field is mapped in Settings → Cards &amp; Anki, so the deck's pictures won't be copied.</source>
         <translation>No hi ha cap camp Picture assignat a Paràmetres → Targetes i Anki, de manera que no es copiaran les imatges de la baralla.</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Obre els paràmetres</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -10031,6 +10339,10 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>No s'ha pogut obtenir cap de les pàgines.</translation>
     </message>
     <message>
+        <source>%1 of %2 pages could not be fetched.</source>
+        <translation>No s'han pogut obtenir %1 de %2 pàgines.</translation>
+    </message>
+    <message>
         <source>Fetched %1.</source>
         <translation>S'ha obtingut: %1.</translation>
     </message>
@@ -10043,8 +10355,16 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>No s'ha pogut accedir a la pàgina. Comproveu l'adreça i la connexió.</translation>
     </message>
     <message>
-        <source>The site did not send the page.</source>
-        <translation>El lloc no ha enviat la pàgina.</translation>
+        <source>This page does not exist. Check the address.</source>
+        <translation>Aquesta pàgina no existeix. Comproveu l'adreça.</translation>
+    </message>
+    <message>
+        <source>The site is not answering right now. Try again later.</source>
+        <translation>El lloc no respon ara mateix. Torneu-ho a provar més tard.</translation>
+    </message>
+    <message>
+        <source>The site did not send the page. Copy the text from your browser and paste it here.</source>
+        <translation>El lloc no ha enviat la pàgina. Copieu el text des del navegador i enganxeu-lo aquí.</translation>
     </message>
     <message>
         <source>This address is not a web page.</source>
@@ -10059,8 +10379,8 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Això no és una adreça web.</translation>
     </message>
     <message>
-        <source>No article text found on this page. Pages that draw their text with JavaScript cannot be read.</source>
-        <translation>No s'ha trobat text d'article en aquesta pàgina. Les pàgines que mostren el text amb JavaScript no es poden llegir.</translation>
+        <source>No article text found on this page. Copy the text from your browser and paste it here.</source>
+        <translation>No s'ha trobat text d'article en aquesta pàgina. Copieu el text des del navegador i enganxeu-lo aquí.</translation>
     </message>
     <message>
         <source>Paste some text first.</source>
@@ -10468,6 +10788,10 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Cancel·la</translation>
     </message>
     <message>
+        <source>Try again</source>
+        <translation>Torna-ho a provar</translation>
+    </message>
+    <message>
         <source>Retry setup</source>
         <translation>Torna a provar la configuració</translation>
     </message>
@@ -10486,6 +10810,10 @@ No se suprimeix cap fitxer d'índex.</translation>
     <message>
         <source>Resource settings are busy or could not be saved. Wait for the active task and try again.</source>
         <translation>Els paràmetres de recursos estan ocupats o no s'han pogut desar. Espereu que acabi la tasca activa i torneu-ho a provar.</translation>
+    </message>
+    <message>
+        <source>The mining language or a resource folder has changed. Start the download again.</source>
+        <translation>La llengua d'extracció o una carpeta de recursos ha canviat. Torneu a iniciar la baixada.</translation>
     </message>
     <message>
         <source>Another task is using the indexed resources — try again when it finishes.</source>
@@ -10571,11 +10899,11 @@ No se suprimeix cap fitxer d'índex.</translation>
     </message>
     <message>
         <source>Waiting for the language pack to finish downloading…</source>
-        <translation type="unfinished" />
+        <translation>S'està esperant que acabi la baixada del paquet de llengua…</translation>
     </message>
     <message>
         <source>The language pack download failed, so nothing was downloaded.</source>
-        <translation type="unfinished" />
+        <translation>Ha fallat la baixada del paquet de llengua, de manera que no s'ha baixat res.</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -10606,16 +10934,20 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Importat, però no activat. Premeu Baixa per tornar-ho a provar.</translation>
     </message>
     <message>
-        <source>%1 installed, %2 failed.</source>
-        <translation>%1 instal·lats, %2 amb errors.</translation>
-    </message>
-    <message>
-        <source>No resources were installed.</source>
-        <translation>No s'ha instal·lat cap recurs.</translation>
-    </message>
-    <message>
         <source>Resources installed.</source>
         <translation>Recursos instal·lats.</translation>
+    </message>
+    <message>
+        <source>Dictionary installed. Could not install %1.</source>
+        <translation>Diccionari instal·lat. No s'ha pogut instal·lar %1.</translation>
+    </message>
+    <message>
+        <source>The dictionary was not installed. %1 Press Download to try again.</source>
+        <translation>No s'ha instal·lat el diccionari. %1 Premeu Baixa per tornar-ho a provar.</translation>
+    </message>
+    <message>
+        <source>Could not install %1. %2 Press Download to try again.</source>
+        <translation>No s'ha pogut instal·lar %1. %2 Premeu Baixa per tornar-ho a provar.</translation>
     </message>
     <message>
         <source>Dictionary: none installed. Add one in Settings → Dictionaries after setup.</source>
@@ -10662,6 +10994,22 @@ No se suprimeix cap fitxer d'índex.</translation>
     <message>
         <source>No cards created. Every word is already known.</source>
         <translation>No s'ha creat cap targeta. Totes les paraules ja són conegudes.</translation>
+    </message>
+    <message>
+        <source>No cards created. No words were found.</source>
+        <translation>No s'ha creat cap targeta. No s'han trobat paraules.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your dictionaries have no entry for any new word.</source>
+        <translation>No s'ha creat cap targeta. Els diccionaris no tenen entrada per a cap paraula nova.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your filters removed every new word.</source>
+        <translation>No s'ha creat cap targeta. Els filtres han eliminat totes les paraules noves.</translation>
+    </message>
+    <message>
+        <source>No cards created. Anki did not accept them.</source>
+        <translation>No s'ha creat cap targeta. L'Anki no les ha acceptades.</translation>
     </message>
     <message>
         <source>Copied</source>
@@ -10792,8 +11140,8 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Una altra paraula de la mateixa frase ha obtingut la targeta: Paràmetres → Frases</translation>
     </message>
     <message>
-        <source>No sentence where it is the only unknown word — Settings → Sentences</source>
-        <translation>Cap frase on sigui l'única paraula desconeguda: Paràmetres → Frases</translation>
+        <source>No sentence with few enough unknown words — Settings → Sentences</source>
+        <translation>Cap frase amb prou poques paraules desconegudes: Paràmetres → Frases</translation>
     </message>
     <message>
         <source>Sentence too long — Settings → Sentences</source>
@@ -10818,6 +11166,10 @@ No se suprimeix cap fitxer d'índex.</translation>
     <message>
         <source>%1 (%2): %3</source>
         <translation>%1 (%2): %3</translation>
+    </message>
+    <message>
+        <source>%1 (%2): %3 — %4</source>
+        <translation>%1 (%2): %3 — %4</translation>
     </message>
 </context><context>
     <name>ResultsDialog</name>
@@ -10868,6 +11220,10 @@ No se suprimeix cap fitxer d'índex.</translation>
     <message>
         <source>Export words…</source>
         <translation>Exporta les paraules…</translation>
+    </message>
+    <message>
+        <source>Undo is available when mining finishes.</source>
+        <translation>Podreu desfer quan acabi l'extracció.</translation>
     </message>
     <message>
         <source>Close</source>
@@ -11130,6 +11486,22 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>Extreu només paraules de frases amb exactament una paraula desconeguda (i+1); té prioritat sobre la deduplicació de frases. Les paraules de la llista blanca s'extreuen igualment.</translation>
     </message>
     <message>
+        <source>Up to i+2 sentences (at most two unknown words)</source>
+        <translation>Frases fins a i+2 (com a màxim dues paraules desconegudes)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most two unknown words (i+1 or i+2). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>Extreu només paraules de frases amb com a màxim dues paraules desconegudes (i+1 o i+2). Cada paraula desconeguda d'aquestes frases pot obtenir la seva pròpia targeta. Les paraules de la llista blanca s'extreuen igualment.</translation>
+    </message>
+    <message>
+        <source>Up to i+3 sentences (at most three unknown words)</source>
+        <translation>Frases fins a i+3 (com a màxim tres paraules desconegudes)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most three unknown words (i+1 to i+3). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>Extreu només paraules de frases amb com a màxim tres paraules desconegudes (de i+1 a i+3). Cada paraula desconeguda d'aquestes frases pot obtenir la seva pròpia targeta. Les paraules de la llista blanca s'extreuen igualment.</translation>
+    </message>
+    <message>
         <source>Sentence Rule</source>
         <translation>Regla de frases</translation>
     </message>
@@ -11196,40 +11568,40 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>No s'ha pogut analitzar la carpeta de diccionaris: %1</translation>
     </message>
     <message>
-        <source>Couldn't load dictionary chain: %1</source>
-        <translation>No s'ha pogut carregar la cadena de diccionaris: %1</translation>
+        <source>Your dictionaries could not be loaded. Reimport them in Settings → Dictionaries.</source>
+        <translation>No s'han pogut carregar els diccionaris. Reimporteu-los a Paràmetres → Diccionaris.</translation>
     </message>
     <message>
         <source>Dictionary chain loaded: %1</source>
         <translation>S'ha carregat la cadena de diccionaris: %1</translation>
     </message>
     <message>
-        <source>Skipping unavailable provider(s): %1</source>
-        <translation>S'ometen els proveïdors no disponibles: %1</translation>
+        <source>Dictionary '%1' could not be loaded. Reimport it in Settings → Dictionaries.</source>
+        <translation>No s'ha pogut carregar el diccionari «%1». Reimporteu-lo a Paràmetres → Diccionaris.</translation>
     </message>
     <message>
-        <source>Cards will have no definitions until you add a dictionary in Settings → Dictionaries.</source>
-        <translation>Les targetes no tindran definicions fins que afegiu un diccionari a Paràmetres → Diccionaris.</translation>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>L'extracció necessita un diccionari. Afegiu-ne un a Paràmetres → Diccionaris.</translation>
     </message>
     <message>
-        <source>Pitch accent source '%1' unavailable; skipped</source>
-        <translation>La font d'accent tonal «%1» no està disponible; s'ha omès</translation>
+        <source>Pitch accent source '%1' could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>No s'ha pogut carregar la font d'accent tonal «%1». Reimporteu-la a Paràmetres → Accent tonal.</translation>
     </message>
     <message>
         <source>Pitch accent data loaded: %1 source(s), %2 entries</source>
         <translation>S'han carregat les dades d'accent tonal: %1 fonts, %2 entrades</translation>
     </message>
     <message>
-        <source>Couldn't load pitch accent data: %1</source>
-        <translation>No s'han pogut carregar les dades d'accent tonal: %1</translation>
+        <source>Pitch accent data could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>No s'han pogut carregar les dades d'accent tonal. Reimporteu-les a Paràmetres → Accent tonal.</translation>
     </message>
     <message>
         <source>Frequency data loaded: %1 source(s), %2 entries</source>
         <translation>S'han carregat les dades de freqüència: %1 fonts, %2 entrades</translation>
     </message>
     <message>
-        <source>Couldn't load frequency data: %1</source>
-        <translation>No s'han pogut carregar les dades de freqüència: %1</translation>
+        <source>Frequency data could not be loaded. Reimport it in Settings → Frequency.</source>
+        <translation>No s'han pogut carregar les dades de freqüència. Reimporteu-les a Paràmetres → Freqüència.</translation>
     </message>
     <message>
         <source>Skipping %1 audio entry with no URL</source>
@@ -11240,8 +11612,8 @@ No se suprimeix cap fitxer d'índex.</translation>
         <translation>S'omet l'entrada de paquet d'àudio sense identificador de paquet</translation>
     </message>
     <message>
-        <source>Audio pack '%1' unavailable; skipped</source>
-        <translation>El paquet d'àudio «%1» no està disponible; s'ha omès</translation>
+        <source>Audio pack '%1' could not be loaded. Reimport it in Settings → Word Audio.</source>
+        <translation>No s'ha pogut carregar el paquet d'àudio «%1». Reimporteu-lo a Paràmetres → Àudio de paraules.</translation>
     </message>
     <message>
         <source>Name wordsets loaded: %1 set(s) enabled</source>
@@ -11424,12 +11796,32 @@ Una font que ha deixat de funcionar després d'actualitzar l'aplicació es repar
         <translation>S'està baixant…</translation>
     </message>
     <message>
-        <source>yt-dlp could not be updated. Check your connection and try again.</source>
-        <translation>No s'ha pogut actualitzar el yt-dlp. Comproveu la connexió i torneu-ho a provar.</translation>
+        <source>No internet connection.</source>
+        <translation>No hi ha connexió a Internet.</translation>
+    </message>
+    <message>
+        <source>GitHub is limiting requests. Try again in an hour.</source>
+        <translation>GitHub està limitant les peticions. Torneu-ho a provar d'aquí a una hora.</translation>
+    </message>
+    <message>
+        <source>The new version is still being published. Try again later.</source>
+        <translation>La versió nova encara s'està publicant. Torneu-ho a provar més tard.</translation>
+    </message>
+    <message>
+        <source>There is no yt-dlp build for this system. Install yt-dlp and put it on your PATH.</source>
+        <translation>No hi ha cap versió del yt-dlp per a aquest sistema. Instal·leu el yt-dlp i afegiu-lo al PATH.</translation>
+    </message>
+    <message>
+        <source>GitHub did not give a usable answer. Try again later.</source>
+        <translation>GitHub no ha donat una resposta utilitzable. Torneu-ho a provar més tard.</translation>
+    </message>
+    <message>
+        <source>yt-dlp could not be updated.</source>
+        <translation>No s'ha pogut actualitzar el yt-dlp.</translation>
     </message>
     <message>
         <source>Settings could not be saved. Anki Miner keeps retrying; closing it now loses your latest changes.</source>
-        <translation type="unfinished" />
+        <translation>No s'han pogut desar els paràmetres. L'Anki Miner ho continua reintentant; si el tanqueu ara, perdreu els últims canvis.</translation>
     </message>
     <message>
         <source>dictionary folder (Dictionaries)</source>
@@ -11530,6 +11922,10 @@ Your installed resources and your theme are kept.</source>
         <translation>Voleu restablir tots els paràmetres als valors per defecte?
 
 Es mantenen els recursos instal·lats i el tema.</translation>
+    </message>
+    <message>
+        <source>Settings could not be reset.</source>
+        <translation>No s'han pogut restablir els paràmetres.</translation>
     </message>
     <message>
         <source>✓ Reset to defaults</source>
@@ -11638,6 +12034,14 @@ Es mantenen els recursos instal·lats i el tema.</translation>
     <message>
         <source>Cancel processing</source>
         <translation>Cancel·la el processament</translation>
+    </message>
+    <message>
+        <source>Review words before mining</source>
+        <translation>Revisa les paraules abans d'extreure</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards before they are made.</source>
+        <translation>Trieu quines paraules tindran targeta abans de crear les targetes.</translation>
     </message>
     <message>
         <source>Episode Mining Tab</source>
@@ -11877,17 +12281,26 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <source>This file could not be transcribed.</source>
         <translation>No s'ha pogut transcriure aquest fitxer.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Completat: s'han processat %1 fitxers</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Completat: s'ha processat %n fitxer</numerusform>
+            <numerusform>Completat: s'han processat %n fitxers</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Completat: %1 processats, %2 omesos</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Completat: %n processat, %1 omesos</numerusform>
+            <numerusform>Completat: %n processats, %1 omesos</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles generated — all %1 skipped; see log.</source>
-        <translation>No s'han generat subtítols: s'han omès tots %1; vegeu el registre.</translation>
+    <message numerus="yes">
+        <source>No subtitles generated — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>No s'han generat subtítols: s'ha omès %n fitxer; vegeu el registre.</numerusform>
+            <numerusform>No s'han generat subtítols: s'han omès tots %n; vegeu el registre.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -11902,6 +12315,18 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>Generació de subtítols</translation>
     </message>
     <message>
+        <source>No subtitles generated — %1: %2.</source>
+        <translation>No s'han generat subtítols — %1: %2.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>No s'ha pogut llegir l'àudio d'aquest fitxer.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>Aquest fitxer no té cap pista d'àudio.</translation>
+    </message>
+    <message>
         <source>Input</source>
         <translation>Entrada</translation>
     </message>
@@ -11910,12 +12335,20 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>Llengua:</translation>
     </message>
     <message>
-        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
-        <translation>La transcripció no està a punt. Obriu Paràmetres → Transcripció i alineació per acabar la configuració.</translation>
-    </message>
-    <message>
         <source>Mode:</source>
         <translation>Mode:</translation>
+    </message>
+    <message>
+        <source>Video or Audio File:</source>
+        <translation>Fitxer de vídeo o d'àudio:</translation>
+    </message>
+    <message>
+        <source>Video or Audio Folder:</source>
+        <translation>Carpeta de vídeo o d'àudio:</translation>
+    </message>
+    <message>
+        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
+        <translation>La transcripció no està a punt. Obriu Paràmetres → Transcripció i alineació per acabar la configuració.</translation>
     </message>
     <message>
         <source>Single File</source>
@@ -11934,16 +12367,8 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>Transcriu tots els fitxers de vídeo o d'àudio d'una carpeta seleccionada.</translation>
     </message>
     <message>
-        <source>Video or Audio File:</source>
-        <translation>Fitxer de vídeo o d'àudio:</translation>
-    </message>
-    <message>
         <source>This field takes a video or audio file.</source>
         <translation>Aquest camp necessita un fitxer de vídeo o d'àudio.</translation>
-    </message>
-    <message>
-        <source>Video or Audio Folder:</source>
-        <translation>Carpeta de vídeo o d'àudio:</translation>
     </message>
     <message>
         <source>Output</source>
@@ -11982,12 +12407,20 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>No es pot escriure a la carpeta de sortida.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Aquesta carpeta de sortida ja no existeix.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>El model de transcripció %1 no està a punt.</translation>
     </message>
     <message>
         <source>Open Transcription Settings</source>
         <translation>Obre els paràmetres de transcripció</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>No s'ha pogut utilitzar la targeta gràfica. Es transcriu amb el processador, que és més lent.</translation>
     </message>
     <message>
         <source>Choose a video or audio file before generating subtitles.</source>
@@ -12020,8 +12453,8 @@ Es mantenen els recursos instal·lats i el tema.</translation>
 </context><context>
     <name>SubtitleGenWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Omès, ja existeix</translation>
+        <source>already exists</source>
+        <translation>ja existeix</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -12036,8 +12469,12 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>Fet</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>No s'ha detectat veu</translation>
+        <source>no speech detected</source>
+        <translation>no s'ha detectat veu</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>%1 no té cap pista d'àudio.</translation>
     </message>
     <message>
         <source>Audio extraction failed for %1</source>
@@ -12139,17 +12576,26 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <source>This file could not be retimed.</source>
         <translation>No s'ha pogut ajustar el temps d'aquest fitxer.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Completat: s'han processat %1 fitxers</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Completat: s'ha processat %n fitxer</numerusform>
+            <numerusform>Completat: s'han processat %n fitxers</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Completat: %1 processats, %2 omesos</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Completat: %n processat, %1 omesos</numerusform>
+            <numerusform>Completat: %n processats, %1 omesos</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No files retimed — all %1 skipped because their output already exists. Enable Overwrite to replace it.</source>
-        <translation>No s'ha ajustat el temps de cap fitxer: s'han omès tots %1 perquè la sortida ja existeix. Activeu Sobreescriu per substituir-la.</translation>
+    <message numerus="yes">
+        <source>No files retimed — all %n skipped because their output already exists. Enable Overwrite to replace it.</source>
+        <translation>
+            <numerusform>No s'ha ajustat el temps de cap fitxer: s'ha omès %n fitxer perquè la sortida ja existeix. Activeu Sobreescriu per substituir-la.</numerusform>
+            <numerusform>No s'ha ajustat el temps de cap fitxer: s'han omès tots %n perquè la sortida ja existeix. Activeu Sobreescriu per substituir-la.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -12196,6 +12642,10 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>Carpeta de subtítols:</translation>
     </message>
     <message>
+        <source>Align against:</source>
+        <translation>Alinea amb:</translation>
+    </message>
+    <message>
         <source>Mode:</source>
         <translation>Mode:</translation>
     </message>
@@ -12222,10 +12672,6 @@ Es mantenen els recursos instal·lats i el tema.</translation>
     <message>
         <source>This field takes a subtitle file.</source>
         <translation>Aquest camp necessita un fitxer de subtítols.</translation>
-    </message>
-    <message>
-        <source>Align against:</source>
-        <translation>Alinea amb:</translation>
     </message>
     <message>
         <source>Change…</source>
@@ -12312,6 +12758,10 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>No es pot escriure a la carpeta de sortida.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Aquesta carpeta de sortida ja no existeix.</translation>
+    </message>
+    <message>
         <source>Choose a video file before retiming subtitles.</source>
         <translation>Trieu un fitxer de vídeo abans d'ajustar el temps dels subtítols.</translation>
     </message>
@@ -12340,12 +12790,20 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>Aquesta carpeta de subtítols ja no existeix.</translation>
     </message>
     <message>
+        <source>No videos were found in that folder.</source>
+        <translation>No s'han trobat vídeos en aquella carpeta.</translation>
+    </message>
+    <message>
         <source>Matched %1 of %2 video files.</source>
         <translation>S'han aparellat %1 de %2 fitxers de vídeo.</translation>
     </message>
     <message>
-        <source>Unmatched video files: %1.</source>
-        <translation>Fitxers de vídeo sense parella: %1.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>No s'han trobat subtítols per a: %1 i %2 més.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>No s'han trobat subtítols per a: %1.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any video file in those folders.</source>
@@ -12362,8 +12820,8 @@ Es mantenen els recursos instal·lats i el tema.</translation>
 </context><context>
     <name>SubtitleRetimeWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Omès, ja existeix</translation>
+        <source>already exists</source>
+        <translation>ja existeix</translation>
     </message>
     <message>
         <source>Done</source>
@@ -12374,15 +12832,23 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>Temps ajustat amb %1</translation>
     </message>
     <message>
-        <source>no trustworthy alignment</source>
-        <translation>cap alineació fiable</translation>
-    </message>
-    <message>
         <source>Retiming failed for %1: %2</source>
         <translation>Ha fallat l'ajust de temps de %1: %2</translation>
     </message>
 </context><context>
     <name>SubtitleRetimer</name>
+    <message>
+        <source>This subtitle could not be matched to the video. It may be for another episode or cut.</source>
+        <translation>No s'han pogut fer coincidir aquests subtítols amb el vídeo. Potser són d'un altre episodi o d'un altre muntatge.</translation>
+    </message>
+    <message>
+        <source>This video has no audio track.</source>
+        <translation>Aquest vídeo no té cap pista d'àudio.</translation>
+    </message>
+    <message>
+        <source>The subtitle file has no lines.</source>
+        <translation>El fitxer de subtítols no té cap línia.</translation>
+    </message>
     <message>
         <source>the reference subtitle has no dialogue lines</source>
         <translation>el subtítol de referència no té línies de diàleg</translation>
@@ -12398,10 +12864,6 @@ Es mantenen els recursos instal·lats i el tema.</translation>
     <message>
         <source>%1 result rejected: %2</source>
         <translation>S'ha rebutjat el resultat de %1: %2</translation>
-    </message>
-    <message>
-        <source>no trustworthy alignment</source>
-        <translation>cap alineació fiable</translation>
     </message>
     <message>
         <source>Retimed with %1 (offset %2).</source>
@@ -12566,10 +13028,6 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>Model Vulkan</translation>
     </message>
     <message>
-        <source>Download model</source>
-        <translation>Baixa el model</translation>
-    </message>
-    <message>
         <source>Download the selected Whisper model weights into Anki Miner's ASR models folder. Required before subtitle generation can run.</source>
         <translation>Baixa els pesos del model Whisper seleccionat a la carpeta de models d'ASR de l'Anki Miner. Cal fer-ho abans de poder generar subtítols.</translation>
     </message>
@@ -12660,6 +13118,14 @@ Es mantenen els recursos instal·lats i el tema.</translation>
     <message>
         <source>Set up speech-to-text (about %1 MB)</source>
         <translation>Configura la veu a text (uns %1 MB)</translation>
+    </message>
+    <message>
+        <source>Download model</source>
+        <translation>Baixa el model</translation>
+    </message>
+    <message>
+        <source>Download model (about %1 MB)</source>
+        <translation>Baixa el model (uns %1 MB)</translation>
     </message>
     <message>
         <source>Silence removal is available.</source>
@@ -12931,13 +13397,19 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <source>Some tracks of this video could not be saved.</source>
         <translation>No s'han pogut desar algunes pistes d'aquest vídeo.</translation>
     </message>
-    <message>
-        <source>Complete — tracks saved from %1 video(s)</source>
-        <translation>Completat: s'han desat pistes de %1 vídeos</translation>
+    <message numerus="yes">
+        <source>Complete — tracks saved from %n video(s)</source>
+        <translation>
+            <numerusform>Completat: s'han desat pistes de %n vídeo</numerusform>
+            <numerusform>Completat: s'han desat pistes de %n vídeos</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 video(s) done, %2 skipped</source>
-        <translation>Completat: %1 vídeos fets, %2 omesos</translation>
+    <message numerus="yes">
+        <source>Complete — %n video(s) done, %1 skipped</source>
+        <translation>
+            <numerusform>Completat: %n vídeo fet, %1 omesos</numerusform>
+            <numerusform>Completat: %n vídeos fets, %1 omesos</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing saved — every video was skipped. The log says why.</source>
@@ -12954,6 +13426,10 @@ Es mantenen els recursos instal·lats i el tema.</translation>
     <message>
         <source>Track extraction</source>
         <translation>Extracció de pistes</translation>
+    </message>
+    <message>
+        <source>Nothing saved. %1.</source>
+        <translation>No s'ha desat res. %1.</translation>
     </message>
     <message>
         <source>Video</source>
@@ -13151,6 +13627,10 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>No es pot escriure a la carpeta de sortida.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Aquesta carpeta de sortida ja no existeix.</translation>
+    </message>
+    <message>
         <source>Saving tracks from video %1 of %2</source>
         <translation>S'estan desant les pistes del vídeo %1 de %2</translation>
     </message>
@@ -13229,16 +13709,16 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>Feu clic en la previsualització d'un tema per aplicar-lo a l'instant; &lt;b&gt;Reverteix&lt;/b&gt; el desfà. Marqueu temes amb una estrella per afegir-los al selector de dalt a la dreta.</translation>
     </message>
     <message>
-        <source>Open themes folder</source>
-        <translation>Obre la carpeta de temes</translation>
-    </message>
-    <message>
         <source>Revert</source>
         <translation>Reverteix</translation>
     </message>
     <message>
         <source>Restore the theme that was active when this tab was opened.</source>
         <translation>Restaura el tema que estava actiu quan es va obrir aquesta pestanya.</translation>
+    </message>
+    <message>
+        <source>Open themes folder</source>
+        <translation>Obre la carpeta de temes</translation>
     </message>
     <message>
         <source>Open %1; drop theme JSON files here to install on next launch.</source>
@@ -13321,6 +13801,10 @@ Es mantenen els recursos instal·lats i el tema.</translation>
     <message>
         <source>Update now</source>
         <translation>Actualitza ara</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Torna-ho a provar</translation>
     </message>
     <message>
         <source>View release</source>
@@ -13420,17 +13904,26 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <source>This video could not be read.</source>
         <translation>No s'ha pogut llegir aquest vídeo.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Completat: s'han processat %1 fitxers</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Completat: s'ha processat %n fitxer</numerusform>
+            <numerusform>Completat: s'han processat %n fitxers</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Completat: %1 processats, %2 omesos</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Completat: %n processat, %1 omesos</numerusform>
+            <numerusform>Completat: %n processats, %1 omesos</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles saved — all %1 skipped; see log.</source>
-        <translation>No s'ha desat cap subtítol: s'han omès tots els %1; vegeu el registre.</translation>
+    <message numerus="yes">
+        <source>No subtitles saved — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>No s'ha desat cap subtítol: s'ha omès %n fitxer; vegeu el registre.</numerusform>
+            <numerusform>No s'ha desat cap subtítol: s'han omès tots els %n; vegeu el registre.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -13443,6 +13936,10 @@ Es mantenen els recursos instal·lats i el tema.</translation>
     <message>
         <source>Video OCR</source>
         <translation>OCR de vídeo</translation>
+    </message>
+    <message>
+        <source>No subtitles saved — %1: %2.</source>
+        <translation>No s'ha desat cap subtítol — %1: %2.</translation>
     </message>
     <message>
         <source>Reading subtitles in file %1 of %2</source>
@@ -13473,6 +13970,18 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>Mode:</translation>
     </message>
     <message>
+        <source>Video File:</source>
+        <translation>Fitxer de vídeo:</translation>
+    </message>
+    <message>
+        <source>Read from:</source>
+        <translation>Llegeix de:</translation>
+    </message>
+    <message>
+        <source>Video Folder:</source>
+        <translation>Carpeta de vídeos:</translation>
+    </message>
+    <message>
         <source>Single File</source>
         <translation>Un sol fitxer</translation>
     </message>
@@ -13489,36 +13998,24 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>Llegeix tots els vídeos d'una carpeta amb la mateixa regió.</translation>
     </message>
     <message>
-        <source>Video File:</source>
-        <translation>Fitxer de vídeo:</translation>
-    </message>
-    <message>
         <source>This field takes a video or an image subtitle file (.sup, .idx, .sub).</source>
         <translation>Aquest camp admet un vídeo o un fitxer de subtítols d'imatge (.sup, .idx, .sub).</translation>
-    </message>
-    <message>
-        <source>Read from:</source>
-        <translation>Llegeix de:</translation>
     </message>
     <message>
         <source>Read text drawn into the picture, or one of the video's image subtitle tracks.</source>
         <translation>Llegeix el text dibuixat a la imatge, o una de les pistes de subtítols d'imatge del vídeo.</translation>
     </message>
     <message>
-        <source>Video Folder:</source>
-        <translation>Carpeta de vídeos:</translation>
-    </message>
-    <message>
         <source>Subtitle region</source>
         <translation>Regió dels subtítols</translation>
     </message>
     <message>
-        <source>Set region…</source>
-        <translation>Defineix la regió…</translation>
-    </message>
-    <message>
         <source>Draw a box around where the dialogue appears. One region is used for every video in a folder.</source>
         <translation>Dibuixeu un requadre on apareix el diàleg. S'utilitza una sola regió per a tots els vídeos d'una carpeta.</translation>
+    </message>
+    <message>
+        <source>Set region…</source>
+        <translation>Defineix la regió…</translation>
     </message>
     <message>
         <source>OCR engine</source>
@@ -13589,6 +14086,10 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>Els subtítols d'imatge es llegeixen sobre tot el fotograma, de manera que no necessiten cap regió.</translation>
     </message>
     <message>
+        <source>Installed</source>
+        <translation>Instal·lat</translation>
+    </message>
+    <message>
         <source>Download OCR models</source>
         <translation>Baixa els models d'OCR</translation>
     </message>
@@ -13621,6 +14122,10 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>No es pot escriure a la carpeta de sortida.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Aquesta carpeta de sortida ja no existeix.</translation>
+    </message>
+    <message>
         <source>Choose a video before reading subtitles.</source>
         <translation>Trieu un vídeo abans de llegir els subtítols.</translation>
     </message>
@@ -13643,8 +14148,8 @@ Es mantenen els recursos instal·lats i el tema.</translation>
 </context><context>
     <name>VideoOcrWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Omès, ja existeix</translation>
+        <source>already exists</source>
+        <translation>ja existeix</translation>
     </message>
     <message>
         <source>Reading subtitles: %1 / %2</source>
@@ -13659,12 +14164,185 @@ Es mantenen els recursos instal·lats i el tema.</translation>
         <translation>Fet</translation>
     </message>
     <message>
-        <source>No subtitles found in the region</source>
-        <translation>No s'han trobat subtítols a la regió</translation>
+        <source>no subtitles found in this track</source>
+        <translation>no s'han trobat subtítols en aquesta pista</translation>
+    </message>
+    <message>
+        <source>no subtitles found in the region; set it again on a frame that shows a subtitle</source>
+        <translation>no s'han trobat subtítols a la regió; torneu-la a definir en un fotograma que mostri un subtítol</translation>
     </message>
     <message>
         <source>Could not read the video %1</source>
         <translation>No s'ha pogut llegir el vídeo %1</translation>
+    </message>
+</context><context>
+    <name>VolumeTab</name>
+    <message>
+        <source>Applying…</source>
+        <translation>S'està aplicant…</translation>
+    </message>
+    <message>
+        <source>Cancelling…</source>
+        <translation>S'està cancel·lant…</translation>
+    </message>
+    <message>
+        <source>Cancelled.</source>
+        <translation>S'ha cancel·lat.</translation>
+    </message>
+    <message>
+        <source>Settings changed since this scan; re-scan before applying.</source>
+        <translation>Els paràmetres han canviat des d'aquesta anàlisi; torneu a analitzar abans d'aplicar.</translation>
+    </message>
+    <message>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>No s'han pogut obtenir els noms de les baralles de l'Anki. L'Anki s'està executant?</translation>
+    </message>
+    <message>
+        <source>Volume could not finish.</source>
+        <translation>Volum d'àudio no ha pogut acabar.</translation>
+    </message>
+    <message>
+        <source>Deck</source>
+        <translation>Baralla</translation>
+    </message>
+    <message>
+        <source>Even out the volume of the sentence audio on cards already in Anki. Each clip is replaced under the same file name, and there is no undo.</source>
+        <translation>Igualeu el volum de l'àudio de la frase de les targetes que ja són a l'Anki. Cada clip se substitueix amb el mateix nom de fitxer i l'acció no es pot desfer.</translation>
+    </message>
+    <message>
+        <source>All decks</source>
+        <translation>Totes les baralles</translation>
+    </message>
+    <message>
+        <source>Scan Anki (read-only)</source>
+        <translation>Analitza l'Anki (només lectura)</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel·la</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Previsualització</translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation>Clip</translation>
+    </message>
+    <message>
+        <source>Loudness (LUFS)</source>
+        <translation>Volum (LUFS)</translation>
+    </message>
+    <message>
+        <source>Change (dB)</source>
+        <translation>Canvi (dB)</translation>
+    </message>
+    <message>
+        <source>Replace Clips in Anki</source>
+        <translation>Substitueix els clips a l'Anki</translation>
+    </message>
+    <message>
+        <source>Volume works on the selected Anki deck.</source>
+        <translation>Volum d'àudio treballa sobre la baralla de l'Anki seleccionada.</translation>
+    </message>
+    <message>
+        <source>Map the Audio Field in Settings → Cards &amp; Anki first.</source>
+        <translation>Assigneu primer el Camp d'àudio a Paràmetres → Targetes i Anki.</translation>
+    </message>
+    <message>
+        <source>Volume scan</source>
+        <translation>Anàlisi de Volum d'àudio</translation>
+    </message>
+    <message>
+        <source>Scanning…</source>
+        <translation>S'està analitzant…</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1" in deck "%2". Check Settings → Cards &amp; Anki.</source>
+        <translation>No hi ha cap nota coincident: tipus de nota "%1" a la baralla "%2". Comproveu Paràmetres → Targetes i Anki.</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1". Check Settings → Cards &amp; Anki.</source>
+        <translation>No hi ha cap nota coincident: tipus de nota "%1". Comproveu Paràmetres → Targetes i Anki.</translation>
+    </message>
+    <message>
+        <source>These notes have no sentence audio.</source>
+        <translation>Aquestes notes no tenen àudio de la frase.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) will change, out of %1 checked.</source>
+        <translation>
+            <numerusform>Canviarà %n clip de %1 comprovats.</numerusform>
+            <numerusform>Canviaran %n clips de %1 comprovats.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Showing first %n row(s).</source>
+        <translation>
+            <numerusform>Es mostra la primera fila (%n).</numerusform>
+            <numerusform>Es mostren les primeres %n files.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No clip needs a change.</source>
+        <translation>Cap clip no necessita canvis.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — too short or silent.</source>
+        <translation>
+            <numerusform>S'ha omès %n clip: és massa curt o silenciós.</numerusform>
+            <numerusform>S'han omès %n clips: són massa curts o silenciosos.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not MP3 or Opus.</source>
+        <translation>
+            <numerusform>S'ha omès %n clip: no és MP3 ni Opus.</numerusform>
+            <numerusform>S'han omès %n clips: no són MP3 ni Opus.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not in Anki's media.</source>
+        <translation>
+            <numerusform>S'ha omès %n clip: no és als fitxers multimèdia de l'Anki.</numerusform>
+            <numerusform>S'han omès %n clips: no són als fitxers multimèdia de l'Anki.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — could not be read.</source>
+        <translation>
+            <numerusform>S'ha omès %n clip: no s'ha pogut llegir.</numerusform>
+            <numerusform>S'han omès %n clips: no s'han pogut llegir.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>Volum d'àudio</translation>
+    </message>
+    <message>
+        <source>Finished with errors.</source>
+        <translation>Acabat amb errors.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) could not be replaced; scan again to retry.</source>
+        <translation>
+            <numerusform>No s'ha pogut substituir %n clip; torneu a analitzar per reintentar-ho.</numerusform>
+            <numerusform>No s'han pogut substituir %n clips; torneu a analitzar per reintentar-ho.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Evened out %n clip(s).</source>
+        <translation>
+            <numerusform>S'ha igualat el volum de %n clip.</numerusform>
+            <numerusform>S'ha igualat el volum de %n clips.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n skipped — changed or deleted since the scan.</source>
+        <translation>
+            <numerusform>%n clip omès: s'ha modificat o suprimit des de l'anàlisi.</numerusform>
+            <numerusform>%n clips omesos: s'han modificat o suprimit des de l'anàlisi.</numerusform>
+        </translation>
     </message>
 </context><context>
     <name>VulkanModelDownloadWorker</name>
@@ -13685,10 +14363,6 @@ Es mantenen els recursos instal·lats i el tema.</translation>
     <message>
         <source>Word Curation</source>
         <translation>Selecció de paraules</translation>
-    </message>
-    <message>
-        <source>Select words for card creation</source>
-        <translation>Seleccioneu les paraules per crear targetes</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -14063,8 +14737,8 @@ Ordeneu per aquesta columna per recórrer un enregistrament llarg en ordre; desp
 </context><context>
     <name>YouTubeQueueWorker</name>
     <message>
-        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings -&gt; Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
-        <translation>Aquesta execució necessita transcripció local, però el model %1 no està instal·lat. Instal·leu-lo a Paràmetres -&gt; Transcripció i alineació, o poseu Subtítols a Només subtítols propis.</translation>
+        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings → Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
+        <translation>Aquesta execució necessita transcripció local, però el model %1 no està instal·lat. Instal·leu-lo a Paràmetres → Transcripció i alineació, o definiu Subtítols com a Només subtítols propis.</translation>
     </message>
     <message>
         <source>%1 · %2%</source>
@@ -14291,16 +14965,16 @@ Ordeneu per aquesta columna per recórrer un enregistrament llarg en ordre; desp
         <translation>S'està baixant el yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>No s'ha pogut baixar el yt-dlp.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Torna-ho a provar</translation>
+    </message>
+    <message>
         <source>Paste video or playlist links from YouTube, Bilibili or another site, one per line, then click Mine</source>
         <translation>Enganxeu enllaços de vídeos o de llistes de reproducció de YouTube, Bilibili o un altre lloc, un per línia, i després feu clic a Extreu</translation>
-    </message>
-    <message>
-        <source>Review words before mining</source>
-        <translation>Revisa les paraules abans d'extreure</translation>
-    </message>
-    <message>
-        <source>Pick which words get cards, once per video.</source>
-        <translation>Trieu quines paraules obtenen targetes, un cop per vídeo.</translation>
     </message>
     <message>
         <source>Subtitles:</source>
@@ -14323,6 +14997,14 @@ Ordeneu per aquesta columna per recórrer un enregistrament llarg en ordre; desp
         <translation>Automàtic utilitza els subtítols propis del vídeo quan existeixen i transcriu el vídeo quan no n'hi ha. Transcriu sempre ignora els subtítols. Només subtítols propis omet els vídeos que no en tenen.</translation>
     </message>
     <message>
+        <source>Review words before mining</source>
+        <translation>Revisa les paraules abans d'extreure</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards, once per video.</source>
+        <translation>Trieu quines paraules obtenen targetes, un cop per vídeo.</translation>
+    </message>
+    <message>
         <source>Some lines are not valid URLs.</source>
         <translation>Algunes línies no són URL vàlids.</translation>
     </message>
@@ -14333,6 +15015,10 @@ Ordeneu per aquesta columna per recórrer un enregistrament llarg en ordre; desp
     <message>
         <source>None of the videos can be mined. The Activity Log says why.</source>
         <translation>No es pot extreure cap dels vídeos. El Registre d'activitat n'explica el motiu.</translation>
+    </message>
+    <message>
+        <source>Already in the queue. Clear the queue to mine it again.</source>
+        <translation>Ja és a la cua. Netegeu la cua per tornar-lo a extreure.</translation>
     </message>
     <message>
         <source>Interrupted when Anki Miner closed</source>

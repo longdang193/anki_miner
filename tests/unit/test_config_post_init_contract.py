@@ -44,6 +44,8 @@ _ENUM_RESETS = {
     "youtube_subtitle_source": (("auto", "transcribe", "captions"), "auto"),
     "asr_model": (("large-v3", "small"), "large-v3"),
     "asr_device": (("auto", "cuda", "cpu", "vulkan"), "auto"),
+    "asr_provider": (("whisper", "deepgram"), "whisper"),
+    "deepgram_model": (("nova-3", "nova-2"), "nova-3"),
     "ai_provider": (("openai", "claude", "gemini", "custom"), "openai"),
     "ai_sentence_scope": (("all", "with_unknown", "without_unknown"), "all"),
     "output_mode": (("anki_only", "export_only", "anki_and_export"), "anki_only"),
@@ -59,6 +61,7 @@ _BY_NAME = {
     "video_ocr_region",
     "deck_builder_top_n",
     "deck_builder_coverage_pct",
+    "sentence_rule_max_unknown",
     "ui_language",
     "language",
     "ai_target_cefr",
@@ -238,7 +241,9 @@ def test_script_variant_rejects_everything_else(variant):
 @pytest.mark.parametrize(
     ("name", "given", "expected"),
     [
-        ("ui_zoom", 0.1, 0.5),
+        ("ui_zoom", 0.1, 1.0),
+        # Qt does not render below 100%: a saved 75% opens at 100%.
+        ("ui_zoom", 0.75, 1.0),
         ("ui_zoom", 1, 1.0),
         ("ui_zoom", 3, 2.0),
         ("ui_zoom", "1.5", 1.5),
@@ -252,6 +257,11 @@ def test_script_variant_rejects_everything_else(variant):
         ("deck_builder_coverage_pct", 90, 90.0),
         ("deck_builder_coverage_pct", 101, 100.0),
         ("deck_builder_coverage_pct", "50", 50.0),
+        ("sentence_rule_max_unknown", 0, 1),
+        ("sentence_rule_max_unknown", 2, 2),
+        ("sentence_rule_max_unknown", 4, 3),
+        ("sentence_rule_max_unknown", "2", 2),
+        ("sentence_rule_max_unknown", 2.9, 2),
     ],
 )
 def test_clamped_field_converts_and_clamps(name, given, expected):
@@ -270,6 +280,8 @@ def test_clamped_field_converts_and_clamps(name, given, expected):
         ("deck_builder_top_n", None, TypeError),
         ("deck_builder_coverage_pct", "pct", ValueError),
         ("deck_builder_coverage_pct", None, TypeError),
+        ("sentence_rule_max_unknown", "two", ValueError),
+        ("sentence_rule_max_unknown", None, TypeError),
     ],
 )
 def test_clamped_field_raises_on_an_unconvertible_value(name, given, error):

@@ -114,7 +114,7 @@ def _check_ok(monkeypatch, commands, **overrides) -> None:
         "check_offline_dictionary": (True, ""),
         **overrides,
     }
-    monkeypatch.setattr(commands, "ValidationService", _fake_validation(**checks))
+    monkeypatch.setattr("anki_miner.services.validation_service.ValidationService", _fake_validation(**checks))
     monkeypatch.setattr(commands, "stale_resource_reimport_error", lambda config: None)
     monkeypatch.setattr(commands, "binary_available", lambda resolved: True)
     monkeypatch.setattr(commands, "ytdlp_available", lambda config: False)
@@ -148,6 +148,24 @@ def test_check_reports_every_item(verdict, monkeypatch, test_config) -> None:
     ]
     assert items["deck"] == {"name": "deck", "ok": False, "message": "Deck 'x' not found."}
     assert items["anki"]["message"] is None and "yt-dlp" in items["yt_dlp"]["message"]
+
+
+@pytest.mark.parametrize("failure", [None, "check_ankiconnect", "check_field_names", "check_offline_dictionary"])
+def test_mine_only_keeps_every_required_check(verdict, monkeypatch, test_config, failure):
+    from anki_miner.cli.api import commands
+
+    assert "mine-readiness-v1" in contract.FEATURES
+    monkeypatch.setattr(commands.settings, "load_profile_config", lambda pid: test_config)
+    args = ("check", "--language", "ja")
+    _check_ok(monkeypatch, commands)
+    assert verdict(*args, "--mine-only")["result"]["ready"]
+    _check_ok(monkeypatch, commands, **({failure: (False, "Unavailable")} if failure else {}))
+    full = verdict(*args)["result"]
+    for name in ("ytdlp_available", "speech_problem", "manga_ocr_problem", "video_ocr_problem"):
+        monkeypatch.setattr(commands, name, lambda config: pytest.fail("unexpected non-mining diagnostic"))
+    short = verdict(*args, "--mine-only")["result"]
+    assert full["ready"] is (failure is None)
+    assert short == {"ready": full["ready"], "items": full["items"][:9]}
 
 
 def test_check_skips_anki_items_when_unreachable(verdict, monkeypatch, test_config) -> None:
@@ -200,6 +218,26 @@ def test_settings_export_marks_unconfigured_language(verdict, tmp_path, test_con
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["configured"] is False and data["settings"]["language"] == "ko"
     assert data["anki_miner_settings"] == 1
+
+
+def test_no_keys_export_omits_address_and_preserves_receivers_url(verdict, tmp_path, test_config):
+    from anki_miner.gui.utils.config_manager import GUIConfigManager
+
+    assert "settings-export-no-keys" in contract.FEATURES
+    source = replace(test_config, ankiconnect_url="http://127.0.0.1:8765?key=example-only")
+    GUIConfigManager.save_config(source)
+    out = tmp_path / "portable.json"
+    args = ("settings-export", "--language", source.language, "--out", str(out))
+    assert verdict(*args)["ok"]
+    expected = json.loads(out.read_text("utf-8"))
+    assert expected["settings"].pop("ankiconnect_url") == source.ankiconnect_url
+    assert "keys_left_out" not in expected
+    assert verdict(*args, "--no-keys")["ok"]
+    text = out.read_text("utf-8")
+    assert "example-only" not in text
+    assert json.loads(text) == {**expected, "keys_left_out": True}
+    receiver = replace(test_config, ankiconnect_url="http://127.0.0.1:9999")
+    assert GUIConfigManager.import_config(out, receiver).config.ankiconnect_url == receiver.ankiconnect_url
 
 
 def test_settings_export_bad_out_folder(verdict, tmp_path) -> None:

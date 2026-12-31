@@ -98,7 +98,9 @@ def _merge_occurrence_pair(
         source: TranslationSource | None = "subtitle"
     elif existing_trans:
         translation = existing_trans
-        source = existing_src if existing_src is not None else (incoming_src if incoming_trans == existing_trans else None)
+        source = (
+            existing_src if existing_src is not None else (incoming_src if incoming_trans == existing_trans else None)
+        )
     elif incoming_trans:
         translation = incoming_trans
         source = incoming_src
@@ -174,15 +176,15 @@ def merge_occurrence_group(
         first,
         extraction_method=method,
         study_translations={
-            text: translation
-            for item in reversed(candidates)
-            for text, translation in item.study_translations.items()
+            text: translation for item in reversed(candidates) for text, translation in item.study_translations.items()
         },
         occurrences=deduplicate_occurrences(occurrences),
         # Spelling uncertainty concerns the selected source/interpretation,
         # not every card row formed by merging matching expressions.
         review_flags={
-            flag for item in candidates for flag in item.review_flags
+            flag
+            for item in candidates
+            for flag in item.review_flags
             if flag not in {STUDY_INFERRED_SPELLING_FLAG, STUDY_NEEDS_REVIEW_FLAG} or item is first
         },
     )

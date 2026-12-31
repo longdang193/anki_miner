@@ -65,7 +65,11 @@ def write_build_commit() -> int:
 
     write_file = kernel32.WriteFile
     write_file.argtypes = [
-        wintypes.HANDLE, ctypes.c_char_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
+        wintypes.HANDLE,
+        ctypes.c_char_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.c_void_p,
     ]
     write_file.restype = wintypes.BOOL
     output = (PREVIEW_COMMIT + "\n").encode("ascii")

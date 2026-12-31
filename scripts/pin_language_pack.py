@@ -49,8 +49,8 @@ import shutil
 import subprocess
 import sys
 import tomllib
-import urllib.request
 import urllib.parse
+import urllib.request
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -62,10 +62,12 @@ UV = os.environ.get("UV") or shutil.which("uv") or "uv"
 MODEL_RELEASE = "https://api.github.com/repos/explosion/spacy-models/releases/tags/{package}-{version}"
 PYPI_JSON = "https://pypi.org/pypi/{name}/{version}/json"
 PIN_CACHE = REPO_ROOT / "build" / "pin-cache"
-#: Named by a requirement in the closure but imported by no pack code at runtime:
+#: Named by a requirement in the closure but needed by no pack code at runtime:
 #: spaCy's metadata still requires setuptools, whose only mention is a setup.py
-#: template string in spacy/cli/package.py.
-NOT_IMPORTED_AT_RUNTIME = frozenset({"setuptools"})
+#: template string in spacy/cli/package.py. zeyrek runs without zeyrek-rs, its
+#: optional Rust analyzer, which languages/tr/analyzer.py never uses; without its
+#: wheels the tr pack is one pure-Python wheel for every platform and Python.
+NOT_IMPORTED_AT_RUNTIME = frozenset({"setuptools", "zeyrek-rs"})
 # The default PyPI torch wheels bundle CUDA libraries on Linux. spaCy's
 # transformer pipeline uses torch's CPU runtime from the official CPU index.
 TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu/torch/"
@@ -458,7 +460,7 @@ def resolve_runtime(
     """Resolve a runtime closure per platform, minus what the bundle already carries.
 
     ``dist_info_roots`` names the distributions whose ``*.dist-info/`` stays a pack-root member: a package that
-    reads its own ``importlib.metadata.version()`` (zeyrek 0.2) fails to import from its package directory alone.
+    reads its own ``importlib.metadata.version()`` (zeyrek) fails to import from its package directory alone.
     """
     roots = {_canonical(name) for name in dist_info_roots}
     excluded = {_canonical(name) for name in exclude_packages}

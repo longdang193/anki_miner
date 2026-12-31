@@ -41,7 +41,7 @@ from anki_miner.services.enrichment.service import (
     translate_study_examples,
 )
 from anki_miner.services.reading.sentence_splitter import split_sentences
-from anki_miner.services.secondary_subtitles import match_secondary_line
+from anki_miner.services.secondary_subtitles import SecondaryCues
 from anki_miner.services.word_filter import CUE_JOINER, merge_cue_window
 
 if TYPE_CHECKING:
@@ -82,10 +82,15 @@ def _resolve_target_cefr(configured_target: str | None) -> str:
     return (configured_target or "").strip() or _UNRESTRICTED_CEFR_TARGET
 
 
-_CHECKPOINT_INTERRUPTION_CODES = frozenset({
-    "ai_not_configured", "ai_credential_unavailable", "ai_enrichment_failed",
-    "connection_error", "provider_error",
-})
+_CHECKPOINT_INTERRUPTION_CODES = frozenset(
+    {
+        "ai_not_configured",
+        "ai_credential_unavailable",
+        "ai_enrichment_failed",
+        "connection_error",
+        "provider_error",
+    }
+)
 _REPAIR_INTERRUPTION_COUNTS = ("provider_failed", "transient_failed", "cancelled_after_dispatch")
 
 
@@ -150,7 +155,9 @@ _DETERMINER = re.compile(r"\b(k?ein)(?:e|en|em|er|es)?\s+([^\W\d_]+)\b")
 
 
 def _media_finding_review_flags(
-    candidate: LearningCandidate, example: PatternExample, language: str,
+    candidate: LearningCandidate,
+    example: PatternExample,
+    language: str,
 ) -> set[str]:
     flags: set[str] = set()
     expression = candidate.canonical_expression.casefold()
@@ -284,7 +291,10 @@ def selected_media_cue_bindings(
 ) -> StudyCueBindings:
     """Bind exact original cues to verified merged continuations for selected-word planning."""
     units = _build_dialogue_units(
-        entries, merge_incomplete_cues=True, source_language=source_language, audio_padding=audio_padding,
+        entries,
+        merge_incomplete_cues=True,
+        source_language=source_language,
+        audio_padding=audio_padding,
     )
     return _exact_study_cue_bindings(entries, units)
 
@@ -359,11 +369,7 @@ def _token_overlap_matches(
             for start, end in left_spans
             if end >= left_offset and start < len(left_tokens)
         ]
-        projected_right = [
-            (max(0, start), min(overlap_k - 1, end))
-            for start, end in right_spans
-            if start < overlap_k
-        ]
+        projected_right = [(max(0, start), min(overlap_k - 1, end)) for start, end in right_spans if start < overlap_k]
         return any(s1 <= e2 and s2 <= e1 for s1, e1 in projected_left for s2, e2 in projected_right)
 
     return _spans_overlap_in_suffix_prefix(tokens1, occ1.source_spans, tokens2, occ2.source_spans) or (
@@ -510,6 +516,7 @@ def enrich_subtitle_entries(
         prefer_ai_study_examples = False
         study_sentence_forms = None
         plan_merged_study_forms = None
+    secondary_cues = SecondaryCues(secondary_entries or ())
     active_run_id = run_id or str(uuid.uuid4())
     result = EpisodeEnrichment(run_id=active_run_id, selected_word_plan=selected_word_plan)
     provider_name = config.ai_provider
@@ -575,16 +582,17 @@ def enrich_subtitle_entries(
                 ranges = {
                     (first, last)
                     for left, right in ex.target_spans
-                    for indices in [tuple(
-                        i for i, t in enumerate(sentence.tokens) if t.start < right and left <= t.end
-                    )]
+                    for indices in [
+                        tuple(i for i, t in enumerate(sentence.tokens) if t.start < right and left <= t.end)
+                    ]
                     if indices
                     for first, last in [(indices[0], indices[-1])]
                 }
                 if not ranges:
                     continue
                 sentence = replace(
-                    sentence, pattern_target_ranges=tuple(sorted(ranges)),
+                    sentence,
+                    pattern_target_ranges=tuple(sorted(ranges)),
                     cache_scope=f"{source_key}:selected:{digest}",
                 )
                 selected_source_offsets[sentence_id] = ex.start
@@ -620,9 +628,7 @@ def enrich_subtitle_entries(
                     if known_translation not in matched_translations:
                         matched_translations.append(known_translation)
                 elif secondary_entries:
-                    matched = match_secondary_line(
-                        secondary_entries, window_start, window_end, offset=translation_offset
-                    )
+                    matched = secondary_cues.match(window_start, window_end, offset=translation_offset)
                     if matched and matched not in matched_translations:
                         matched_translations.append(matched)
             subtitle_translation = " ".join(matched_translations)
@@ -631,7 +637,8 @@ def enrich_subtitle_entries(
             sentence = replace(
                 sentence,
                 translation_requested=(
-                    bool(getattr(config, "ai_sentence_translation_enabled", False)) and not subtitle_translation
+                    bool(getattr(config, "ai_sentence_translation_enabled", False))
+                    and not subtitle_translation
                     and (selected_word_plan is None or text == examples[index].source[2])
                 ),
                 translation_context="",
@@ -642,11 +649,22 @@ def enrich_subtitle_entries(
             source_texts[sentence_id] = entry[3] if len(entry) == 4 else text
             analysis_texts[sentence_id] = text
             cue_ranges_by_id[sentence_id] = cue_ranges
-        media_originals = tuple(dict.fromkeys(
-            row.original for row in selected_word_plan.rows
-            if row.reason not in {"edited_example", "source_not_found"}
-        )) if media_verbatim and selected_word_plan is not None else ()
-        if not sentences and not media_originals and (selected_word_plan is None or not selected_word_plan.repair_inputs):
+        media_originals = (
+            tuple(
+                dict.fromkeys(
+                    row.original
+                    for row in selected_word_plan.rows
+                    if row.reason not in {"edited_example", "source_not_found"}
+                )
+            )
+            if media_verbatim and selected_word_plan is not None
+            else ()
+        )
+        if (
+            not sentences
+            and not media_originals
+            and (selected_word_plan is None or not selected_word_plan.repair_inputs)
+        ):
             return result
         cache: EnrichmentCache | None = None
         if config.ai_cache_enabled:
@@ -669,7 +687,9 @@ def enrich_subtitle_entries(
             run_id=active_run_id,
         )
         run_kwargs: dict[str, Any] = {"cancelled": cancelled}
-        repair_inputs = selected_word_plan.repair_inputs if selected_word_plan is not None and not media_verbatim else ()
+        repair_inputs = (
+            selected_word_plan.repair_inputs if selected_word_plan is not None and not media_verbatim else ()
+        )
         prior_study_translations: Mapping[str, str] = {}
         if selected_checkpoint is not None and selected_word_plan is selected_checkpoint.selected_word_plan:
             prior_sentences = selected_checkpoint.sentences
@@ -699,15 +719,22 @@ def enrich_subtitle_entries(
         run = enrich_sentences(sentences, options, cache, **run_kwargs) if sentences else None
         if repair_inputs and not cancelled():
             try:
-                result.selected_word_repairs.update(repair_phrase_study_sentences(
-                    repair_inputs, options=options, cache=cache, cancelled=cancelled,
-                    repair_counts=result.phrase_repair_counts, selected_words=True,
-                    review_drafts=result.selected_word_drafts,
-                    **({"progress_callback": progress_callback} if progress_callback is not None else {}),
-                ))
+                result.selected_word_repairs.update(
+                    repair_phrase_study_sentences(
+                        repair_inputs,
+                        options=options,
+                        cache=cache,
+                        cancelled=cancelled,
+                        repair_counts=result.phrase_repair_counts,
+                        selected_words=True,
+                        review_drafts=result.selected_word_drafts,
+                        **({"progress_callback": progress_callback} if progress_callback is not None else {}),
+                    )
+                )
             except AIError:
                 result.warning_codes.append("study_repair_unavailable")
         repairs_failed = result.study_repair_interrupted
+
         def translate_media_originals() -> None:
             # Pattern extraction may use a precise text excerpt. It cannot
             # supply a translation for a different, longer audio-backed cue.
@@ -719,17 +746,13 @@ def enrich_subtitle_entries(
                     continue
                 start, end, _ = entry
                 subtitle_translation = (
-                    match_secondary_line(secondary_entries, start, end, offset=translation_offset)
-                    if secondary_entries else None
+                    secondary_cues.match(start, end, offset=translation_offset) if secondary_entries else None
                 )
                 if subtitle_translation:
                     result.media_source_translations[entry] = (subtitle_translation, "subtitle")
                 elif entry in prior:
                     result.media_source_translations[entry] = prior[entry]
-            if (
-                not getattr(config, "ai_sentence_translation_enabled", False)
-                or result.should_offer_checkpoint_resume
-            ):
+            if not getattr(config, "ai_sentence_translation_enabled", False) or result.should_offer_checkpoint_resume:
                 return
             pending = [entry for entry in media_originals if entry not in result.media_source_translations]
             if not pending:
@@ -737,7 +760,11 @@ def enrich_subtitle_entries(
             parts_by_entry = {entry: _media_translation_parts(entry[2], source_language) for entry in pending}
             translated = translate_study_examples(
                 [part for parts in parts_by_entry.values() for part in parts],
-                options=options, cache=cache, cancelled=cancelled, max_source_chars=1500, media_cue_parts=True,
+                options=options,
+                cache=cache,
+                cancelled=cancelled,
+                max_source_chars=1500,
+                media_cue_parts=True,
                 progress_callback=progress_callback,
             )
             for entry, parts in parts_by_entry.items():
@@ -754,7 +781,8 @@ def enrich_subtitle_entries(
                 proposals: list[str] = []
                 if (
                     candidate.study_sentence_source in {"ai", "source_excerpt"}
-                    and candidate.study_sentence and candidate.study_sentence != candidate.source_sentence
+                    and candidate.study_sentence
+                    and candidate.study_sentence != candidate.source_sentence
                 ):
                     proposals.append(candidate.study_sentence)
                 proposals.extend(
@@ -762,28 +790,37 @@ def enrich_subtitle_entries(
                     for occ in candidate.occurrences
                     for learning in occ.learning_options()
                     if learning.study_example_source in {"ai", "source_excerpt"}
-                    and learning.study_example and learning.study_example != occ.source_sentence
+                    and learning.study_example
+                    and learning.study_example != occ.source_sentence
                 )
                 if proposals:
                     proposed_by_candidate.append((candidate, proposals))
             # A verified repair takes precedence over a stale draft for the
             # same target; only the selected replacement can reach the UI.
             selected_texts = {
-                text for repair_id, text in result.selected_word_drafts.items()
+                text
+                for repair_id, text in result.selected_word_drafts.items()
                 if repair_id not in result.selected_word_repairs
             } | set(result.selected_word_repairs.values())
-            texts = list(dict.fromkeys(
-                [*sorted(selected_texts), *(text for _, proposals in proposed_by_candidate for text in proposals)]
-            ))
+            texts = list(
+                dict.fromkeys(
+                    [*sorted(selected_texts), *(text for _, proposals in proposed_by_candidate for text in proposals)]
+                )
+            )
             if not texts:
                 return
             translations = {text: prior_study_translations[text] for text in texts if text in prior_study_translations}
             pending_study_translations = [text for text in texts if text not in translations]
             if pending_study_translations:
-                translations.update(translate_study_examples(
-                    pending_study_translations, options=options, cache=cache, cancelled=cancelled,
-                    progress_callback=progress_callback,
-                ))
+                translations.update(
+                    translate_study_examples(
+                        pending_study_translations,
+                        options=options,
+                        cache=cache,
+                        cancelled=cancelled,
+                        progress_callback=progress_callback,
+                    )
+                )
             result.selected_study_translations.update(
                 {text: translations[text] for text in selected_texts if text in translations}
             )
@@ -842,7 +879,10 @@ def enrich_subtitle_entries(
                 sentences,
                 source_language,
                 partial(
-                    repair_phrase_study_sentences, options=options, cache=cache, cancelled=cancelled,
+                    repair_phrase_study_sentences,
+                    options=options,
+                    cache=cache,
+                    cancelled=cancelled,
                     repair_counts=result.phrase_repair_counts,
                 ),
             )
@@ -862,7 +902,8 @@ def enrich_subtitle_entries(
                 result.sentence_translations[item.sentence_id] = (unit_start, unit_end, translation, provenance)
                 if media_verbatim and unit_start is not None and unit_end is not None:
                     result.media_source_translations[(unit_start, unit_end, analysis_texts[item.sentence_id])] = (
-                        translation, provenance,
+                        translation,
+                        provenance,
                     )
         for candidate in additions:
             if candidate.sentence_id in result.sentence_translations:
@@ -913,18 +954,30 @@ def enrich_subtitle_entries(
                 offset = selected_source_offsets[candidate_sentence_id]
                 mapped_char_spans = (
                     tuple((start + offset, end + offset) for start, end in analysis_char_spans)
-                    if source_text[offset:offset + len(analysis_text)] == analysis_text else None
+                    if source_text[offset : offset + len(analysis_text)] == analysis_text
+                    else None
                 )
                 if (
-                    mapped_char_spans is not None and not media_verbatim
-                    and selected_word_plan is not None and selected_word_plan.show_source_excerpts
+                    mapped_char_spans is not None
+                    and not media_verbatim
+                    and selected_word_plan is not None
+                    and selected_word_plan.show_source_excerpts
                 ):
                     candidate.study_sentence = analysis_text
                     candidate.study_sentence_source = "source_excerpt"
                     candidate.occurrences = [
-                        replace(occ, learning=replace(
-                            occ.learning, study_example=analysis_text, study_example_source="source_excerpt",
-                        )) if occ.learning is not None else occ
+                        (
+                            replace(
+                                occ,
+                                learning=replace(
+                                    occ.learning,
+                                    study_example=analysis_text,
+                                    study_example_source="source_excerpt",
+                                ),
+                            )
+                            if occ.learning is not None
+                            else occ
+                        )
                         for occ in candidate.occurrences
                     ]
             else:
@@ -940,8 +993,7 @@ def enrich_subtitle_entries(
             mapped_spans = []
             for start, end in mapped_char_spans:
                 token_indexes = [
-                    index for index, token in enumerate(source_tokens)
-                    if token.start <= end and token.end >= start
+                    index for index, token in enumerate(source_tokens) if token.start <= end and token.end >= start
                 ]
                 if not token_indexes:
                     break
@@ -952,10 +1004,7 @@ def enrich_subtitle_entries(
             mapped_token_spans = tuple(mapped_spans)
             candidate.source_sentence = source_text
             candidate.source_spans = mapped_token_spans
-            candidate.surface = " … ".join(
-                source_text[start:end + 1]
-                for start, end in mapped_char_spans
-            )
+            candidate.surface = " … ".join(source_text[start : end + 1] for start, end in mapped_char_spans)
             candidate.occurrences = [
                 replace(
                     occurrence,

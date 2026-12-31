@@ -227,7 +227,10 @@ def complete_timed_cue_expansion(
         return None
     rules = get_profile(language).sentence_rules
     before, after = auto_line_expansion(
-        entries, cue_index, rules, max_seconds=merge_budget_seconds(audio_padding),
+        entries,
+        cue_index,
+        rules,
+        max_seconds=merge_budget_seconds(audio_padding),
     )
     if not 0 < before + after <= MAX_MERGE_CUES:
         return None
@@ -239,10 +242,7 @@ def complete_timed_cue_expansion(
     neighbours = cues if before else cues[1:]
     if any(text.lstrip().startswith(("-", "\u2013", "\u2014")) for _, _, text in neighbours):
         return None
-    if any(
-        following[0] <= previous[0] or following[0] < previous[1]
-        for previous, following in pairwise(cues)
-    ):
+    if any(following[0] <= previous[0] or following[0] < previous[1] for previous, following in pairwise(cues)):
         return None
     window = merge_cue_window(entries, cue_index, before, after)
     spans = _source_target_spans(word, japanese=language == "ja")
@@ -251,7 +251,10 @@ def complete_timed_cue_expansion(
         return None
     left, right = target
     span = usable_source_sentence_span(
-        window.text, left + window.prefix_len, right + window.prefix_len, language,
+        window.text,
+        left + window.prefix_len,
+        right + window.prefix_len,
+        language,
     )
     return (before, after) if span == (0, len(window.text)) else None
 
@@ -287,9 +290,9 @@ def _clean_original(word: TokenizedWord, language: str, *, max_chars: int) -> tu
             sentence=sentence,
             surface_start=start - left,
             surface_end=end - left,
-            highlight_end=word.highlight_end - left
-            if _anchored_surface(word) and end <= word.highlight_end <= right
-            else -1,
+            highlight_end=(
+                word.highlight_end - left if _anchored_surface(word) and end <= word.highlight_end <= right else -1
+            ),
             sentence_furigana="",
             sentence_reading="",
             sentence_bolded="",

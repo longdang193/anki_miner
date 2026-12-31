@@ -46,6 +46,7 @@ from anki_miner.models import TerminalOutcome
 from anki_miner.services.asr import _engine
 from anki_miner.services.asr.model_availability import usable_model_installed
 from anki_miner.services.book_sync.library import BookJob, FolderScan, SkipReason, scan_book_folder
+from anki_miner.services.book_sync.pipeline import BookSyncStatus
 from anki_miner.services.book_sync.report import BookSyncReport
 from anki_miner.utils.i18n import tr_format
 
@@ -107,12 +108,15 @@ class BookSyncTab(_ToolTabBase):
             partial=self.tr("Finished with errors — see log"),
             run_problem=self.tr("Some audio files could not be synced."),
             run_problem_single=self.tr("This audio file could not be synced."),
-            complete_template=self.tr("Complete — %1 file(s) synced"),
-            complete_skipped_template=self.tr("Complete — %1 synced, %2 skipped"),
-            all_skipped_template=self.tr("No subtitles written — all %1 skipped; see log."),
+            complete_line=lambda n: self.tr("Complete — %n file(s) synced", "", n),
+            complete_skipped_line=lambda done, skipped: tr_format(
+                self.tr("Complete — %n synced, %1 skipped", "", done), skipped
+            ),
+            all_skipped_line=lambda n: self.tr("No subtitles written — all %n skipped; see log.", "", n),
             select_output_folder=self.tr("Select Output Folder"),
             output_default=self.tr("Next to the audio"),
             task_title=self.tr("Audiobook sync"),
+            skipped_single_line=lambda name, reason: tr_format(self.tr("No subtitles written — %1: %2."), name, reason),
         )
 
         self._setup_ui()
@@ -120,6 +124,17 @@ class BookSyncTab(_ToolTabBase):
 
     def _item_total(self) -> int:
         return self._total_files
+
+    def _item_status_summary(self, status: object) -> str | None:
+        if status is BookSyncStatus.NO_MATCH:
+            return self.tr("Nothing in this audio matched the book.")
+        if status is BookSyncStatus.EXTRACTION_FAILED:
+            return self.tr("The audio in this file could not be read.")
+        return None
+
+    def _typed_problem_summary(self, exc: BaseException) -> str | None:
+        """A one-book run that stopped before its first file: its book did not load."""
+        return self.tr("The book could not be opened.")
 
     # ------------------------------------------------------------------
     # Config refresh
@@ -132,7 +147,7 @@ class BookSyncTab(_ToolTabBase):
         keeps the config it captured at construction.
         """
         self.config = config
-        self._refresh_engine_state()
+        self._queue_engine_check()
 
     # ------------------------------------------------------------------
     # UI construction
@@ -173,7 +188,6 @@ class BookSyncTab(_ToolTabBase):
         self.engine_notice_label = QLabel(
             self.tr("Transcription is not ready. Open Settings → Transcription & Alignment to finish setup.")
         )
-        self.engine_notice_label.setObjectName("helper-text")
         self.engine_notice_label.setWordWrap(True)
         self.engine_notice_label.hide()
         layout.addWidget(self.engine_notice_label)
@@ -188,6 +202,9 @@ class BookSyncTab(_ToolTabBase):
         desc.setWordWrap(True)
         layout.addWidget(desc)
 
+        # The book selector's label is the longest of the three; align all on it.
+        width = field_label_width(self.tr("EPUB or Text File:"))
+
         self._build_mode_row(
             layout,
             mode_label=self.tr("Mode:"),
@@ -198,10 +215,8 @@ class BookSyncTab(_ToolTabBase):
                 "Every audio file in the folder, in file-name order, one .srt each. A folder of book "
                 "folders (each with its EPUB and audio) syncs every book in turn."
             ),
+            label_width=width,
         )
-
-        # The book selector's label is the longest of the three; align all on it.
-        width = field_label_width(self.tr("EPUB or Text File:"))
 
         # File selector (single-file mode)
         self.file_selector = FileSelector(
@@ -338,7 +353,7 @@ class BookSyncTab(_ToolTabBase):
             return
 
         # A fresh attempt supersedes the complaint about the last one (D24).
-        self.clear_screen_issue()
+        self._clear_last_attempt()
 
         if not self.file_selector.isHidden():
             # Single-file mode: no directory scan, stays synchronous.
@@ -456,7 +471,11 @@ class BookSyncTab(_ToolTabBase):
 
     def _ready_to_run(self, check_dir: Path) -> bool:
         """The pre-run guards every run passes: a writable output folder and a ready model."""
-        if not self._output_dir_writable(check_dir, self.tr("Output folder is not writable.")):
+        if not self._output_dir_writable(
+            check_dir,
+            self.tr("Output folder is not writable."),
+            missing_summary=self.tr("That output folder no longer exists."),
+        ):
             self.sync_button.setEnabled(True)
             return False
 
@@ -527,9 +546,16 @@ class BookSyncTab(_ToolTabBase):
         self.progress_widget.reset()
 
     def _start_sync_worker(self, worker: BookSyncWorker) -> None:
-        """Connect the per-book report, then hand the worker to the shared launch."""
+        """Connect this tool's own signals, then hand the worker to the shared launch."""
         worker.book_report.connect(self._on_book_report)
+        worker.gpu_fallback.connect(self._on_gpu_fallback)
         self._start_queue_worker(worker)
+
+    def _on_gpu_fallback(self) -> None:
+        """Say why the run just became slower."""
+        self.log_widget.append_warning(
+            self.tr("The graphics card could not be used. Transcribing on the processor, which is slower.")
+        )
 
     def _on_book_report(self, report: object) -> None:
         """One synced book's report line, logged now and shown when the run ends (MS-25)."""

@@ -167,7 +167,8 @@ class CorpusFilterBar(QWidget):
         box.setEnabled(enabled)
         box.setToolTip(
             self.tr("Match any explicit CEFR level from loaded corpus data.")
-            if enabled else self.tr("No explicit CEFR labels are available for these words.")
+            if enabled
+            else self.tr("No explicit CEFR labels are available for these words.")
         )
         return box
 
@@ -178,7 +179,8 @@ class CorpusFilterBar(QWidget):
         box.setEnabled(enabled)
         box.setToolTip(
             self.tr("Type a rank, or leave blank for Any. Rank 1 is the most common.")
-            if enabled else self.tr("No numeric corpus ranks are available for these words.")
+            if enabled
+            else self.tr("No numeric corpus ranks are available for these words.")
         )
         return box
 
@@ -194,8 +196,10 @@ class CorpusFilterBar(QWidget):
         if (bounds.min_rank or bounds.max_rank) and not self.rank_min.isEnabled():
             return False
         with (
-            QSignalBlocker(self.level_min), QSignalBlocker(self.level_max),
-            QSignalBlocker(self.rank_min), QSignalBlocker(self.rank_max),
+            QSignalBlocker(self.level_min),
+            QSignalBlocker(self.level_max),
+            QSignalBlocker(self.rank_min),
+            QSignalBlocker(self.rank_max),
         ):
             self.level_min.setCurrentIndex(bounds.min_level)
             self.level_max.setCurrentIndex(bounds.max_level)

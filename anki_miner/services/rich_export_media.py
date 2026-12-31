@@ -98,7 +98,9 @@ def _candidate_window(
 
 
 def _with_media_refs(
-    candidate: LearningCandidate, refs: Mapping[str, str], window: _MediaWindow | None,
+    candidate: LearningCandidate,
+    refs: Mapping[str, str],
+    window: _MediaWindow | None,
 ) -> LearningCandidate:
     chosen = representative_occurrence(candidate)
     audio = refs.get("audio")
@@ -110,7 +112,9 @@ def _with_media_refs(
         occurrences=[
             (
                 replace(
-                    occ, audio_ref=audio, screenshot_ref=image,
+                    occ,
+                    audio_ref=audio,
+                    screenshot_ref=image,
                     cue_start=window[1] if window is not None else occ.cue_start,
                     cue_end=window[2] if window is not None else occ.cue_end,
                 )
@@ -223,7 +227,8 @@ def _extract_sidecar(
         if "audio" in refs and candidate.study_sentence:
             occurrence = representative_occurrence(candidate)
             source_sentence = (
-                occurrence.source_sentence if occurrence is not None and occurrence.source_sentence is not None
+                occurrence.source_sentence
+                if occurrence is not None and occurrence.source_sentence is not None
                 else candidate.source_sentence
             )
             if candidate.study_sentence != source_sentence:
@@ -233,14 +238,18 @@ def _extract_sidecar(
 
 
 def _measure_audio_bounds(
-    extractor: MediaExtractorService, audio: Path, source_range: tuple[float, float],
+    extractor: MediaExtractorService,
+    audio: Path,
+    source_range: tuple[float, float],
 ) -> tuple[float, float] | None:
     try:
         start, requested_end = source_range
         duration = extractor.probe_exported_audio_duration(audio)
         if (
-            isinstance(duration, bool) or not isinstance(duration, (float, int))
-            or not math.isfinite(duration) or duration <= 0
+            isinstance(duration, bool)
+            or not isinstance(duration, (float, int))
+            or not math.isfinite(duration)
+            or duration <= 0
         ):
             return None
         return _valid_window(start, min(requested_end, start + duration))

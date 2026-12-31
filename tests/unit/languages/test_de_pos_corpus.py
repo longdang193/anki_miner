@@ -98,5 +98,7 @@ def test_the_reflexive_deck_front_meets_the_mined_verb(parser):
 
 
 def test_second_person_plural_of_wissen_is_lemmatised_as_a_verb(parser):
-    (word,) = [word for word in _words(parser, "Und? Nur, dass ihr wisst, wie ernst ich es meine") if word.surface == "wisst"]
+    (word,) = [
+        word for word in _words(parser, "Und? Nur, dass ihr wisst, wie ernst ich es meine") if word.surface == "wisst"
+    ]
     assert (word.mined_form, word.pos) == ("wissen", "VERB")

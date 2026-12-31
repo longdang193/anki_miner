@@ -166,6 +166,9 @@ def test_a_runtime_pack_can_pin_different_versions_by_platform(tmp_path):
     pyproject.write_text("[project]\ndependencies = []\n", encoding="utf-8")
 
     def run_compile(args, stdin):
+        if "--python-platform" not in args:
+            # The separate base-dependency compile has no dependencies in this fixture.
+            return ""
         platform = args[args.index("--python-platform") + 1]
         version = "1.2.0" if platform == "x86_64-apple-darwin" else "1.3.0"
         return f"spacy==3.8.14\ndemo=={version}\n"
@@ -179,7 +182,7 @@ def test_a_runtime_pack_can_pin_different_versions_by_platform(tmp_path):
     }
 
     def fetch_json(url):
-        version = url.rsplit("/", 1)[-1]
+        version = url.rsplit("/", 2)[-2]
         return {
             "urls": [
                 {
@@ -248,8 +251,11 @@ def test_a_lock_pin_only_an_extra_brings_stays_in_the_runtime_pack(tmp_path):
     assert [comp["import_name"] for comp in resolved["components"]] == ["typer"]
 
 
-def test_a_runtime_pack_keeps_a_dist_info_root(tmp_path):
-    """tr: zeyrek 0.2 reads its own importlib.metadata version, so its .dist-info ships beside the package."""
+def test_a_runtime_pack_keeps_a_dist_info_root_and_drops_zeyrek_rs(tmp_path):
+    """tr: zeyrek reads its own importlib.metadata version, so its .dist-info ships beside the package.
+
+    Its Rust half is optional and unused, so it stays out and the pack keeps one wheel for every platform.
+    """
     lock = tmp_path / "requirements.lock"
     lock.write_text("# pins\n", encoding="utf-8")
     pyproject = tmp_path / "pyproject.toml"
@@ -272,7 +278,7 @@ def test_a_runtime_pack_keeps_a_dist_info_root(tmp_path):
             ["zeyrek"],
             "3.12",
             lock,
-            run_compile=lambda args, stdin: "nltk==1.0\nzeyrek==1.0\n",
+            run_compile=lambda args, stdin: "nltk==1.0\nzeyrek==1.0\nzeyrek-rs==1.0\n",
             fetch_json=lambda url: {"urls": [wheel(url.split("/pypi/")[1].split("/")[0])]},
             read_top_level=lambda artifact: [artifact["filename"].split("-")[0]],
             pyproject=pyproject,
@@ -282,6 +288,7 @@ def test_a_runtime_pack_keeps_a_dist_info_root(tmp_path):
     pack = _exec_manifest(pin.render_manifest(resolve(["Zeyrek"])))
 
     by_name = {comp.import_name: comp for comp in pack.components}
+    assert set(by_name) == {"nltk", "zeyrek"}
     assert by_name["zeyrek"].universal.root_members == ("zeyrek-1.0.dist-info/",)
     assert by_name["nltk"].universal.root_members == ()
     with pytest.raises(SystemExit, match="dist-info-root"):

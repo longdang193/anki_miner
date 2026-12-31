@@ -52,6 +52,15 @@ class TestIPlusOneFilter:
         config = AnkiMinerConfig()
         assert config.use_i_plus_one_filter is False
 
+    def test_sentence_rule_max_unknown_defaults_to_i_plus_one(self):
+        """Issue #156: a config saved before the field loads as plain i+1."""
+        assert AnkiMinerConfig().sentence_rule_max_unknown == 1
+
+    @pytest.mark.parametrize("stored, expected", [(0, 1), (-2, 1), (1, 1), (2, 2), (3, 3), (9, 3)])
+    def test_sentence_rule_max_unknown_is_clamped_to_the_combo(self, stored, expected):
+        """A hand-edited 0 would drop every word; a 9 has no combo item to show."""
+        assert AnkiMinerConfig(sentence_rule_max_unknown=stored).sentence_rule_max_unknown == expected
+
 
 class TestSentenceDeduplication:
     """Tests for the sentence deduplication flag."""
@@ -518,9 +527,9 @@ class TestUiZoom:
         cfg = AnkiMinerConfig()
         assert cfg.ui_zoom == 1.0
 
-    def test_below_min_clamps_to_0_5(self):
+    def test_below_min_clamps_to_1_0(self):
         cfg = AnkiMinerConfig(ui_zoom=0.1)
-        assert cfg.ui_zoom == 0.5
+        assert cfg.ui_zoom == 1.0
 
     def test_above_max_clamps_to_2_0(self):
         cfg = AnkiMinerConfig(ui_zoom=5.0)
@@ -531,7 +540,7 @@ class TestUiZoom:
         assert cfg.ui_zoom == 1.5
 
     def test_boundaries_unchanged(self):
-        assert AnkiMinerConfig(ui_zoom=0.5).ui_zoom == 0.5
+        assert AnkiMinerConfig(ui_zoom=1.0).ui_zoom == 1.0
         assert AnkiMinerConfig(ui_zoom=2.0).ui_zoom == 2.0
 
 

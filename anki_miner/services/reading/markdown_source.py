@@ -55,16 +55,52 @@ _DEUROPA_SESSION_FOOTER = (
 _FRONTMATTER_OPEN = re.compile(r"\A---[ \t]*(?:\r\n|\r|\n)")
 _FRONTMATTER_END = re.compile(r"(?<![^\r\n])(?:---|\.\.\.)[ \t]*(?:\r\n|\r|\n|$)")
 _FRONTMATTER_KEY = re.compile(r"^[^\W\d][\w.-]{0,80}$")
-_HTML_BLOCK_TAGS = frozenset({
-    "address", "article", "aside", "blockquote", "dd", "div", "dl", "dt", "figcaption",
-    "figure", "footer", "header", "hr", "li", "main", "ol", "p", "section", "table", "td",
-    "th", "tr", "ul",
-})
+_HTML_BLOCK_TAGS = frozenset(
+    {
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "dd",
+        "div",
+        "dl",
+        "dt",
+        "figcaption",
+        "figure",
+        "footer",
+        "header",
+        "hr",
+        "li",
+        "main",
+        "ol",
+        "p",
+        "section",
+        "table",
+        "td",
+        "th",
+        "tr",
+        "ul",
+    }
+)
 _HTML_HIDDEN_TAGS = frozenset({"head", "script", "style", "template"})
-_HTML_VOID_TAGS = frozenset({
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
-    "source", "track", "wbr",
-})
+_HTML_VOID_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
 _HTML_HIDDEN_STYLE = re.compile(
     r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)",
     re.IGNORECASE,
@@ -76,19 +112,45 @@ _HTML_HIDDEN_STYLE = re.compile(
 _FIELD_LABEL = r"[^\W\d_]+(?:[ /-][^\W\d_]+){0,3}"
 _FIELD_LINE = re.compile(rf"^(?P<label>{_FIELD_LABEL})\s*:\s+(?P<value>\S.*)$")
 _FORMATTED_FIELD = re.compile(
-    rf"(?:^|<br\s*/?>)[ \t]*(?P<marker>\*\*|__)(?P<label>{_FIELD_LABEL})"
-    r"(?::(?P=marker)|(?P=marker):)[ \t]+\S",
+    rf"(?:^|<br\s*/?>)[ \t]*(?P<marker>\*\*|__)(?P<label>{_FIELD_LABEL})" r"(?::(?P=marker)|(?P=marker):)[ \t]+\S",
     re.MULTILINE,
 )
-_KNOWN_FIELDS = frozenset({
-    "address", "contact", "cost", "date", "email", "e-mail", "fee", "location",
-    "meeting", "phone", "price", "registration", "time", "venue",
-    "adresse", "anmeldung", "datum", "eintritt", "kontakt", "kosten", "ort", "preis",
-    "telefon", "termin", "treffpunkt", "uhrzeit", "veranstaltungsort", "zeit",
-})
+_KNOWN_FIELDS = frozenset(
+    {
+        "address",
+        "contact",
+        "cost",
+        "date",
+        "email",
+        "e-mail",
+        "fee",
+        "location",
+        "meeting",
+        "phone",
+        "price",
+        "registration",
+        "time",
+        "venue",
+        "adresse",
+        "anmeldung",
+        "datum",
+        "eintritt",
+        "kontakt",
+        "kosten",
+        "ort",
+        "preis",
+        "telefon",
+        "termin",
+        "treffpunkt",
+        "uhrzeit",
+        "veranstaltungsort",
+        "zeit",
+    }
+)
 _LITERAL_BULLET = re.compile(r"^[\u2022\u2023\u25aa\u25ab\u25cf\u25e6]\s*\S")
 _CONTACT_LINE = re.compile(
-    r"(?:[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+|(?:https?://|www\.)\S+)", re.IGNORECASE,
+    r"(?:[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+|(?:https?://|www\.)\S+)",
+    re.IGNORECASE,
 )
 _PHONE_LINE = re.compile(r"\+?[\d ().-]+")
 _ELLIPSIS_END = re.compile(r"(?:\.{3}|\u2026)[\u2019\u201d\u00bb\u203a\x22')\]]*$")
@@ -98,7 +160,6 @@ _SENTENCE_RESTART = re.compile(
     r"Ich|Du|Er|Sie|Es|Wir|Ihr|Der|Die|Das|Dieser|Diese|Dieses|"
     r"Dann|Danach|Doch|Aber|Jetzt|Deshalb|Anschlie\u00dfend)\b"
 )
-
 
 
 class _VisibleHtml(HTMLParser):
@@ -112,8 +173,7 @@ class _VisibleHtml(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         hidden = tag in _HTML_HIDDEN_TAGS or any(
-            key == "hidden" or (key == "style" and _HTML_HIDDEN_STYLE.search(value or ""))
-            for key, value in attrs
+            key == "hidden" or (key == "style" and _HTML_HIDDEN_STYLE.search(value or "")) for key, value in attrs
         )
         if self._skipped_tags or hidden:
             if tag not in _HTML_VOID_TAGS:
@@ -197,9 +257,13 @@ def _joined_run(lines: list[str], rules: SentenceRules | None) -> tuple[str, int
     # Require a multiword display line with a title divider and a mixed-case restart;
     # neither inline acronyms nor a lowercase wrap constitute layout evidence.
     if (
-        2 <= len(title.split()) <= 14 and len(title) <= 120 and title.isupper()
-        and re.search(r"\w [\-\u2013\u2014] \w", title) and not re.search(r"[.!?,;:]", title)
-        and following[:1].isupper() and any(ch.islower() for ch in following)
+        2 <= len(title.split()) <= 14
+        and len(title) <= 120
+        and title.isupper()
+        and re.search(r"\w [\-\u2013\u2014] \w", title)
+        and not re.search(r"[.!?,;:]", title)
+        and following[:1].isupper()
+        and any(ch.islower() for ch in following)
         and text.startswith(title + " ")
     ):
         return text, len(title) + 1
@@ -207,7 +271,9 @@ def _joined_run(lines: list[str], rules: SentenceRules | None) -> tuple[str, int
 
 
 def _prose_runs(
-    visible: str, rules: SentenceRules | None, explicit_fields: frozenset[str],
+    visible: str,
+    rules: SentenceRules | None,
+    explicit_fields: frozenset[str],
 ) -> Iterator[tuple[str, int]]:
     """Keep structural line boundaries without turning ordinary wraps into cards."""
     lines = visible.splitlines()
@@ -229,7 +295,9 @@ def _prose_runs(
             or previous_contact
             or _LITERAL_BULLET.match(line)
             or (
-                opening and opening[0].isupper() and _ELLIPSIS_END.search(previous)
+                opening
+                and opening[0].isupper()
+                and _ELLIPSIS_END.search(previous)
                 and (
                     _SENTENCE_RESTART.match(opening)
                     or looks_like_german_clause_restart(opening)
@@ -246,7 +314,10 @@ def _prose_runs(
 
 
 def _text_blocks(
-    markup: str, rules: SentenceRules | None, parser: _VisibleHtml, explicit_fields: frozenset[str],
+    markup: str,
+    rules: SentenceRules | None,
+    parser: _VisibleHtml,
+    explicit_fields: frozenset[str],
 ) -> Iterator[tuple[tuple[str, int], ...]]:
     parser.feed(markup)
     for visible in parser.take_blocks():
@@ -267,7 +338,8 @@ def _frontmatter(text: str, fallback_title: str) -> tuple[str, str]:
     length = closing.start() - opening.end()
     sample = text[opening.end() : opening.end() + min(length, _MAX_FRONTMATTER_CHARS)]
     first_field = next(
-        (line.strip() for line in sample.splitlines() if line.strip() and not line.lstrip().startswith("#")), "",
+        (line.strip() for line in sample.splitlines() if line.strip() and not line.lstrip().startswith("#")),
+        "",
     )
     first_key, delimiter, _ = first_field.partition(":")
     looks_like_metadata = not sample.strip() or bool(delimiter and _FRONTMATTER_KEY.fullmatch(first_key.strip()))
@@ -324,7 +396,9 @@ def _install_parse_cancellation(parser: MarkdownIt, cancel_check: Callable[[], b
     # A nonmatching rule is transparent. Include lookahead chains, especially
     # paragraph, so ordinary wrapped prose can cancel before its block finishes.
     parser.block.ruler.before(
-        "table", "reading_cancel_block", block,
+        "table",
+        "reading_cancel_block",
+        block,
         {"alt": ["paragraph", "reference", "blockquote", "list"]},
     )
     parser.inline.ruler.before("text", "reading_cancel_inline", inline)
@@ -422,7 +496,10 @@ def _parse_blocks(
 
 
 def _read_markdown(
-    stream: BinaryIO, cancel_check: Callable[[], bool] | None, *, size_hint: int,
+    stream: BinaryIO,
+    cancel_check: Callable[[], bool] | None,
+    *,
+    size_hint: int,
 ) -> bytes:
     """Read at most the size cap plus one byte, with cancellation between chunks."""
     remaining = _MAX_MARKDOWN_BYTES + 1
@@ -495,7 +572,10 @@ def load(
     units: list[ReadingUnit] = []
     paragraph_count = 0
     for runs, location in _parse_blocks(
-        text, rules=rules, cancel_check=cancel_check, is_deuropa_export=is_deuropa_export,
+        text,
+        rules=rules,
+        cancel_check=cancel_check,
+        is_deuropa_export=is_deuropa_export,
     ):
         paragraph_count += 1
         raise_if_cancelled(cancel_check, READING_CANCELLED)
@@ -503,9 +583,14 @@ def load(
             for index, sentence in enumerate(split_sentences(run, rules=rules, cancel_check=cancel_check)):
                 raise_if_cancelled(cancel_check, READING_CANCELLED)
                 offset = body_start if index == 0 and body_start < len(sentence) and run.startswith(sentence) else 0
-                units.append(ReadingUnit(
-                    text=sentence, index=len(units), location_label=location, study_body_start=offset,
-                ))
+                units.append(
+                    ReadingUnit(
+                        text=sentence,
+                        index=len(units),
+                        location_label=location,
+                        study_body_start=offset,
+                    )
+                )
 
     raise_if_cancelled(cancel_check, READING_CANCELLED)
     document = ReadingDocument(title=title, kind="book", series="Books", episode=title, units=units)

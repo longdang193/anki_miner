@@ -55,5 +55,8 @@ def test_not_mined_activity_names_candidates_without_collapsing_distinct_ids() -
     combined = first.merged(second)
     assert combined.forms(reason) == {"candidate:a", "candidate:b", "candidate:unknown", "Lernen"}
     assert not_mined_lines(combined) == [
-        (reason, "Anki already has a card for it (4): Lernen, Unidentified AI expression, eine Entscheidung treffen \u00d72"),
+        (
+            reason,
+            "Anki already has a card for it (4): Lernen, Unidentified AI expression, eine Entscheidung treffen \u00d72",
+        ),
     ]

@@ -1,4 +1,4 @@
-'''High-confidence, advisory checks for source text shown while curating.'''
+"""High-confidence, advisory checks for source text shown while curating."""
 
 from __future__ import annotations
 
@@ -9,8 +9,7 @@ from decimal import Decimal
 # value, or performance percentage is not. Deliberately do not infer scope
 # from a bare number, or guess the intended correction.
 _GERMAN_CASE_SHARE = re.compile(
-    r"\bin\s+(?P<percent>[-+\u2212]?[0-9]{1,9}(?:,[0-9]{1,9})?)\s+"
-    r"Prozent\s+der\s+F\u00e4lle\b",
+    r"\bin\s+(?P<percent>[-+\u2212]?[0-9]{1,9}(?:,[0-9]{1,9})?)\s+" r"Prozent\s+der\s+F\u00e4lle\b",
     re.IGNORECASE,
 )
 
@@ -20,7 +19,7 @@ def _is_german(language: str | None) -> bool:
 
 
 def has_impossible_case_share(text: str, language: str | None) -> bool:
-    '''Return whether a narrowly identified German case frequency is outside 0-100%.'''
+    """Return whether a narrowly identified German case frequency is outside 0-100%."""
     if not _is_german(language):
         return False
     return any(
@@ -54,7 +53,8 @@ _GERMAN_UNFILLED_COMPLEMENT = re.compile(
     re.IGNORECASE,
 )
 _GERMAN_DETACHED_COMPLEMENT = re.compile(
-    r'(?:^\s*|[.!?]\s+)[\u201e\u201c"]?(?:dass|ob)\b', re.IGNORECASE,
+    r'(?:^\s*|[.!?]\s+)[\u201e\u201c"]?(?:dass|ob)\b',
+    re.IGNORECASE,
 )
 
 

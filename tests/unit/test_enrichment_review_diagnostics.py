@@ -17,8 +17,13 @@ def _word(term: str) -> TokenizedWord:
 
 def _discovery(term: str) -> LearningCandidate:
     return LearningCandidate(
-        kind="phrase", canonical_expression=term, surface=term, category="collocation",
-        definition="Brief meaning", source_sentence="A suitable example is present.", extraction_method="ai",
+        kind="phrase",
+        canonical_expression=term,
+        surface=term,
+        category="collocation",
+        definition="Brief meaning",
+        source_sentence="A suitable example is present.",
+        extraction_method="ai",
     )
 
 
@@ -42,9 +47,14 @@ def test_review_diagnostics_are_opt_in_and_do_not_warn_on_optional_fields(qtbot,
         review_flags={"missing_cefr", "missing_example_sentence", "missing_grammar_pattern", "missing_learning_reason"},
     )
     words = [_word("umfassen")] if matched else [phrase]
-    dialog = WordCurationDialog(words, enrichment_review=EnrichmentReview(
-        frozenset(), frozenset(), {0: phrase} if matched else {},
-    ))
+    dialog = WordCurationDialog(
+        words,
+        enrichment_review=EnrichmentReview(
+            frozenset(),
+            frozenset(),
+            {0: phrase} if matched else {},
+        ),
+    )
     qtbot.addWidget(dialog)
     row = _row(dialog, 0)
     dialog.table.setCurrentCell(row, 4)
@@ -67,7 +77,12 @@ def test_review_diagnostics_are_opt_in_and_do_not_warn_on_optional_fields(qtbot,
     assert "missing_cefr" in shown and phrase.sentence_id in shown
     dialog.definition_view.anchorClicked.emit(details)
     assert "missing_cefr" not in dialog.definition_view.toPlainText()
-    assert phrase.review_flags == {"missing_cefr", "missing_example_sentence", "missing_grammar_pattern", "missing_learning_reason"}
+    assert phrase.review_flags == {
+        "missing_cefr",
+        "missing_example_sentence",
+        "missing_grammar_pattern",
+        "missing_learning_reason",
+    }
 
 
 def test_review_keeps_actionable_study_warning_visible(qtbot):
@@ -87,13 +102,16 @@ def test_review_keeps_actionable_study_warning_visible(qtbot):
     assert "Needs review" in dialog.table.item(row, METHOD_COLUMN).text()
 
 
-@pytest.mark.parametrize(("flag", "notice"), [
-    ("partial_result", "Enrichment was incomplete"),
-    ("invalid_item", "Enrichment was incomplete"),
-    ("excess_items", "Enrichment was incomplete"),
-    ("provider_error", "Enrichment was interrupted"),
-    ("connection_error", "Enrichment was interrupted"),
-])
+@pytest.mark.parametrize(
+    ("flag", "notice"),
+    [
+        ("partial_result", "Enrichment was incomplete"),
+        ("invalid_item", "Enrichment was incomplete"),
+        ("excess_items", "Enrichment was incomplete"),
+        ("provider_error", "Enrichment was interrupted"),
+        ("connection_error", "Enrichment was interrupted"),
+    ],
+)
 def test_review_surfaces_incomplete_extraction_without_optional_flag_noise(qtbot, flag, notice):
     from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
 

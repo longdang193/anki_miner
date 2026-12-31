@@ -26,6 +26,7 @@ from anki_miner.models.reading import ReadingDocument, ReadingUnit
 from anki_miner.services import _ankiconnect, anki_service
 from anki_miner.services.anki_service import AnkiService
 from anki_miner.services.validation_service import ValidationService
+from anki_miner.services.word_pool import MinePassStats
 from tests.unit.test_cli_api_lines import ENTRIES, _on_lines, _word
 
 WORDS = [{"word": "約束", "line_start": 30.0}, {"word": "無い"}]
@@ -90,6 +91,7 @@ def services(test_config):
         patch.object(runs, "binary_available", return_value=True),
         patch.object(runs, "get_media_duration_seconds", return_value=1.0) as duration,
         patch.object(runs, "get_primary_video_codec", return_value=None),
+        patch.object(runs, "has_video_stream", return_value=True) as has_picture,
         patch.object(runs, "create_episode_processor", return_value=processor) as factory,
         patch.object(runs, "check_audio") as check_audio,
     ):
@@ -97,6 +99,7 @@ def services(test_config):
         ns.processor = processor
         ns.factory = factory
         ns.duration = duration
+        ns.has_picture = has_picture
         ns.check_card_target = check_card_target
         ns.anki_cls = anki_cls
         ns.check_audio = check_audio
@@ -194,13 +197,23 @@ def test_line_text_goes_through_the_parsers_own_cleaner(services, tmp_path, vide
     assert _result_file(tmp_path)["words"][0]["line_start"] == 30.0
 
 
-def test_mine_builds_processor_without_db_or_stats(services, tmp_path, video) -> None:
+def test_mine_builds_processor_without_known_words_db_and_with_session_stats(
+    services, tmp_path, video, test_config
+) -> None:
     runs.mine_runs(_run_file(tmp_path, video), threading.Event())
     args, kwargs = services.factory.call_args
-    assert args[2] is None  # no stats service
+    stats = args[2]  # counted in Analytics, with no difficulty row
+    assert isinstance(stats, MinePassStats)
+    assert stats._db_path == test_config.stats_db_path and stats.language == test_config.language
     assert kwargs["with_known_words_db"] is False
     assert kwargs["run_temp_root"] == tmp_path.resolve() / "ep-01" / "media"
     assert args[0].media_temp_folder == tmp_path.resolve() / "ep-01" / "media"
+
+
+@pytest.mark.parametrize("kind", [runs.Kind.DRY_RUN, runs.Kind.RENDER])
+def test_a_run_that_writes_nothing_to_anki_is_not_counted_in_analytics(services, tmp_path, video, kind) -> None:
+    runs.mine_runs(_run_file(tmp_path, video), threading.Event(), kind)
+    assert services.factory.call_args.args[2] is None
 
 
 def test_episode_tags_add_to_the_profile_tags(services, tmp_path, video, test_config) -> None:
@@ -242,6 +255,23 @@ def test_unreadable_video_fails_that_run_only(services, tmp_path, video) -> None
     assert verdicts[0]["file"] is None
 
 
+def test_a_video_without_a_picture_fails_its_run(services, tmp_path, video) -> None:
+    services.has_picture.return_value = False
+    [verdict] = runs.mine_runs(_run_file(tmp_path, video), threading.Event())
+    assert verdict["error"] == "VIDEO_UNREADABLE" and "no picture" in verdict["message"]
+    services.processor.process_episode.assert_not_called()
+
+
+def test_a_video_without_a_picture_mines_when_no_picture_field_is_mapped(
+    services, tmp_path, video, test_config
+) -> None:
+    services.has_picture.return_value = False
+    config = replace(test_config, anki_fields={**test_config.anki_fields, "picture": ""})
+    with patch.object(runs.settings, "resolve_run_config", return_value=config):
+        [verdict] = runs.mine_runs(_run_file(tmp_path, video), threading.Event())
+    assert verdict["error"] is None
+
+
 def test_unreadable_subtitle_fails_that_run_without_a_file(services, tmp_path, video) -> None:
     services.processor.subtitle_parser.parse_raw_entries.side_effect = SubtitleParseError("No suitable formats")
     [verdict] = runs.mine_runs(_run_file(tmp_path, video), threading.Event())
@@ -251,7 +281,7 @@ def test_unreadable_subtitle_fails_that_run_without_a_file(services, tmp_path, v
 def test_an_unreadable_secondary_subtitle_fails_that_run_without_a_file(services, tmp_path, video) -> None:
     (tmp_path / "en.srt").write_bytes(b"\x00\xff")
     services.processor._load_secondary_entries.side_effect = SubtitleParseError(
-        "Secondary subtitle file en.srt: No suitable formats"
+        "The translation file en.srt could not be read. Check the file format."
     )
     job = _run_file(tmp_path, video, secondary_subtitle_file=str(tmp_path / "en.srt"))
     [verdict] = runs.mine_runs(job, threading.Event())
@@ -545,6 +575,53 @@ def test_a_dry_run_with_anki_closed_asks_once_and_never_waits(services, tmp_path
 def test_a_real_mine_says_dry_run_false(services, tmp_path, video) -> None:
     runs.mine_runs(_run_file(tmp_path, video), threading.Event())
     assert _result_file(tmp_path)["dry_run"] is False
+
+
+@pytest.mark.parametrize("kind", [runs.Kind.MINE, runs.Kind.DRY_RUN])
+def test_sentence_only_cannot_write_notes(services, tmp_path, video, kind):
+    with pytest.raises(ApiError, match="sentence_only"):
+        runs.mine_runs(replace(_run_file(tmp_path, video), sentence_only=True), threading.Event(), kind)
+    services.factory.assert_not_called()
+
+
+def test_sentence_only_preserves_example_fields_and_the_profile(services, tmp_path, video, test_config):
+    fields = dict(
+        test_config.anki_fields,
+        sentence="例文",
+        sentence_translation="Translation",
+        sentence_reading="Reading",
+        sentence_furigana="Ruby",
+        source="元",
+        audio="音声",
+        picture="絵",
+        expression_audio="WordAudio",
+        definition="意味",
+        frequency="Frequency",
+        glossary="Gloss",
+    )
+    config = replace(test_config, anki_fields=fields, card_type="click")
+    runs.settings.resolve_run_config.return_value = config
+    job = _run_file(tmp_path, video)
+    runs.mine_runs(replace(job, sentence_only=True), threading.Event(), runs.Kind.RENDER)
+    actual = services.factory.call_args.args[0].anki_fields
+    assert services.factory.call_args.args[0].card_type == ""
+    assert not actual["word"]
+    for role in (
+        "sentence",
+        "sentence_reading",
+        "sentence_furigana",
+        "audio",
+        "picture",
+        "source",
+        "sentence_translation",
+    ):
+        assert actual[role] == fields[role]
+    assert not any(actual[role] for role in ("frequency", "definition", "expression_audio", "glossary"))
+    assert config.anki_fields["definition"] == "意味"
+    assert services.check_card_target.call_args.args[0].anki_fields == fields
+    runs.mine_runs(job, threading.Event(), runs.Kind.RENDER)
+    assert services.factory.call_args.args[0].anki_fields == fields
+    assert services.factory.call_args.args[0].card_type == "click"
 
 
 def test_render_writes_render_n_beside_the_results_and_no_result_file(services, tmp_path, video) -> None:

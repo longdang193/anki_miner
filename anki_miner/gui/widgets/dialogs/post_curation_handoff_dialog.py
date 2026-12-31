@@ -126,7 +126,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
         self._step = "ai_interrupted"
         self.setWindowTitle(self.tr("AI Enrichment Interrupted"))
         self.set_header(
-            "info", self.tr("AI Enrichment Interrupted"),
+            "info",
+            self.tr("AI Enrichment Interrupted"),
             tr_format(
                 self.tr("%1 completed enrichment unit(s) are held for this run. Resume or review what finished."),
                 self._context.checkpointed_ai_units,
@@ -387,11 +388,13 @@ class PostCurationHandoffDialog(EnhancedDialog):
         ai_title.setObjectName("heading3")
         ai_layout.addWidget(ai_title)
         if self._context.export_only_required:
-            warning = QLabel(self.tr(
-                "The Anki destination could not be validated. No text has been sent in this attempt. "
-                "Check the deck, note type, and field mappings in Settings → Cards & Anki. "
-                "Or continue with file export only. Sending text to your AI provider may incur charges."
-            ))
+            warning = QLabel(
+                self.tr(
+                    "The Anki destination could not be validated. No text has been sent in this attempt. "
+                    "Check the deck, note type, and field mappings in Settings → Cards & Anki. "
+                    "Or continue with file export only. Sending text to your AI provider may incur charges."
+                )
+            )
             warning.setObjectName("helper-text")
             warning.setWordWrap(True)
             ai_layout.addWidget(warning)
@@ -484,15 +487,18 @@ class PostCurationHandoffDialog(EnhancedDialog):
         remaining = self._context.remaining_ai_units
         limit = self._context.ai_unit_limit
         if remaining and limit and self._context.stage == "output" and self._config.ai_enabled:
-            status = QLabel(tr_format(
-                self.tr("%1 text unit(s) remain. You can finish now or send the next group to your AI provider."),
-                remaining,
-            ))
+            status = QLabel(
+                tr_format(
+                    self.tr("%1 text unit(s) remain. You can finish now or send the next group to your AI provider."),
+                    remaining,
+                )
+            )
             status.setObjectName("helper-text")
             status.setWordWrap(True)
             layout.addWidget(status)
             more = ModernButton(
-                tr_format(self.tr("Enrich next %1 text unit(s)"), min(remaining, limit)), variant="secondary",
+                tr_format(self.tr("Enrich next %1 text unit(s)"), min(remaining, limit)),
+                variant="secondary",
             )
             more.setObjectName("continue-reading-ai")
             more.setToolTip(self.tr("No cards or files are created until you confirm output."))
@@ -690,11 +696,13 @@ class PostCurationHandoffDialog(EnhancedDialog):
             if count == 0:
                 return False, self.tr("There is no eligible text in this scope.")
             if count > limit:
-                parts.append(tr_format(
-                    self.tr("%1 total; start with %2. More text requires a separate AI action."),
-                    count,
-                    limit,
-                ))
+                parts.append(
+                    tr_format(
+                        self.tr("%1 total; start with %2. More text requires a separate AI action."),
+                        count,
+                        limit,
+                    )
+                )
         if scope == "with_unknown":
             selected_count = self._context.ai_selected_word_sentences
             if selected_count is not None and (selected_count > 0 or self._context.ai_eligible_sentences > 0):
@@ -707,15 +715,15 @@ class PostCurationHandoffDialog(EnhancedDialog):
                         )
                     )
                 else:
-                    parts.append(
-                        tr_format(self.tr("%1 eligible unit(s) (selected native words)"), selected_count)
-                    )
+                    parts.append(tr_format(self.tr("%1 eligible unit(s) (selected native words)"), selected_count))
         elif self._context.ai_eligible_sentences > 0:
             parts.append(
                 tr_format(
-                    self.tr("%1 eligible unit(s) (all source text)")
-                    if limit is not None
-                    else self.tr("%1 eligible unit(s) (all dialogue)"),
+                    (
+                        self.tr("%1 eligible unit(s) (all source text)")
+                        if limit is not None
+                        else self.tr("%1 eligible unit(s) (all dialogue)")
+                    ),
                     self._context.ai_eligible_sentences,
                 )
             )
@@ -774,7 +782,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
         json_selected = self.selected_rich_export_format() == "json"
         self._export_form.setRowVisible(self.json_scope_combo, json_selected)
         self._export_form.setRowVisible(
-            self.export_field_list, json_selected and self.json_scope_combo.currentData() == "selected_fields",
+            self.export_field_list,
+            json_selected and self.json_scope_combo.currentData() == "selected_fields",
         )
         has_source_media = self._context.subtitle_file is not None
         self._export_form.setRowVisible(self.export_media_widget, has_source_media)
@@ -978,7 +987,9 @@ class PostCurationHandoffDialog(EnhancedDialog):
         if self._step != "output" or not self._context.remaining_ai_units or not self._config.ai_enabled:
             return
         self._decision = replace(
-            self._build_decision(output_selected=False), run_ai_enrichment=False, continue_reading_ai=True,
+            self._build_decision(output_selected=False),
+            run_ai_enrichment=False,
+            continue_reading_ai=True,
         )
         self.accept()
 
@@ -1008,7 +1019,9 @@ class PostCurationHandoffDialog(EnhancedDialog):
 
     def _build_decision(self, *, output_selected: bool = True) -> PostCurationHandoffDecision:
         mode = self.selected_output_mode()
-        json_selected = self.selected_rich_export_format() == "json" and self.json_scope_combo.currentData() == "selected_fields"
+        json_selected = (
+            self.selected_rich_export_format() == "json" and self.json_scope_combo.currentData() == "selected_fields"
+        )
         fields = (
             [
                 item.data(Qt.ItemDataRole.UserRole)
@@ -1016,7 +1029,8 @@ class PostCurationHandoffDialog(EnhancedDialog):
                 if (item := self.export_field_list.item(index)) is not None
                 and item.checkState() == Qt.CheckState.Checked
             ]
-            if json_selected else list(DEFAULT_FIELDS)
+            if json_selected
+            else list(DEFAULT_FIELDS)
         )
         media_requested = False
         if self._context.subtitle_file is not None:

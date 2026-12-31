@@ -376,7 +376,7 @@ def test_required_language_smoke_fails_closed(tmp_path: Path, language_result: s
             '      test "$HF_HUB_OFFLINE" = 1 && test "$TRANSFORMERS_OFFLINE" = 1\n'
             '      if [ "$BUNDLE_SMOKE_PREVIEW" = 1 ]; then\n'
             '        test "$(cygpath -aw "$ANKI_MINER_HOME")" = "$LOCALAPPDATA\\Anki Miner Preview\\profile"\n'
-            '      fi\n'
+            "      fi\n"
             '      test -f "$ANKI_MINER_HOME/language_packs/de/model-marker"\n'
             '      test -f "$ANKI_MINER_HOME/language_packs/_spacy/engine-marker"\n'
             f"      echo 'BUNDLED_SMOKE_PASS: language {reported} tokenized 2 words' ;;\n"
@@ -652,14 +652,14 @@ def test_whispercpp_leg_resolves_ggml_modules_without_ld_library_path(
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash is unavailable")
 @pytest.mark.skipif(shutil.which("awk") is None, reason="awk is unavailable")
-def test_smoke_graph_matches_build_aselect_graph(tmp_path: Path) -> None:
+def test_smoke_graph_matches_build_trim_concat_graph(tmp_path: Path) -> None:
     """The smoke's awk generator must emit exactly what the app emits.
 
     bundle_smoke.sh runs against a built bundle with only shell tooling, so it
-    rebuilds the aselect graph in awk instead of importing ``build_aselect_graph``.
+    rebuilds the condense graph in awk instead of importing ``build_trim_concat_graph``.
     That duplication is only safe while the two agree byte-for-byte — this pins it.
     """
-    from anki_miner.services.audio_condenser import build_aselect_graph
+    from anki_miner.services.audio_condenser import build_trim_concat_graph
 
     dist = tmp_path / "dist" / "AnkiMiner"
     dist.mkdir(parents=True)
@@ -715,7 +715,7 @@ def test_smoke_graph_matches_build_aselect_graph(tmp_path: Path) -> None:
     )
 
     assert captured.exists(), "smoke never handed a filter script to ffmpeg"
-    expected = build_aselect_graph([(i * 2000, i * 2000 + 1000) for i in range(125)])
+    expected = build_trim_concat_graph([(i * 2000, i * 2000 + 1000) for i in range(125)])
     assert captured.read_text(encoding="utf-8") == expected
 
 

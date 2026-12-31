@@ -59,7 +59,7 @@ from anki_miner.languages.registry import config_language, get_profile
 from anki_miner.models import MiningOutcome, result_error_text
 from anki_miner.models.reading_queue import ReadingQueueItem
 from anki_miner.services.reading import aozora_source, detector
-from anki_miner.utils.i18n import tr_format
+from anki_miner.utils.i18n import stop_once, tr_format
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -155,11 +155,9 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         self._start_fresh_session = False
         self._setup_ui()
         self._setup_drag_drop()
-        # Route ALL drops through this tab's handler: the FileSelector sets any
-        # dropped path unconditionally and its inner QLineEdit accepts URL drops
-        # by default, so disable both so the drag manager delivers to the tab.
+        # Route ALL drops through this tab's handler: the FileSelector would take
+        # them itself, so switch its drops off and Qt delivers to the tab.
         self.book_selector.setAcceptDrops(False)
-        self.book_selector.input.setAcceptDrops(False)
         self._recompute_buttons()
 
     # ------------------------------------------------------------------
@@ -312,10 +310,10 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
             elif suffix in _SUBTITLE_EXTS:
                 subtitle_seen = True
         if manga_seen:
-            self.log_widget.append_info(self.tr("Manga is mined in the Manga tab."))
+            self._report_refusal(self.tr("Manga is mined in the Manga tab."))
         if subtitle_seen:
             # A22: name a tab that exists.
-            self.log_widget.append_info(self.tr("Subtitle files are mined in Reading → Subtitle Files."))
+            self._report_refusal(self.tr("Subtitle files are mined in Reading → Subtitle Files."))
         if source_set or manga_seen or subtitle_seen:
             event.acceptProposedAction()
 
@@ -501,15 +499,19 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         if item is None:
             return
 
-        outcome = self._record_item_outcome(result, error)
+        outcome = self._record_item_outcome(result, error, item.title)
         if outcome is MiningOutcome.SUCCESS:
             cards = int(getattr(result, "cards_created", 0) or 0)
             conflicts = getattr(result, "anki_conflict_targets", ())
             if isinstance(conflicts, tuple) and conflicts:
-                self.log_widget.append_warning(tr_format(
-                    self.tr("Mined %1: %2 cards. Skipped %3 conflicting Anki target(s)."),
-                    item.title, cards, len(conflicts),
-                ))
+                self.log_widget.append_warning(
+                    tr_format(
+                        self.tr("Mined %1: %2 cards. Skipped %3 conflicting Anki target(s)."),
+                        item.title,
+                        cards,
+                        len(conflicts),
+                    )
+                )
             else:
                 self.log_widget.append_success(tr_format(self.tr("Mined %1: %2 cards."), item.title, cards))
             if self._presenter is not None:
@@ -522,7 +524,7 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
             self.log_widget.append_info(tr_format(self.tr("Cancelled %1."), item.title))
         else:
             message = str(error) if error is not None else result_error_text(result)
-            self.log_widget.append_error(tr_format(self.tr("Failed %1: %2."), item.title, message))
+            self.log_widget.append_error(tr_format(stop_once(self.tr("Failed %1: %2."), message), item.title, message))
 
         # The worker may already have completed later items when Qt delivers
         # this signal. Count received outcomes, not its mutable statuses.
@@ -542,9 +544,7 @@ class ReadingNovelsTab(_ReadingMiningTabBase):
         total = len(self._run_items)
         if total <= 1:
             return
-        self._log_queue_summary(
-            self.tr("Done: %1 succeeded, %2 failed."), self._run_succeeded, self._run_failed_count
-        )
+        self._log_queue_summary(self.tr("Done: %1 succeeded, %2 failed."), self._run_succeeded, self._run_failed_count)
 
     def _after_run_cleanup(self) -> None:
         """Per-tab UI recovery after a run ends (called from the base cleanup slot).

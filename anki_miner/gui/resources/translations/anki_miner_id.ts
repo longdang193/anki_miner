@@ -540,6 +540,10 @@ Hapus kartu-kartu ini dari Anki? Riwayat ulasannya ikut terhapus. Tindakan ini t
 </context><context>
     <name>AnkiSettingsPanel</name>
     <message>
+        <source>Select a note type…</source>
+        <translation>Pilih tipe catatan…</translation>
+    </message>
+    <message>
         <source>Measure Word Field</source>
         <translation>Bidang Kata Penggolong</translation>
     </message>
@@ -740,10 +744,6 @@ Hapus kartu-kartu ini dari Anki? Riwayat ulasannya ikut terhapus. Tindakan ini t
         <translation>Dek tujuan untuk kartu baru.</translation>
     </message>
     <message>
-        <source>Select a note type…</source>
-        <translation>Pilih tipe catatan…</translation>
-    </message>
-    <message>
         <source>Note Type</source>
         <translation>Tipe Catatan</translation>
     </message>
@@ -868,8 +868,8 @@ Hapus kartu-kartu ini dari Anki? Riwayat ulasannya ikut terhapus. Tindakan ini t
         <translation>Bidang Audio Ekspresi</translation>
     </message>
     <message>
-        <source>Word pronunciation audio; blank disables. Configure sources under Audio settings.</source>
-        <translation>Audio pengucapan kata; kosongkan untuk menonaktifkan. Atur sumber di Pengaturan Audio.</translation>
+        <source>Word pronunciation audio; blank disables. Sources are in Settings → Word Audio.</source>
+        <translation>Audio pelafalan kata; kosongkan untuk menonaktifkan. Sumbernya ada di Pengaturan → Audio Kata.</translation>
     </message>
     <message>
         <source>Expression Furigana Field</source>
@@ -980,8 +980,8 @@ Hapus kartu-kartu ini dari Anki? Riwayat ulasannya ikut terhapus. Tindakan ini t
         <translation>Bidang Terjemahan</translation>
     </message>
     <message>
-        <source>Stores the secondary-language subtitle line for the sentence (Video -&gt; Single, with secondary subtitles enabled under Sentences). Blank = skip.</source>
-        <translation>Menyimpan baris subtitel bahasa sekunder untuk kalimat (Video -&gt; Tunggal, dengan subtitel sekunder diaktifkan di Kalimat). Kosong = lewati.</translation>
+        <source>Stores the translation line from the second subtitle. Turn it on in Settings → Sentences. Blank = skip.</source>
+        <translation>Menyimpan baris terjemahan dari subtitel kedua. Aktifkan di Pengaturan → Kalimat. Kosong = lewati.</translation>
     </message>
     <message>
         <source>Language Field</source>
@@ -1140,6 +1140,14 @@ Tetap lanjutkan?</translation>
         <translation>Mengunduh Anki Miner v%1</translation>
     </message>
     <message>
+        <source>The update could not be downloaded. %1</source>
+        <translation>Pembaruan tidak dapat diunduh. %1</translation>
+    </message>
+    <message>
+        <source>The update could not be installed: %1</source>
+        <translation>Pembaruan tidak dapat dipasang: %1</translation>
+    </message>
+    <message>
         <source>Finish or cancel the running task, then restart to update.</source>
         <translation>Selesaikan atau batalkan tugas yang sedang berjalan, lalu mulai ulang untuk memperbarui.</translation>
     </message>
@@ -1232,8 +1240,20 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
 Format yang didukung: AJT (index.json + media/), NHK16 (entries.json + audio/), Forvo (subdirektori pembicara), JPod legacy (stem {reading} - {expression}).</translation>
     </message>
     <message>
+        <source>This audio pack is already installed.</source>
+        <translation>Paket audio ini sudah terpasang.</translation>
+    </message>
+    <message>
         <source>Pack %1 of %2: %3</source>
         <translation>Paket %1 dari %2: %3</translation>
+    </message>
+    <message>
+        <source>The audio pack could not be imported.</source>
+        <translation>Paket audio tidak dapat diimpor.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>Tidak ada yang diimpor.</translation>
     </message>
     <message>
         <source>Imported %1 audio pack(s):</source>
@@ -1248,10 +1268,6 @@ Format yang didukung: AJT (index.json + media/), NHK16 (entries.json + audio/), 
         <translation>Dibatalkan sebelum paket yang tersisa.</translation>
     </message>
     <message>
-        <source>Nothing was imported.</source>
-        <translation>Tidak ada yang diimpor.</translation>
-    </message>
-    <message>
         <source>Audio Packs Added</source>
         <translation>Paket Audio Ditambahkan</translation>
     </message>
@@ -1262,10 +1278,6 @@ Format yang didukung: AJT (index.json + media/), NHK16 (entries.json + audio/), 
     <message>
         <source>Cancelling…</source>
         <translation>Membatalkan…</translation>
-    </message>
-    <message>
-        <source>The audio pack could not be imported.</source>
-        <translation>Paket audio tidak dapat diimpor.</translation>
     </message>
     <message>
         <source>The import stopped before it finished. Try again.</source>
@@ -1294,6 +1306,10 @@ Format yang didukung: AJT (index.json + media/), NHK16 (entries.json + audio/), 
     <message>
         <source>The Android audio database could not be added.</source>
         <translation>Database audio Android tidak dapat ditambahkan.</translation>
+    </message>
+    <message>
+        <source>This Android audio database is already installed.</source>
+        <translation>Database audio Android ini sudah terpasang.</translation>
     </message>
     <message>
         <source>Another import is still finishing. Wait for it to finish and try again.</source>
@@ -1441,7 +1457,7 @@ Format yang didukung: AJT (index.json + media/), NHK16 (entries.json + audio/), 
     </message>
     <message>
         <source>Re-try words an online source had no audio for on the next run</source>
-        <translation type="unfinished" />
+        <translation>Coba lagi kata yang audionya tidak ada di sumber daring pada proses berikutnya</translation>
     </message>
     <message>
         <source>Restore from Disk</source>
@@ -1966,6 +1982,10 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Mining seri %1 dari %2: %3</translation>
     </message>
     <message>
+        <source>Some episodes could not be mined.</source>
+        <translation>Beberapa episode tidak dapat di-mining.</translation>
+    </message>
+    <message>
         <source>Folder not found: %1</source>
         <translation>Folder tidak ditemukan: %1</translation>
     </message>
@@ -2039,17 +2059,23 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <source>This audio file could not be synced.</source>
         <translation>Berkas audio ini tidak dapat disinkronkan.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) synced</source>
-        <translation>Selesai — %1 berkas disinkronkan</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) synced</source>
+        <translation>
+            <numerusform>Selesai — %n berkas disinkronkan</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 synced, %2 skipped</source>
-        <translation>Selesai — %1 disinkronkan, %2 dilewati</translation>
+    <message numerus="yes">
+        <source>Complete — %n synced, %1 skipped</source>
+        <translation>
+            <numerusform>Selesai — %n disinkronkan, %1 dilewati</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles written — all %1 skipped; see log.</source>
-        <translation>Tidak ada subtitel yang ditulis — semua %1 dilewati; lihat log.</translation>
+    <message numerus="yes">
+        <source>No subtitles written — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Tidak ada subtitel yang ditulis — semua %n dilewati; lihat log.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -2064,6 +2090,22 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Sinkronisasi buku audio</translation>
     </message>
     <message>
+        <source>No subtitles written — %1: %2.</source>
+        <translation>Tidak ada subtitel yang ditulis — %1: %2.</translation>
+    </message>
+    <message>
+        <source>Nothing in this audio matched the book.</source>
+        <translation>Tidak ada bagian audio ini yang cocok dengan buku.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>Audio dalam berkas ini tidak dapat dibaca.</translation>
+    </message>
+    <message>
+        <source>The book could not be opened.</source>
+        <translation>Buku tidak dapat dibuka.</translation>
+    </message>
+    <message>
         <source>Audiobook</source>
         <translation>Buku Audio</translation>
     </message>
@@ -2074,6 +2116,10 @@ Tidak ada berkas indeks yang dihapus.</translation>
     <message>
         <source>Transcribes the audiobook and times the book's own sentences to it, writing an .srt beside each audio file. A folder is read as one book in file-name order.</source>
         <translation>Mentranskripsikan buku audio dan mengatur waktu kalimat-kalimat buku itu sendiri terhadapnya, menulis .srt di sebelah setiap berkas audio. Folder dibaca sebagai satu buku menurut urutan nama berkas.</translation>
+    </message>
+    <message>
+        <source>EPUB or Text File:</source>
+        <translation>Berkas EPUB atau Teks:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -2094,10 +2140,6 @@ Tidak ada berkas indeks yang dihapus.</translation>
     <message>
         <source>Every audio file in the folder, in file-name order, one .srt each. A folder of book folders (each with its EPUB and audio) syncs every book in turn.</source>
         <translation>Setiap berkas audio di folder, menurut urutan nama berkas, masing-masing satu .srt. Folder berisi folder buku (masing-masing dengan EPUB dan audionya) menyinkronkan setiap buku secara bergiliran.</translation>
-    </message>
-    <message>
-        <source>EPUB or Text File:</source>
-        <translation>Berkas EPUB atau Teks:</translation>
     </message>
     <message>
         <source>Audio File:</source>
@@ -2208,6 +2250,10 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Folder keluaran tidak dapat ditulisi.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Folder keluaran tersebut sudah tidak ada.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>Model transkripsi %1 belum siap.</translation>
     </message>
@@ -2222,6 +2268,10 @@ Tidak ada berkas indeks yang dihapus.</translation>
     <message>
         <source>Books: %1 — %2</source>
         <translation>Buku: %1 — %2</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>Kartu grafis tidak dapat digunakan. Transkripsi dijalankan di prosesor, yang lebih lambat.</translation>
     </message>
     <message>
         <source>%1: sentences %2%, audio %3% — grade %4</source>
@@ -2242,12 +2292,12 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>%1 tidak dapat dimuat: %2</translation>
     </message>
     <message>
-        <source>Its book could not be loaded</source>
-        <translation>Bukunya tidak dapat dimuat</translation>
+        <source>its book could not be loaded</source>
+        <translation>bukunya tidak dapat dimuat</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Dilewati, sudah ada</translation>
+        <source>already exists</source>
+        <translation>sudah ada</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -2274,8 +2324,8 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>%1 kalimat diberi waktu, %2 kalimat di sela-selanya tidak memiliki audio</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>Tidak ada ucapan yang terdeteksi</translation>
+        <source>no speech detected</source>
+        <translation>tidak ada ucapan yang terdeteksi</translation>
     </message>
     <message>
         <source>Nothing in %1 matched the book</source>
@@ -2596,8 +2646,8 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Mining kalimat i+1</translation>
     </message>
     <message>
-        <source>Mine only sentences that contain exactly one unknown word.</source>
-        <translation>Mining hanya kalimat yang mengandung tepat satu kata yang tidak dikenal.</translation>
+        <source>Mine only sentences that contain exactly one unknown word, or up to two or three (i+2, i+3).</source>
+        <translation>Mining hanya kalimat yang mengandung tepat satu kata yang tidak dikenal, atau hingga dua atau tiga (i+2, i+3).</translation>
     </message>
     <message>
         <source>Keep words inside a frequency band</source>
@@ -2689,35 +2739,35 @@ Tidak ada berkas indeks yang dihapus.</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>Mining poin tata bahasa</translation>
     </message>
     <message>
         <source>Card sentence grammar such as んだ, でしょう and ください. Turn it off to mine words only.</source>
-        <translation type="unfinished" />
+        <translation>Buat kartu untuk tata bahasa kalimat seperti んだ, でしょう, dan ください. Nonaktifkan untuk mining kata saja.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>Mining kata seru</translation>
     </message>
     <message>
         <source>Card the interjections the dictionary lists, such as えっと, ねえ, あっ and ははは. Off by default.</source>
-        <translation type="unfinished" />
+        <translation>Buat kartu untuk kata seru yang tercantum di kamus, seperti えっと, ねえ, あっ, dan ははは. Nonaktif secara default.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>Mining nama orang</translation>
     </message>
     <message>
         <source>Card people's names, such as 佐藤, 美咲 and 山田太郎. Off by default: a name is no card even when proper nouns are mined.</source>
-        <translation type="unfinished" />
+        <translation>Buat kartu untuk nama orang, seperti 佐藤, 美咲, dan 山田太郎. Nonaktif secara default: nama orang tidak menjadi kartu meskipun nama diri di-mining.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>Mining kata setelah bentuk て</translation>
     </message>
     <message>
         <source>Card やる, いただく, くださる and いい after a て-form, such as 見ていただく and 渡ってもいい. On by default.</source>
-        <translation type="unfinished" />
+        <translation>Buat kartu untuk やる, いただく, くださる, dan いい setelah bentuk て, seperti 見ていただく dan 渡ってもいい. Aktif secara default.</translation>
     </message>
     <message>
         <source>Blacklist / whitelist words</source>
@@ -2872,12 +2922,12 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Buat subtitel dari audio dengan model Whisper lokal ketika belum ada.</translation>
     </message>
     <message>
-        <source>Move the resource storage folder</source>
-        <translation>Pindahkan folder penyimpanan sumber daya</translation>
+        <source>Change the dictionary storage folder</source>
+        <translation>Ubah folder penyimpanan kamus</translation>
     </message>
     <message>
-        <source>Relocate where dictionaries and other indexed resources are stored, restore them from disk, or reimport everything.</source>
-        <translation>Pindahkan lokasi penyimpanan kamus dan sumber daya terindeks lainnya, pulihkan dari disk, atau impor ulang semuanya.</translation>
+        <source>Choose where dictionaries are stored. Dictionaries already installed are not moved. Restore from Disk and Reimport All are on the same page.</source>
+        <translation>Pilih tempat kamus disimpan. Kamus yang sudah terpasang tidak dipindahkan. Pulihkan dari Disk dan Impor Ulang Semua ada di halaman yang sama.</translation>
     </message>
     <message>
         <source>Speed up subtitle generation (GPU)</source>
@@ -2944,8 +2994,8 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Ambil gambar diam dari adegan untuk ditaruh di kartu. Pangkas gambar manga ke balon kata menampilkan balon dan gambar di sekitarnya, bukan seluruh halaman.</translation>
     </message>
     <message>
-        <source>Animated clips (GIF/WebP)</source>
-        <translation>Klip animasi (GIF/WebP)</translation>
+        <source>Animated clips (AVIF/WebP)</source>
+        <translation>Klip animasi (AVIF/WebP)</translation>
     </message>
     <message>
         <source>Use a short animated clip instead of a still screenshot.</source>
@@ -2980,8 +3030,8 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Penataan kartu / CSS</translation>
     </message>
     <message>
-        <source>Apply a built-in card style or your own CSS.</source>
-        <translation>Terapkan gaya kartu bawaan atau CSS sendiri.</translation>
+        <source>Definitions are styled automatically, including each dictionary's own style. To refresh the styling on older cards, use Styling in Utilities → Card Backfill.</source>
+        <translation>Definisi ditata secara otomatis, termasuk gaya bawaan setiap kamus. Untuk menyegarkan penataan pada kartu lama, gunakan Penataan di Utilitas → Pengisian Bidang Kartu.</translation>
     </message>
     <message>
         <source>Furigana / readings</source>
@@ -3032,6 +3082,14 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Atur alamat AnkiConnect; Segarkan memeriksa ulang koneksi ke Anki Anda yang sedang berjalan. Jika AnkiConnect disiapkan dengan kunci API, tambahkan ke alamat: http://127.0.0.1:8765/?key=YOUR_KEY. Anki Miner mengirimkannya bersama setiap permintaan dan tidak pernah menuliskannya ke log.</translation>
     </message>
     <message>
+        <source>Open Anki with Anki Miner</source>
+        <translation>Buka Anki bersama Anki Miner</translation>
+    </message>
+    <message>
+        <source>Start Anki when Anki Miner opens, if it isn't already running.</source>
+        <translation>Jalankan Anki saat Anki Miner dibuka, jika belum berjalan.</translation>
+    </message>
+    <message>
         <source>Sync Anki after mining</source>
         <translation>Sinkronkan Anki setelah mining</translation>
     </message>
@@ -3048,12 +3106,36 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Isi otomatis membaca bidang tipe catatan Anda dan mengisi setiap pemetaan. Lapis, Kiku, dan Senren (khusus bahasa Jepang) serta Anki Miner Note dikenali dan diisi sepenuhnya.</translation>
     </message>
     <message>
+        <source>Choose the card type</source>
+        <translation>Pilih tipe kartu</translation>
+    </message>
+    <message>
+        <source>For note types with marker fields, such as JP Mining Note, choose which card each word becomes: word and sentence, click, sentence or audio.</source>
+        <translation>Untuk tipe catatan dengan bidang penanda, seperti JP Mining Note, pilih jenis kartu untuk setiap kata: kata dan kalimat, klik, kalimat, atau audio.</translation>
+    </message>
+    <message>
+        <source>Create cards in order of appearance</source>
+        <translation>Buat kartu sesuai urutan kemunculan</translation>
+    </message>
+    <message>
+        <source>Add cards to Anki in the order their words appear in the media.</source>
+        <translation>Tambahkan kartu ke Anki sesuai urutan kemunculan katanya di media.</translation>
+    </message>
+    <message>
         <source>Bold the mined word in the sentence</source>
         <translation>Tebalkan kata hasil mining dalam kalimat</translation>
     </message>
     <message>
         <source>Wrap the mined word in bold inside the sentence fields on your cards.</source>
         <translation>Bungkus kata hasil mining dengan huruf tebal di dalam bidang kalimat pada kartu Anda.</translation>
+    </message>
+    <message>
+        <source>Mine full sentences across subtitle lines</source>
+        <translation>Mining kalimat penuh lintas baris subtitel</translation>
+    </message>
+    <message>
+        <source>Join neighbouring subtitle lines, so the card has the whole sentence instead of a fragment.</source>
+        <translation>Gabungkan baris subtitel yang berdekatan, agar kartu berisi kalimat utuh, bukan potongan.</translation>
     </message>
     <message>
         <source>Themes, dark mode &amp; zoom</source>
@@ -3132,8 +3214,8 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Sinkronkan buku audio dengan EPUB-nya</translation>
     </message>
     <message>
-        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobook tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
-        <translation>Transkripsikan buku audio dan cocokkan waktu kalimat buku itu sendiri dengannya, lalu tulis .srt yang dapat dipakai tab Buku Audio, Bacaan → Berkas Subtitel, atau aplikasi pembaca. Proses kedua pada audio yang sama memakai ulang transkrip yang tersimpan alih-alih mentranskripsi lagi.</translation>
+        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobooks tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
+        <translation>Transkripsikan buku audio dan atur waktu kalimat-kalimat buku itu sendiri terhadapnya, lalu tulis .srt yang dapat dipakai tab Buku Audio, Bacaan → Berkas Subtitel, atau aplikasi pembaca. Proses kedua pada audio yang sama memakai ulang transkrip yang tersimpan, tanpa mentranskripsikan lagi.</translation>
     </message>
     <message>
         <source>Sync a shelf of audiobooks in one run</source>
@@ -3166,6 +3248,14 @@ Tidak ada berkas indeks yang dihapus.</translation>
     <message>
         <source>Pick an .mkv or another video, or a folder of them, tick its subtitle or audio tracks and save each as its own file, copied without re-encoding. A single subtitle is named after its video, so Video mining finds it. The video is never changed.</source>
         <translation>Pilih berkas .mkv atau video lain, atau folder berisi video, centang trek subtitel atau audionya, lalu simpan masing-masing sebagai berkas tersendiri, disalin tanpa enkode ulang. Jika hanya satu subtitel yang dicentang, subtitel itu diberi nama sesuai videonya agar ditemukan oleh Mining Video. Video tidak pernah diubah.</translation>
+    </message>
+    <message>
+        <source>Even out the volume of existing cards</source>
+        <translation>Ratakan volume kartu yang sudah ada</translation>
+    </message>
+    <message>
+        <source>Measure the sentence audio on cards already in Anki, then bring the clips that are too quiet or too loud to one loudness. Only the audio files change, never the notes. There is no undo.</source>
+        <translation>Ukur audio kalimat pada kartu yang sudah ada di Anki, lalu samakan kenyaringan klip yang terlalu pelan atau terlalu keras. Hanya berkas audio yang berubah, catatan tidak pernah berubah. Tindakan ini tidak dapat dibatalkan.</translation>
     </message>
     <message>
         <source>System health check</source>
@@ -3326,8 +3416,8 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Pengaturan berubah sejak pemindaian ini; pindai ulang sebelum menerapkan.</translation>
     </message>
     <message>
-        <source>Couldn't fetch deck names from Anki — scanning all decks.</source>
-        <translation>Tidak dapat mengambil nama dek dari Anki — memindai semua dek.</translation>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>Tidak dapat mengambil nama dek dari Anki — apakah Anki berjalan?</translation>
     </message>
     <message>
         <source>Card Backfill could not finish.</source>
@@ -3522,8 +3612,8 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Bidang berikut tidak ada pada tipe catatan: {fields}. Perbaiki di Pengaturan → Kartu &amp; Anki.</translation>
     </message>
     <message>
-        <source>Skipped (resource not loaded): {fields}.</source>
-        <translation>Dilewati (sumber daya belum dimuat): {fields}.</translation>
+        <source>Skipped, no source set up in Settings: {fields}.</source>
+        <translation>Dilewati, sumbernya belum disiapkan di Pengaturan: {fields}.</translation>
     </message>
     <message numerus="yes">
         <source>%n note(s) skipped — empty Expression field.</source>
@@ -3572,8 +3662,8 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         </translation>
     </message>
     <message>
-        <source>Tagging failed for some notes (see log).</source>
-        <translation>Penandaan gagal untuk beberapa catatan (lihat log).</translation>
+        <source>Tagging failed for some notes.</source>
+        <translation>Beberapa catatan gagal diberi tag.</translation>
     </message>
     <message numerus="yes">
         <source>%n note update(s) were not confirmed by Anki; scan again to retry.</source>
@@ -3583,8 +3673,14 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
     </message>
     <message numerus="yes">
         <source>%n media file(s) could not be added to Anki; scan again to retry.</source>
-        <translation type="unfinished">
-            <numerusform />
+        <translation>
+            <numerusform>%n berkas media tidak dapat ditambahkan ke Anki; pindai lagi untuk mencoba ulang.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Card Backfill could not finish. %n note(s) were already updated.</source>
+        <translation>
+            <numerusform>Pengisian Bidang Kartu tidak dapat selesai. %n catatan sudah diperbarui.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -3683,17 +3779,23 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <source>This file could not be condensed.</source>
         <translation>Berkas ini tidak dapat dipadatkan.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Selesai — %1 berkas diproses</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Selesai — %n berkas diproses</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Selesai — %1 diproses, %2 dilewati</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Selesai — %n diproses, %1 dilewati</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing condensed — all %1 skipped because their output already exists. Enable Overwrite to condense again.</source>
-        <translation>Tidak ada yang dipadatkan — semua %1 dilewati karena keluarannya sudah ada. Aktifkan Timpa untuk memadatkan ulang.</translation>
+    <message numerus="yes">
+        <source>Nothing condensed — all %n skipped because their output already exists. Enable Overwrite to condense again.</source>
+        <translation>
+            <numerusform>Tidak ada yang dipadatkan — semua %n dilewati karena keluarannya sudah ada. Aktifkan Timpa untuk memadatkan ulang.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -3708,12 +3810,32 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <translation>Pemadatan audio</translation>
     </message>
     <message>
-        <source>This ffmpeg build cannot condense audio. Install a different ffmpeg build.</source>
-        <translation>Build ffmpeg ini tidak dapat memadatkan audio. Pasang build ffmpeg lain.</translation>
-    </message>
-    <message>
         <source>This ffmpeg build cannot write the chosen format. Pick another format, or install a different ffmpeg build.</source>
         <translation>Build ffmpeg ini tidak dapat menulis format yang dipilih. Pilih format lain, atau pasang build ffmpeg lain.</translation>
+    </message>
+    <message>
+        <source>No subtitles found for this file. Choose a subtitle file.</source>
+        <translation>Tidak ada subtitel yang ditemukan untuk berkas ini. Pilih berkas subtitel.</translation>
+    </message>
+    <message>
+        <source>The chosen subtitle track is not in this file.</source>
+        <translation>Trek subtitel yang dipilih tidak ada dalam berkas ini.</translation>
+    </message>
+    <message>
+        <source>This file only has image subtitles, which can't be condensed.</source>
+        <translation>Berkas ini hanya memiliki subtitel gambar, yang tidak dapat dipadatkan.</translation>
+    </message>
+    <message>
+        <source>The subtitles inside this file could not be read. Choose a subtitle file.</source>
+        <translation>Subtitel di dalam berkas ini tidak dapat dibaca. Pilih berkas subtitel.</translation>
+    </message>
+    <message>
+        <source>No dialogue found in the subtitles for this file.</source>
+        <translation>Tidak ada dialog yang ditemukan dalam subtitel berkas ini.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>Berkas ini tidak punya trek audio.</translation>
     </message>
     <message>
         <source>Input</source>
@@ -3726,22 +3848,6 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
     <message>
         <source>Condense a video or audio file down to just its spoken dialogue.</source>
         <translation>Padatkan berkas video atau audio menjadi hanya dialog lisannya.</translation>
-    </message>
-    <message>
-        <source>Media File:</source>
-        <translation>Berkas Media:</translation>
-    </message>
-    <message>
-        <source>Subtitle File:</source>
-        <translation>Berkas Subtitel:</translation>
-    </message>
-    <message>
-        <source>Media Folder:</source>
-        <translation>Folder Media:</translation>
-    </message>
-    <message>
-        <source>Subtitle Folder:</source>
-        <translation>Folder Subtitel:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -3764,6 +3870,10 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <translation>Padatkan setiap berkas media dalam folder yang dipilih.</translation>
     </message>
     <message>
+        <source>Media File:</source>
+        <translation>Berkas Media:</translation>
+    </message>
+    <message>
         <source>This field takes a video or audio file.</source>
         <translation>Bidang ini menerima berkas video atau audio.</translation>
     </message>
@@ -3784,6 +3894,10 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <translation>Pilih trek audio atau subtitel tertanam yang akan dipadatkan.</translation>
     </message>
     <message>
+        <source>Subtitle File:</source>
+        <translation>Berkas Subtitel:</translation>
+    </message>
+    <message>
         <source>Optional — found automatically</source>
         <translation>Opsional — ditemukan otomatis</translation>
     </message>
@@ -3792,16 +3906,32 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <translation>Bidang ini menerima berkas subtitel.</translation>
     </message>
     <message>
+        <source>Media Folder:</source>
+        <translation>Folder Media:</translation>
+    </message>
+    <message>
+        <source>Subtitle Folder:</source>
+        <translation>Folder Subtitel:</translation>
+    </message>
+    <message>
         <source>Optional. When set, media is paired to subtitles by episode number; otherwise each file auto-detects.</source>
         <translation>Opsional. Jika diatur, media dipasangkan ke subtitel berdasarkan nomor episode; jika tidak, setiap berkas mendeteksi otomatis.</translation>
     </message>
     <message>
-        <source>Options</source>
-        <translation>Opsi</translation>
-    </message>
-    <message>
         <source>Padding:</source>
         <translation>Bantalan:</translation>
+    </message>
+    <message>
+        <source>Subtitle offset:</source>
+        <translation>Offset subtitel:</translation>
+    </message>
+    <message>
+        <source>Format:</source>
+        <translation>Format:</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Opsi</translation>
     </message>
     <message>
         <source> ms</source>
@@ -3812,20 +3942,12 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <translation>Keheningan yang dipertahankan di setiap sisi tiap baris dialog sebelum digabungkan.</translation>
     </message>
     <message>
-        <source>Subtitle offset:</source>
-        <translation>Offset subtitel:</translation>
-    </message>
-    <message>
         <source> seconds</source>
         <translation> detik</translation>
     </message>
     <message>
         <source>Adjust subtitle timing (positive = later, negative = earlier)</source>
         <translation>Sesuaikan waktu subtitel (positif = lebih lambat, negatif = lebih awal)</translation>
-    </message>
-    <message>
-        <source>Format:</source>
-        <translation>Format:</translation>
     </message>
     <message>
         <source>Also write condensed subtitles (SRT + LRC)</source>
@@ -3928,12 +4050,20 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <translation>Berkas gabungan itu sudah ada. Ganti namanya, atau centang Timpa.</translation>
     </message>
     <message>
+        <source>No media files were found in that folder.</source>
+        <translation>Tidak ada berkas media yang ditemukan di folder tersebut.</translation>
+    </message>
+    <message>
         <source>Multiple media files would write to the same output file.</source>
         <translation>Beberapa berkas media akan ditulis ke berkas keluaran yang sama.</translation>
     </message>
     <message>
         <source>Output folder is not writable.</source>
         <translation>Folder keluaran tidak dapat ditulisi.</translation>
+    </message>
+    <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Folder keluaran tersebut sudah tidak ada.</translation>
     </message>
     <message>
         <source>Choose a media file before condensing.</source>
@@ -3956,10 +4086,6 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <translation>Folder subtitel tersebut sudah tidak ada.</translation>
     </message>
     <message>
-        <source>No media files were found in that folder.</source>
-        <translation>Tidak ada berkas media yang ditemukan di folder tersebut.</translation>
-    </message>
-    <message>
         <source>That media folder could not be scanned.</source>
         <translation>Folder media itu tidak dapat dipindai.</translation>
     </message>
@@ -3968,8 +4094,12 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <translation>Mencocokkan %1 dari %2 berkas media.</translation>
     </message>
     <message>
-        <source>Unmatched media files: %1.</source>
-        <translation>Berkas media yang tidak cocok: %1.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>Subtitel tidak ditemukan untuk: %1 dan %2 lainnya.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>Subtitel tidak ditemukan untuk: %1.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any media file in those folders.</source>
@@ -3998,8 +4128,8 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <translation>Menggabungkan: %1%</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Dilewati, sudah ada</translation>
+        <source>already exists</source>
+        <translation>sudah ada</translation>
     </message>
     <message>
         <source>Condensing: %1%</source>
@@ -4040,6 +4170,10 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
     <message>
         <source>No dialogue lines found in %1</source>
         <translation>Tidak ada baris dialog yang ditemukan dalam %1</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>%1 tidak memiliki trek audio.</translation>
     </message>
     <message>
         <source>Condensing failed for %1</source>
@@ -4124,10 +4258,6 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <translation>Batal</translation>
     </message>
     <message>
-        <source>Season folders</source>
-        <translation>Folder musim</translation>
-    </message>
-    <message>
         <source>Video Folder:</source>
         <translation>Folder Video:</translation>
     </message>
@@ -4148,6 +4278,18 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <translation>Offset Subtitel Terjemahan:</translation>
     </message>
     <message>
+        <source>Deck Name:</source>
+        <translation>Nama Dek:</translation>
+    </message>
+    <message>
+        <source>Word Selection:</source>
+        <translation>Pemilihan Kata:</translation>
+    </message>
+    <message>
+        <source>Season folders</source>
+        <translation>Folder musim</translation>
+    </message>
+    <message>
         <source> seconds</source>
         <translation> detik</translation>
     </message>
@@ -4162,14 +4304,6 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
     <message>
         <source>Deck Settings</source>
         <translation>Pengaturan Dek</translation>
-    </message>
-    <message>
-        <source>Deck Name:</source>
-        <translation>Nama Dek:</translation>
-    </message>
-    <message>
-        <source>Word Selection:</source>
-        <translation>Pemilihan Kata:</translation>
     </message>
     <message>
         <source>Enter deck name…</source>
@@ -4338,12 +4472,16 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <translation>Dek sumber:</translation>
     </message>
     <message>
-        <source>Select a deck…</source>
-        <translation>Pilih dek…</translation>
-    </message>
-    <message>
         <source>Word field:</source>
         <translation>Bidang kata:</translation>
+    </message>
+    <message>
+        <source>New deck:</source>
+        <translation>Dek baru:</translation>
+    </message>
+    <message>
+        <source>Select a deck…</source>
+        <translation>Pilih dek…</translation>
     </message>
     <message>
         <source>(first field)</source>
@@ -4356,10 +4494,6 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
     <message>
         <source>(none — generate)</source>
         <translation>(tidak ada — buat otomatis)</translation>
-    </message>
-    <message>
-        <source>New deck:</source>
-        <translation>Dek baru:</translation>
     </message>
     <message>
         <source>Name for the filtered deck</source>
@@ -4465,7 +4599,7 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
     </message>
     <message>
         <source>The new deck can't be inside the source deck.</source>
-        <translation type="unfinished" />
+        <translation>Dek baru tidak boleh berada di dalam dek sumber.</translation>
     </message>
     <message>
         <source>Deck filter scan</source>
@@ -4554,9 +4688,15 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         </translation>
     </message>
     <message numerus="yes">
-        <source>%n note(s) were not accepted by Anki (see log).</source>
+        <source>%n note(s) were not accepted by Anki.</source>
         <translation>
-            <numerusform>%n catatan tidak diterima oleh Anki (lihat log).</numerusform>
+            <numerusform>%n catatan tidak diterima oleh Anki.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Deck Filter could not finish. %n note(s) were already copied.</source>
+        <translation>
+            <numerusform>Filter Dek tidak dapat selesai. %n catatan sudah disalin.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -4634,12 +4774,20 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
         <translation>Kamus (*.zip *.ifo *.tar.gz *.tgz *.tar.bz2 *.tar.xz *.csv *.tsv)</translation>
     </message>
     <message>
+        <source>This dictionary is already installed.</source>
+        <translation>Kamus ini sudah terpasang.</translation>
+    </message>
+    <message>
         <source>Dictionary %1 of %2: %3</source>
         <translation>Kamus %1 dari %2: %3</translation>
     </message>
     <message>
         <source>The dictionary could not be imported.</source>
         <translation>Kamus tidak dapat diimpor.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>Tidak ada yang diimpor.</translation>
     </message>
     <message>
         <source>Dictionary added</source>
@@ -4660,10 +4808,6 @@ Ini akan mengubah %n catatan (%1) dan memberinya tag %2. Lanjutkan?</numerusform
     <message>
         <source>Cancelled before remaining dictionaries.</source>
         <translation>Dibatalkan sebelum kamus yang tersisa.</translation>
-    </message>
-    <message>
-        <source>Nothing was imported.</source>
-        <translation>Tidak ada yang diimpor.</translation>
     </message>
     <message>
         <source>Dictionaries added</source>
@@ -5034,6 +5178,14 @@ Tidak ada berkas di disk yang dihapus.</translation>
         <translation>Mengunduh yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>yt-dlp tidak dapat diunduh.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Coba lagi</translation>
+    </message>
+    <message>
         <source>Progress</source>
         <translation>Kemajuan</translation>
     </message>
@@ -5081,17 +5233,23 @@ Tidak ada berkas di disk yang dihapus.</translation>
         <source>This URL could not be downloaded.</source>
         <translation>URL ini tidak dapat diunduh.</translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded</source>
-        <translation>Selesai — %1 diunduh</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded</source>
+        <translation>
+            <numerusform>Selesai — %n diunduh</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded, %2 already present</source>
-        <translation>Selesai — %1 diunduh, %2 sudah ada</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded, %1 already present</source>
+        <translation>
+            <numerusform>Selesai — %n diunduh, %1 sudah ada</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing downloaded — all %1 already present in the download folder.</source>
-        <translation>Tidak ada yang diunduh — semua %1 sudah ada di folder unduhan.</translation>
+    <message numerus="yes">
+        <source>Nothing downloaded — all %n already present in the download folder.</source>
+        <translation>
+            <numerusform>Tidak ada yang diunduh — semua %n sudah ada di folder unduhan.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Download Folder</source>
@@ -5142,6 +5300,14 @@ Tidak ada berkas di disk yang dihapus.</translation>
         <translation>Kualitas:</translation>
     </message>
     <message>
+        <source>Custom format:</source>
+        <translation>Format khusus:</translation>
+    </message>
+    <message>
+        <source>Audio language:</source>
+        <translation>Bahasa audio:</translation>
+    </message>
+    <message>
         <source>Best available</source>
         <translation>Terbaik yang tersedia</translation>
     </message>
@@ -5174,10 +5340,6 @@ Tidak ada berkas di disk yang dihapus.</translation>
         <translation>Format kustom…</translation>
     </message>
     <message>
-        <source>Custom format:</source>
-        <translation>Format khusus:</translation>
-    </message>
-    <message>
         <source>yt-dlp format string, e.g. bv*[height&lt;=480]+ba</source>
         <translation>String format yt-dlp, mis. bv*[height&lt;=480]+ba</translation>
     </message>
@@ -5200,10 +5362,6 @@ Tidak ada berkas di disk yang dihapus.</translation>
     <message>
         <source>Pick subtitle languages by name.</source>
         <translation>Pilih bahasa subtitel berdasarkan nama.</translation>
-    </message>
-    <message>
-        <source>Audio language:</source>
-        <translation>Bahasa audio:</translation>
     </message>
     <message>
         <source>Preferred audio track on videos that carry several. A video without this language still downloads, with its default audio.</source>
@@ -5331,10 +5489,6 @@ Tidak ada berkas di disk yang dihapus.</translation>
         <source>Already downloaded</source>
         <translation>Sudah diunduh</translation>
     </message>
-    <message>
-        <source>Cancelled</source>
-        <translation>Dibatalkan</translation>
-    </message>
 </context><context>
     <name>EnhancedDialog</name>
     <message>
@@ -5376,6 +5530,10 @@ Tidak ada berkas di disk yang dihapus.</translation>
         <translation>TTS audio-kalimat mengembalikan respons non-audio (kemungkinan dibatasi laju) — audio kalimat dilewati pada proses ini, akan dicoba lagi pada proses berikutnya</translation>
     </message>
     <message>
+        <source>%1 is not answering. It is skipped for the rest of this run; the next run tries it again.</source>
+        <translation>%1 tidak merespons. Sumber ini dilewati selama sisa proses ini; proses berikutnya akan mencobanya lagi.</translation>
+    </message>
+    <message>
         <source>Fetching expression audio</source>
         <translation>Mengambil audio ekspresi</translation>
     </message>
@@ -5414,6 +5572,14 @@ Tidak ada berkas di disk yang dihapus.</translation>
     <message>
         <source>hanja-containing</source>
         <translation>mengandung hanja</translation>
+    </message>
+    <message>
+        <source>Waiting for Anki to finish syncing…</source>
+        <translation>Menunggu Anki selesai menyinkronkan…</translation>
+    </message>
+    <message>
+        <source>Anki is not running. Open Anki to continue.</source>
+        <translation>Anki tidak berjalan. Buka Anki untuk melanjutkan.</translation>
     </message>
     <message>
         <source>This document contains no %1 text</source>
@@ -5488,12 +5654,6 @@ Tidak ada berkas di disk yang dihapus.</translation>
         <translation>Pemahaman: %1% kata sudah dikenal</translation>
     </message>
     <message numerus="yes">
-        <source>All %n word(s) from this run are already known — no new cards created</source>
-        <translation>
-            <numerusform>Semua %n kata dari proses ini sudah dikenal — tidak ada kartu baru yang dibuat</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
         <source>Whitelist: force-included %n word(s)</source>
         <translation>
             <numerusform>Daftar putih: %n kata dipaksa disertakan</numerusform>
@@ -5502,6 +5662,10 @@ Tidak ada berkas di disk yang dihapus.</translation>
     <message>
         <source>Including words already known</source>
         <translation>Termasuk kata yang sudah dikenal</translation>
+    </message>
+    <message>
+        <source>Your known-words list could not be read. Words you marked as known may appear in this run.</source>
+        <translation>Daftar kata yang dikenal tidak dapat dibaca. Kata yang Anda tandai sebagai dikenal mungkin muncul dalam proses ini.</translation>
     </message>
     <message>
         <source>Known word DB synced: %1 new words (%2 total)</source>
@@ -5514,6 +5678,14 @@ Tidak ada berkas di disk yang dihapus.</translation>
     <message>
         <source>Only %1% of the first %2 words have an entry in your dictionaries. Is this file in the language you are mining?</source>
         <translation>Hanya %1% dari %2 kata pertama yang memiliki entri di kamus Anda. Apakah berkas ini dalam bahasa yang sedang Anda mining?</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2.</source>
+        <translation>Trek audio %1 tidak ditemukan. Menggunakan trek %2.</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2 (%3).</source>
+        <translation>Trek audio %1 tidak ditemukan. Menggunakan trek %2 (%3).</translation>
     </message>
     <message>
         <source>Frequency cutoff ignored — no ranked frequency source is loaded (Settings → Frequency).</source>
@@ -5532,8 +5704,8 @@ Tidak ada berkas di disk yang dihapus.</translation>
         <translation>Filter kumpulan nama: menghapus %1 kata</translation>
     </message>
     <message>
-        <source>i+1 filter: kept %1/%2 words (%3%)</source>
-        <translation>Filter i+1: menyimpan %1/%2 kata (%3%)</translation>
+        <source>i+%1 filter: kept %2/%3 words (%4%)</source>
+        <translation>Filter i+%1: menyimpan %2/%3 kata (%4%)</translation>
     </message>
     <message>
         <source>Sentence deduplication: removed %1 duplicate-sentence words</source>
@@ -5606,9 +5778,9 @@ Tidak ada berkas di disk yang dihapus.</translation>
         </translation>
     </message>
     <message numerus="yes">
-        <source>Skipped %n word(s) Anki flagged as duplicates (same Expression)</source>
+        <source>Skipped %n word(s) already in Anki</source>
         <translation>
-            <numerusform>Melewati %n kata yang ditandai Anki sebagai duplikat (Expression sama)</numerusform>
+            <numerusform>Melewati %n kata yang sudah ada di Anki</numerusform>
         </translation>
     </message>
     <message>
@@ -5908,20 +6080,20 @@ Tidak ada berkas di disk yang dihapus.</translation>
         <translation>Kata tetap dikenal setelah kartu Anki-nya dihapus, ditangguhkan, atau dipindahkan ke dek yang dikecualikan. Bangun Ulang (di Kelola Kata yang Dikenal) akan melupakannya.</translation>
     </message>
     <message>
-        <source>Manage Known Words…</source>
-        <translation>Kelola Kata yang Dikenal…</translation>
-    </message>
-    <message>
-        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
-        <translation>Lihat, hapus, ekspor, atau setel ulang kata yang Anda tambahkan ke daftar kata yang dikenal lokal dari Word Curator.</translation>
-    </message>
-    <message>
         <source>Treat Kana Spellings of Known Words as Known</source>
         <translation>Anggap Ejaan Kana dari Kata yang Dikenal sebagai Dikenal</translation>
     </message>
     <message>
         <source>When a subtitle spells a word in kana (e.g. うなずく) and the kanji dictionary form (頷く) is already in your collection or known list, skip it instead of creating a second card. Kanji spellings are never merged this way.</source>
         <translation>Ketika subtitel mengeja kata dalam kana (misalnya うなずく) dan bentuk kamus kanji-nya (頷く) sudah ada di koleksi Anda atau daftar kata yang dikenal, kata tersebut dilewati alih-alih dibuatkan kartu kedua. Ejaan kanji tidak pernah digabungkan dengan cara ini.</translation>
+    </message>
+    <message>
+        <source>Manage Known Words…</source>
+        <translation>Kelola Kata yang Dikenal…</translation>
+    </message>
+    <message>
+        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
+        <translation>Lihat, hapus, ekspor, atau setel ulang kata yang Anda tambahkan ke daftar kata yang dikenal lokal dari Word Curator.</translation>
     </message>
     <message>
         <source>Excluded Decks</source>
@@ -6041,39 +6213,39 @@ Tidak ada berkas di disk yang dihapus.</translation>
     </message>
     <message>
         <source>Grammar</source>
-        <translation type="unfinished" />
+        <translation>Tata Bahasa</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>Mining poin tata bahasa</translation>
     </message>
     <message>
         <source>Sentence grammar such as んだ, でしょう and ください becomes cards.</source>
-        <translation type="unfinished" />
+        <translation>Tata bahasa kalimat seperti んだ, でしょう, dan ください menjadi kartu.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>Mining kata seru</translation>
     </message>
     <message>
         <source>Interjections the dictionary lists become cards: えっと, ねえ, あっ, ははは. Stammers and sounds with no dictionary entry never do.</source>
-        <translation type="unfinished" />
+        <translation>Kata seru yang tercantum di kamus menjadi kartu: えっと, ねえ, あっ, ははは. Gagapan dan bunyi tanpa entri kamus tidak pernah menjadi kartu.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>Mining nama orang</translation>
     </message>
     <message>
         <source>People's names become cards: 佐藤, 美咲, 山田太郎. Off, a name is never a card, even when proper nouns are mined. Whitelisted names are mined either way.</source>
-        <translation type="unfinished" />
+        <translation>Nama orang menjadi kartu: 佐藤, 美咲, 山田太郎. Jika nonaktif, nama orang tidak pernah menjadi kartu, meskipun nama diri di-mining. Nama pada daftar putih selalu di-mining.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>Mining kata setelah bentuk て</translation>
     </message>
     <message>
         <source>やる, いただく and くださる after て, and いい after て or ても, become cards: 見ていただく, 渡ってもいい. ている and てしまう never do.</source>
-        <translation type="unfinished" />
+        <translation>やる, いただく, dan くださる setelah て, serta いい setelah て atau ても, menjadi kartu: 見ていただく, 渡ってもいい. ている dan てしまう tidak pernah menjadi kartu.</translation>
     </message>
     <message>
         <source>Reading</source>
@@ -6148,6 +6320,10 @@ Tidak ada berkas di disk yang dihapus.</translation>
     <message>
         <source>The frequency source could not be imported.</source>
         <translation>Sumber frekuensi tidak dapat diimpor.</translation>
+    </message>
+    <message>
+        <source>This frequency source is already installed.</source>
+        <translation>Sumber frekuensi ini sudah terpasang.</translation>
     </message>
     <message>
         <source>Frequency Source Added</source>
@@ -6686,6 +6862,14 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Kelola Kata yang Dikenal</translation>
     </message>
     <message>
+        <source>Loading…</source>
+        <translation>Memuat…</translation>
+    </message>
+    <message>
+        <source>The known words list could not be opened.</source>
+        <translation>Daftar kata yang dikenal tidak dapat dibuka.</translation>
+    </message>
+    <message>
         <source>Local Known Words</source>
         <translation>Kata yang Dikenal Lokal</translation>
     </message>
@@ -6754,6 +6938,10 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Ditambahkan oleh Anda: %1 · Di-mining oleh Anki Miner: %2 · Dari Anki: %3</translation>
     </message>
     <message>
+        <source>The known words list could not be changed.</source>
+        <translation>Daftar kata yang dikenal tidak dapat diubah.</translation>
+    </message>
+    <message>
         <source>jpdb review export</source>
         <translation>ekspor ulasan jpdb</translation>
     </message>
@@ -6783,7 +6971,7 @@ Tidak ada berkas indeks yang dihapus.</translation>
     </message>
     <message>
         <source>Anki Miner known words export</source>
-        <translation type="unfinished" />
+        <translation>Ekspor kata yang dikenal Anki Miner</translation>
     </message>
     <message>
         <source>plain word list</source>
@@ -6800,18 +6988,18 @@ Tidak ada berkas indeks yang dihapus.</translation>
     <message>
         <source>Detected: %1 — every entry is imported.
 
-Words to add: %2. Continue?</source>
-        <translation>Terdeteksi: %1 — setiap entri diimpor.
+Words found: %2. Continue?</source>
+        <translation>Terdeteksi: %1 — semua entri diimpor.
 
-Kata yang akan ditambahkan: %2. Lanjutkan?</translation>
+Kata yang ditemukan: %2. Lanjutkan?</translation>
     </message>
     <message>
         <source>Detected: %1 — %2 entries, %3 qualify as known.
 
-Words to add: %3. Continue?</source>
+Words found: %3. Continue?</source>
         <translation>Terdeteksi: %1 — %2 entri, %3 memenuhi syarat sebagai dikenal.
 
-Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
+Kata yang ditemukan: %3. Lanjutkan?</translation>
     </message>
     <message>
         <source>Import Complete</source>
@@ -7174,6 +7362,14 @@ Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
         <translation>Video OCR</translation>
     </message>
     <message>
+        <source>Volume</source>
+        <translation>Volume</translation>
+    </message>
+    <message>
+        <source>Settings are busy with a download or import. Try again when it finishes.</source>
+        <translation>Pengaturan sedang sibuk dengan unduhan atau impor. Coba lagi setelah selesai.</translation>
+    </message>
+    <message>
         <source>Anki Miner updated</source>
         <translation>Anki Miner diperbarui</translation>
     </message>
@@ -7282,10 +7478,6 @@ Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
         <translation>Gabung Discord</translation>
     </message>
     <message>
-        <source>Settings are busy with a download or import. Try again when it finishes.</source>
-        <translation>Pengaturan sedang sibuk dengan unduhan atau impor. Coba lagi setelah selesai.</translation>
-    </message>
-    <message>
         <source>The desktop shortcut could not be created.</source>
         <translation>Pintasan desktop tidak dapat dibuat.</translation>
     </message>
@@ -7342,8 +7534,20 @@ Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
         <translation>Tidak satu pun kamus Anda menerbitkan pembaruan.</translation>
     </message>
     <message>
-        <source>Dictionaries are up to date (%1 could not be checked).</source>
-        <translation>Kamus sudah mutakhir (%1 kamus tidak dapat diperiksa).</translation>
+        <source>Could not check for dictionary updates. Check your internet connection.</source>
+        <translation>Tidak dapat memeriksa pembaruan kamus. Periksa koneksi internet Anda.</translation>
+    </message>
+    <message>
+        <source>Could not check for dictionary updates. Try again later.</source>
+        <translation>Tidak dapat memeriksa pembaruan kamus. Coba lagi nanti.</translation>
+    </message>
+    <message>
+        <source>Could not check %1. The others are up to date.</source>
+        <translation>Tidak dapat memeriksa %1. Yang lain sudah mutakhir.</translation>
+    </message>
+    <message>
+        <source>Could not check %1 dictionaries. The others are up to date.</source>
+        <translation>Tidak dapat memeriksa %1 kamus. Yang lain sudah mutakhir.</translation>
     </message>
     <message>
         <source>Dictionaries are up to date.</source>
@@ -7434,6 +7638,10 @@ Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
         <translation>JMdict siap (%1 entri)</translation>
     </message>
     <message>
+        <source>The JMdict dictionary could not be prepared.</source>
+        <translation>Kamus JMdict tidak dapat disiapkan.</translation>
+    </message>
+    <message>
         <source>Version %1 is available.</source>
         <translation>Versi %1 tersedia.</translation>
     </message>
@@ -7522,10 +7730,6 @@ Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
         <translation>Mengekstrak media: %1</translation>
     </message>
     <message>
-        <source>audio extraction failed</source>
-        <translation>ekstraksi audio gagal</translation>
-    </message>
-    <message>
         <source>No audio: %1</source>
         <translation>Tidak ada audio: %1</translation>
     </message>
@@ -7533,9 +7737,21 @@ Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
         <source>No screenshot: %1</source>
         <translation>Tidak ada tangkapan layar: %1</translation>
     </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s): %1</source>
+        <translation>
+            <numerusform>Audio atau gambar gagal untuk %n kata: %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s).</source>
+        <translation>
+            <numerusform>Audio atau gambar gagal untuk %n kata.</numerusform>
+        </translation>
+    </message>
     <message>
-        <source>media extraction failed — see log</source>
-        <translation>ekstraksi media gagal — lihat log</translation>
+        <source>Cards without audio: %1</source>
+        <translation>Kartu tanpa audio: %1</translation>
     </message>
 </context><context>
     <name>MediaSettingsPanel</name>
@@ -7774,10 +7990,6 @@ Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
         <translation>Bahasa Mining</translation>
     </message>
     <message>
-        <source>Language</source>
-        <translation>Bahasa</translation>
-    </message>
-    <message>
         <source>Switching swaps dictionaries, filters, deck and card fields to that language's own settings. The interface language is separate (Settings → General).</source>
         <translation>Beralih akan menukar kamus, filter, dek, dan bidang kartu ke pengaturan milik bahasa tersebut. Bahasa antarmuka terpisah (Pengaturan → Umum).</translation>
     </message>
@@ -7848,6 +8060,54 @@ Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
         <translation>Tidak dapat terhubung ke AnkiConnect. Apakah Anki berjalan?</translation>
     </message>
     <message>
+        <source>Anki is syncing. Wait for it to finish, then try again.</source>
+        <translation>Anki sedang menyinkronkan. Tunggu hingga selesai, lalu coba lagi.</translation>
+    </message>
+    <message>
+        <source>Anki is busy and did not answer. Wait for it to finish, then try again.</source>
+        <translation>Anki sedang sibuk dan tidak merespons. Tunggu hingga selesai, lalu coba lagi.</translation>
+    </message>
+    <message>
+        <source>Deck '%1' is not in Anki. Pick an existing deck in Settings → Cards &amp; Anki.</source>
+        <translation>Dek '%1' tidak ada di Anki. Pilih dek yang ada di Pengaturan → Kartu &amp; Anki.</translation>
+    </message>
+    <message>
+        <source>No note type is chosen yet. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>Belum ada tipe catatan yang dipilih. Pilih satu di Pengaturan → Kartu &amp; Anki.</translation>
+    </message>
+    <message>
+        <source>Note type '%1' is not in Anki. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>Tipe catatan '%1' tidak ada di Anki. Pilih satu di Pengaturan → Kartu &amp; Anki.</translation>
+    </message>
+    <message>
+        <source>The card fields don't fit your note type. Fix them in Settings → Cards &amp; Anki.</source>
+        <translation>Bidang kartu tidak cocok dengan tipe catatan Anda. Perbaiki di Pengaturan → Kartu &amp; Anki.</translation>
+    </message>
+    <message>
+        <source>This file has no video picture.</source>
+        <translation>Berkas ini tidak memiliki gambar video.</translation>
+    </message>
+    <message>
+        <source>This video file cannot be read.</source>
+        <translation>Berkas video ini tidak dapat dibaca.</translation>
+    </message>
+    <message>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>Mining memerlukan kamus. Tambahkan satu di Pengaturan → Kamus.</translation>
+    </message>
+    <message>
+        <source>%1 must be reimported after the app update. In Settings, use More → Reimport All.</source>
+        <translation>%1 harus diimpor ulang setelah pembaruan aplikasi. Di Pengaturan, gunakan Lainnya → Impor Ulang Semua.</translation>
+    </message>
+    <message>
+        <source>Failed: %1 — %2</source>
+        <translation>Gagal: %1 — %2</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Buka Pengaturan</translation>
+    </message>
+    <message>
         <source>Mining failed.</source>
         <translation>Mining gagal.</translation>
     </message>
@@ -7870,10 +8130,6 @@ Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
     <message>
         <source>Waiting for your word review</source>
         <translation>Menunggu tinjauan kata Anda</translation>
-    </message>
-    <message>
-        <source>Failed: %1 — %2</source>
-        <translation>Gagal: %1 — %2</translation>
     </message>
 </context><context>
     <name>ModernButton</name>
@@ -7983,17 +8239,23 @@ Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
         <source>This volume could not be processed.</source>
         <translation>Volume ini tidak dapat diproses.</translation>
     </message>
-    <message>
-        <source>Complete — %1 volume(s) processed</source>
-        <translation>Selesai — %1 volume diproses</translation>
+    <message numerus="yes">
+        <source>Complete — %n volume(s) processed</source>
+        <translation>
+            <numerusform>Selesai — %n volume diproses</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 already had a .mokuro file</source>
-        <translation>Selesai — %1 diproses, %2 sudah memiliki berkas .mokuro</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 already had a .mokuro file</source>
+        <translation>
+            <numerusform>Selesai — %n diproses, %1 sudah memiliki berkas .mokuro</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing processed — all %1 already have a .mokuro file. Tick Redo to run OCR again.</source>
-        <translation>Tidak ada yang diproses — semua %1 sudah memiliki berkas .mokuro. Centang Ulangi untuk menjalankan OCR lagi.</translation>
+    <message numerus="yes">
+        <source>Nothing processed — all %n already have a .mokuro file. Tick Redo to run OCR again.</source>
+        <translation>
+            <numerusform>Tidak ada yang diproses — semua %n sudah memiliki berkas .mokuro. Centang Ulangi untuk menjalankan OCR lagi.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Manga OCR</source>
@@ -8002,6 +8264,14 @@ Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
     <message>
         <source>mokuro is not installed. Install it in the Manga OCR setup section.</source>
         <translation>mokuro belum terpasang. Pasang di bagian penyiapan Manga OCR.</translation>
+    </message>
+    <message>
+        <source>The graphics card ran out of memory. Untick Use GPU when available and run again.</source>
+        <translation>Kartu grafis kehabisan memori. Hapus centang Gunakan GPU jika tersedia, lalu jalankan lagi.</translation>
+    </message>
+    <message>
+        <source>The OCR models could not be downloaded. Check your connection.</source>
+        <translation>Model OCR tidak dapat diunduh. Periksa koneksi Anda.</translation>
     </message>
     <message>
         <source>Manga</source>
@@ -8133,20 +8403,20 @@ Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
         <translation>Folder tersebut sudah tidak ada.</translation>
     </message>
     <message>
-        <source>Manga folder is not writable.</source>
-        <translation>Folder manga tidak dapat ditulisi.</translation>
-    </message>
-    <message>
-        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
-        <translation>mokuro menulis berkas .mokuro-nya di samping volume; periksa izin untuk %1.</translation>
-    </message>
-    <message>
         <source>No manga volumes found in that folder.</source>
         <translation>Tidak ada volume manga yang ditemukan dalam folder tersebut.</translation>
     </message>
     <message>
         <source>A volume is a folder of page images (.jpg, .png, .webp, .avif) or a .cbz/.zip archive. A series folder holds one of those per volume.</source>
         <translation>Volume adalah folder gambar halaman (.jpg, .png, .webp, .avif) atau arsip .cbz/.zip. Folder seri berisi satu di antaranya untuk setiap volume.</translation>
+    </message>
+    <message>
+        <source>Manga folder is not writable.</source>
+        <translation>Folder manga tidak dapat ditulisi.</translation>
+    </message>
+    <message>
+        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
+        <translation>mokuro menulis berkas .mokuro-nya di samping volume; periksa izin untuk %1.</translation>
     </message>
     <message>
         <source>That folder could not be scanned.</source>
@@ -8309,6 +8579,10 @@ Kata yang akan ditambahkan: %3. Lanjutkan?</translation>
     <message>
         <source>The pitch source could not be imported.</source>
         <translation>Sumber aksen nada tidak dapat diimpor.</translation>
+    </message>
+    <message>
+        <source>This pitch source is already installed.</source>
+        <translation>Sumber aksen nada ini sudah terpasang.</translation>
     </message>
     <message>
         <source>Pitch Source Added</source>
@@ -8631,6 +8905,14 @@ Tidak ada berkas indeks yang dihapus.</translation>
     <message>
         <source>Added %1 videos from playlist '%2'.</source>
         <translation>Menambahkan %1 video dari playlist '%2'.</translation>
+    </message>
+    <message>
+        <source>%1 is private or deleted.</source>
+        <translation>%1 bersifat pribadi atau sudah dihapus.</translation>
+    </message>
+    <message>
+        <source>%1 are private or deleted.</source>
+        <translation>Video berikut bersifat pribadi atau sudah dihapus: %1.</translation>
     </message>
 </context><context>
     <name>PlaylistPickerDialog</name>
@@ -9186,13 +9468,17 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <source>This file could not be read.</source>
         <translation>Berkas ini tidak dapat dibaca.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) checked</source>
-        <translation>Selesai — %1 berkas diperiksa</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) checked</source>
+        <translation>
+            <numerusform>Selesai — %n berkas diperiksa</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 checked, %2 skipped (no words in the mining language)</source>
-        <translation>Selesai — %1 diperiksa, %2 dilewati (tidak ada kata dalam bahasa mining)</translation>
+    <message numerus="yes">
+        <source>Complete — %n checked, %1 skipped (no words in the mining language)</source>
+        <translation>
+            <numerusform>Selesai — %n diperiksa, %1 dilewati (tidak ada kata dalam bahasa mining)</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing to report — no file had words in the mining language.</source>
@@ -9455,6 +9741,10 @@ Tidak ada berkas indeks yang dihapus.</translation>
     <message>
         <source>No Picture field is mapped in Settings → Cards &amp; Anki, so the deck's pictures won't be copied.</source>
         <translation>Tidak ada bidang Picture yang dipetakan di Pengaturan → Kartu &amp; Anki, jadi gambar dek tidak akan disalin.</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Buka Pengaturan</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -9988,6 +10278,10 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Tidak ada halaman yang dapat diambil.</translation>
     </message>
     <message>
+        <source>%1 of %2 pages could not be fetched.</source>
+        <translation>%1 dari %2 halaman tidak dapat diambil.</translation>
+    </message>
+    <message>
         <source>Fetched %1.</source>
         <translation>Diambil: %1.</translation>
     </message>
@@ -10000,8 +10294,16 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Halaman tidak dapat dijangkau. Periksa alamat dan koneksi Anda.</translation>
     </message>
     <message>
-        <source>The site did not send the page.</source>
-        <translation>Situs tidak mengirimkan halamannya.</translation>
+        <source>This page does not exist. Check the address.</source>
+        <translation>Halaman ini tidak ada. Periksa alamatnya.</translation>
+    </message>
+    <message>
+        <source>The site is not answering right now. Try again later.</source>
+        <translation>Situs sedang tidak merespons. Coba lagi nanti.</translation>
+    </message>
+    <message>
+        <source>The site did not send the page. Copy the text from your browser and paste it here.</source>
+        <translation>Situs tidak mengirimkan halamannya. Salin teks dari peramban Anda dan tempel di sini.</translation>
     </message>
     <message>
         <source>This address is not a web page.</source>
@@ -10016,8 +10318,8 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Ini bukan alamat web.</translation>
     </message>
     <message>
-        <source>No article text found on this page. Pages that draw their text with JavaScript cannot be read.</source>
-        <translation>Tidak ada teks artikel di halaman ini. Halaman yang menampilkan teksnya dengan JavaScript tidak dapat dibaca.</translation>
+        <source>No article text found on this page. Copy the text from your browser and paste it here.</source>
+        <translation>Tidak ada teks artikel yang ditemukan di halaman ini. Salin teks dari peramban Anda dan tempel di sini.</translation>
     </message>
     <message>
         <source>Paste some text first.</source>
@@ -10424,6 +10726,10 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Batal</translation>
     </message>
     <message>
+        <source>Try again</source>
+        <translation>Coba lagi</translation>
+    </message>
+    <message>
         <source>Retry setup</source>
         <translation>Coba lagi penyiapan</translation>
     </message>
@@ -10442,6 +10748,10 @@ Tidak ada berkas indeks yang dihapus.</translation>
     <message>
         <source>Resource settings are busy or could not be saved. Wait for the active task and try again.</source>
         <translation>Pengaturan sumber daya sedang sibuk atau tidak dapat disimpan. Tunggu tugas yang aktif dan coba lagi.</translation>
+    </message>
+    <message>
+        <source>The mining language or a resource folder has changed. Start the download again.</source>
+        <translation>Bahasa mining atau folder sumber daya telah berubah. Mulai lagi unduhannya.</translation>
     </message>
     <message>
         <source>Another task is using the indexed resources — try again when it finishes.</source>
@@ -10527,11 +10837,11 @@ Tidak ada berkas indeks yang dihapus.</translation>
     </message>
     <message>
         <source>Waiting for the language pack to finish downloading…</source>
-        <translation type="unfinished" />
+        <translation>Menunggu paket bahasa selesai diunduh…</translation>
     </message>
     <message>
         <source>The language pack download failed, so nothing was downloaded.</source>
-        <translation type="unfinished" />
+        <translation>Unduhan paket bahasa gagal, jadi tidak ada yang diunduh.</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -10562,16 +10872,20 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Sudah diimpor, tetapi belum diaktifkan. Tekan Unduh untuk mencoba lagi.</translation>
     </message>
     <message>
-        <source>%1 installed, %2 failed.</source>
-        <translation>%1 terpasang, %2 gagal.</translation>
-    </message>
-    <message>
-        <source>No resources were installed.</source>
-        <translation>Tidak ada sumber daya yang terpasang.</translation>
-    </message>
-    <message>
         <source>Resources installed.</source>
         <translation>Sumber daya terpasang.</translation>
+    </message>
+    <message>
+        <source>Dictionary installed. Could not install %1.</source>
+        <translation>Kamus terpasang. Tidak dapat memasang %1.</translation>
+    </message>
+    <message>
+        <source>The dictionary was not installed. %1 Press Download to try again.</source>
+        <translation>Kamus tidak terpasang. %1 Tekan Unduhan untuk mencoba lagi.</translation>
+    </message>
+    <message>
+        <source>Could not install %1. %2 Press Download to try again.</source>
+        <translation>Tidak dapat memasang %1. %2 Tekan Unduhan untuk mencoba lagi.</translation>
     </message>
     <message>
         <source>Dictionary: none installed. Add one in Settings → Dictionaries after setup.</source>
@@ -10618,6 +10932,22 @@ Tidak ada berkas indeks yang dihapus.</translation>
     <message>
         <source>No cards created. Every word is already known.</source>
         <translation>Tidak ada kartu yang dibuat. Setiap kata sudah dikenal.</translation>
+    </message>
+    <message>
+        <source>No cards created. No words were found.</source>
+        <translation>Tidak ada kartu yang dibuat. Tidak ada kata yang ditemukan.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your dictionaries have no entry for any new word.</source>
+        <translation>Tidak ada kartu yang dibuat. Kamus Anda tidak memiliki entri untuk satu pun kata baru.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your filters removed every new word.</source>
+        <translation>Tidak ada kartu yang dibuat. Filter Anda menghapus semua kata baru.</translation>
+    </message>
+    <message>
+        <source>No cards created. Anki did not accept them.</source>
+        <translation>Tidak ada kartu yang dibuat. Anki tidak menerimanya.</translation>
     </message>
     <message>
         <source>Copied</source>
@@ -10748,8 +11078,8 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Kata lain dalam kalimat yang sama mendapatkan kartu — Pengaturan → Kalimat</translation>
     </message>
     <message>
-        <source>No sentence where it is the only unknown word — Settings → Sentences</source>
-        <translation>Tidak ada kalimat dengan kata ini sebagai satu-satunya kata yang tidak dikenal — Pengaturan → Kalimat</translation>
+        <source>No sentence with few enough unknown words — Settings → Sentences</source>
+        <translation>Tidak ada kalimat dengan jumlah kata yang tidak dikenal cukup sedikit — Pengaturan → Kalimat</translation>
     </message>
     <message>
         <source>Sentence too long — Settings → Sentences</source>
@@ -10774,6 +11104,10 @@ Tidak ada berkas indeks yang dihapus.</translation>
     <message>
         <source>%1 (%2): %3</source>
         <translation>%1 (%2): %3</translation>
+    </message>
+    <message>
+        <source>%1 (%2): %3 — %4</source>
+        <translation>%1 (%2): %3 — %4</translation>
     </message>
 </context><context>
     <name>ResultsDialog</name>
@@ -10824,6 +11158,10 @@ Tidak ada berkas indeks yang dihapus.</translation>
     <message>
         <source>Export words…</source>
         <translation>Ekspor kata…</translation>
+    </message>
+    <message>
+        <source>Undo is available when mining finishes.</source>
+        <translation>Batalkan tersedia setelah mining selesai.</translation>
     </message>
     <message>
         <source>Close</source>
@@ -11084,6 +11422,22 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Hanya mining kata dalam kalimat yang memiliki tepat satu kata tidak diketahui (i+1); mengesampingkan deduplikasi kalimat. Kata pada daftar putih tetap di-mining.</translation>
     </message>
     <message>
+        <source>Up to i+2 sentences (at most two unknown words)</source>
+        <translation>Kalimat hingga i+2 (paling banyak dua kata tidak diketahui)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most two unknown words (i+1 or i+2). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>Hanya mining kata dalam kalimat yang memiliki paling banyak dua kata tidak diketahui (i+1 atau i+2). Setiap kata tidak diketahui dalam kalimat seperti itu bisa mendapatkan kartunya sendiri. Kata pada daftar putih tetap di-mining.</translation>
+    </message>
+    <message>
+        <source>Up to i+3 sentences (at most three unknown words)</source>
+        <translation>Kalimat hingga i+3 (paling banyak tiga kata tidak diketahui)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most three unknown words (i+1 to i+3). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>Hanya mining kata dalam kalimat yang memiliki paling banyak tiga kata tidak diketahui (i+1 hingga i+3). Setiap kata tidak diketahui dalam kalimat seperti itu bisa mendapatkan kartunya sendiri. Kata pada daftar putih tetap di-mining.</translation>
+    </message>
+    <message>
         <source>Sentence Rule</source>
         <translation>Aturan Kalimat</translation>
     </message>
@@ -11150,40 +11504,40 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Folder kamus tidak dapat dipindai: %1</translation>
     </message>
     <message>
-        <source>Couldn't load dictionary chain: %1</source>
-        <translation>Rantai kamus tidak dapat dimuat: %1</translation>
+        <source>Your dictionaries could not be loaded. Reimport them in Settings → Dictionaries.</source>
+        <translation>Kamus Anda tidak dapat dimuat. Impor ulang di Pengaturan → Kamus.</translation>
     </message>
     <message>
         <source>Dictionary chain loaded: %1</source>
         <translation>Rantai kamus dimuat: %1</translation>
     </message>
     <message>
-        <source>Skipping unavailable provider(s): %1</source>
-        <translation>Melewati penyedia yang tidak tersedia: %1</translation>
+        <source>Dictionary '%1' could not be loaded. Reimport it in Settings → Dictionaries.</source>
+        <translation>Kamus '%1' tidak dapat dimuat. Impor ulang di Pengaturan → Kamus.</translation>
     </message>
     <message>
-        <source>Cards will have no definitions until you add a dictionary in Settings → Dictionaries.</source>
-        <translation>Kartu tidak akan memiliki definisi hingga Anda menambahkan kamus di Pengaturan → Kamus.</translation>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>Mining memerlukan kamus. Tambahkan satu di Pengaturan → Kamus.</translation>
     </message>
     <message>
-        <source>Pitch accent source '%1' unavailable; skipped</source>
-        <translation>Sumber aksen nada '%1' tidak tersedia; dilewati</translation>
+        <source>Pitch accent source '%1' could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>Sumber aksen nada '%1' tidak dapat dimuat. Impor ulang di Pengaturan → Aksen Nada.</translation>
     </message>
     <message>
         <source>Pitch accent data loaded: %1 source(s), %2 entries</source>
         <translation>Data aksen nada dimuat: %1 sumber, %2 entri</translation>
     </message>
     <message>
-        <source>Couldn't load pitch accent data: %1</source>
-        <translation>Data aksen nada tidak dapat dimuat: %1</translation>
+        <source>Pitch accent data could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>Data aksen nada tidak dapat dimuat. Impor ulang di Pengaturan → Aksen Nada.</translation>
     </message>
     <message>
         <source>Frequency data loaded: %1 source(s), %2 entries</source>
         <translation>Data frekuensi dimuat: %1 sumber, %2 entri</translation>
     </message>
     <message>
-        <source>Couldn't load frequency data: %1</source>
-        <translation>Data frekuensi tidak dapat dimuat: %1</translation>
+        <source>Frequency data could not be loaded. Reimport it in Settings → Frequency.</source>
+        <translation>Data frekuensi tidak dapat dimuat. Impor ulang di Pengaturan → Frekuensi.</translation>
     </message>
     <message>
         <source>Skipping %1 audio entry with no URL</source>
@@ -11194,8 +11548,8 @@ Tidak ada berkas indeks yang dihapus.</translation>
         <translation>Melewati entri paket audio tanpa ID paket</translation>
     </message>
     <message>
-        <source>Audio pack '%1' unavailable; skipped</source>
-        <translation>Paket audio '%1' tidak tersedia; dilewati</translation>
+        <source>Audio pack '%1' could not be loaded. Reimport it in Settings → Word Audio.</source>
+        <translation>Paket audio '%1' tidak dapat dimuat. Impor ulang di Pengaturan → Audio Kata.</translation>
     </message>
     <message>
         <source>Name wordsets loaded: %1 set(s) enabled</source>
@@ -11378,12 +11732,32 @@ Sumber yang berhenti berfungsi setelah pemutakhiran aplikasi diperbaiki dengan I
         <translation>Mengunduh…</translation>
     </message>
     <message>
-        <source>yt-dlp could not be updated. Check your connection and try again.</source>
-        <translation>yt-dlp tidak dapat diperbarui. Periksa koneksi Anda dan coba lagi.</translation>
+        <source>No internet connection.</source>
+        <translation>Tidak ada koneksi internet.</translation>
+    </message>
+    <message>
+        <source>GitHub is limiting requests. Try again in an hour.</source>
+        <translation>GitHub sedang membatasi permintaan. Coba lagi dalam satu jam.</translation>
+    </message>
+    <message>
+        <source>The new version is still being published. Try again later.</source>
+        <translation>Versi baru masih dalam proses penerbitan. Coba lagi nanti.</translation>
+    </message>
+    <message>
+        <source>There is no yt-dlp build for this system. Install yt-dlp and put it on your PATH.</source>
+        <translation>Tidak ada build yt-dlp untuk sistem ini. Pasang yt-dlp dan tambahkan ke PATH Anda.</translation>
+    </message>
+    <message>
+        <source>GitHub did not give a usable answer. Try again later.</source>
+        <translation>GitHub tidak memberikan jawaban yang dapat digunakan. Coba lagi nanti.</translation>
+    </message>
+    <message>
+        <source>yt-dlp could not be updated.</source>
+        <translation>yt-dlp tidak dapat diperbarui.</translation>
     </message>
     <message>
         <source>Settings could not be saved. Anki Miner keeps retrying; closing it now loses your latest changes.</source>
-        <translation type="unfinished" />
+        <translation>Pengaturan tidak dapat disimpan. Anki Miner terus mencoba lagi; menutupnya sekarang akan menghilangkan perubahan terbaru Anda.</translation>
     </message>
     <message>
         <source>dictionary folder (Dictionaries)</source>
@@ -11484,6 +11858,10 @@ Your installed resources and your theme are kept.</source>
         <translation>Setel ulang semua pengaturan ke bawaan?
 
 Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
+    </message>
+    <message>
+        <source>Settings could not be reset.</source>
+        <translation>Pengaturan tidak dapat disetel ulang.</translation>
     </message>
     <message>
         <source>✓ Reset to defaults</source>
@@ -11592,6 +11970,14 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
     <message>
         <source>Cancel processing</source>
         <translation>Batalkan pemrosesan</translation>
+    </message>
+    <message>
+        <source>Review words before mining</source>
+        <translation>Tinjau kata sebelum mining</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards before they are made.</source>
+        <translation>Pilih kata mana yang mendapat kartu sebelum kartunya dibuat.</translation>
     </message>
     <message>
         <source>Episode Mining Tab</source>
@@ -11829,17 +12215,23 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <source>This file could not be transcribed.</source>
         <translation>Berkas ini tidak dapat ditranskripsi.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Selesai — %1 berkas diproses</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Selesai — %n berkas diproses</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Selesai — %1 diproses, %2 dilewati</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Selesai — %n diproses, %1 dilewati</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles generated — all %1 skipped; see log.</source>
-        <translation>Tidak ada subtitel yang dihasilkan — semua %1 dilewati; lihat log.</translation>
+    <message numerus="yes">
+        <source>No subtitles generated — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Tidak ada subtitel yang dihasilkan — semua %n dilewati; lihat log.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -11854,6 +12246,18 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Pembuatan subtitel</translation>
     </message>
     <message>
+        <source>No subtitles generated — %1: %2.</source>
+        <translation>Tidak ada subtitel yang dibuat — %1: %2.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>Audio dalam berkas ini tidak dapat dibaca.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>Berkas ini tidak punya trek audio.</translation>
+    </message>
+    <message>
         <source>Input</source>
         <translation>Masukan</translation>
     </message>
@@ -11862,12 +12266,20 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Bahasa:</translation>
     </message>
     <message>
-        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
-        <translation>Transkripsi belum siap. Buka Pengaturan → Transkripsi &amp; Penyelarasan untuk menyelesaikan penyiapan.</translation>
-    </message>
-    <message>
         <source>Mode:</source>
         <translation>Mode:</translation>
+    </message>
+    <message>
+        <source>Video or Audio File:</source>
+        <translation>Berkas Video atau Audio:</translation>
+    </message>
+    <message>
+        <source>Video or Audio Folder:</source>
+        <translation>Folder Video atau Audio:</translation>
+    </message>
+    <message>
+        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
+        <translation>Transkripsi belum siap. Buka Pengaturan → Transkripsi &amp; Penyelarasan untuk menyelesaikan penyiapan.</translation>
     </message>
     <message>
         <source>Single File</source>
@@ -11886,16 +12298,8 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Transkripsikan setiap berkas video atau audio dalam folder yang dipilih.</translation>
     </message>
     <message>
-        <source>Video or Audio File:</source>
-        <translation>Berkas Video atau Audio:</translation>
-    </message>
-    <message>
         <source>This field takes a video or audio file.</source>
         <translation>Bidang ini menerima berkas video atau audio.</translation>
-    </message>
-    <message>
-        <source>Video or Audio Folder:</source>
-        <translation>Folder Video atau Audio:</translation>
     </message>
     <message>
         <source>Output</source>
@@ -11934,12 +12338,20 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Folder keluaran tidak dapat ditulisi.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Folder keluaran tersebut sudah tidak ada.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>Model transkripsi %1 belum siap.</translation>
     </message>
     <message>
         <source>Open Transcription Settings</source>
         <translation>Buka Pengaturan Transkripsi</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>Kartu grafis tidak dapat digunakan. Transkripsi dijalankan di prosesor, yang lebih lambat.</translation>
     </message>
     <message>
         <source>Choose a video or audio file before generating subtitles.</source>
@@ -11972,8 +12384,8 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
 </context><context>
     <name>SubtitleGenWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Dilewati, sudah ada</translation>
+        <source>already exists</source>
+        <translation>sudah ada</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -11988,8 +12400,12 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Selesai</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>Tidak ada ucapan yang terdeteksi</translation>
+        <source>no speech detected</source>
+        <translation>tidak ada ucapan yang terdeteksi</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>%1 tidak memiliki trek audio.</translation>
     </message>
     <message>
         <source>Audio extraction failed for %1</source>
@@ -12091,17 +12507,23 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <source>This file could not be retimed.</source>
         <translation>Waktu berkas ini tidak dapat diatur ulang.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Selesai — %1 berkas diproses</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Selesai — %n berkas diproses</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Selesai — %1 diproses, %2 dilewati</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Selesai — %n diproses, %1 dilewati</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No files retimed — all %1 skipped because their output already exists. Enable Overwrite to replace it.</source>
-        <translation>Tidak ada berkas yang diselaraskan ulang waktunya — semua %1 dilewati karena keluarannya sudah ada. Aktifkan Timpa untuk menggantinya.</translation>
+    <message numerus="yes">
+        <source>No files retimed — all %n skipped because their output already exists. Enable Overwrite to replace it.</source>
+        <translation>
+            <numerusform>Tidak ada berkas yang diselaraskan ulang waktunya — semua %n dilewati karena keluarannya sudah ada. Aktifkan Timpa untuk menggantinya.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -12148,6 +12570,10 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Folder Subtitel:</translation>
     </message>
     <message>
+        <source>Align against:</source>
+        <translation>Selaraskan dengan:</translation>
+    </message>
+    <message>
         <source>Mode:</source>
         <translation>Mode:</translation>
     </message>
@@ -12174,10 +12600,6 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
     <message>
         <source>This field takes a subtitle file.</source>
         <translation>Bidang ini menerima berkas subtitel.</translation>
-    </message>
-    <message>
-        <source>Align against:</source>
-        <translation>Selaraskan dengan:</translation>
     </message>
     <message>
         <source>Change…</source>
@@ -12264,6 +12686,10 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Folder keluaran tidak dapat ditulisi.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Folder keluaran tersebut sudah tidak ada.</translation>
+    </message>
+    <message>
         <source>Choose a video file before retiming subtitles.</source>
         <translation>Pilih berkas video sebelum menyelaraskan ulang waktu subtitel.</translation>
     </message>
@@ -12292,12 +12718,20 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Folder subtitel tersebut sudah tidak ada.</translation>
     </message>
     <message>
+        <source>No videos were found in that folder.</source>
+        <translation>Tidak ada video yang ditemukan di folder tersebut.</translation>
+    </message>
+    <message>
         <source>Matched %1 of %2 video files.</source>
         <translation>Mencocokkan %1 dari %2 berkas video.</translation>
     </message>
     <message>
-        <source>Unmatched video files: %1.</source>
-        <translation>Berkas video yang tidak cocok: %1.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>Subtitel tidak ditemukan untuk: %1 dan %2 lainnya.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>Subtitel tidak ditemukan untuk: %1.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any video file in those folders.</source>
@@ -12314,8 +12748,8 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
 </context><context>
     <name>SubtitleRetimeWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Dilewati, sudah ada</translation>
+        <source>already exists</source>
+        <translation>sudah ada</translation>
     </message>
     <message>
         <source>Done</source>
@@ -12326,15 +12760,23 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Waktu diselaraskan dengan %1</translation>
     </message>
     <message>
-        <source>no trustworthy alignment</source>
-        <translation>tidak ada penyelarasan yang dapat dipercaya</translation>
-    </message>
-    <message>
         <source>Retiming failed for %1: %2</source>
         <translation>Penyelarasan waktu gagal untuk %1: %2</translation>
     </message>
 </context><context>
     <name>SubtitleRetimer</name>
+    <message>
+        <source>This subtitle could not be matched to the video. It may be for another episode or cut.</source>
+        <translation>Subtitel ini tidak dapat dicocokkan dengan video. Mungkin untuk episode atau versi potongan lain.</translation>
+    </message>
+    <message>
+        <source>This video has no audio track.</source>
+        <translation>Video ini tidak memiliki trek audio.</translation>
+    </message>
+    <message>
+        <source>The subtitle file has no lines.</source>
+        <translation>Berkas subtitel tidak berisi baris apa pun.</translation>
+    </message>
     <message>
         <source>the reference subtitle has no dialogue lines</source>
         <translation>subtitel referensi tidak memiliki baris dialog</translation>
@@ -12350,10 +12792,6 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
     <message>
         <source>%1 result rejected: %2</source>
         <translation>Hasil %1 ditolak: %2</translation>
-    </message>
-    <message>
-        <source>no trustworthy alignment</source>
-        <translation>tidak ada penyelarasan yang dapat dipercaya</translation>
     </message>
     <message>
         <source>Retimed with %1 (offset %2).</source>
@@ -12518,10 +12956,6 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Model Vulkan</translation>
     </message>
     <message>
-        <source>Download model</source>
-        <translation>Unduh model</translation>
-    </message>
-    <message>
         <source>Download the selected Whisper model weights into Anki Miner's ASR models folder. Required before subtitle generation can run.</source>
         <translation>Unduh bobot model Whisper yang dipilih ke folder model ASR Anki Miner. Diperlukan sebelum pembuatan subtitel dapat dijalankan.</translation>
     </message>
@@ -12612,6 +13046,14 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
     <message>
         <source>Set up speech-to-text (about %1 MB)</source>
         <translation>Siapkan speech-to-text (sekitar %1 MB)</translation>
+    </message>
+    <message>
+        <source>Download model</source>
+        <translation>Unduh model</translation>
+    </message>
+    <message>
+        <source>Download model (about %1 MB)</source>
+        <translation>Unduh model (sekitar %1 MB)</translation>
     </message>
     <message>
         <source>Silence removal is available.</source>
@@ -12883,13 +13325,17 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <source>Some tracks of this video could not be saved.</source>
         <translation>Beberapa trek dari video ini tidak dapat disimpan.</translation>
     </message>
-    <message>
-        <source>Complete — tracks saved from %1 video(s)</source>
-        <translation>Selesai — trek disimpan dari %1 video</translation>
+    <message numerus="yes">
+        <source>Complete — tracks saved from %n video(s)</source>
+        <translation>
+            <numerusform>Selesai — trek disimpan dari %n video</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 video(s) done, %2 skipped</source>
-        <translation>Selesai — %1 video diproses, %2 dilewati</translation>
+    <message numerus="yes">
+        <source>Complete — %n video(s) done, %1 skipped</source>
+        <translation>
+            <numerusform>Selesai — %n video diproses, %1 dilewati</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing saved — every video was skipped. The log says why.</source>
@@ -12906,6 +13352,10 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
     <message>
         <source>Track extraction</source>
         <translation>Ekstraksi trek</translation>
+    </message>
+    <message>
+        <source>Nothing saved. %1.</source>
+        <translation>Tidak ada yang disimpan. %1.</translation>
     </message>
     <message>
         <source>Video</source>
@@ -13102,6 +13552,10 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Folder keluaran tidak dapat ditulisi.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Folder keluaran tersebut sudah tidak ada.</translation>
+    </message>
+    <message>
         <source>Saving tracks from video %1 of %2</source>
         <translation>Menyimpan trek video %1 dari %2</translation>
     </message>
@@ -13180,16 +13634,16 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Klik pratinjau tema untuk menerapkannya secara langsung; &lt;b&gt;Kembalikan&lt;/b&gt; membatalkannya. Beri bintang pada tema untuk menambahkannya ke pemilih di kanan atas.</translation>
     </message>
     <message>
-        <source>Open themes folder</source>
-        <translation>Buka folder tema</translation>
-    </message>
-    <message>
         <source>Revert</source>
         <translation>Kembalikan</translation>
     </message>
     <message>
         <source>Restore the theme that was active when this tab was opened.</source>
         <translation>Pulihkan tema yang aktif saat tab ini dibuka.</translation>
+    </message>
+    <message>
+        <source>Open themes folder</source>
+        <translation>Buka folder tema</translation>
     </message>
     <message>
         <source>Open %1; drop theme JSON files here to install on next launch.</source>
@@ -13272,6 +13726,10 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
     <message>
         <source>Update now</source>
         <translation>Perbarui sekarang</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Coba lagi</translation>
     </message>
     <message>
         <source>View release</source>
@@ -13371,17 +13829,23 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <source>This video could not be read.</source>
         <translation>Video ini tidak dapat dibaca.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Selesai — %1 berkas diproses</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Selesai — %n berkas diproses</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Selesai — %1 diproses, %2 dilewati</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Selesai — %n diproses, %1 dilewati</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles saved — all %1 skipped; see log.</source>
-        <translation>Tidak ada subtitel yang disimpan — semua %1 dilewati; lihat log.</translation>
+    <message numerus="yes">
+        <source>No subtitles saved — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Tidak ada subtitel yang disimpan — semua %n dilewati; lihat log.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -13394,6 +13858,10 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
     <message>
         <source>Video OCR</source>
         <translation>Video OCR</translation>
+    </message>
+    <message>
+        <source>No subtitles saved — %1: %2.</source>
+        <translation>Tidak ada subtitel yang disimpan — %1: %2.</translation>
     </message>
     <message>
         <source>Reading subtitles in file %1 of %2</source>
@@ -13424,6 +13892,18 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Mode:</translation>
     </message>
     <message>
+        <source>Video File:</source>
+        <translation>Berkas Video:</translation>
+    </message>
+    <message>
+        <source>Read from:</source>
+        <translation>Baca dari:</translation>
+    </message>
+    <message>
+        <source>Video Folder:</source>
+        <translation>Folder Video:</translation>
+    </message>
+    <message>
         <source>Single File</source>
         <translation>Berkas Tunggal</translation>
     </message>
@@ -13440,36 +13920,24 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Baca setiap video dalam folder dengan area yang sama.</translation>
     </message>
     <message>
-        <source>Video File:</source>
-        <translation>Berkas Video:</translation>
-    </message>
-    <message>
         <source>This field takes a video or an image subtitle file (.sup, .idx, .sub).</source>
         <translation>Kolom ini menerima video atau berkas subtitel gambar (.sup, .idx, .sub).</translation>
-    </message>
-    <message>
-        <source>Read from:</source>
-        <translation>Baca dari:</translation>
     </message>
     <message>
         <source>Read text drawn into the picture, or one of the video's image subtitle tracks.</source>
         <translation>Baca teks yang tergambar di dalam gambar video, atau salah satu trek subtitel gambar dari video.</translation>
     </message>
     <message>
-        <source>Video Folder:</source>
-        <translation>Folder Video:</translation>
-    </message>
-    <message>
         <source>Subtitle region</source>
         <translation>Area subtitel</translation>
     </message>
     <message>
-        <source>Set region…</source>
-        <translation>Atur area…</translation>
-    </message>
-    <message>
         <source>Draw a box around where the dialogue appears. One region is used for every video in a folder.</source>
         <translation>Buat kotak di sekeliling tempat dialog muncul. Satu area dipakai untuk setiap video dalam folder.</translation>
+    </message>
+    <message>
+        <source>Set region…</source>
+        <translation>Atur area…</translation>
     </message>
     <message>
         <source>OCR engine</source>
@@ -13540,6 +14008,10 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Subtitel gambar dibaca di seluruh bingkai, jadi tidak memerlukan area.</translation>
     </message>
     <message>
+        <source>Installed</source>
+        <translation>Terpasang</translation>
+    </message>
+    <message>
         <source>Download OCR models</source>
         <translation>Unduh model OCR</translation>
     </message>
@@ -13572,6 +14044,10 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Folder keluaran tidak dapat ditulisi.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Folder keluaran tersebut sudah tidak ada.</translation>
+    </message>
+    <message>
         <source>Choose a video before reading subtitles.</source>
         <translation>Pilih video sebelum membaca subtitel.</translation>
     </message>
@@ -13594,8 +14070,8 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
 </context><context>
     <name>VideoOcrWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Dilewati, sudah ada</translation>
+        <source>already exists</source>
+        <translation>sudah ada</translation>
     </message>
     <message>
         <source>Reading subtitles: %1 / %2</source>
@@ -13610,12 +14086,176 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
         <translation>Selesai</translation>
     </message>
     <message>
-        <source>No subtitles found in the region</source>
-        <translation>Tidak ada subtitel yang ditemukan di dalam area</translation>
+        <source>no subtitles found in this track</source>
+        <translation>tidak ada subtitel yang ditemukan di trek ini</translation>
+    </message>
+    <message>
+        <source>no subtitles found in the region; set it again on a frame that shows a subtitle</source>
+        <translation>tidak ada subtitel yang ditemukan di area; atur lagi pada bingkai yang menampilkan subtitel</translation>
     </message>
     <message>
         <source>Could not read the video %1</source>
         <translation>Tidak dapat membaca video %1</translation>
+    </message>
+</context><context>
+    <name>VolumeTab</name>
+    <message>
+        <source>Applying…</source>
+        <translation>Menerapkan…</translation>
+    </message>
+    <message>
+        <source>Cancelling…</source>
+        <translation>Membatalkan…</translation>
+    </message>
+    <message>
+        <source>Cancelled.</source>
+        <translation>Dibatalkan.</translation>
+    </message>
+    <message>
+        <source>Settings changed since this scan; re-scan before applying.</source>
+        <translation>Pengaturan berubah sejak pemindaian ini; pindai ulang sebelum menerapkan.</translation>
+    </message>
+    <message>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>Tidak dapat mengambil nama dek dari Anki — apakah Anki berjalan?</translation>
+    </message>
+    <message>
+        <source>Volume could not finish.</source>
+        <translation>Volume tidak dapat selesai.</translation>
+    </message>
+    <message>
+        <source>Deck</source>
+        <translation>Dek</translation>
+    </message>
+    <message>
+        <source>Even out the volume of the sentence audio on cards already in Anki. Each clip is replaced under the same file name, and there is no undo.</source>
+        <translation>Ratakan volume audio kalimat pada kartu yang sudah ada di Anki. Setiap klip diganti dengan nama berkas yang sama, dan tidak dapat dibatalkan.</translation>
+    </message>
+    <message>
+        <source>All decks</source>
+        <translation>Semua dek</translation>
+    </message>
+    <message>
+        <source>Scan Anki (read-only)</source>
+        <translation>Pindai Anki (hanya-baca)</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Batal</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Pratinjau</translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation>Klip</translation>
+    </message>
+    <message>
+        <source>Loudness (LUFS)</source>
+        <translation>Kenyaringan (LUFS)</translation>
+    </message>
+    <message>
+        <source>Change (dB)</source>
+        <translation>Perubahan (dB)</translation>
+    </message>
+    <message>
+        <source>Replace Clips in Anki</source>
+        <translation>Ganti Klip di Anki</translation>
+    </message>
+    <message>
+        <source>Volume works on the selected Anki deck.</source>
+        <translation>Volume bekerja pada dek Anki yang dipilih.</translation>
+    </message>
+    <message>
+        <source>Map the Audio Field in Settings → Cards &amp; Anki first.</source>
+        <translation>Petakan Bidang Audio di Pengaturan → Kartu &amp; Anki terlebih dahulu.</translation>
+    </message>
+    <message>
+        <source>Volume scan</source>
+        <translation>Pemindaian volume</translation>
+    </message>
+    <message>
+        <source>Scanning…</source>
+        <translation>Memindai…</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1" in deck "%2". Check Settings → Cards &amp; Anki.</source>
+        <translation>Tidak ada catatan yang cocok — tipe catatan "%1" pada dek "%2". Periksa Pengaturan → Kartu &amp; Anki.</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1". Check Settings → Cards &amp; Anki.</source>
+        <translation>Tidak ada catatan yang cocok — tipe catatan "%1". Periksa Pengaturan → Kartu &amp; Anki.</translation>
+    </message>
+    <message>
+        <source>These notes have no sentence audio.</source>
+        <translation>Catatan ini tidak memiliki audio kalimat.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) will change, out of %1 checked.</source>
+        <translation>
+            <numerusform>%n klip akan berubah dari %1 yang diperiksa.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Showing first %n row(s).</source>
+        <translation>
+            <numerusform>Menampilkan %n baris pertama.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No clip needs a change.</source>
+        <translation>Tidak ada klip yang perlu diubah.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — too short or silent.</source>
+        <translation>
+            <numerusform>%n klip dilewati — terlalu pendek atau hening.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not MP3 or Opus.</source>
+        <translation>
+            <numerusform>%n klip dilewati — bukan MP3 atau Opus.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not in Anki's media.</source>
+        <translation>
+            <numerusform>%n klip dilewati — tidak ada di media Anki.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — could not be read.</source>
+        <translation>
+            <numerusform>%n klip dilewati — tidak dapat dibaca.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>Volume</translation>
+    </message>
+    <message>
+        <source>Finished with errors.</source>
+        <translation>Selesai dengan kesalahan.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) could not be replaced; scan again to retry.</source>
+        <translation>
+            <numerusform>%n klip tidak dapat diganti; pindai lagi untuk mencoba ulang.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Evened out %n clip(s).</source>
+        <translation>
+            <numerusform>Volume %n klip telah diratakan.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n skipped — changed or deleted since the scan.</source>
+        <translation>
+            <numerusform>%n dilewati — berubah atau dihapus sejak pemindaian.</numerusform>
+        </translation>
     </message>
 </context><context>
     <name>VulkanModelDownloadWorker</name>
@@ -13636,10 +14276,6 @@ Sumber daya yang terpasang dan tema Anda tetap dipertahankan.</translation>
     <message>
         <source>Word Curation</source>
         <translation>Kurasi Kata</translation>
-    </message>
-    <message>
-        <source>Select words for card creation</source>
-        <translation>Pilih kata untuk pembuatan kartu</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -14014,8 +14650,8 @@ Urutkan berdasarkan kolom ini untuk menelusuri rekaman panjang secara berurutan 
 </context><context>
     <name>YouTubeQueueWorker</name>
     <message>
-        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings -&gt; Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
-        <translation>Proses ini memerlukan transkripsi lokal, tetapi model %1 belum terpasang. Pasang di Pengaturan -&gt; Transkripsi &amp; Penyelarasan, atau atur Subtitel ke Hanya teks.</translation>
+        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings → Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
+        <translation>Proses ini memerlukan transkripsi lokal, tetapi model %1 belum terpasang. Pasang di Pengaturan → Transkripsi &amp; Penyelarasan, atau atur Subtitel ke Hanya teks.</translation>
     </message>
     <message>
         <source>%1 · %2%</source>
@@ -14242,16 +14878,16 @@ Urutkan berdasarkan kolom ini untuk menelusuri rekaman panjang secara berurutan 
         <translation>Mengunduh yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>yt-dlp tidak dapat diunduh.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Coba lagi</translation>
+    </message>
+    <message>
         <source>Paste video or playlist links from YouTube, Bilibili or another site, one per line, then click Mine</source>
         <translation>Tempel tautan video atau playlist dari YouTube, Bilibili, atau situs lain, satu per baris, lalu klik Mining</translation>
-    </message>
-    <message>
-        <source>Review words before mining</source>
-        <translation>Tinjau kata sebelum mining</translation>
-    </message>
-    <message>
-        <source>Pick which words get cards, once per video.</source>
-        <translation>Pilih kata mana yang mendapat kartu, sekali per video.</translation>
     </message>
     <message>
         <source>Subtitles:</source>
@@ -14274,6 +14910,14 @@ Urutkan berdasarkan kolom ini untuk menelusuri rekaman panjang secara berurutan 
         <translation>Otomatis menggunakan teks bawaan video jika tersedia dan mentranskripsi video jika tidak. Selalu transkripsi mengabaikan teks tersebut. Hanya teks melewati video yang tidak memilikinya.</translation>
     </message>
     <message>
+        <source>Review words before mining</source>
+        <translation>Tinjau kata sebelum mining</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards, once per video.</source>
+        <translation>Pilih kata mana yang mendapat kartu, sekali per video.</translation>
+    </message>
+    <message>
         <source>Some lines are not valid URLs.</source>
         <translation>Beberapa baris bukan URL yang valid.</translation>
     </message>
@@ -14284,6 +14928,10 @@ Urutkan berdasarkan kolom ini untuk menelusuri rekaman panjang secara berurutan 
     <message>
         <source>None of the videos can be mined. The Activity Log says why.</source>
         <translation>Tidak ada video yang dapat di-mining. Log Aktivitas menjelaskan alasannya.</translation>
+    </message>
+    <message>
+        <source>Already in the queue. Clear the queue to mine it again.</source>
+        <translation>Sudah ada dalam antrean. Bersihkan antrean untuk me-mining lagi.</translation>
     </message>
     <message>
         <source>Interrupted when Anki Miner closed</source>

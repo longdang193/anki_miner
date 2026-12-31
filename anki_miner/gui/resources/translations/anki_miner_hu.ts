@@ -540,6 +540,10 @@ Törli őket az Ankiból? Az ismétlési előzményeik is törlődnek. Ez nem vo
 </context><context>
     <name>AnkiSettingsPanel</name>
     <message>
+        <source>Select a note type…</source>
+        <translation>Jegyzettípus kiválasztása…</translation>
+    </message>
+    <message>
         <source>Measure Word Field</source>
         <translation>Számlálószó mező</translation>
     </message>
@@ -740,10 +744,6 @@ Törli őket az Ankiból? Az ismétlési előzményeik is törlődnek. Ez nem vo
         <translation>Az új kártyák célpaklija.</translation>
     </message>
     <message>
-        <source>Select a note type…</source>
-        <translation>Jegyzettípus kiválasztása…</translation>
-    </message>
-    <message>
         <source>Note Type</source>
         <translation>Jegyzettípus</translation>
     </message>
@@ -868,8 +868,8 @@ Törli őket az Ankiból? Az ismétlési előzményeik is törlődnek. Ez nem vo
         <translation>Kifejezéshang mező</translation>
     </message>
     <message>
-        <source>Word pronunciation audio; blank disables. Configure sources under Audio settings.</source>
-        <translation>A szó kiejtésének hangja; üresen kikapcsolva. A forrásokat a Hang beállításoknál adhatja meg.</translation>
+        <source>Word pronunciation audio; blank disables. Sources are in Settings → Word Audio.</source>
+        <translation>A szó kiejtésének hangja; üresen kikapcsolva. A források helye: Beállítások → Szókiejtés.</translation>
     </message>
     <message>
         <source>Expression Furigana Field</source>
@@ -980,8 +980,8 @@ Törli őket az Ankiból? Az ismétlési előzményeik is törlődnek. Ez nem vo
         <translation>Fordítás mező</translation>
     </message>
     <message>
-        <source>Stores the secondary-language subtitle line for the sentence (Video -&gt; Single, with secondary subtitles enabled under Sentences). Blank = skip.</source>
-        <translation>A mondathoz tartozó másodlagos nyelvű feliratsort tárolja (Videó -&gt; Egyedi, ha a Mondatok alatt be vannak kapcsolva a másodlagos feliratok). Üres = kihagyás.</translation>
+        <source>Stores the translation line from the second subtitle. Turn it on in Settings → Sentences. Blank = skip.</source>
+        <translation>A második felirat fordított sorát tárolja. Bekapcsolás itt: Beállítások → Mondatok. Üres = kihagyás.</translation>
     </message>
     <message>
         <source>Language Field</source>
@@ -1140,6 +1140,14 @@ Folytatja mégis?</translation>
         <translation>Az Anki Miner v%1 letöltése</translation>
     </message>
     <message>
+        <source>The update could not be downloaded. %1</source>
+        <translation>Nem sikerült letölteni a frissítést. %1</translation>
+    </message>
+    <message>
+        <source>The update could not be installed: %1</source>
+        <translation>Nem sikerült telepíteni a frissítést: %1</translation>
+    </message>
+    <message>
         <source>Finish or cancel the running task, then restart to update.</source>
         <translation>Fejezze be vagy szakítsa meg a futó feladatot, majd a frissítéshez indítsa újra.</translation>
     </message>
@@ -1232,8 +1240,20 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
 Támogatott formátumok: AJT (index.json + media/), NHK16 (entries.json + audio/), Forvo (beszélőnkénti almappák), régi JPod ({reading} - {expression} fájlnevek).</translation>
     </message>
     <message>
+        <source>This audio pack is already installed.</source>
+        <translation>Ez a hangcsomag már telepítve van.</translation>
+    </message>
+    <message>
         <source>Pack %1 of %2: %3</source>
         <translation>Csomag: %1/%2: %3</translation>
+    </message>
+    <message>
+        <source>The audio pack could not be imported.</source>
+        <translation>A hangcsomagot nem sikerült importálni.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>Nem történt importálás.</translation>
     </message>
     <message>
         <source>Imported %1 audio pack(s):</source>
@@ -1248,10 +1268,6 @@ Támogatott formátumok: AJT (index.json + media/), NHK16 (entries.json + audio/
         <translation>A maradék csomagok előtt megszakítva.</translation>
     </message>
     <message>
-        <source>Nothing was imported.</source>
-        <translation>Nem történt importálás.</translation>
-    </message>
-    <message>
         <source>Audio Packs Added</source>
         <translation>Hangcsomagok hozzáadva</translation>
     </message>
@@ -1262,10 +1278,6 @@ Támogatott formátumok: AJT (index.json + media/), NHK16 (entries.json + audio/
     <message>
         <source>Cancelling…</source>
         <translation>Megszakítás…</translation>
-    </message>
-    <message>
-        <source>The audio pack could not be imported.</source>
-        <translation>A hangcsomagot nem sikerült importálni.</translation>
     </message>
     <message>
         <source>The import stopped before it finished. Try again.</source>
@@ -1294,6 +1306,10 @@ Támogatott formátumok: AJT (index.json + media/), NHK16 (entries.json + audio/
     <message>
         <source>The Android audio database could not be added.</source>
         <translation>Az androidos hangadatbázist nem sikerült hozzáadni.</translation>
+    </message>
+    <message>
+        <source>This Android audio database is already installed.</source>
+        <translation>Ez az androidos hangadatbázis már telepítve van.</translation>
     </message>
     <message>
         <source>Another import is still finishing. Wait for it to finish and try again.</source>
@@ -1441,7 +1457,7 @@ Támogatott formátumok: AJT (index.json + media/), NHK16 (entries.json + audio/
     </message>
     <message>
         <source>Re-try words an online source had no audio for on the next run</source>
-        <translation type="unfinished" />
+        <translation>Azon szavak újrapróbálása a következő futtatáskor, amelyekhez egy online forrásnak nem volt hangja</translation>
     </message>
     <message>
         <source>Restore from Disk</source>
@@ -1966,6 +1982,10 @@ Indexfájl nem törlődik.</translation>
         <translation>Sorozat gyűjtése: %1/%2: %3</translation>
     </message>
     <message>
+        <source>Some episodes could not be mined.</source>
+        <translation>Néhány epizódot nem sikerült gyűjteni.</translation>
+    </message>
+    <message>
         <source>Folder not found: %1</source>
         <translation>A mappa nem található: %1</translation>
     </message>
@@ -2039,17 +2059,23 @@ Indexfájl nem törlődik.</translation>
         <source>This audio file could not be synced.</source>
         <translation>Ezt a hangfájlt nem sikerült szinkronizálni.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) synced</source>
-        <translation>Kész — %1 fájl szinkronizálva</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) synced</source>
+        <translation>
+            <numerusform>Kész — %n fájl szinkronizálva</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 synced, %2 skipped</source>
-        <translation>Kész — %1 szinkronizálva, %2 kihagyva</translation>
+    <message numerus="yes">
+        <source>Complete — %n synced, %1 skipped</source>
+        <translation>
+            <numerusform>Kész — %n szinkronizálva, %1 kihagyva</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles written — all %1 skipped; see log.</source>
-        <translation>Nem készült felirat — mind a(z) %1 kihagyva; lásd a naplót.</translation>
+    <message numerus="yes">
+        <source>No subtitles written — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Nem készült felirat — mind a(z) %n kihagyva; lásd a naplót.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -2064,6 +2090,22 @@ Indexfájl nem törlődik.</translation>
         <translation>Hangoskönyv-szinkronizálás</translation>
     </message>
     <message>
+        <source>No subtitles written — %1: %2.</source>
+        <translation>Nem készült felirat — %1: %2.</translation>
+    </message>
+    <message>
+        <source>Nothing in this audio matched the book.</source>
+        <translation>Ebben a hanganyagban semmi sem egyezett a könyvvel.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>Nem sikerült beolvasni a fájl hangját.</translation>
+    </message>
+    <message>
+        <source>The book could not be opened.</source>
+        <translation>Nem sikerült megnyitni a könyvet.</translation>
+    </message>
+    <message>
         <source>Audiobook</source>
         <translation>Hangoskönyv</translation>
     </message>
@@ -2074,6 +2116,10 @@ Indexfájl nem törlődik.</translation>
     <message>
         <source>Transcribes the audiobook and times the book's own sentences to it, writing an .srt beside each audio file. A folder is read as one book in file-name order.</source>
         <translation>Átírja a hangoskönyvet, és hozzáidőzíti a könyv saját mondatait, minden hangfájl mellé egy .srt fájlt írva. Egy mappát egyetlen könyvként olvas be, fájlnév szerinti sorrendben.</translation>
+    </message>
+    <message>
+        <source>EPUB or Text File:</source>
+        <translation>EPUB- vagy szövegfájl:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -2094,10 +2140,6 @@ Indexfájl nem törlődik.</translation>
     <message>
         <source>Every audio file in the folder, in file-name order, one .srt each. A folder of book folders (each with its EPUB and audio) syncs every book in turn.</source>
         <translation>A mappa minden hangfájlja, fájlnév szerinti sorrendben, mindegyikhez egy .srt. Könyvmappákat tartalmazó mappa esetén (mindegyikben a könyv EPUB-ja és hangja) minden könyv sorban szinkronizálódik.</translation>
-    </message>
-    <message>
-        <source>EPUB or Text File:</source>
-        <translation>EPUB- vagy szövegfájl:</translation>
     </message>
     <message>
         <source>Audio File:</source>
@@ -2208,6 +2250,10 @@ Indexfájl nem törlődik.</translation>
         <translation>A kimeneti mappa nem írható.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Ez a kimeneti mappa már nem létezik.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>Az átírási modell nincs kész: %1.</translation>
     </message>
@@ -2222,6 +2268,10 @@ Indexfájl nem törlődik.</translation>
     <message>
         <source>Books: %1 — %2</source>
         <translation>Könyvek: %1 — %2</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>A videókártyát nem sikerült használni. Az átírás a processzoron fut, ami lassabb.</translation>
     </message>
     <message>
         <source>%1: sentences %2%, audio %3% — grade %4</source>
@@ -2242,12 +2292,12 @@ Indexfájl nem törlődik.</translation>
         <translation>Nem sikerült betölteni (%1): %2</translation>
     </message>
     <message>
-        <source>Its book could not be loaded</source>
-        <translation>A hozzá tartozó könyvet nem sikerült betölteni</translation>
+        <source>its book could not be loaded</source>
+        <translation>a hozzá tartozó könyvet nem sikerült betölteni</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Kihagyva, már létezik</translation>
+        <source>already exists</source>
+        <translation>már létezik</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -2274,8 +2324,8 @@ Indexfájl nem törlődik.</translation>
         <translation>%1 mondat időzítve, a köztük lévő %2 mondathoz nem volt hang</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>Nem észlelhető beszéd</translation>
+        <source>no speech detected</source>
+        <translation>nem észlelhető beszéd</translation>
     </message>
     <message>
         <source>Nothing in %1 matched the book</source>
@@ -2596,8 +2646,8 @@ Indexfájl nem törlődik.</translation>
         <translation>i+1 mondatgyűjtés</translation>
     </message>
     <message>
-        <source>Mine only sentences that contain exactly one unknown word.</source>
-        <translation>Csak pontosan egy ismeretlen szót tartalmazó mondatok gyűjtése.</translation>
+        <source>Mine only sentences that contain exactly one unknown word, or up to two or three (i+2, i+3).</source>
+        <translation>Csak pontosan egy, vagy legfeljebb kettő-három ismeretlen szót (i+2, i+3) tartalmazó mondatok gyűjtése.</translation>
     </message>
     <message>
         <source>Keep words inside a frequency band</source>
@@ -2689,35 +2739,35 @@ Indexfájl nem törlődik.</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>Nyelvtani szerkezetek gyűjtése</translation>
     </message>
     <message>
         <source>Card sentence grammar such as んだ, でしょう and ください. Turn it off to mine words only.</source>
-        <translation type="unfinished" />
+        <translation>Kártya készítése a mondatnyelvtani elemekből, például: んだ, でしょう és ください. Kapcsolja ki, ha csak szavakat szeretne gyűjteni.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>Indulatszavak gyűjtése</translation>
     </message>
     <message>
         <source>Card the interjections the dictionary lists, such as えっと, ねえ, あっ and ははは. Off by default.</source>
-        <translation type="unfinished" />
+        <translation>Kártya készítése a szótárban szereplő indulatszavakból, például: えっと, ねえ, あっ és ははは. Alapértelmezés szerint ki.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>Személynevek gyűjtése</translation>
     </message>
     <message>
         <source>Card people's names, such as 佐藤, 美咲 and 山田太郎. Off by default: a name is no card even when proper nouns are mined.</source>
-        <translation type="unfinished" />
+        <translation>Kártya készítése a személynevekből, például: 佐藤, 美咲 és 山田太郎. Alapértelmezés szerint ki: a névből akkor sem lesz kártya, ha a tulajdonnevek gyűjtése be van kapcsolva.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>A て-alak utáni szavak gyűjtése</translation>
     </message>
     <message>
         <source>Card やる, いただく, くださる and いい after a て-form, such as 見ていただく and 渡ってもいい. On by default.</source>
-        <translation type="unfinished" />
+        <translation>Kártya készítése a て-alak utáni やる, いただく, くださる és いい szavakból, például: 見ていただく és 渡ってもいい. Alapértelmezés szerint be.</translation>
     </message>
     <message>
         <source>Blacklist / whitelist words</source>
@@ -2872,12 +2922,12 @@ Indexfájl nem törlődik.</translation>
         <translation>Feliratok generálása hangból helyi Whisper-modellel, ha nincs felirat.</translation>
     </message>
     <message>
-        <source>Move the resource storage folder</source>
-        <translation>Az erőforrás-tárolómappa áthelyezése</translation>
+        <source>Change the dictionary storage folder</source>
+        <translation>A szótárak tárolási mappájának módosítása</translation>
     </message>
     <message>
-        <source>Relocate where dictionaries and other indexed resources are stored, restore them from disk, or reimport everything.</source>
-        <translation>A szótárak és más indexelt erőforrások tárolási helyének áthelyezése, visszaállításuk lemezről vagy minden újraimportálása.</translation>
+        <source>Choose where dictionaries are stored. Dictionaries already installed are not moved. Restore from Disk and Reimport All are on the same page.</source>
+        <translation>A szótárak tárolási helyének kiválasztása. A már telepített szótárak nem kerülnek áthelyezésre. A Visszaállítás lemezről és az Összes újraimportálása ugyanezen az oldalon található.</translation>
     </message>
     <message>
         <source>Speed up subtitle generation (GPU)</source>
@@ -2944,8 +2994,8 @@ Indexfájl nem törlődik.</translation>
         <translation>Állókép rögzítése a jelenetből a kártyára. A Mangaképek kivágása a szövegbuborékra a teljes oldal helyett a buborékot és a körülötte lévő rajzot mutatja.</translation>
     </message>
     <message>
-        <source>Animated clips (GIF/WebP)</source>
-        <translation>Animált részletek (GIF/WebP)</translation>
+        <source>Animated clips (AVIF/WebP)</source>
+        <translation>Animált klipek (AVIF/WebP)</translation>
     </message>
     <message>
         <source>Use a short animated clip instead of a still screenshot.</source>
@@ -2980,8 +3030,8 @@ Indexfájl nem törlődik.</translation>
         <translation>Kártyastílus / CSS</translation>
     </message>
     <message>
-        <source>Apply a built-in card style or your own CSS.</source>
-        <translation>Beépített kártyastílus vagy saját CSS alkalmazása.</translation>
+        <source>Definitions are styled automatically, including each dictionary's own style. To refresh the styling on older cards, use Styling in Utilities → Card Backfill.</source>
+        <translation>A definíciók automatikusan stílust kapnak, az egyes szótárak saját stílusát is beleértve. A régebbi kártyák stílusának frissítéséhez használja a Stílus lehetőséget itt: Segédeszközök → Kártyapótlás.</translation>
     </message>
     <message>
         <source>Furigana / readings</source>
@@ -3032,6 +3082,14 @@ Indexfájl nem törlődik.</translation>
         <translation>Az AnkiConnect címének megadása; a Frissítés újra ellenőrzi a kapcsolatot a futó Ankival. Ha az AnkiConnect API-kulccsal van beállítva, írja a címhez: http://127.0.0.1:8765/?key=YOUR_KEY. Az Anki Miner minden kéréssel elküldi, és sosem írja a naplóba.</translation>
     </message>
     <message>
+        <source>Open Anki with Anki Miner</source>
+        <translation>Az Anki megnyitása az Anki Minerrel együtt</translation>
+    </message>
+    <message>
+        <source>Start Anki when Anki Miner opens, if it isn't already running.</source>
+        <translation>Az Anki elindítása az Anki Miner megnyitásakor, ha még nem fut.</translation>
+    </message>
+    <message>
         <source>Sync Anki after mining</source>
         <translation>Anki szinkronizálása gyűjtés után</translation>
     </message>
@@ -3048,12 +3106,36 @@ Indexfájl nem törlődik.</translation>
         <translation>Az Automatikus kitöltés beolvassa a jegyzettípus mezőit, és kitölti az összes hozzárendelést. A Lapis, Kiku és Senren (csak japán), valamint az Anki Miner Note típust felismeri és teljesen kitölti.</translation>
     </message>
     <message>
+        <source>Choose the card type</source>
+        <translation>A kártyatípus kiválasztása</translation>
+    </message>
+    <message>
+        <source>For note types with marker fields, such as JP Mining Note, choose which card each word becomes: word and sentence, click, sentence or audio.</source>
+        <translation>Jelölőmezőket használó jegyzettípusoknál (például JP Mining Note) annak kiválasztása, milyen kártya legyen az egyes szavakból: szó és mondat, kattintás, mondat vagy hang.</translation>
+    </message>
+    <message>
+        <source>Create cards in order of appearance</source>
+        <translation>Kártyák létrehozása előfordulási sorrendben</translation>
+    </message>
+    <message>
+        <source>Add cards to Anki in the order their words appear in the media.</source>
+        <translation>Kártyák hozzáadása az Ankihoz abban a sorrendben, ahogyan a szavaik a médiában előfordulnak.</translation>
+    </message>
+    <message>
         <source>Bold the mined word in the sentence</source>
         <translation>A gyűjtött szó félkövérré tétele a mondatban</translation>
     </message>
     <message>
         <source>Wrap the mined word in bold inside the sentence fields on your cards.</source>
         <translation>A gyűjtött szó félkövérrel jelölése a kártyák mondatmezőiben.</translation>
+    </message>
+    <message>
+        <source>Mine full sentences across subtitle lines</source>
+        <translation>Teljes mondatok gyűjtése több feliratsorból</translation>
+    </message>
+    <message>
+        <source>Join neighbouring subtitle lines, so the card has the whole sentence instead of a fragment.</source>
+        <translation>A szomszédos feliratsorok összefűzése, hogy a kártyára töredék helyett a teljes mondat kerüljön.</translation>
     </message>
     <message>
         <source>Themes, dark mode &amp; zoom</source>
@@ -3132,8 +3214,8 @@ Indexfájl nem törlődik.</translation>
         <translation>Hangoskönyv szinkronizálása az EPUB-jához</translation>
     </message>
     <message>
-        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobook tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
-        <translation>Hangoskönyv átírása és a könyv saját mondatainak hozzáidőzítése egy .srt fájlba, amelyet a Hangoskönyv lap, az Olvasás → Feliratfájlok vagy egy olvasóprogram használhat. Ugyanazon a hangon a második futtatás újbóli átírás helyett a mentett átiratot használja.</translation>
+        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobooks tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
+        <translation>Hangoskönyv átírása és a könyv saját mondatainak hozzáidőzítése. Az elkészült .srt fájlt a Hangoskönyv lap, az Olvasás → Feliratfájlok vagy egy olvasóprogram is használhatja. Ugyanazon a hanganyagon a második futtatás újbóli átírás helyett a mentett átiratot használja.</translation>
     </message>
     <message>
         <source>Sync a shelf of audiobooks in one run</source>
@@ -3166,6 +3248,14 @@ Indexfájl nem törlődik.</translation>
     <message>
         <source>Pick an .mkv or another video, or a folder of them, tick its subtitle or audio tracks and save each as its own file, copied without re-encoding. A single subtitle is named after its video, so Video mining finds it. The video is never changed.</source>
         <translation>Válasszon egy .mkv-t vagy más videót, illetve ezek mappáját, jelölje be a felirat- vagy hangsávokat, és mentse mindegyiket külön fájlba, újrakódolás nélkül másolva. Az egyetlen felirat a videója nevét kapja, így a Videó gyűjtés megtalálja. A videó sosem változik.</translation>
+    </message>
+    <message>
+        <source>Even out the volume of existing cards</source>
+        <translation>Meglévő kártyák hangerejének kiegyenlítése</translation>
+    </message>
+    <message>
+        <source>Measure the sentence audio on cards already in Anki, then bring the clips that are too quiet or too loud to one loudness. Only the audio files change, never the notes. There is no undo.</source>
+        <translation>Megméri az Ankiban már meglévő kártyák mondathangjának hangerejét, majd a túl halk vagy túl hangos klipeket egységes hangerőre hozza. Csak a hangfájlok változnak, a jegyzetek soha. Ez nem vonható vissza.</translation>
     </message>
     <message>
         <source>System health check</source>
@@ -3326,8 +3416,8 @@ Indexfájl nem törlődik.</translation>
         <translation>A beállítások megváltoztak a vizsgálat óta; alkalmazás előtt vizsgálja át újra.</translation>
     </message>
     <message>
-        <source>Couldn't fetch deck names from Anki — scanning all decks.</source>
-        <translation>Nem sikerült lekérni a paklineveket az Ankiból — az összes pakli átvizsgálása.</translation>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>Nem sikerült lekérni a paklineveket az Ankiból — fut az Anki?</translation>
     </message>
     <message>
         <source>Card Backfill could not finish.</source>
@@ -3522,8 +3612,8 @@ Indexfájl nem törlődik.</translation>
         <translation>Ezek a mezők nincsenek a jegyzettípuson: {fields}. Javítsa őket itt: Beállítások → Kártyák és Anki.</translation>
     </message>
     <message>
-        <source>Skipped (resource not loaded): {fields}.</source>
-        <translation>Kihagyva (az erőforrás nincs betöltve): {fields}.</translation>
+        <source>Skipped, no source set up in Settings: {fields}.</source>
+        <translation>Kihagyva, nincs hozzá forrás megadva a Beállításokban: {fields}.</translation>
     </message>
     <message numerus="yes">
         <source>%n note(s) skipped — empty Expression field.</source>
@@ -3572,8 +3662,8 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         </translation>
     </message>
     <message>
-        <source>Tagging failed for some notes (see log).</source>
-        <translation>Néhány jegyzet címkézése sikertelen (lásd a naplót).</translation>
+        <source>Tagging failed for some notes.</source>
+        <translation>Néhány jegyzet címkézése nem sikerült.</translation>
     </message>
     <message numerus="yes">
         <source>%n note update(s) were not confirmed by Anki; scan again to retry.</source>
@@ -3583,8 +3673,14 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
     </message>
     <message numerus="yes">
         <source>%n media file(s) could not be added to Anki; scan again to retry.</source>
-        <translation type="unfinished">
-            <numerusform />
+        <translation>
+            <numerusform>%n médiafájlt nem sikerült hozzáadni az Ankihoz; az újrapróbáláshoz vizsgálja át újra.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Card Backfill could not finish. %n note(s) were already updated.</source>
+        <translation>
+            <numerusform>A kártyapótlás nem tudott befejeződni. %n jegyzet már frissült.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -3683,17 +3779,23 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <source>This file could not be condensed.</source>
         <translation>Ezt a fájlt nem sikerült sűríteni.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Kész — %1 fájl feldolgozva</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Kész — %n fájl feldolgozva</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Kész — %1 feldolgozva, %2 kihagyva</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Kész — %n feldolgozva, %1 kihagyva</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing condensed — all %1 skipped because their output already exists. Enable Overwrite to condense again.</source>
-        <translation>Nem történt sűrítés — mind a(z) %1 kimaradt, mert a kimenetük már létezik. Az újbóli sűrítéshez kapcsolja be a Felülírás beállítást.</translation>
+    <message numerus="yes">
+        <source>Nothing condensed — all %n skipped because their output already exists. Enable Overwrite to condense again.</source>
+        <translation>
+            <numerusform>Nem történt sűrítés — mind a(z) %n kimaradt, mert a kimenetük már létezik. Az újbóli sűrítéshez kapcsolja be a Felülírás beállítást.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -3708,12 +3810,32 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <translation>Hangsűrítés</translation>
     </message>
     <message>
-        <source>This ffmpeg build cannot condense audio. Install a different ffmpeg build.</source>
-        <translation>Ez az ffmpeg-változat nem tud hangot sűríteni. Telepítsen másik ffmpeg-változatot.</translation>
-    </message>
-    <message>
         <source>This ffmpeg build cannot write the chosen format. Pick another format, or install a different ffmpeg build.</source>
         <translation>Ez az ffmpeg-változat nem tud a választott formátumba írni. Válasszon másik formátumot, vagy telepítsen másik ffmpeg-változatot.</translation>
+    </message>
+    <message>
+        <source>No subtitles found for this file. Choose a subtitle file.</source>
+        <translation>Nem található felirat ehhez a fájlhoz. Válasszon feliratfájlt.</translation>
+    </message>
+    <message>
+        <source>The chosen subtitle track is not in this file.</source>
+        <translation>A kiválasztott feliratsáv nincs ebben a fájlban.</translation>
+    </message>
+    <message>
+        <source>This file only has image subtitles, which can't be condensed.</source>
+        <translation>Ebben a fájlban csak képalapú felirat van, amelyet nem lehet sűríteni.</translation>
+    </message>
+    <message>
+        <source>The subtitles inside this file could not be read. Choose a subtitle file.</source>
+        <translation>Nem sikerült beolvasni a fájlban lévő feliratokat. Válasszon feliratfájlt.</translation>
+    </message>
+    <message>
+        <source>No dialogue found in the subtitles for this file.</source>
+        <translation>Nem található párbeszéd a fájl felirataiban.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>Ebben a fájlban nincs hangsáv.</translation>
     </message>
     <message>
         <source>Input</source>
@@ -3726,22 +3848,6 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
     <message>
         <source>Condense a video or audio file down to just its spoken dialogue.</source>
         <translation>Videó- vagy hangfájl sűrítése csak a kimondott párbeszédre.</translation>
-    </message>
-    <message>
-        <source>Media File:</source>
-        <translation>Médiafájl:</translation>
-    </message>
-    <message>
-        <source>Subtitle File:</source>
-        <translation>Feliratfájl:</translation>
-    </message>
-    <message>
-        <source>Media Folder:</source>
-        <translation>Médiamappa:</translation>
-    </message>
-    <message>
-        <source>Subtitle Folder:</source>
-        <translation>Feliratmappa:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -3764,6 +3870,10 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <translation>Egy kiválasztott mappa összes médiafájljának sűrítése.</translation>
     </message>
     <message>
+        <source>Media File:</source>
+        <translation>Médiafájl:</translation>
+    </message>
+    <message>
         <source>This field takes a video or audio file.</source>
         <translation>Ebbe a mezőbe videó- vagy hangfájl kerül.</translation>
     </message>
@@ -3784,6 +3894,10 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <translation>A sűrítendő hangsáv vagy beágyazott feliratsáv kiválasztása.</translation>
     </message>
     <message>
+        <source>Subtitle File:</source>
+        <translation>Feliratfájl:</translation>
+    </message>
+    <message>
         <source>Optional — found automatically</source>
         <translation>Nem kötelező — automatikusan megtalálja</translation>
     </message>
@@ -3792,16 +3906,32 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <translation>Ebbe a mezőbe feliratfájl kerül.</translation>
     </message>
     <message>
+        <source>Media Folder:</source>
+        <translation>Médiamappa:</translation>
+    </message>
+    <message>
+        <source>Subtitle Folder:</source>
+        <translation>Feliratmappa:</translation>
+    </message>
+    <message>
         <source>Optional. When set, media is paired to subtitles by episode number; otherwise each file auto-detects.</source>
         <translation>Nem kötelező. Ha meg van adva, a média epizódszám szerint párosul a feliratokhoz; egyébként minden fájl automatikusan felismeri.</translation>
     </message>
     <message>
-        <source>Options</source>
-        <translation>Opciók</translation>
-    </message>
-    <message>
         <source>Padding:</source>
         <translation>Ráhagyás:</translation>
+    </message>
+    <message>
+        <source>Subtitle offset:</source>
+        <translation>Felirateltolás:</translation>
+    </message>
+    <message>
+        <source>Format:</source>
+        <translation>Formátum:</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Opciók</translation>
     </message>
     <message>
         <source> ms</source>
@@ -3812,20 +3942,12 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <translation>Az egyes párbeszédsorok két oldalán megtartott csend az összefűzés előtt.</translation>
     </message>
     <message>
-        <source>Subtitle offset:</source>
-        <translation>Felirateltolás:</translation>
-    </message>
-    <message>
         <source> seconds</source>
         <translation> másodperc</translation>
     </message>
     <message>
         <source>Adjust subtitle timing (positive = later, negative = earlier)</source>
         <translation>Feliratidőzítés módosítása (pozitív = később, negatív = korábban)</translation>
-    </message>
-    <message>
-        <source>Format:</source>
-        <translation>Formátum:</translation>
     </message>
     <message>
         <source>Also write condensed subtitles (SRT + LRC)</source>
@@ -3928,12 +4050,20 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <translation>Az egyesített fájl már létezik. Nevezze át, vagy jelölje be a Felülírás lehetőséget.</translation>
     </message>
     <message>
+        <source>No media files were found in that folder.</source>
+        <translation>A mappában nem található médiafájl.</translation>
+    </message>
+    <message>
         <source>Multiple media files would write to the same output file.</source>
         <translation>Több médiafájl írna ugyanabba a kimeneti fájlba.</translation>
     </message>
     <message>
         <source>Output folder is not writable.</source>
         <translation>A kimeneti mappa nem írható.</translation>
+    </message>
+    <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Ez a kimeneti mappa már nem létezik.</translation>
     </message>
     <message>
         <source>Choose a media file before condensing.</source>
@@ -3956,10 +4086,6 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <translation>A feliratmappa már nem létezik.</translation>
     </message>
     <message>
-        <source>No media files were found in that folder.</source>
-        <translation>A mappában nem található médiafájl.</translation>
-    </message>
-    <message>
         <source>That media folder could not be scanned.</source>
         <translation>A médiamappát nem sikerült átvizsgálni.</translation>
     </message>
@@ -3968,8 +4094,12 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <translation>Párosítva: %1/%2 médiafájl.</translation>
     </message>
     <message>
-        <source>Unmatched media files: %1.</source>
-        <translation>Párosítatlan médiafájlok: %1.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>Nem található felirat ehhez: %1 és még %2.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>Nem található felirat ehhez: %1.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any media file in those folders.</source>
@@ -3998,8 +4128,8 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <translation>Egyesítés: %1%</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Kihagyva, már létezik</translation>
+        <source>already exists</source>
+        <translation>már létezik</translation>
     </message>
     <message>
         <source>Condensing: %1%</source>
@@ -4040,6 +4170,10 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
     <message>
         <source>No dialogue lines found in %1</source>
         <translation>Nem található párbeszédsor itt: %1</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>Nincs hangsáv ebben: %1.</translation>
     </message>
     <message>
         <source>Condensing failed for %1</source>
@@ -4124,10 +4258,6 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <translation>Mégse</translation>
     </message>
     <message>
-        <source>Season folders</source>
-        <translation>Évadmappák</translation>
-    </message>
-    <message>
         <source>Video Folder:</source>
         <translation>Videómappa:</translation>
     </message>
@@ -4148,6 +4278,18 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <translation>Fordításeltolás:</translation>
     </message>
     <message>
+        <source>Deck Name:</source>
+        <translation>Pakli neve:</translation>
+    </message>
+    <message>
+        <source>Word Selection:</source>
+        <translation>Szavak kiválasztása:</translation>
+    </message>
+    <message>
+        <source>Season folders</source>
+        <translation>Évadmappák</translation>
+    </message>
+    <message>
         <source> seconds</source>
         <translation> másodperc</translation>
     </message>
@@ -4162,14 +4304,6 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
     <message>
         <source>Deck Settings</source>
         <translation>Pakli beállításai</translation>
-    </message>
-    <message>
-        <source>Deck Name:</source>
-        <translation>Pakli neve:</translation>
-    </message>
-    <message>
-        <source>Word Selection:</source>
-        <translation>Szavak kiválasztása:</translation>
     </message>
     <message>
         <source>Enter deck name…</source>
@@ -4338,12 +4472,16 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <translation>Forráspakli:</translation>
     </message>
     <message>
-        <source>Select a deck…</source>
-        <translation>Pakli kiválasztása…</translation>
-    </message>
-    <message>
         <source>Word field:</source>
         <translation>Szómező:</translation>
+    </message>
+    <message>
+        <source>New deck:</source>
+        <translation>Új pakli:</translation>
+    </message>
+    <message>
+        <source>Select a deck…</source>
+        <translation>Pakli kiválasztása…</translation>
     </message>
     <message>
         <source>(first field)</source>
@@ -4356,10 +4494,6 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
     <message>
         <source>(none — generate)</source>
         <translation>(nincs — generálás)</translation>
-    </message>
-    <message>
-        <source>New deck:</source>
-        <translation>Új pakli:</translation>
     </message>
     <message>
         <source>Name for the filtered deck</source>
@@ -4465,7 +4599,7 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
     </message>
     <message>
         <source>The new deck can't be inside the source deck.</source>
-        <translation type="unfinished" />
+        <translation>Az új pakli nem lehet a forráspaklin belül.</translation>
     </message>
     <message>
         <source>Deck filter scan</source>
@@ -4554,9 +4688,15 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         </translation>
     </message>
     <message numerus="yes">
-        <source>%n note(s) were not accepted by Anki (see log).</source>
+        <source>%n note(s) were not accepted by Anki.</source>
         <translation>
-            <numerusform>%n jegyzetet nem fogadott el az Anki (lásd a naplót).</numerusform>
+            <numerusform>%n jegyzetet nem fogadott el az Anki.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Deck Filter could not finish. %n note(s) were already copied.</source>
+        <translation>
+            <numerusform>A pakliszűrő nem tudott befejeződni. %n jegyzet már át lett másolva.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -4634,12 +4774,20 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
         <translation>Szótárak (*.zip *.ifo *.tar.gz *.tgz *.tar.bz2 *.tar.xz *.csv *.tsv)</translation>
     </message>
     <message>
+        <source>This dictionary is already installed.</source>
+        <translation>Ez a szótár már telepítve van.</translation>
+    </message>
+    <message>
         <source>Dictionary %1 of %2: %3</source>
         <translation>Szótár: %1/%2: %3</translation>
     </message>
     <message>
         <source>The dictionary could not be imported.</source>
         <translation>A szótárat nem sikerült importálni.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>Nem történt importálás.</translation>
     </message>
     <message>
         <source>Dictionary added</source>
@@ -4660,10 +4808,6 @@ Ez %n jegyzetet módosít (%1), és ezzel a címkével látja el őket: %2. Foly
     <message>
         <source>Cancelled before remaining dictionaries.</source>
         <translation>A maradék szótárak előtt megszakítva.</translation>
-    </message>
-    <message>
-        <source>Nothing was imported.</source>
-        <translation>Nem történt importálás.</translation>
     </message>
     <message>
         <source>Dictionaries added</source>
@@ -5034,6 +5178,14 @@ A lemezről nem törlődik fájl.</translation>
         <translation>A yt-dlp letöltése…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>Nem sikerült letölteni a yt-dlp-t.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Próbálja újra</translation>
+    </message>
+    <message>
         <source>Progress</source>
         <translation>Előrehaladás</translation>
     </message>
@@ -5081,17 +5233,23 @@ A lemezről nem törlődik fájl.</translation>
         <source>This URL could not be downloaded.</source>
         <translation>Ezt az URL-t nem sikerült letölteni.</translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded</source>
-        <translation>Kész — %1 letöltve</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded</source>
+        <translation>
+            <numerusform>Kész — %n letöltve</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded, %2 already present</source>
-        <translation>Kész — %1 letöltve, %2 már megvolt</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded, %1 already present</source>
+        <translation>
+            <numerusform>Kész — %n letöltve, %1 már megvolt</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing downloaded — all %1 already present in the download folder.</source>
-        <translation>Nem történt letöltés — mind a(z) %1 már megvan a letöltési mappában.</translation>
+    <message numerus="yes">
+        <source>Nothing downloaded — all %n already present in the download folder.</source>
+        <translation>
+            <numerusform>Nem történt letöltés — mind a(z) %n már megvan a letöltési mappában.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Download Folder</source>
@@ -5142,6 +5300,14 @@ A lemezről nem törlődik fájl.</translation>
         <translation>Minőség:</translation>
     </message>
     <message>
+        <source>Custom format:</source>
+        <translation>Egyéni formátum:</translation>
+    </message>
+    <message>
+        <source>Audio language:</source>
+        <translation>Hang nyelve:</translation>
+    </message>
+    <message>
         <source>Best available</source>
         <translation>Legjobb elérhető</translation>
     </message>
@@ -5174,10 +5340,6 @@ A lemezről nem törlődik fájl.</translation>
         <translation>Egyéni formátum…</translation>
     </message>
     <message>
-        <source>Custom format:</source>
-        <translation>Egyéni formátum:</translation>
-    </message>
-    <message>
         <source>yt-dlp format string, e.g. bv*[height&lt;=480]+ba</source>
         <translation>yt-dlp formátumkarakterlánc, pl. bv*[height&lt;=480]+ba</translation>
     </message>
@@ -5200,10 +5362,6 @@ A lemezről nem törlődik fájl.</translation>
     <message>
         <source>Pick subtitle languages by name.</source>
         <translation>Feliratnyelvek kiválasztása név szerint.</translation>
-    </message>
-    <message>
-        <source>Audio language:</source>
-        <translation>Hang nyelve:</translation>
     </message>
     <message>
         <source>Preferred audio track on videos that carry several. A video without this language still downloads, with its default audio.</source>
@@ -5331,10 +5489,6 @@ A lemezről nem törlődik fájl.</translation>
         <source>Already downloaded</source>
         <translation>Már letöltve</translation>
     </message>
-    <message>
-        <source>Cancelled</source>
-        <translation>Megszakítva</translation>
-    </message>
 </context><context>
     <name>EnhancedDialog</name>
     <message>
@@ -5376,6 +5530,10 @@ A lemezről nem törlődik fájl.</translation>
         <translation>A mondathang-TTS nem hangot tartalmazó válaszokat adott (valószínűleg sebességkorlát) — a mondathang ebben a futtatásban kimarad, a következőben újrapróbálja</translation>
     </message>
     <message>
+        <source>%1 is not answering. It is skipped for the rest of this run; the next run tries it again.</source>
+        <translation>Nem válaszol: %1. A futtatás hátralévő részében kimarad; a következő futtatás újra megpróbálja.</translation>
+    </message>
+    <message>
         <source>Fetching expression audio</source>
         <translation>Kifejezéshang lekérése</translation>
     </message>
@@ -5414,6 +5572,14 @@ A lemezről nem törlődik fájl.</translation>
     <message>
         <source>hanja-containing</source>
         <translation>handzsát tartalmazó</translation>
+    </message>
+    <message>
+        <source>Waiting for Anki to finish syncing…</source>
+        <translation>Várakozás az Anki szinkronizálásának befejezésére…</translation>
+    </message>
+    <message>
+        <source>Anki is not running. Open Anki to continue.</source>
+        <translation>Az Anki nem fut. A folytatáshoz nyissa meg az Ankit.</translation>
     </message>
     <message>
         <source>This document contains no %1 text</source>
@@ -5488,12 +5654,6 @@ A lemezről nem törlődik fájl.</translation>
         <translation>Szövegértés: a már ismert szavak aránya %1%</translation>
     </message>
     <message numerus="yes">
-        <source>All %n word(s) from this run are already known — no new cards created</source>
-        <translation>
-            <numerusform>A futtatás mind a(z) %n szava már ismert — nem jött létre új kártya</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
         <source>Whitelist: force-included %n word(s)</source>
         <translation>
             <numerusform>Fehérlista: %n szó kényszerítve felvéve</numerusform>
@@ -5502,6 +5662,10 @@ A lemezről nem törlődik fájl.</translation>
     <message>
         <source>Including words already known</source>
         <translation>A már ismert szavak felvétele is</translation>
+    </message>
+    <message>
+        <source>Your known-words list could not be read. Words you marked as known may appear in this run.</source>
+        <translation>Nem sikerült beolvasni az ismertszó-listát. Az ismertként megjelölt szavak megjelenhetnek ebben a futtatásban.</translation>
     </message>
     <message>
         <source>Known word DB synced: %1 new words (%2 total)</source>
@@ -5514,6 +5678,14 @@ A lemezről nem törlődik fájl.</translation>
     <message>
         <source>Only %1% of the first %2 words have an entry in your dictionaries. Is this file in the language you are mining?</source>
         <translation>Az első %2 szónak csak %1%-a szerepel a szótáraiban. Biztosan azon a nyelven van ez a fájl, amelyből gyűjt?</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2.</source>
+        <translation>Nem található hangsáv ezen a nyelven: %1. Használt sáv: %2.</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2 (%3).</source>
+        <translation>Nem található hangsáv ezen a nyelven: %1. Használt sáv: %2 (%3).</translation>
     </message>
     <message>
         <source>Frequency cutoff ignored — no ranked frequency source is loaded (Settings → Frequency).</source>
@@ -5532,8 +5704,8 @@ A lemezről nem törlődik fájl.</translation>
         <translation>Névlista-szűrő: %1 szó eltávolítva</translation>
     </message>
     <message>
-        <source>i+1 filter: kept %1/%2 words (%3%)</source>
-        <translation>i+1 szűrő: %1/%2 szó megtartva (%3%)</translation>
+        <source>i+%1 filter: kept %2/%3 words (%4%)</source>
+        <translation>i+%1 szűrő: %2/%3 szó megtartva (%4%)</translation>
     </message>
     <message>
         <source>Sentence deduplication: removed %1 duplicate-sentence words</source>
@@ -5606,9 +5778,9 @@ A lemezről nem törlődik fájl.</translation>
         </translation>
     </message>
     <message numerus="yes">
-        <source>Skipped %n word(s) Anki flagged as duplicates (same Expression)</source>
+        <source>Skipped %n word(s) already in Anki</source>
         <translation>
-            <numerusform>%n szó kihagyva, amelyet az Anki ismétlődésnek jelölt (azonos Kifejezés)</numerusform>
+            <numerusform>%n szó kihagyva, mert már az Ankiban van</numerusform>
         </translation>
     </message>
     <message>
@@ -5908,20 +6080,20 @@ A lemezről nem törlődik fájl.</translation>
         <translation>A szavak ismertek maradnak, miután Anki-kártyáikat törölték, felfüggesztették vagy kizárt pakliba helyezték át. Az Újraépítés (az Ismert szavak kezelése ablakban) elfelejti őket.</translation>
     </message>
     <message>
-        <source>Manage Known Words…</source>
-        <translation>Ismert szavak kezelése…</translation>
-    </message>
-    <message>
-        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
-        <translation>A Szóválogatóból a helyi ismertszó-listához adott szavak megtekintése, eltávolítása, exportálása vagy visszaállítása.</translation>
-    </message>
-    <message>
         <source>Treat Kana Spellings of Known Words as Known</source>
         <translation>Ismert szavak kanás írásmódja is ismertnek számít</translation>
     </message>
     <message>
         <source>When a subtitle spells a word in kana (e.g. うなずく) and the kanji dictionary form (頷く) is already in your collection or known list, skip it instead of creating a second card. Kanji spellings are never merged this way.</source>
         <translation>Ha egy felirat kanával írja a szót (pl. うなずく), és a kandzsis szótári alak (頷く) már szerepel a gyűjteményében vagy az ismert szavak listáján, a szó kimarad, nem jön létre második kártya. A kandzsis írásmódok sosem vonódnak így össze.</translation>
+    </message>
+    <message>
+        <source>Manage Known Words…</source>
+        <translation>Ismert szavak kezelése…</translation>
+    </message>
+    <message>
+        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
+        <translation>A Szóválogatóból a helyi ismertszó-listához adott szavak megtekintése, eltávolítása, exportálása vagy visszaállítása.</translation>
     </message>
     <message>
         <source>Excluded Decks</source>
@@ -6041,39 +6213,39 @@ A lemezről nem törlődik fájl.</translation>
     </message>
     <message>
         <source>Grammar</source>
-        <translation type="unfinished" />
+        <translation>Nyelvtan</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>Nyelvtani szerkezetek gyűjtése</translation>
     </message>
     <message>
         <source>Sentence grammar such as んだ, でしょう and ください becomes cards.</source>
-        <translation type="unfinished" />
+        <translation>A mondatnyelvtani elemekből (például: んだ, でしょう és ください) kártya lesz.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>Indulatszavak gyűjtése</translation>
     </message>
     <message>
         <source>Interjections the dictionary lists become cards: えっと, ねえ, あっ, ははは. Stammers and sounds with no dictionary entry never do.</source>
-        <translation type="unfinished" />
+        <translation>A szótárban szereplő indulatszavakból kártya lesz: えっと, ねえ, あっ, ははは. A dadogásból és a szótári szócikk nélküli hangokból soha.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>Személynevek gyűjtése</translation>
     </message>
     <message>
         <source>People's names become cards: 佐藤, 美咲, 山田太郎. Off, a name is never a card, even when proper nouns are mined. Whitelisted names are mined either way.</source>
-        <translation type="unfinished" />
+        <translation>A személynevekből kártya lesz: 佐藤, 美咲, 山田太郎. Kikapcsolva a névből soha nem lesz kártya, akkor sem, ha a tulajdonnevek gyűjtése be van kapcsolva. A fehérlistás nevek mindenképp gyűjtésre kerülnek.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>A て-alak utáni szavak gyűjtése</translation>
     </message>
     <message>
         <source>やる, いただく and くださる after て, and いい after て or ても, become cards: 見ていただく, 渡ってもいい. ている and てしまう never do.</source>
-        <translation type="unfinished" />
+        <translation>A て utáni やる, いただく és くださる, valamint a て vagy ても utáni いい szóból kártya lesz: 見ていただく, 渡ってもいい. A ている és a てしまう alakból soha.</translation>
     </message>
     <message>
         <source>Reading</source>
@@ -6148,6 +6320,10 @@ A lemezről nem törlődik fájl.</translation>
     <message>
         <source>The frequency source could not be imported.</source>
         <translation>A gyakorisági forrást nem sikerült importálni.</translation>
+    </message>
+    <message>
+        <source>This frequency source is already installed.</source>
+        <translation>Ez a gyakorisági forrás már telepítve van.</translation>
     </message>
     <message>
         <source>Frequency Source Added</source>
@@ -6686,6 +6862,14 @@ Indexfájl nem törlődik.</translation>
         <translation>Ismert szavak kezelése</translation>
     </message>
     <message>
+        <source>Loading…</source>
+        <translation>Betöltés…</translation>
+    </message>
+    <message>
+        <source>The known words list could not be opened.</source>
+        <translation>Nem sikerült megnyitni az ismert szavak listáját.</translation>
+    </message>
+    <message>
         <source>Local Known Words</source>
         <translation>Helyi ismert szavak</translation>
     </message>
@@ -6754,6 +6938,10 @@ Indexfájl nem törlődik.</translation>
         <translation>Ön adta hozzá: %1 · Az Anki Miner gyűjtötte: %2 · Az Ankiból: %3</translation>
     </message>
     <message>
+        <source>The known words list could not be changed.</source>
+        <translation>Nem sikerült módosítani az ismert szavak listáját.</translation>
+    </message>
+    <message>
         <source>jpdb review export</source>
         <translation>jpdb ismétlési export</translation>
     </message>
@@ -6783,7 +6971,7 @@ Indexfájl nem törlődik.</translation>
     </message>
     <message>
         <source>Anki Miner known words export</source>
-        <translation type="unfinished" />
+        <translation>Anki Miner – ismert szavak exportja</translation>
     </message>
     <message>
         <source>plain word list</source>
@@ -6800,18 +6988,18 @@ Indexfájl nem törlődik.</translation>
     <message>
         <source>Detected: %1 — every entry is imported.
 
-Words to add: %2. Continue?</source>
-        <translation>Felismerve: %1 — minden bejegyzés importálódik.
+Words found: %2. Continue?</source>
+        <translation>Észlelve: %1 — minden bejegyzés importálva lesz.
 
-Hozzáadandó szavak: %2. Folytatja?</translation>
+Talált szavak: %2. Folytatja?</translation>
     </message>
     <message>
         <source>Detected: %1 — %2 entries, %3 qualify as known.
 
-Words to add: %3. Continue?</source>
-        <translation>Felismerve: %1 — %2 bejegyzés, ebből %3 számít ismertnek.
+Words found: %3. Continue?</source>
+        <translation>Észlelve: %1 — %2 bejegyzés, ebből %3 számít ismertnek.
 
-Hozzáadandó szavak: %3. Folytatja?</translation>
+Talált szavak: %3. Folytatja?</translation>
     </message>
     <message>
         <source>Import Complete</source>
@@ -7174,6 +7362,14 @@ Hozzáadandó szavak: %3. Folytatja?</translation>
         <translation>Videó-OCR</translation>
     </message>
     <message>
+        <source>Volume</source>
+        <translation>Hangerő</translation>
+    </message>
+    <message>
+        <source>Settings are busy with a download or import. Try again when it finishes.</source>
+        <translation>A beállításokat egy letöltés vagy importálás foglalja. Próbálja újra, ha befejeződött.</translation>
+    </message>
+    <message>
         <source>Anki Miner updated</source>
         <translation>Az Anki Miner frissült</translation>
     </message>
@@ -7282,10 +7478,6 @@ Hozzáadandó szavak: %3. Folytatja?</translation>
         <translation>Csatlakozás a Discordhoz</translation>
     </message>
     <message>
-        <source>Settings are busy with a download or import. Try again when it finishes.</source>
-        <translation>A beállításokat egy letöltés vagy importálás foglalja. Próbálja újra, ha befejeződött.</translation>
-    </message>
-    <message>
         <source>The desktop shortcut could not be created.</source>
         <translation>Az asztali parancsikont nem sikerült létrehozni.</translation>
     </message>
@@ -7342,8 +7534,20 @@ Hozzáadandó szavak: %3. Folytatja?</translation>
         <translation>Egyik szótár sem tesz közzé frissítéseket.</translation>
     </message>
     <message>
-        <source>Dictionaries are up to date (%1 could not be checked).</source>
-        <translation>A szótárak naprakészek (nem ellenőrizhető: %1).</translation>
+        <source>Could not check for dictionary updates. Check your internet connection.</source>
+        <translation>Nem sikerült szótárfrissítéseket keresni. Ellenőrizze az internetkapcsolatot.</translation>
+    </message>
+    <message>
+        <source>Could not check for dictionary updates. Try again later.</source>
+        <translation>Nem sikerült szótárfrissítéseket keresni. Próbálja újra később.</translation>
+    </message>
+    <message>
+        <source>Could not check %1. The others are up to date.</source>
+        <translation>Nem sikerült ellenőrizni: %1. A többi naprakész.</translation>
+    </message>
+    <message>
+        <source>Could not check %1 dictionaries. The others are up to date.</source>
+        <translation>%1 szótárat nem sikerült ellenőrizni. A többi naprakész.</translation>
     </message>
     <message>
         <source>Dictionaries are up to date.</source>
@@ -7434,6 +7638,10 @@ Hozzáadandó szavak: %3. Folytatja?</translation>
         <translation>A JMdict kész (%1 bejegyzés)</translation>
     </message>
     <message>
+        <source>The JMdict dictionary could not be prepared.</source>
+        <translation>Nem sikerült előkészíteni a JMdict szótárat.</translation>
+    </message>
+    <message>
         <source>Version %1 is available.</source>
         <translation>Új verzió érhető el: %1.</translation>
     </message>
@@ -7522,10 +7730,6 @@ Hozzáadandó szavak: %3. Folytatja?</translation>
         <translation>Média kinyerése: %1</translation>
     </message>
     <message>
-        <source>audio extraction failed</source>
-        <translation>a hang kinyerése sikertelen</translation>
-    </message>
-    <message>
         <source>No audio: %1</source>
         <translation>Nincs hang: %1</translation>
     </message>
@@ -7533,9 +7737,21 @@ Hozzáadandó szavak: %3. Folytatja?</translation>
         <source>No screenshot: %1</source>
         <translation>Nincs képernyőkép: %1</translation>
     </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s): %1</source>
+        <translation>
+            <numerusform>%n szónál nem sikerült a hang vagy a kép: %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s).</source>
+        <translation>
+            <numerusform>%n szónál nem sikerült a hang vagy a kép.</numerusform>
+        </translation>
+    </message>
     <message>
-        <source>media extraction failed — see log</source>
-        <translation>a média kinyerése sikertelen — lásd a naplót</translation>
+        <source>Cards without audio: %1</source>
+        <translation>Hang nélküli kártyák: %1</translation>
     </message>
 </context><context>
     <name>MediaSettingsPanel</name>
@@ -7774,10 +7990,6 @@ Hozzáadandó szavak: %3. Folytatja?</translation>
         <translation>Gyűjtési nyelv</translation>
     </message>
     <message>
-        <source>Language</source>
-        <translation>Nyelv</translation>
-    </message>
-    <message>
         <source>Switching swaps dictionaries, filters, deck and card fields to that language's own settings. The interface language is separate (Settings → General).</source>
         <translation>Váltáskor a szótárak, szűrők, a pakli és a kártyamezők az adott nyelv saját beállításaira cserélődnek. A kezelőfelület nyelve ettől független (Beállítások → Általános).</translation>
     </message>
@@ -7848,6 +8060,54 @@ Hozzáadandó szavak: %3. Folytatja?</translation>
         <translation>Nem sikerült csatlakozni az AnkiConnecthez. Fut az Anki?</translation>
     </message>
     <message>
+        <source>Anki is syncing. Wait for it to finish, then try again.</source>
+        <translation>Az Anki szinkronizál. Várja meg, amíg befejeződik, és próbálja újra.</translation>
+    </message>
+    <message>
+        <source>Anki is busy and did not answer. Wait for it to finish, then try again.</source>
+        <translation>Az Anki elfoglalt, és nem válaszolt. Várja meg, amíg végez, és próbálja újra.</translation>
+    </message>
+    <message>
+        <source>Deck '%1' is not in Anki. Pick an existing deck in Settings → Cards &amp; Anki.</source>
+        <translation>A(z) „%1” pakli nincs az Ankiban. Válasszon meglévő paklit itt: Beállítások → Kártyák és Anki.</translation>
+    </message>
+    <message>
+        <source>No note type is chosen yet. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>Még nincs jegyzettípus kiválasztva. Válasszon egyet itt: Beállítások → Kártyák és Anki.</translation>
+    </message>
+    <message>
+        <source>Note type '%1' is not in Anki. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>A(z) „%1” jegyzettípus nincs az Ankiban. Válasszon egyet itt: Beállítások → Kártyák és Anki.</translation>
+    </message>
+    <message>
+        <source>The card fields don't fit your note type. Fix them in Settings → Cards &amp; Anki.</source>
+        <translation>A kártya mezői nem illenek a jegyzettípushoz. Javítsa őket itt: Beállítások → Kártyák és Anki.</translation>
+    </message>
+    <message>
+        <source>This file has no video picture.</source>
+        <translation>Ebben a fájlban nincs videokép.</translation>
+    </message>
+    <message>
+        <source>This video file cannot be read.</source>
+        <translation>Ez a videófájl nem olvasható.</translation>
+    </message>
+    <message>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>A gyűjtéshez szótár szükséges. Adjon hozzá egyet itt: Beállítások → Szótárak.</translation>
+    </message>
+    <message>
+        <source>%1 must be reimported after the app update. In Settings, use More → Reimport All.</source>
+        <translation>Az alkalmazás frissítése után újra kell importálni: %1. A Beállításokban használja ezt: Továbbiak → Összes újraimportálása.</translation>
+    </message>
+    <message>
+        <source>Failed: %1 — %2</source>
+        <translation>Sikertelen: %1 — %2</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Beállítások megnyitása</translation>
+    </message>
+    <message>
         <source>Mining failed.</source>
         <translation>A gyűjtés sikertelen.</translation>
     </message>
@@ -7870,10 +8130,6 @@ Hozzáadandó szavak: %3. Folytatja?</translation>
     <message>
         <source>Waiting for your word review</source>
         <translation>Várakozás a szavak áttekintésére</translation>
-    </message>
-    <message>
-        <source>Failed: %1 — %2</source>
-        <translation>Sikertelen: %1 — %2</translation>
     </message>
 </context><context>
     <name>ModernButton</name>
@@ -7983,17 +8239,23 @@ Hozzáadandó szavak: %3. Folytatja?</translation>
         <source>This volume could not be processed.</source>
         <translation>Ezt a kötetet nem sikerült feldolgozni.</translation>
     </message>
-    <message>
-        <source>Complete — %1 volume(s) processed</source>
-        <translation>Kész — %1 kötet feldolgozva</translation>
+    <message numerus="yes">
+        <source>Complete — %n volume(s) processed</source>
+        <translation>
+            <numerusform>Kész — %n kötet feldolgozva</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 already had a .mokuro file</source>
-        <translation>Kész — %1 feldolgozva, %2 már rendelkezett .mokuro fájllal</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 already had a .mokuro file</source>
+        <translation>
+            <numerusform>Kész — %n feldolgozva, %1 már rendelkezett .mokuro fájllal</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing processed — all %1 already have a .mokuro file. Tick Redo to run OCR again.</source>
-        <translation>Nem történt feldolgozás — mind a(z) %1 kötethez már tartozik .mokuro fájl. Az OCR újrafuttatásához jelölje be az Újrafuttatás lehetőséget.</translation>
+    <message numerus="yes">
+        <source>Nothing processed — all %n already have a .mokuro file. Tick Redo to run OCR again.</source>
+        <translation>
+            <numerusform>Nem történt feldolgozás — mind a(z) %n kötethez már tartozik .mokuro fájl. Az OCR újrafuttatásához jelölje be az Újrafuttatás lehetőséget.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Manga OCR</source>
@@ -8002,6 +8264,14 @@ Hozzáadandó szavak: %3. Folytatja?</translation>
     <message>
         <source>mokuro is not installed. Install it in the Manga OCR setup section.</source>
         <translation>A mokuro nincs telepítve. Telepítse a Manga OCR beállítása szakaszban.</translation>
+    </message>
+    <message>
+        <source>The graphics card ran out of memory. Untick Use GPU when available and run again.</source>
+        <translation>A videókártya memóriája elfogyott. Törölje a „GPU használata, ha elérhető” jelölését, és futtassa újra.</translation>
+    </message>
+    <message>
+        <source>The OCR models could not be downloaded. Check your connection.</source>
+        <translation>Nem sikerült letölteni az OCR-modelleket. Ellenőrizze a kapcsolatot.</translation>
     </message>
     <message>
         <source>Manga</source>
@@ -8133,20 +8403,20 @@ Hozzáadandó szavak: %3. Folytatja?</translation>
         <translation>A mappa már nem létezik.</translation>
     </message>
     <message>
-        <source>Manga folder is not writable.</source>
-        <translation>A mangamappa nem írható.</translation>
-    </message>
-    <message>
-        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
-        <translation>A mokuro a kötetek mellé írja a .mokuro fájlokat; ellenőrizze a jogosultságokat: %1.</translation>
-    </message>
-    <message>
         <source>No manga volumes found in that folder.</source>
         <translation>Abban a mappában nem található mangakötet.</translation>
     </message>
     <message>
         <source>A volume is a folder of page images (.jpg, .png, .webp, .avif) or a .cbz/.zip archive. A series folder holds one of those per volume.</source>
         <translation>Egy kötet oldalképeket (.jpg, .png, .webp, .avif) tartalmazó mappa vagy .cbz/.zip archívum. Egy sorozatmappa kötetenként egy ilyet tartalmaz.</translation>
+    </message>
+    <message>
+        <source>Manga folder is not writable.</source>
+        <translation>A mangamappa nem írható.</translation>
+    </message>
+    <message>
+        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
+        <translation>A mokuro a kötetek mellé írja a .mokuro fájlokat; ellenőrizze a jogosultságokat: %1.</translation>
     </message>
     <message>
         <source>That folder could not be scanned.</source>
@@ -8309,6 +8579,10 @@ Hozzáadandó szavak: %3. Folytatja?</translation>
     <message>
         <source>The pitch source could not be imported.</source>
         <translation>A hangsúlyforrást nem sikerült importálni.</translation>
+    </message>
+    <message>
+        <source>This pitch source is already installed.</source>
+        <translation>Ez a hangsúlyforrás már telepítve van.</translation>
     </message>
     <message>
         <source>Pitch Source Added</source>
@@ -8631,6 +8905,14 @@ Indexfájl nem törlődik.</translation>
     <message>
         <source>Added %1 videos from playlist '%2'.</source>
         <translation>%1 videó hozzáadva a(z) „%2” lejátszási listáról.</translation>
+    </message>
+    <message>
+        <source>%1 is private or deleted.</source>
+        <translation>Privát vagy törölt videó: %1.</translation>
+    </message>
+    <message>
+        <source>%1 are private or deleted.</source>
+        <translation>Privát vagy törölt videók: %1.</translation>
     </message>
 </context><context>
     <name>PlaylistPickerDialog</name>
@@ -9186,13 +9468,17 @@ Indexfájl nem törlődik.</translation>
         <source>This file could not be read.</source>
         <translation>Ezt a fájlt nem sikerült beolvasni.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) checked</source>
-        <translation>Kész — %1 fájl ellenőrizve</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) checked</source>
+        <translation>
+            <numerusform>Kész — %n fájl ellenőrizve</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 checked, %2 skipped (no words in the mining language)</source>
-        <translation>Kész — %1 ellenőrizve, %2 kihagyva (nincs benne szó a gyűjtési nyelven)</translation>
+    <message numerus="yes">
+        <source>Complete — %n checked, %1 skipped (no words in the mining language)</source>
+        <translation>
+            <numerusform>Kész — %n ellenőrizve, %1 kihagyva (nincs benne szó a gyűjtési nyelven)</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing to report — no file had words in the mining language.</source>
@@ -9455,6 +9741,10 @@ Indexfájl nem törlődik.</translation>
     <message>
         <source>No Picture field is mapped in Settings → Cards &amp; Anki, so the deck's pictures won't be copied.</source>
         <translation>Nincs Picture mező hozzárendelve itt: Beállítások → Kártyák és Anki, ezért a pakli képei nem lesznek átmásolva.</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Beállítások megnyitása</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -9988,6 +10278,10 @@ Indexfájl nem törlődik.</translation>
         <translation>Egyik oldalt sem sikerült letölteni.</translation>
     </message>
     <message>
+        <source>%1 of %2 pages could not be fetched.</source>
+        <translation>%2 oldalból %1 lekérése nem sikerült.</translation>
+    </message>
+    <message>
         <source>Fetched %1.</source>
         <translation>Letöltve: %1.</translation>
     </message>
@@ -10000,8 +10294,16 @@ Indexfájl nem törlődik.</translation>
         <translation>Az oldal nem érhető el. Ellenőrizze a címet és a kapcsolatot.</translation>
     </message>
     <message>
-        <source>The site did not send the page.</source>
-        <translation>A webhely nem küldte el az oldalt.</translation>
+        <source>This page does not exist. Check the address.</source>
+        <translation>Ez az oldal nem létezik. Ellenőrizze a címet.</translation>
+    </message>
+    <message>
+        <source>The site is not answering right now. Try again later.</source>
+        <translation>A webhely jelenleg nem válaszol. Próbálja újra később.</translation>
+    </message>
+    <message>
+        <source>The site did not send the page. Copy the text from your browser and paste it here.</source>
+        <translation>A webhely nem küldte el az oldalt. Másolja ki a szöveget a böngészőből, és illessze be ide.</translation>
     </message>
     <message>
         <source>This address is not a web page.</source>
@@ -10016,8 +10318,8 @@ Indexfájl nem törlődik.</translation>
         <translation>Ez nem webcím.</translation>
     </message>
     <message>
-        <source>No article text found on this page. Pages that draw their text with JavaScript cannot be read.</source>
-        <translation>Az oldalon nem található cikkszöveg. A szövegüket JavaScripttel megjelenítő oldalak nem olvashatók be.</translation>
+        <source>No article text found on this page. Copy the text from your browser and paste it here.</source>
+        <translation>Nem található cikkszöveg ezen az oldalon. Másolja ki a szöveget a böngészőből, és illessze be ide.</translation>
     </message>
     <message>
         <source>Paste some text first.</source>
@@ -10424,6 +10726,10 @@ Indexfájl nem törlődik.</translation>
         <translation>Mégse</translation>
     </message>
     <message>
+        <source>Try again</source>
+        <translation>Próbálja újra</translation>
+    </message>
+    <message>
         <source>Retry setup</source>
         <translation>Beállítás újra</translation>
     </message>
@@ -10442,6 +10748,10 @@ Indexfájl nem törlődik.</translation>
     <message>
         <source>Resource settings are busy or could not be saved. Wait for the active task and try again.</source>
         <translation>Az erőforrás-beállítások foglaltak, vagy nem sikerült menteni őket. Várja meg az aktív feladatot, és próbálja újra.</translation>
+    </message>
+    <message>
+        <source>The mining language or a resource folder has changed. Start the download again.</source>
+        <translation>A gyűjtési nyelv vagy egy erőforrásmappa megváltozott. Indítsa el újra a letöltést.</translation>
     </message>
     <message>
         <source>Another task is using the indexed resources — try again when it finishes.</source>
@@ -10527,11 +10837,11 @@ Indexfájl nem törlődik.</translation>
     </message>
     <message>
         <source>Waiting for the language pack to finish downloading…</source>
-        <translation type="unfinished" />
+        <translation>Várakozás a nyelvi csomag letöltésének befejezésére…</translation>
     </message>
     <message>
         <source>The language pack download failed, so nothing was downloaded.</source>
-        <translation type="unfinished" />
+        <translation>A nyelvi csomag letöltése nem sikerült, ezért semmi sem lett letöltve.</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -10562,16 +10872,20 @@ Indexfájl nem törlődik.</translation>
         <translation>Importálva, de nincs bekapcsolva. Az újrapróbáláshoz nyomja meg a Letöltés gombot.</translation>
     </message>
     <message>
-        <source>%1 installed, %2 failed.</source>
-        <translation>Telepítve: %1, sikertelen: %2.</translation>
-    </message>
-    <message>
-        <source>No resources were installed.</source>
-        <translation>Nem lett telepítve erőforrás.</translation>
-    </message>
-    <message>
         <source>Resources installed.</source>
         <translation>Erőforrások telepítve.</translation>
+    </message>
+    <message>
+        <source>Dictionary installed. Could not install %1.</source>
+        <translation>A szótár telepítve. Nem sikerült telepíteni: %1.</translation>
+    </message>
+    <message>
+        <source>The dictionary was not installed. %1 Press Download to try again.</source>
+        <translation>A szótár nem lett telepítve. %1 Az újrapróbáláshoz nyomja meg a Letöltés gombot.</translation>
+    </message>
+    <message>
+        <source>Could not install %1. %2 Press Download to try again.</source>
+        <translation>Nem sikerült telepíteni: %1. %2 Az újrapróbáláshoz nyomja meg a Letöltés gombot.</translation>
     </message>
     <message>
         <source>Dictionary: none installed. Add one in Settings → Dictionaries after setup.</source>
@@ -10618,6 +10932,22 @@ Indexfájl nem törlődik.</translation>
     <message>
         <source>No cards created. Every word is already known.</source>
         <translation>Nem jött létre kártya. Minden szó már ismert.</translation>
+    </message>
+    <message>
+        <source>No cards created. No words were found.</source>
+        <translation>Nem jött létre kártya. Nem találhatók szavak.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your dictionaries have no entry for any new word.</source>
+        <translation>Nem jött létre kártya. A szótáraiban egyik új szóhoz sincs bejegyzés.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your filters removed every new word.</source>
+        <translation>Nem jött létre kártya. A szűrői minden új szót eltávolítottak.</translation>
+    </message>
+    <message>
+        <source>No cards created. Anki did not accept them.</source>
+        <translation>Nem jött létre kártya. Az Anki nem fogadta el őket.</translation>
     </message>
     <message>
         <source>Copied</source>
@@ -10748,8 +11078,8 @@ Indexfájl nem törlődik.</translation>
         <translation>A mondatából egy másik szó kapta a kártyát — Beállítások → Mondatok</translation>
     </message>
     <message>
-        <source>No sentence where it is the only unknown word — Settings → Sentences</source>
-        <translation>Nincs olyan mondat, amelyben ez az egyetlen ismeretlen szó — Beállítások → Mondatok</translation>
+        <source>No sentence with few enough unknown words — Settings → Sentences</source>
+        <translation>Nincs olyan mondat, amelyben elég kevés az ismeretlen szó — Beállítások → Mondatok</translation>
     </message>
     <message>
         <source>Sentence too long — Settings → Sentences</source>
@@ -10774,6 +11104,10 @@ Indexfájl nem törlődik.</translation>
     <message>
         <source>%1 (%2): %3</source>
         <translation>%1 (%2): %3</translation>
+    </message>
+    <message>
+        <source>%1 (%2): %3 — %4</source>
+        <translation>%1 (%2): %3 — %4</translation>
     </message>
 </context><context>
     <name>ResultsDialog</name>
@@ -10824,6 +11158,10 @@ Indexfájl nem törlődik.</translation>
     <message>
         <source>Export words…</source>
         <translation>Szavak exportálása…</translation>
+    </message>
+    <message>
+        <source>Undo is available when mining finishes.</source>
+        <translation>A visszavonás a gyűjtés befejezése után érhető el.</translation>
     </message>
     <message>
         <source>Close</source>
@@ -11084,6 +11422,22 @@ Indexfájl nem törlődik.</translation>
         <translation>Csak olyan mondat szavait gyűjti, amelyben pontosan egy ismeretlen szó van (i+1); felülírja a mondatok szerinti duplikátumszűrést. Az engedélyezőlistás szavak így is gyűjtésre kerülnek.</translation>
     </message>
     <message>
+        <source>Up to i+2 sentences (at most two unknown words)</source>
+        <translation>Legfeljebb i+2 mondatok (legfeljebb két ismeretlen szó)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most two unknown words (i+1 or i+2). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>Csak olyan mondat szavait gyűjti, amelyben legfeljebb két ismeretlen szó van (i+1 vagy i+2). Egy ilyen mondat minden ismeretlen szava saját kártyát kaphat. Az engedélyezőlistás szavak így is gyűjtésre kerülnek.</translation>
+    </message>
+    <message>
+        <source>Up to i+3 sentences (at most three unknown words)</source>
+        <translation>Legfeljebb i+3 mondatok (legfeljebb három ismeretlen szó)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most three unknown words (i+1 to i+3). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>Csak olyan mondat szavait gyűjti, amelyben legfeljebb három ismeretlen szó van (i+1-től i+3-ig). Egy ilyen mondat minden ismeretlen szava saját kártyát kaphat. Az engedélyezőlistás szavak így is gyűjtésre kerülnek.</translation>
+    </message>
+    <message>
         <source>Sentence Rule</source>
         <translation>Mondatszabály</translation>
     </message>
@@ -11150,40 +11504,40 @@ Indexfájl nem törlődik.</translation>
         <translation>Nem sikerült átvizsgálni a szótármappát: %1</translation>
     </message>
     <message>
-        <source>Couldn't load dictionary chain: %1</source>
-        <translation>Nem sikerült betölteni a szótárláncot: %1</translation>
+        <source>Your dictionaries could not be loaded. Reimport them in Settings → Dictionaries.</source>
+        <translation>Nem sikerült betölteni a szótárait. Importálja újra őket itt: Beállítások → Szótárak.</translation>
     </message>
     <message>
         <source>Dictionary chain loaded: %1</source>
         <translation>Szótárlánc betöltve: %1</translation>
     </message>
     <message>
-        <source>Skipping unavailable provider(s): %1</source>
-        <translation>Nem elérhető szolgáltatók kihagyva: %1</translation>
+        <source>Dictionary '%1' could not be loaded. Reimport it in Settings → Dictionaries.</source>
+        <translation>Nem sikerült betölteni a(z) „%1” szótárat. Importálja újra itt: Beállítások → Szótárak.</translation>
     </message>
     <message>
-        <source>Cards will have no definitions until you add a dictionary in Settings → Dictionaries.</source>
-        <translation>A kártyákon nem lesz definíció, amíg nem ad hozzá szótárat itt: Beállítások → Szótárak.</translation>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>A gyűjtéshez szótár szükséges. Adjon hozzá egyet itt: Beállítások → Szótárak.</translation>
     </message>
     <message>
-        <source>Pitch accent source '%1' unavailable; skipped</source>
-        <translation>A(z) „%1” hangsúlyforrás nem érhető el; kihagyva</translation>
+        <source>Pitch accent source '%1' could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>Nem sikerült betölteni a(z) „%1” hangsúlyforrást. Importálja újra itt: Beállítások → Hangmagassági hangsúly.</translation>
     </message>
     <message>
         <source>Pitch accent data loaded: %1 source(s), %2 entries</source>
         <translation>Hangsúlyadatok betöltve: %1 forrás, %2 bejegyzés</translation>
     </message>
     <message>
-        <source>Couldn't load pitch accent data: %1</source>
-        <translation>Nem sikerült betölteni a hangsúlyadatokat: %1</translation>
+        <source>Pitch accent data could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>Nem sikerült betölteni a hangmagassági hangsúly adatait. Importálja újra őket itt: Beállítások → Hangmagassági hangsúly.</translation>
     </message>
     <message>
         <source>Frequency data loaded: %1 source(s), %2 entries</source>
         <translation>Gyakorisági adatok betöltve: %1 forrás, %2 bejegyzés</translation>
     </message>
     <message>
-        <source>Couldn't load frequency data: %1</source>
-        <translation>Nem sikerült betölteni a gyakorisági adatokat: %1</translation>
+        <source>Frequency data could not be loaded. Reimport it in Settings → Frequency.</source>
+        <translation>Nem sikerült betölteni a gyakorisági adatokat. Importálja újra őket itt: Beállítások → Gyakoriság.</translation>
     </message>
     <message>
         <source>Skipping %1 audio entry with no URL</source>
@@ -11194,8 +11548,8 @@ Indexfájl nem törlődik.</translation>
         <translation>Csomagazonosító nélküli hangcsomag-bejegyzés kihagyva</translation>
     </message>
     <message>
-        <source>Audio pack '%1' unavailable; skipped</source>
-        <translation>A(z) „%1” hangcsomag nem érhető el; kihagyva</translation>
+        <source>Audio pack '%1' could not be loaded. Reimport it in Settings → Word Audio.</source>
+        <translation>Nem sikerült betölteni a(z) „%1” hangcsomagot. Importálja újra itt: Beállítások → Szókiejtés.</translation>
     </message>
     <message>
         <source>Name wordsets loaded: %1 set(s) enabled</source>
@@ -11378,12 +11732,32 @@ Az alkalmazásfrissítés után nem működő forrást az Összes újraimportál
         <translation>Letöltés…</translation>
     </message>
     <message>
-        <source>yt-dlp could not be updated. Check your connection and try again.</source>
-        <translation>A yt-dlp-t nem sikerült frissíteni. Ellenőrizze a kapcsolatot, és próbálja újra.</translation>
+        <source>No internet connection.</source>
+        <translation>Nincs internetkapcsolat.</translation>
+    </message>
+    <message>
+        <source>GitHub is limiting requests. Try again in an hour.</source>
+        <translation>A GitHub korlátozza a kéréseket. Próbálja újra egy óra múlva.</translation>
+    </message>
+    <message>
+        <source>The new version is still being published. Try again later.</source>
+        <translation>Az új verzió közzététele még folyamatban van. Próbálja újra később.</translation>
+    </message>
+    <message>
+        <source>There is no yt-dlp build for this system. Install yt-dlp and put it on your PATH.</source>
+        <translation>Ehhez a rendszerhez nincs yt-dlp-kiadás. Telepítse a yt-dlp-t, és adja hozzá a PATH-hoz.</translation>
+    </message>
+    <message>
+        <source>GitHub did not give a usable answer. Try again later.</source>
+        <translation>A GitHub nem adott használható választ. Próbálja újra később.</translation>
+    </message>
+    <message>
+        <source>yt-dlp could not be updated.</source>
+        <translation>Nem sikerült frissíteni a yt-dlp-t.</translation>
     </message>
     <message>
         <source>Settings could not be saved. Anki Miner keeps retrying; closing it now loses your latest changes.</source>
-        <translation type="unfinished" />
+        <translation>A beállításokat nem sikerült menteni. Az Anki Miner tovább próbálkozik; ha most bezárja, a legutóbbi módosítások elvesznek.</translation>
     </message>
     <message>
         <source>dictionary folder (Dictionaries)</source>
@@ -11484,6 +11858,10 @@ Your installed resources and your theme are kept.</source>
         <translation>Visszaállítja az összes beállítást az alapértékre?
 
 A telepített erőforrások és a téma megmarad.</translation>
+    </message>
+    <message>
+        <source>Settings could not be reset.</source>
+        <translation>Nem sikerült visszaállítani a beállításokat.</translation>
     </message>
     <message>
         <source>✓ Reset to defaults</source>
@@ -11592,6 +11970,14 @@ A telepített erőforrások és a téma megmarad.</translation>
     <message>
         <source>Cancel processing</source>
         <translation>Feldolgozás megszakítása</translation>
+    </message>
+    <message>
+        <source>Review words before mining</source>
+        <translation>Szavak áttekintése gyűjtés előtt</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards before they are made.</source>
+        <translation>Annak kiválasztása, mely szavak kapnak kártyát, mielőtt a kártyák elkészülnek.</translation>
     </message>
     <message>
         <source>Episode Mining Tab</source>
@@ -11829,17 +12215,23 @@ A telepített erőforrások és a téma megmarad.</translation>
         <source>This file could not be transcribed.</source>
         <translation>Ezt a fájlt nem sikerült átírni.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Kész — %1 fájl feldolgozva</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Kész — %n fájl feldolgozva</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Kész — %1 feldolgozva, %2 kihagyva</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Kész — %n feldolgozva, %1 kihagyva</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles generated — all %1 skipped; see log.</source>
-        <translation>Nem készült felirat — mind a(z) %1 kimaradt; lásd a naplót.</translation>
+    <message numerus="yes">
+        <source>No subtitles generated — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Nem készült felirat — mind a(z) %n kimaradt; lásd a naplót.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -11854,6 +12246,18 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>Feliratgenerálás</translation>
     </message>
     <message>
+        <source>No subtitles generated — %1: %2.</source>
+        <translation>Nem jött létre felirat — %1: %2.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>Nem sikerült beolvasni a fájl hangját.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>Ebben a fájlban nincs hangsáv.</translation>
+    </message>
+    <message>
         <source>Input</source>
         <translation>Bemenet</translation>
     </message>
@@ -11862,12 +12266,20 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>Nyelv:</translation>
     </message>
     <message>
-        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
-        <translation>Az átírás nincs kész. A beállítás befejezéséhez nyissa meg: Beállítások → Átírás és igazítás.</translation>
-    </message>
-    <message>
         <source>Mode:</source>
         <translation>Mód:</translation>
+    </message>
+    <message>
+        <source>Video or Audio File:</source>
+        <translation>Videó- vagy hangfájl:</translation>
+    </message>
+    <message>
+        <source>Video or Audio Folder:</source>
+        <translation>Videó- vagy hangmappa:</translation>
+    </message>
+    <message>
+        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
+        <translation>Az átírás nincs kész. A beállítás befejezéséhez nyissa meg: Beállítások → Átírás és igazítás.</translation>
     </message>
     <message>
         <source>Single File</source>
@@ -11886,16 +12298,8 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>A kiválasztott mappa minden videó- és hangfájljának átírása.</translation>
     </message>
     <message>
-        <source>Video or Audio File:</source>
-        <translation>Videó- vagy hangfájl:</translation>
-    </message>
-    <message>
         <source>This field takes a video or audio file.</source>
         <translation>Ebbe a mezőbe videó- vagy hangfájl kerül.</translation>
-    </message>
-    <message>
-        <source>Video or Audio Folder:</source>
-        <translation>Videó- vagy hangmappa:</translation>
     </message>
     <message>
         <source>Output</source>
@@ -11934,12 +12338,20 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>A kimeneti mappa nem írható.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Ez a kimeneti mappa már nem létezik.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>Az átírási modell nincs kész: %1.</translation>
     </message>
     <message>
         <source>Open Transcription Settings</source>
         <translation>Átírási beállítások megnyitása</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>A videókártyát nem sikerült használni. Az átírás a processzoron fut, ami lassabb.</translation>
     </message>
     <message>
         <source>Choose a video or audio file before generating subtitles.</source>
@@ -11972,8 +12384,8 @@ A telepített erőforrások és a téma megmarad.</translation>
 </context><context>
     <name>SubtitleGenWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Kihagyva, már létezik</translation>
+        <source>already exists</source>
+        <translation>már létezik</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -11988,8 +12400,12 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>Kész</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>Nem észlelhető beszéd</translation>
+        <source>no speech detected</source>
+        <translation>nem észlelhető beszéd</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>Nincs hangsáv ebben: %1.</translation>
     </message>
     <message>
         <source>Audio extraction failed for %1</source>
@@ -12091,17 +12507,23 @@ A telepített erőforrások és a téma megmarad.</translation>
         <source>This file could not be retimed.</source>
         <translation>Ezt a fájlt nem sikerült újraidőzíteni.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Kész — %1 fájl feldolgozva</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Kész — %n fájl feldolgozva</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Kész — %1 feldolgozva, %2 kihagyva</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Kész — %n feldolgozva, %1 kihagyva</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No files retimed — all %1 skipped because their output already exists. Enable Overwrite to replace it.</source>
-        <translation>Nem történt újraidőzítés — mind a(z) %1 kimaradt, mert a kimenetük már létezik. A cseréjéhez kapcsolja be a Felülírás lehetőséget.</translation>
+    <message numerus="yes">
+        <source>No files retimed — all %n skipped because their output already exists. Enable Overwrite to replace it.</source>
+        <translation>
+            <numerusform>Nem történt újraidőzítés — mind a(z) %n kimaradt, mert a kimenetük már létezik. A cseréjéhez kapcsolja be a Felülírás lehetőséget.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -12148,6 +12570,10 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>Feliratmappa:</translation>
     </message>
     <message>
+        <source>Align against:</source>
+        <translation>Igazítás ehhez:</translation>
+    </message>
+    <message>
         <source>Mode:</source>
         <translation>Mód:</translation>
     </message>
@@ -12174,10 +12600,6 @@ A telepített erőforrások és a téma megmarad.</translation>
     <message>
         <source>This field takes a subtitle file.</source>
         <translation>Ebbe a mezőbe feliratfájl kerül.</translation>
-    </message>
-    <message>
-        <source>Align against:</source>
-        <translation>Igazítás ehhez:</translation>
     </message>
     <message>
         <source>Change…</source>
@@ -12264,6 +12686,10 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>A kimeneti mappa nem írható.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Ez a kimeneti mappa már nem létezik.</translation>
+    </message>
+    <message>
         <source>Choose a video file before retiming subtitles.</source>
         <translation>A feliratok újraidőzítése előtt válasszon videófájlt.</translation>
     </message>
@@ -12292,12 +12718,20 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>A feliratmappa már nem létezik.</translation>
     </message>
     <message>
+        <source>No videos were found in that folder.</source>
+        <translation>Ebben a mappában nem található videó.</translation>
+    </message>
+    <message>
         <source>Matched %1 of %2 video files.</source>
         <translation>Párosított videófájlok: %1/%2.</translation>
     </message>
     <message>
-        <source>Unmatched video files: %1.</source>
-        <translation>Párosítatlan videófájlok: %1.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>Nem található felirat ehhez: %1 és még %2.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>Nem található felirat ehhez: %1.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any video file in those folders.</source>
@@ -12314,8 +12748,8 @@ A telepített erőforrások és a téma megmarad.</translation>
 </context><context>
     <name>SubtitleRetimeWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Kihagyva, már létezik</translation>
+        <source>already exists</source>
+        <translation>már létezik</translation>
     </message>
     <message>
         <source>Done</source>
@@ -12326,15 +12760,23 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>Újraidőzítve ezzel: %1</translation>
     </message>
     <message>
-        <source>no trustworthy alignment</source>
-        <translation>nincs megbízható igazítás</translation>
-    </message>
-    <message>
         <source>Retiming failed for %1: %2</source>
         <translation>Sikertelen újraidőzítés – %1: %2</translation>
     </message>
 </context><context>
     <name>SubtitleRetimer</name>
+    <message>
+        <source>This subtitle could not be matched to the video. It may be for another episode or cut.</source>
+        <translation>Ezt a feliratot nem sikerült a videóhoz illeszteni. Lehet, hogy másik epizódhoz vagy másik vágáshoz tartozik.</translation>
+    </message>
+    <message>
+        <source>This video has no audio track.</source>
+        <translation>Ebben a videóban nincs hangsáv.</translation>
+    </message>
+    <message>
+        <source>The subtitle file has no lines.</source>
+        <translation>A feliratfájlban nincsenek sorok.</translation>
+    </message>
     <message>
         <source>the reference subtitle has no dialogue lines</source>
         <translation>a referenciafelirat nem tartalmaz párbeszédsorokat</translation>
@@ -12350,10 +12792,6 @@ A telepített erőforrások és a téma megmarad.</translation>
     <message>
         <source>%1 result rejected: %2</source>
         <translation>%1 eredménye elutasítva: %2</translation>
-    </message>
-    <message>
-        <source>no trustworthy alignment</source>
-        <translation>nincs megbízható igazítás</translation>
     </message>
     <message>
         <source>Retimed with %1 (offset %2).</source>
@@ -12518,10 +12956,6 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>Vulkan-modell</translation>
     </message>
     <message>
-        <source>Download model</source>
-        <translation>Modell letöltése</translation>
-    </message>
-    <message>
         <source>Download the selected Whisper model weights into Anki Miner's ASR models folder. Required before subtitle generation can run.</source>
         <translation>A kiválasztott Whisper-modell súlyainak letöltése az Anki Miner ASR-modellmappájába. A feliratgenerálás futtatása előtt szükséges.</translation>
     </message>
@@ -12612,6 +13046,14 @@ A telepített erőforrások és a téma megmarad.</translation>
     <message>
         <source>Set up speech-to-text (about %1 MB)</source>
         <translation>Beszédfelismerés beállítása (kb. %1 MB)</translation>
+    </message>
+    <message>
+        <source>Download model</source>
+        <translation>Modell letöltése</translation>
+    </message>
+    <message>
+        <source>Download model (about %1 MB)</source>
+        <translation>Modell letöltése (kb. %1 MB)</translation>
     </message>
     <message>
         <source>Silence removal is available.</source>
@@ -12883,13 +13325,17 @@ A telepített erőforrások és a téma megmarad.</translation>
         <source>Some tracks of this video could not be saved.</source>
         <translation>A videó néhány sávját nem sikerült menteni.</translation>
     </message>
-    <message>
-        <source>Complete — tracks saved from %1 video(s)</source>
-        <translation>Kész — sávok mentve %1 videóból</translation>
+    <message numerus="yes">
+        <source>Complete — tracks saved from %n video(s)</source>
+        <translation>
+            <numerusform>Kész — sávok mentve %n videóból</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 video(s) done, %2 skipped</source>
-        <translation>Kész — %1 videó kész, %2 kihagyva</translation>
+    <message numerus="yes">
+        <source>Complete — %n video(s) done, %1 skipped</source>
+        <translation>
+            <numerusform>Kész — %n videó kész, %1 kihagyva</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing saved — every video was skipped. The log says why.</source>
@@ -12906,6 +13352,10 @@ A telepített erőforrások és a téma megmarad.</translation>
     <message>
         <source>Track extraction</source>
         <translation>Sávkinyerés</translation>
+    </message>
+    <message>
+        <source>Nothing saved. %1.</source>
+        <translation>Nem történt mentés. %1.</translation>
     </message>
     <message>
         <source>Video</source>
@@ -13102,6 +13552,10 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>A kimeneti mappa nem írható.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Ez a kimeneti mappa már nem létezik.</translation>
+    </message>
+    <message>
         <source>Saving tracks from video %1 of %2</source>
         <translation>Sávok mentése a videóból: %1/%2</translation>
     </message>
@@ -13180,16 +13634,16 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>Kattintson egy téma előnézetére az azonnali alkalmazásához; a &lt;b&gt;Visszavonás&lt;/b&gt; visszaállítja. Csillagozza meg a témákat, hogy felkerüljenek a jobb felső választóba.</translation>
     </message>
     <message>
-        <source>Open themes folder</source>
-        <translation>Témamappa megnyitása</translation>
-    </message>
-    <message>
         <source>Revert</source>
         <translation>Visszavonás</translation>
     </message>
     <message>
         <source>Restore the theme that was active when this tab was opened.</source>
         <translation>A lap megnyitásakor aktív téma visszaállítása.</translation>
+    </message>
+    <message>
+        <source>Open themes folder</source>
+        <translation>Témamappa megnyitása</translation>
     </message>
     <message>
         <source>Open %1; drop theme JSON files here to install on next launch.</source>
@@ -13272,6 +13726,10 @@ A telepített erőforrások és a téma megmarad.</translation>
     <message>
         <source>Update now</source>
         <translation>Frissítés most</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Próbálja újra</translation>
     </message>
     <message>
         <source>View release</source>
@@ -13371,17 +13829,23 @@ A telepített erőforrások és a téma megmarad.</translation>
         <source>This video could not be read.</source>
         <translation>Ezt a videót nem sikerült beolvasni.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Kész — %1 fájl feldolgozva</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Kész — %n fájl feldolgozva</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Kész — %1 feldolgozva, %2 kihagyva</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Kész — %n feldolgozva, %1 kihagyva</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles saved — all %1 skipped; see log.</source>
-        <translation>Nem mentődött felirat — mind a(z) %1 kimaradt; lásd a naplót.</translation>
+    <message numerus="yes">
+        <source>No subtitles saved — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Nem mentődött felirat — mind a(z) %n kimaradt; lásd a naplót.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -13394,6 +13858,10 @@ A telepített erőforrások és a téma megmarad.</translation>
     <message>
         <source>Video OCR</source>
         <translation>Videó-OCR</translation>
+    </message>
+    <message>
+        <source>No subtitles saved — %1: %2.</source>
+        <translation>Nem lett felirat mentve — %1: %2.</translation>
     </message>
     <message>
         <source>Reading subtitles in file %1 of %2</source>
@@ -13424,6 +13892,18 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>Mód:</translation>
     </message>
     <message>
+        <source>Video File:</source>
+        <translation>Videófájl:</translation>
+    </message>
+    <message>
+        <source>Read from:</source>
+        <translation>Olvasás innen:</translation>
+    </message>
+    <message>
+        <source>Video Folder:</source>
+        <translation>Videómappa:</translation>
+    </message>
+    <message>
         <source>Single File</source>
         <translation>Egy fájl</translation>
     </message>
@@ -13440,36 +13920,24 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>Egy mappa minden videójának beolvasása ugyanazzal a területtel.</translation>
     </message>
     <message>
-        <source>Video File:</source>
-        <translation>Videófájl:</translation>
-    </message>
-    <message>
         <source>This field takes a video or an image subtitle file (.sup, .idx, .sub).</source>
         <translation>Ez a mező videót vagy képalapú feliratfájlt (.sup, .idx, .sub) fogad.</translation>
-    </message>
-    <message>
-        <source>Read from:</source>
-        <translation>Olvasás innen:</translation>
     </message>
     <message>
         <source>Read text drawn into the picture, or one of the video's image subtitle tracks.</source>
         <translation>A képbe rajzolt szöveg vagy a videó egyik képalapú feliratsávjának beolvasása.</translation>
     </message>
     <message>
-        <source>Video Folder:</source>
-        <translation>Videómappa:</translation>
-    </message>
-    <message>
         <source>Subtitle region</source>
         <translation>Feliratterület</translation>
     </message>
     <message>
-        <source>Set region…</source>
-        <translation>Terület beállítása…</translation>
-    </message>
-    <message>
         <source>Draw a box around where the dialogue appears. One region is used for every video in a folder.</source>
         <translation>Rajzoljon keretet oda, ahol a párbeszéd megjelenik. Egy mappa minden videójához ugyanaz a terület használatos.</translation>
+    </message>
+    <message>
+        <source>Set region…</source>
+        <translation>Terület beállítása…</translation>
     </message>
     <message>
         <source>OCR engine</source>
@@ -13540,6 +14008,10 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>A képalapú feliratok beolvasása a teljes képkockán történik, ezért nem kell hozzájuk terület.</translation>
     </message>
     <message>
+        <source>Installed</source>
+        <translation>Telepítve</translation>
+    </message>
+    <message>
         <source>Download OCR models</source>
         <translation>OCR-modellek letöltése</translation>
     </message>
@@ -13572,6 +14044,10 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>A kimeneti mappa nem írható.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Ez a kimeneti mappa már nem létezik.</translation>
+    </message>
+    <message>
         <source>Choose a video before reading subtitles.</source>
         <translation>A feliratok beolvasása előtt válasszon videót.</translation>
     </message>
@@ -13594,8 +14070,8 @@ A telepített erőforrások és a téma megmarad.</translation>
 </context><context>
     <name>VideoOcrWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Kihagyva, már létezik</translation>
+        <source>already exists</source>
+        <translation>már létezik</translation>
     </message>
     <message>
         <source>Reading subtitles: %1 / %2</source>
@@ -13610,12 +14086,176 @@ A telepített erőforrások és a téma megmarad.</translation>
         <translation>Kész</translation>
     </message>
     <message>
-        <source>No subtitles found in the region</source>
-        <translation>A területen nem található felirat</translation>
+        <source>no subtitles found in this track</source>
+        <translation>ebben a sávban nem található felirat</translation>
+    </message>
+    <message>
+        <source>no subtitles found in the region; set it again on a frame that shows a subtitle</source>
+        <translation>a területen nem található felirat; jelölje ki újra egy olyan képkockán, amelyen felirat látható</translation>
     </message>
     <message>
         <source>Could not read the video %1</source>
         <translation>Nem sikerült beolvasni a videót: %1</translation>
+    </message>
+</context><context>
+    <name>VolumeTab</name>
+    <message>
+        <source>Applying…</source>
+        <translation>Alkalmazás…</translation>
+    </message>
+    <message>
+        <source>Cancelling…</source>
+        <translation>Megszakítás…</translation>
+    </message>
+    <message>
+        <source>Cancelled.</source>
+        <translation>Megszakítva.</translation>
+    </message>
+    <message>
+        <source>Settings changed since this scan; re-scan before applying.</source>
+        <translation>A beállítások megváltoztak a vizsgálat óta; alkalmazás előtt vizsgálja át újra.</translation>
+    </message>
+    <message>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>Nem sikerült lekérni a paklineveket az Ankiból — fut az Anki?</translation>
+    </message>
+    <message>
+        <source>Volume could not finish.</source>
+        <translation>A Hangerő eszköz nem tudta befejezni a műveletet.</translation>
+    </message>
+    <message>
+        <source>Deck</source>
+        <translation>Pakli</translation>
+    </message>
+    <message>
+        <source>Even out the volume of the sentence audio on cards already in Anki. Each clip is replaced under the same file name, and there is no undo.</source>
+        <translation>Kiegyenlíti az Ankiban már meglévő kártyák mondathangjának hangerejét. Minden klip azonos fájlnéven cserélődik le, és ez nem vonható vissza.</translation>
+    </message>
+    <message>
+        <source>All decks</source>
+        <translation>Minden pakli</translation>
+    </message>
+    <message>
+        <source>Scan Anki (read-only)</source>
+        <translation>Anki átvizsgálása (csak olvasás)</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Mégse</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Előnézet</translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation>Klip</translation>
+    </message>
+    <message>
+        <source>Loudness (LUFS)</source>
+        <translation>Hangerő (LUFS)</translation>
+    </message>
+    <message>
+        <source>Change (dB)</source>
+        <translation>Változás (dB)</translation>
+    </message>
+    <message>
+        <source>Replace Clips in Anki</source>
+        <translation>Klipek cseréje az Ankiban</translation>
+    </message>
+    <message>
+        <source>Volume works on the selected Anki deck.</source>
+        <translation>A Hangerő eszköz a kiválasztott Anki-paklin dolgozik.</translation>
+    </message>
+    <message>
+        <source>Map the Audio Field in Settings → Cards &amp; Anki first.</source>
+        <translation>Előbb rendelje hozzá a Hang mezőt itt: Beállítások → Kártyák és Anki.</translation>
+    </message>
+    <message>
+        <source>Volume scan</source>
+        <translation>Hangerő-vizsgálat</translation>
+    </message>
+    <message>
+        <source>Scanning…</source>
+        <translation>Átvizsgálás…</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1" in deck "%2". Check Settings → Cards &amp; Anki.</source>
+        <translation>Nincs egyező jegyzet — jegyzettípus: „%1”, pakli: „%2”. Ellenőrizze: Beállítások → Kártyák és Anki.</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1". Check Settings → Cards &amp; Anki.</source>
+        <translation>Nincs egyező jegyzet — jegyzettípus: „%1”. Ellenőrizze: Beállítások → Kártyák és Anki.</translation>
+    </message>
+    <message>
+        <source>These notes have no sentence audio.</source>
+        <translation>Ezekben a jegyzetekben nincs mondathang.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) will change, out of %1 checked.</source>
+        <translation>
+            <numerusform>%n klip fog változni; összesen ellenőrizve: %1.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Showing first %n row(s).</source>
+        <translation>
+            <numerusform>Az első %n sor látható.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No clip needs a change.</source>
+        <translation>Egyik klipet sem kell módosítani.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — too short or silent.</source>
+        <translation>
+            <numerusform>%n klip kihagyva — túl rövid vagy néma.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not MP3 or Opus.</source>
+        <translation>
+            <numerusform>%n klip kihagyva — nem MP3 vagy Opus.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not in Anki's media.</source>
+        <translation>
+            <numerusform>%n klip kihagyva — nincs az Anki médiafájljai között.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — could not be read.</source>
+        <translation>
+            <numerusform>%n klip kihagyva — nem sikerült beolvasni.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>Hangerő</translation>
+    </message>
+    <message>
+        <source>Finished with errors.</source>
+        <translation>Hibákkal fejeződött be.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) could not be replaced; scan again to retry.</source>
+        <translation>
+            <numerusform>%n klipet nem sikerült lecserélni; az újrapróbáláshoz vizsgálja át újra.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Evened out %n clip(s).</source>
+        <translation>
+            <numerusform>%n klip hangereje kiegyenlítve.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n skipped — changed or deleted since the scan.</source>
+        <translation>
+            <numerusform>%n kihagyva — a vizsgálat óta megváltozott vagy törölték.</numerusform>
+        </translation>
     </message>
 </context><context>
     <name>VulkanModelDownloadWorker</name>
@@ -13636,10 +14276,6 @@ A telepített erőforrások és a téma megmarad.</translation>
     <message>
         <source>Word Curation</source>
         <translation>Szóválogatás</translation>
-    </message>
-    <message>
-        <source>Select words for card creation</source>
-        <translation>Szavak kiválasztása kártyakészítéshez</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -14014,8 +14650,8 @@ Ez alapján rendezve sorban haladhat végig egy hosszú felvételen — majd jel
 </context><context>
     <name>YouTubeQueueWorker</name>
     <message>
-        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings -&gt; Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
-        <translation>Ehhez a futtatáshoz helyi átírás szükséges, de a(z) %1 modell nincs telepítve. Telepítse itt: Beállítások -&gt; Átírás és igazítás, vagy állítsa a Feliratok beállítást Csak feliratok értékre.</translation>
+        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings → Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
+        <translation>Ehhez a futtatáshoz helyi átírás szükséges, de a(z) %1 modell nincs telepítve. Telepítse itt: Beállítások → Átírás és igazítás, vagy állítsa a Feliratok beállítást erre: Csak feliratok.</translation>
     </message>
     <message>
         <source>%1 · %2%</source>
@@ -14242,16 +14878,16 @@ Ez alapján rendezve sorban haladhat végig egy hosszú felvételen — majd jel
         <translation>A yt-dlp letöltése…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>Nem sikerült letölteni a yt-dlp-t.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Próbálja újra</translation>
+    </message>
+    <message>
         <source>Paste video or playlist links from YouTube, Bilibili or another site, one per line, then click Mine</source>
         <translation>Illesszen be videó- vagy lejátszásilista-hivatkozásokat a YouTube-ról, a Bilibiliről vagy más oldalról, soronként egyet, majd kattintson a Gyűjtés gombra</translation>
-    </message>
-    <message>
-        <source>Review words before mining</source>
-        <translation>Szavak áttekintése gyűjtés előtt</translation>
-    </message>
-    <message>
-        <source>Pick which words get cards, once per video.</source>
-        <translation>Annak kiválasztása, mely szavak kapjanak kártyát, videónként egyszer.</translation>
     </message>
     <message>
         <source>Subtitles:</source>
@@ -14274,6 +14910,14 @@ Ez alapján rendezve sorban haladhat végig egy hosszú felvételen — majd jel
         <translation>Az Automatikus a videó saját feliratait használja, ha vannak, és átírja a videót, ha nincsenek. A Mindig átírás figyelmen kívül hagyja a feliratokat. A Csak feliratok kihagyja a felirat nélküli videót.</translation>
     </message>
     <message>
+        <source>Review words before mining</source>
+        <translation>Szavak áttekintése gyűjtés előtt</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards, once per video.</source>
+        <translation>Annak kiválasztása, mely szavak kapjanak kártyát, videónként egyszer.</translation>
+    </message>
+    <message>
         <source>Some lines are not valid URLs.</source>
         <translation>Néhány sor nem érvényes URL.</translation>
     </message>
@@ -14284,6 +14928,10 @@ Ez alapján rendezve sorban haladhat végig egy hosszú felvételen — majd jel
     <message>
         <source>None of the videos can be mined. The Activity Log says why.</source>
         <translation>Egyik videó sem gyűjthető. Az okot a Tevékenységnapló jelzi.</translation>
+    </message>
+    <message>
+        <source>Already in the queue. Clear the queue to mine it again.</source>
+        <translation>Már a várólistán van. Az újbóli gyűjtéshez törölje a várólistát.</translation>
     </message>
     <message>
         <source>Interrupted when Anki Miner closed</source>

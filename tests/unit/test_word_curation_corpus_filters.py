@@ -23,9 +23,16 @@ def _isolated_ui_state(tmp_path, monkeypatch):
 
 def _word(text, *, rank=None, sources=(), source_file=None):
     return TokenizedWord(
-        surface=text, lemma=text, reading="", sentence=f"Beispiel mit {text}.",
-        start_time=0.0, end_time=1.0, duration=1.0, video_file=source_file,
-        frequency_rank=rank, frequency_sources=list(sources),
+        surface=text,
+        lemma=text,
+        reading="",
+        sentence=f"Beispiel mit {text}.",
+        start_time=0.0,
+        end_time=1.0,
+        duration=1.0,
+        video_file=source_file,
+        frequency_rank=rank,
+        frequency_sources=list(sources),
     )
 
 
@@ -37,12 +44,22 @@ def _row(dialog, expression):
     return next(row for row in range(dialog.table.rowCount()) if dialog.table.item(row, 1).text() == expression)
 
 
-@pytest.mark.parametrize("source_file", [Path("show.mp4"), None, Path("book.m4b")], ids=["video", "reading", "audiobook"])
+@pytest.mark.parametrize(
+    "source_file", [Path("show.mp4"), None, Path("book.m4b")], ids=["video", "reading", "audiobook"]
+)
 def test_corpus_filters_compose_and_do_not_change_inclusion(qtbot, source_file):
-    frequent = _word("Buch", rank=100, sources=[("Corpus rank", 100, None), ("Course", CATEGORICAL_RANK, "A2")],
-                     source_file=source_file)
-    rare = _word("Buchruecken", rank=650, sources=[("Corpus rank", 650, None), ("Course", CATEGORICAL_RANK, "B2")],
-                 source_file=source_file)
+    frequent = _word(
+        "Buch",
+        rank=100,
+        sources=[("Corpus rank", 100, None), ("Course", CATEGORICAL_RANK, "A2")],
+        source_file=source_file,
+    )
+    rare = _word(
+        "Buchruecken",
+        rank=650,
+        sources=[("Corpus rank", 650, None), ("Course", CATEGORICAL_RANK, "B2")],
+        source_file=source_file,
+    )
     unknown = _word("Bucheinband", source_file=source_file)
     dialog = WordCurationDialog([frequent, rare, unknown])
     qtbot.addWidget(dialog)
@@ -227,10 +244,12 @@ def test_bad_corpus_draft_falls_back_to_saved_effective_selection(qtbot, bounds)
     words = [_word("Buch", rank=100), _word("Einband", rank=1200)]
     dialog = WordCurationDialog(words)
     qtbot.addWidget(dialog)
-    dialog.restore_native_session_draft({
-        "checked": {"0": False, "1": True},
-        "corpus": {"bounds": bounds, "explicit_includes": [0], "implicit_checks": [0]},
-    })
+    dialog.restore_native_session_draft(
+        {
+            "checked": {"0": False, "1": True},
+            "corpus": {"bounds": bounds, "explicit_includes": [0], "implicit_checks": [0]},
+        }
+    )
     bar = dialog.corpus_filters
     assert bar is not None and not bar.bounds().active
     assert _visible(dialog) == {"Buch", "Einband"}

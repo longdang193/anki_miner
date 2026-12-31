@@ -28,20 +28,27 @@ _SUGGESTION = f"Der Händler verkauft Laptops {_TARGET}."
 _MANUAL = f"Wir suchen gebrauchte Laptops {_TARGET}."
 
 
-def _candidate(source: str = _SOURCE, suggested: str | None = _SUGGESTION, *, opted_in=True, episode="a",
-               target: str = _TARGET):
+def _candidate(
+    source: str = _SOURCE, suggested: str | None = _SUGGESTION, *, opted_in=True, episode="a", target: str = _TARGET
+):
     sentence = make_sentence(episode, source)
     start = source.index(target)
     end = start + len(target) - 1
     first = next(i for i, t in enumerate(sentence.tokens) if t.start == start)
     last = next(i for i, t in enumerate(sentence.tokens) if t.start <= end <= t.end)
     evidence = EvidenceRange(first, last, start, end, target)
-    item = EnrichmentItem(target, "fixed_expression", (evidence,), "at affordable prices", None, suggested,
-                          None, None, ())
+    item = EnrichmentItem(
+        target, "fixed_expression", (evidence,), "at affordable prices", None, suggested, None, None, ()
+    )
     result = SentenceResult(episode, "success", (item,), ())
     [candidate] = learning_candidates(
-        [sentence], [result], source=episode + ".srt", episode=episode,
-        timings={episode: (20.0, 24.0)}, source_language="de", prefer_ai_study_examples=opted_in,
+        [sentence],
+        [result],
+        source=episode + ".srt",
+        episode=episode,
+        timings={episode: (20.0, 24.0)},
+        source_language="de",
+        prefer_ai_study_examples=opted_in,
     )
     return candidate
 
@@ -154,9 +161,15 @@ def test_merge_keeps_study_review_status_on_the_retained_interpretation(qtbot):
     incoming = _candidate()
     occ = incoming.occurrences[0]
     assert occ.learning is not None
-    incoming = replace(incoming, occurrences=[replace(
-        occ, learning=replace(occ.learning, study_example_needs_review=True),
-    )])
+    incoming = replace(
+        incoming,
+        occurrences=[
+            replace(
+                occ,
+                learning=replace(occ.learning, study_example_needs_review=True),
+            )
+        ],
+    )
     merged = merge_occurrences(first, incoming)
     assert study_suggestion(merged) == (_SUGGESTION, "ai", True)
     assert "study_example_needs_review" in resolve_candidate(merged).review_flags
@@ -174,9 +187,16 @@ def test_merge_keeps_study_review_status_on_the_retained_interpretation(qtbot):
 
     first_occ = first.occurrences[0]
     assert first_occ.learning is not None
-    previously_unresolved = replace(first, occurrences=[replace(
-        first_occ, learning=replace(first_occ.learning, study_example_needs_review=True),
-    )], review_flags={"study_example_needs_review"})
+    previously_unresolved = replace(
+        first,
+        occurrences=[
+            replace(
+                first_occ,
+                learning=replace(first_occ.learning, study_example_needs_review=True),
+            )
+        ],
+        review_flags={"study_example_needs_review"},
+    )
     made_safe = merge_occurrences(previously_unresolved, _candidate())
     assert study_suggestion(made_safe) == (_SUGGESTION, "ai", False)
     assert "study_example_needs_review" not in resolve_candidate(made_safe).review_flags
@@ -252,14 +272,20 @@ def test_word_curator_global_and_per_row_study_choice_keep_provider_and_manual_f
 def test_study_media_mapping_and_rich_export_remain_source_scoped(tmp_path):
     candidate = _candidate()
     candidate = replace(candidate, sentence_translation="A source translation.")
-    settings = AnkiMinerConfig(anki_fields={
-        "sentence": "Sentence", "definition": "Definition", "audio": "Audio",
-        "picture": "Picture", "sentence_translation": "Translation",
-    })
+    settings = AnkiMinerConfig(
+        anki_fields={
+            "sentence": "Sentence",
+            "definition": "Definition",
+            "audio": "Audio",
+            "picture": "Picture",
+            "sentence_translation": "Translation",
+        }
+    )
     media = MediaData(audio_filename="source.mp3", screenshot_filename="source.jpg")
     note = build_note(
         CardPayload(word=candidate, media=media, definition=""),
-        settings, {"source.mp3", "source.jpg"},
+        settings,
+        {"source.mp3", "source.jpg"},
     ).note["fields"]
     assert note["Sentence"] == _SUGGESTION
     assert note["Translation"] == note["Audio"] == note["Picture"] == ""
@@ -269,7 +295,9 @@ def test_study_media_mapping_and_rich_export_remain_source_scoped(tmp_path):
     write_rich_export(output, [candidate], "json", ("study_sentence", "source_sentence"))
     item = json.loads(output.read_text(encoding="utf-8"))["records"][0]
     assert (item["study_sentence"], item["study_sentence_source"], item["source_sentence"]) == (
-        _SUGGESTION, "ai", _SOURCE,
+        _SUGGESTION,
+        "ai",
+        _SOURCE,
     )
 
 
@@ -311,16 +339,28 @@ def test_flattened_rental_listing_uses_exact_service_clause_without_editing_sour
 
     evidence = (
         (cite("Zusatzleistungen können"), cite("werden, z."))
-        if discontinuous else (cite("können hinzugebucht werden, z."),)
+        if discontinuous
+        else (cite("können hinzugebucht werden, z."),)
     )
     item = EnrichmentItem(
-        "Zusatzleistungen können hinzugebucht werden", "grammar_pattern", evidence,
-        "An optional service can be booked.", "subject + können + past participle + werden", None, None, None, (),
+        "Zusatzleistungen können hinzugebucht werden",
+        "grammar_pattern",
+        evidence,
+        "An optional service can be booked.",
+        "subject + können + past participle + werden",
+        None,
+        None,
+        None,
+        (),
     )
     [candidate] = learning_candidates(
-        [sentence], [SentenceResult("rental", "success", (item,), ())],
-        source="exercise", episode="rental", timings={"rental": (None, None)},
-        source_language="de", prefer_ai_study_examples=True,
+        [sentence],
+        [SentenceResult("rental", "success", (item,), ())],
+        source="exercise",
+        episode="rental",
+        timings={"rental": (None, None)},
+        source_language="de",
+        prefer_ai_study_examples=True,
     )
 
     assert candidate.kind == "grammar"
@@ -343,11 +383,14 @@ def test_rental_boundary_does_not_move_existing_evidence_or_split_an_unlabeled_p
     assert usable_source_sentence_span(ordinary, target, target + len("hinzugebucht"), "de") == (0, len(ordinary))
 
 
-@pytest.mark.parametrize(("category", "should_repair"), [
-    ("grammar_pattern", True),
-    ("sentence_structure", True),
-    ("modal_particle_usage", False),
-])
+@pytest.mark.parametrize(
+    ("category", "should_repair"),
+    [
+        ("grammar_pattern", True),
+        ("sentence_structure", True),
+        ("modal_particle_usage", False),
+    ],
+)
 def test_grounded_study_repair_is_not_blocked_by_grammar_classification(category, should_repair):
     surface = "mit uns unzufrieden sind"
     source = (
@@ -357,9 +400,14 @@ def test_grounded_study_repair_is_not_blocked_by_grammar_classification(category
     candidate = _candidate(source, None, target=surface)
     occurrence = candidate.occurrences[0]
     assert occurrence.learning is not None
-    candidate = replace(candidate, kind="grammar", category=category, occurrences=[
-        replace(occurrence, learning=replace(occurrence.learning, category=category)),
-    ])
+    candidate = replace(
+        candidate,
+        kind="grammar",
+        category=category,
+        occurrences=[
+            replace(occurrence, learning=replace(occurrence.learning, category=category)),
+        ],
+    )
     assert "study_example_needs_review" in candidate.review_flags
     requests = []
     example = f"Sie erhalten eine Rückerstattung des Kaufpreises, wenn Sie {surface}."

@@ -212,7 +212,10 @@ def _run_is_terminating(run: str, terminators: frozenset[str]) -> bool:
 
 
 def _matched_openers(
-    text: str, openers: frozenset[str], closers: frozenset[str], cancel_check: Callable[[], bool] | None = None,
+    text: str,
+    openers: frozenset[str],
+    closers: frozenset[str],
+    cancel_check: Callable[[], bool] | None = None,
 ) -> set[int]:
     """Indices paired by the nearest-opener rule, without stacking unmatched openers."""
     matched: set[int] = set()

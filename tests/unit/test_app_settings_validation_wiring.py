@@ -12,7 +12,7 @@ cannot silently regress.
 from __future__ import annotations
 
 import pytest
-from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtCore import QCoreApplication, QObject, pyqtSignal
 
 from anki_miner.models import ValidationResult
 
@@ -233,6 +233,56 @@ class TestSettingsValidationWiring:
         assert settings_tab.anki_panel.connection_status.status == "success"
         assert settings_tab.anki_panel.refresh_button.isEnabled()
 
+    @pytest.mark.parametrize("outcome", ["result", "error"])
+    def test_a_dropped_answer_is_followed_by_a_check_of_the_current_endpoint(
+        self, controlled_validation, qtbot, outcome
+    ):
+        """Nobody pressed Refresh after the edit, so nothing else would end "Checking"."""
+        window, settings_tab, errors, _validation_service_type = controlled_validation
+        window._validation_silent = True  # the startup sweep
+        window._run_validation()
+        stale = _ControlledValidationWorker.instances[-1]
+        settings_tab.anki_panel.ankiconnect_url_input.setText("http://127.0.0.1:9999")
+
+        if outcome == "result":
+            stale.succeed(_passing_result())
+        else:
+            stale.fail("old endpoint exploded")
+        qtbot.waitUntil(lambda: _ControlledValidationWorker.instances[-1] is not stale)
+
+        assert errors == []
+        follow_up = _ControlledValidationWorker.instances[-1]
+        assert follow_up.validator.config.ankiconnect_url == "http://127.0.0.1:9999"
+        assert window._validation_silent is True  # it still answers for the startup sweep
+        assert window.status_bar.anki_status_badge.property("status") == "checking"
+
+        follow_up.succeed(_passing_result())
+        QCoreApplication.processEvents()
+
+        assert window.status_bar.anki_status_badge.property("status") == "success"
+        assert window._validation_silent is False
+        assert _ControlledValidationWorker.instances[-1] is follow_up
+
+    def test_a_queued_refresh_replaces_the_follow_up_and_is_not_silent(self, controlled_validation):
+        window, settings_tab, _errors, _validation_service_type = controlled_validation
+        window._validation_silent = True  # the startup sweep
+        window._run_validation()
+        stale = _ControlledValidationWorker.instances[-1]
+        settings_tab.anki_panel.ankiconnect_url_input.setText("http://127.0.0.1:9999")
+        settings_tab.anki_panel.refresh_button.click()
+
+        stale.succeed(_passing_result())
+        refresh = _ControlledValidationWorker.instances[-1]
+        assert refresh is not stale
+        assert window._validation_silent is False
+        QCoreApplication.processEvents()
+        assert _ControlledValidationWorker.instances[-1] is refresh
+
+        refresh.succeed(_passing_result())
+        QCoreApplication.processEvents()
+
+        assert _ControlledValidationWorker.instances[-1] is refresh
+
     def test_single_validation_badges_the_endpoint_it_tested(self, controlled_validation):
         _window, settings_tab, errors, _validation_service_type = controlled_validation
         settings_tab.anki_panel.ankiconnect_url_input.setText("  http://127.0.0.1:9999  ")
@@ -280,6 +330,7 @@ class TestAnkiReachableRefetch:
         subtitles_tab = SimpleNamespace(
             deck_filter_tab=SimpleNamespace(ensure_decks=MagicMock()),
             backfill_tab=SimpleNamespace(ensure_decks=MagicMock()),
+            volume_tab=SimpleNamespace(ensure_decks=MagicMock()),
         )
         reading_tab = SimpleNamespace(deck_tab=SimpleNamespace(ensure_decks=MagicMock()))
         app_module._connect_anki_reachable(window, settings_tab, subtitles_tab, reading_tab)
@@ -296,6 +347,7 @@ class TestAnkiReachableRefetch:
         names.assert_called_once_with()
         subtitles_tab.deck_filter_tab.ensure_decks.assert_called_once_with()
         subtitles_tab.backfill_tab.ensure_decks.assert_called_once_with()
+        subtitles_tab.volume_tab.ensure_decks.assert_called_once_with()
         subtitles_tab.reading_tab.deck_tab.ensure_decks.assert_called_once_with()
 
     def test_unreachable_sweep_refetches_nothing(self, controlled_validation, monkeypatch):
@@ -316,4 +368,5 @@ class TestAnkiReachableRefetch:
         names.assert_not_called()
         subtitles_tab.deck_filter_tab.ensure_decks.assert_not_called()
         subtitles_tab.backfill_tab.ensure_decks.assert_not_called()
+        subtitles_tab.volume_tab.ensure_decks.assert_not_called()
         subtitles_tab.reading_tab.deck_tab.ensure_decks.assert_not_called()

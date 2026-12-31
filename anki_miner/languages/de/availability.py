@@ -26,7 +26,11 @@ def _has_transformer_factory() -> bool:
 
 
 def _native_modules_available(
-    package: str, children: tuple[str, ...], *, managed_pack: str, managed_abi_mismatch: bool,
+    package: str,
+    children: tuple[str, ...],
+    *,
+    managed_pack: str,
+    managed_abi_mismatch: bool,
 ) -> bool:
     """Resolve extension loaders for this interpreter without importing their parents."""
     try:
@@ -63,14 +67,22 @@ def _transformer_runtime_available(managed_abi_mismatch: bool) -> bool:
     return (
         all(module_importable(name) for name in _TRANSFORMER_MODULES)
         and _native_modules_available(
-            "spacy", ("tokens.doc",), managed_pack="_spacy", managed_abi_mismatch=managed_abi_mismatch,
+            "spacy",
+            ("tokens.doc",),
+            managed_pack="_spacy",
+            managed_abi_mismatch=managed_abi_mismatch,
         )
         and _native_modules_available(
-            "torch", ("_C",), managed_pack="_spacy_transformer", managed_abi_mismatch=managed_abi_mismatch,
+            "torch",
+            ("_C",),
+            managed_pack="_spacy_transformer",
+            managed_abi_mismatch=managed_abi_mismatch,
         )
         and _native_modules_available(
-            "curated_tokenizers", ("_bbpe", "_spp", "_wordpiece"),
-            managed_pack="_spacy_transformer", managed_abi_mismatch=managed_abi_mismatch,
+            "curated_tokenizers",
+            ("_bbpe", "_spp", "_wordpiece"),
+            managed_pack="_spacy_transformer",
+            managed_abi_mismatch=managed_abi_mismatch,
         )
         and _has_transformer_factory()
     )

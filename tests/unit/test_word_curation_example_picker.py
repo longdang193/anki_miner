@@ -19,8 +19,13 @@ from anki_miner.models import TokenizedWord
 
 def _word(sentence: str, *, expression: str = "example", start: float = 1.0) -> TokenizedWord:
     return TokenizedWord(
-        surface=expression, lemma=expression, reading="", sentence=sentence,
-        start_time=start, end_time=start + 1, duration=1,
+        surface=expression,
+        lemma=expression,
+        reading="",
+        sentence=sentence,
+        start_time=start,
+        end_time=start + 1,
+        duration=1,
     )
 
 
@@ -52,7 +57,7 @@ def test_timed_preview_shows_exact_cue_excerpt_without_replacing_clip_or_source(
     assert question in dialog.chosen_sentence_label.text()
     assert "Engagement" not in dialog.table.item(row, 4).text()
     assert text in dialog.timed_source_context_label.text()
-    selected, = dialog.get_selected_words()
+    (selected,) = dialog.get_selected_words()
     assert selected is source
     assert (selected.start_time, selected.end_time, selected.sentence_audio_window) == (4.5, 5.5, (4.6, 5.2))
     assert not hasattr(dialog, "recommend_example_button")
@@ -128,12 +133,17 @@ def test_recommendation_ranks_authentic_occurrence_without_changing_pick(qtbot):
 def test_generated_is_explicit_and_never_uses_source_preview_or_overrides(qtbot, monkeypatch):
     original = _word("The source example.")
     generated = _GeneratedWord(
-        surface="example", lemma="example", reading="", sentence="An example made for practice.",
-        start_time=0, end_time=0, duration=0,
+        surface="example",
+        lemma="example",
+        reading="",
+        sentence="An example made for practice.",
+        start_time=0,
+        end_time=0,
+        duration=0,
     )
-    dialog = WordCurationDialog([original], example_suggestion_fn=lambda _word, _check: ExamplePickerResult(
-        generated=generated
-    ))
+    dialog = WordCurationDialog(
+        [original], example_suggestion_fn=lambda _word, _check: ExamplePickerResult(generated=generated)
+    )
     qtbot.addWidget(dialog)
     _focus(dialog)
     seek = Mock()
@@ -148,7 +158,7 @@ def test_generated_is_explicit_and_never_uses_source_preview_or_overrides(qtbot,
     dialog.sentence_list.setCurrentRow(1)
     dialog._on_focus_timer_fired()
     seek.assert_not_called()
-    selected, = dialog.get_selected_words()
+    (selected,) = dialog.get_selected_words()
     assert selected.sentence == generated.sentence
     assert selected.mined_form == original.mined_form
     assert selected.example_is_generated
@@ -177,8 +187,13 @@ def test_generated_pick_hides_paused_video_and_invalidates_queued_preview(
     alternative = _word("Another source example.", start=5.0)
     original.sentence_candidates = [original, alternative]
     generated = _GeneratedWord(
-        surface="example", lemma="example", reading="", sentence="An example made for practice.",
-        start_time=0, end_time=0, duration=0,
+        surface="example",
+        lemma="example",
+        reading="",
+        sentence="An example made for practice.",
+        start_time=0,
+        end_time=0,
+        duration=0,
     )
     dialog = WordCurationDialog(
         [original],
@@ -358,6 +373,7 @@ def test_complete_example_action_selects_sole_alternative_without_displayed_list
     assert dialog.complete_example_button.isHidden()
     assert dialog.table.item(row, 0).checkState() == Qt.CheckState.Checked
 
+
 @pytest.fixture
 def clip_video(monkeypatch, tmp_path):
     video = tmp_path / "source.mkv"
@@ -447,7 +463,8 @@ def test_expanded_cue_uses_merged_audio_unless_the_user_trimmed_it(qtbot, test_c
     source.sentence_audio_window = (10.15, 10.85)
     entries = [(10, 11, source.sentence), (11.1, 12, "noch ein Glas Wasser geholt.")]
     dialog = WordCurationDialog(
-        [source], media_context=CurationMediaContext(video_file=None, subtitle_entries=entries),
+        [source],
+        media_context=CurationMediaContext(video_file=None, subtitle_entries=entries),
         timed_source_language="de",
     )
     qtbot.addWidget(dialog)
@@ -462,6 +479,7 @@ def test_expanded_cue_uses_merged_audio_unless_the_user_trimmed_it(qtbot, test_c
     trimmed = service.expand_word_lines(replace(chosen, clip_override=(10.1, 11.9)), entries)
     assert resolve_audio_window(trimmed, 0) == pytest.approx((10.1, 1.8))
 
+
 @pytest.mark.parametrize("speaker_prefix", ["", "- ", "\u2013 ", "\u2014 "])
 def test_complete_example_action_respects_speaker_marker_on_first_preceding_cue(qtbot, speaker_prefix):
     source = _word("wir gestern den Garten", expression="Garten", start=11.1)
@@ -471,7 +489,8 @@ def test_complete_example_action_respects_speaker_marker_on_first_preceding_cue(
         (12.2, 13, "gemeinsam umgestaltet haben."),
     ]
     dialog = WordCurationDialog(
-        [source], media_context=CurationMediaContext(video_file=None, subtitle_entries=entries),
+        [source],
+        media_context=CurationMediaContext(video_file=None, subtitle_entries=entries),
         timed_source_language="de",
     )
     qtbot.addWidget(dialog)
@@ -490,7 +509,8 @@ def test_recovering_same_cue_preserves_existing_manual_trim(qtbot, test_config, 
     source = _word("Ich hab mir nur", expression="hab", start=10)
     entries = [(10, 11, source.sentence), (11.1, 12, "noch ein Glas Wasser geholt.")]
     dialog = WordCurationDialog(
-        [source], media_context=CurationMediaContext(video_file=clip_video, subtitle_entries=entries),
+        [source],
+        media_context=CurationMediaContext(video_file=clip_video, subtitle_entries=entries),
         timed_source_language="de",
     )
     qtbot.addWidget(dialog)
@@ -510,7 +530,8 @@ def test_complete_example_action_preserves_a_staged_sentence_edit(qtbot):
     source = _word("Die Nachbarin betrachtet den Garten", expression="Garten", start=10)
     entries = [(10, 11, source.sentence), (11.1, 12, "und gießt die Blumen.")]
     dialog = WordCurationDialog(
-        [source], media_context=CurationMediaContext(video_file=None, subtitle_entries=entries),
+        [source],
+        media_context=CurationMediaContext(video_file=None, subtitle_entries=entries),
         timed_source_language="de",
     )
     qtbot.addWidget(dialog)

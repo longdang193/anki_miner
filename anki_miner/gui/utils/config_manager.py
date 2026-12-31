@@ -374,6 +374,11 @@ class GUIConfigManager:
         ):
             cls._archive_future_schema_config(path, schema_version)
 
+        # A file from before the theme setting (v2.4.2 and older) belongs to an
+        # install that has always been light; only a fresh install starts dark.
+        # Not in _migrate_dict: an import without a theme keeps the current one.
+        config_dict.setdefault("theme", "light")
+
         # LOAD path runs schema migrations for existing gui_config.json files.
         # Import handles its provenance-aware shims after this shared migration
         # so absent overlay keys cannot be synthesized.
@@ -850,7 +855,14 @@ class GUIConfigManager:
         }
 
     @classmethod
-    def export_config(cls, config: AnkiMinerConfig, path: Path, *, extra: Mapping[str, object] | None = None) -> None:
+    def export_config(
+        cls,
+        config: AnkiMinerConfig,
+        path: Path,
+        *,
+        extra: Mapping[str, object] | None = None,
+        omit_ankiconnect_url: bool = False,
+    ) -> None:
         """Write a portable settings export to ``path``.
 
         The payload is an envelope ``{"anki_miner_settings": 1, "app_version":
@@ -866,6 +878,9 @@ class GUIConfigManager:
 
         settings = cls._paths_to_strings(cls._config_to_serializable_dict(config))
         excluded = cls.machine_specific_fields()
+        if omit_ankiconnect_url:
+            # The address may include a key. Omit the field before any data reaches disk.
+            excluded = excluded | {"ankiconnect_url"}
         stripped = sorted(set(settings) & excluded)
         settings = {k: v for k, v in settings.items() if k not in excluded}
         payload = {
@@ -913,7 +928,7 @@ class GUIConfigManager:
             TypeError: Values the config constructor rejects.
             OSError: If the file cannot be read.
         """
-        with path.open("r", encoding="utf-8") as f:
+        with path.open("r", encoding="utf-8-sig") as f:
             raw = json.load(f)
 
         data, source_schema, conservative_283_mapping = cls._import_provenance(raw)

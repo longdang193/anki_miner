@@ -21,7 +21,7 @@ def test_every_screen_with_run_options_reaches_the_config_save(wired_window):
     window, _titles, _tabs = wired_window
     screens = [w for w in window.findChildren(QWidget) if hasattr(w, "run_options_changed")]
 
-    # The seven curation screens plus Single and Card Backfill.
+    # The curation screens (Single among them) plus Card Backfill.
     assert len(screens) >= 8
 
     for screen in screens:
@@ -59,6 +59,7 @@ def test_an_idle_refresh_does_not_chain_into_another_save(wired_window):
 
 
 _CURATION_SCREENS = (
+    "SingleEpisodeTab",
     "BatchProcessingTab",
     "YouTubeTab",
     "DeckBuilderTab",
@@ -152,6 +153,17 @@ def test_a_remembered_source_reaches_the_add_flow_at_construction(qtbot, test_co
         assert tab._add_flow._subtitle_source == "captions"
     finally:
         window.deleteLater()
+
+
+def test_closing_the_window_saves_an_unsettled_count(wired_window):
+    window, _titles, _tabs = wired_window
+    tab = _screen(window, "DeckBuilderTab")
+    tab.top_n_spinbox.setValue(321)
+    assert window.config.deck_builder_top_n != 321
+
+    window.close()
+
+    assert window.config.deck_builder_top_n == 321
 
 
 def test_the_deck_builder_controls_reopen_where_they_were(wired_window):

@@ -3,6 +3,8 @@
 import tomllib
 from pathlib import Path
 
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
+
 PYPROJECT = Path(__file__).resolve().parents[3] / "pyproject.toml"
 
 
@@ -34,9 +36,9 @@ def test_the_release_workflow_seeds_and_smokes_thai():
     workflow = (Path(__file__).resolve().parents[3] / ".github" / "workflows" / "release.yml").read_text(
         encoding="utf-8"
     )
-    seed_lines = [line for line in workflow.splitlines() if "fetch_language_pack_seeds" in line]
+    seed_lines = stable_release_seed_commands(workflow)
     assert seed_lines, "release.yml no longer seeds language packs"
     assert any(" th" in line for line in seed_lines), seed_lines
-    smoke_lines = [line for line in workflow.splitlines() if line.strip().startswith("BUNDLE_SMOKE_LANGS:")]
-    assert smoke_lines, "release.yml no longer declares BUNDLE_SMOKE_LANGS"
-    assert any("th" in line.split(":", 1)[1].split() for line in smoke_lines), smoke_lines
+    requested = stable_release_smoke_languages(workflow)
+    assert requested, "release.yml no longer declares BUNDLE_SMOKE_LANGS"
+    assert any("th" in group for group in requested), requested

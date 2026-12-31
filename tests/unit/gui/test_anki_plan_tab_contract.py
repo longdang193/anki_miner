@@ -1,6 +1,6 @@
-"""The Scan → Preview → Apply contract Card Backfill and Deck Filter share.
+"""The Scan → Preview → Apply contract Card Backfill, Deck Filter and Volume share.
 
-Both screens run the same plumbing, so every case here runs against both. What
+The screens run the same plumbing, so every case here runs against each. What
 is meant to differ between them -- the wording, the Apply gate, the deck
 control, the logger that names the screen -- is spelled out per screen in
 ``SCREENS`` and pinned, so moving shared code can never quietly make one screen
@@ -16,13 +16,15 @@ from dataclasses import dataclass
 from unittest.mock import MagicMock, call, patch
 
 import pytest
-from PyQt6.QtCore import QEvent
+from PyQt6.QtCore import QEvent, QSignalBlocker
 from PyQt6.QtWidgets import QApplication, QComboBox, QMessageBox, QWidget
 
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.gui.widgets.backfill_tab import CardBackfillTab
 from anki_miner.gui.widgets.deck_filter_tab import DeckFilterTab
+from anki_miner.gui.widgets.volume_tab import VolumeTab
 from anki_miner.gui.workers.base_worker import SingleCallWorker
+from anki_miner.services.audio_leveler import ClipChange, ClipFormat, Loudness, VolumePlan
 from anki_miner.services.card_backfiller import BackfillOptions, BackfillPlan, FieldChange, NotePlan
 from anki_miner.services.deck_filter import DeckFilterOptions, DeckFilterPlan, KeptNote
 
@@ -60,6 +62,11 @@ def _deck_filter_plan(config_version: int) -> DeckFilterPlan:
     )
 
 
+def _volume_plan(config_version: int) -> VolumePlan:
+    change = ClipChange("a.mp3", Loudness(-24.0, -10.0), 8.0, ClipFormat("mp3", "mp3", 48000, 1, 96), "digest")
+    return VolumePlan(deck=None, scanned=1, clips=1, changes=(change,), skipped=(), config_version=config_version)
+
+
 @dataclass(frozen=True)
 class Screen:
     """One screen's side of the contract."""
@@ -78,8 +85,8 @@ class Screen:
     fetch_failed_log: str
     worker_failed: str
     #: Whether Apply stays live when the scan's warnings are not on screen.
-    #: Card Backfill refuses to apply past a warning the user cannot see.
-    applies_past_unseen_warnings: bool
+    #: Card Backfill refuses to apply past a warning the user cannot see. None: its scan has no warnings.
+    applies_past_unseen_warnings: bool | None
     #: Whether a failed Apply leaves the plan held so Apply can be retried as is.
     #: Deck Filter forgets it: chunks copied before the failure would be copied
     #: twice, so a retry must rescan first (BA-023).
@@ -95,7 +102,7 @@ SCREENS = {
         apply_worker="BackfillApplyWorker",
         plan=_backfill_plan,
         applying="Applying…",
-        fetch_failed="Couldn't fetch deck names from Anki — scanning all decks.",
+        fetch_failed="Couldn't fetch deck names from Anki — is Anki running?",
         settings_changed="Settings changed since this scan; re-scan before applying.",
         worker_failed_log="Card Backfill worker failed:",
         fetch_failed_log="Card Backfill deck fetch degraded:",
@@ -118,6 +125,23 @@ SCREENS = {
         worker_failed="Deck Filter could not finish.",
         applies_past_unseen_warnings=True,
         failed_apply_keeps_plan=False,
+    ),
+    "volume": Screen(
+        build=VolumeTab,
+        module="anki_miner.gui.widgets.volume_tab",
+        deck_combo="deck_combo",
+        quiet_extras=(),
+        apply_worker="VolumeApplyWorker",
+        plan=_volume_plan,
+        applying="Applying…",
+        fetch_failed="Couldn't fetch deck names from Anki — is Anki running?",
+        settings_changed="Settings changed since this scan; re-scan before applying.",
+        worker_failed_log="Volume worker failed:",
+        fetch_failed_log="Volume deck fetch degraded:",
+        worker_failed="Volume could not finish.",
+        applies_past_unseen_warnings=None,
+        # A clip the failed Apply already replaced no longer matches the plan and is skipped.
+        failed_apply_keeps_plan=True,
     ),
 }
 
@@ -178,7 +202,7 @@ class TestApplyStart:
         tab._on_scan_finished(screen.plan(test_config.config_version))
 
         with (
-            patch(f"{screen.module}.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes),
+            patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes),
             patch(f"{screen.module}.{screen.apply_worker}") as worker_cls,
         ):
             tab._start_apply()
@@ -192,14 +216,15 @@ class TestApplyStart:
 
         def confirmed_apply():
             with (
-                patch(f"{screen.module}.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes),
+                patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes),
                 patch(f"{screen.module}.{screen.apply_worker}"),
             ):
                 tab._start_apply()
 
         confirmed_apply()
         # The failing worker is a real Apply worker; the screen tells Apply and Scan apart by type.
-        tab.worker_thread = MagicMock(spec=apply_worker_cls)
+        # It failed before writing a note, so the banner is the screen's plain sentence.
+        tab.worker_thread = MagicMock(spec=apply_worker_cls, notes_updated=0, notes_copied=0)
         tab._on_worker_error("Apply failed: boom")
         assert _issue(tab).summary == screen.worker_failed
         if screen.failed_apply_keeps_plan:
@@ -213,12 +238,13 @@ class TestApplyStart:
 
         assert _issue(tab) is None
 
+    @pytest.mark.parametrize("screen", ["backfill", "deckfilter"], indirect=True)  # Volume asks nothing
     def test_a_declined_apply_keeps_the_banner(self, tab, test_config, screen):
         tab._on_scan_finished(screen.plan(test_config.config_version))
         tab._on_worker_error("Apply failed: boom")
 
         with (
-            patch(f"{screen.module}.QMessageBox.question", return_value=QMessageBox.StandardButton.No),
+            patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No),
             patch(f"{screen.module}.{screen.apply_worker}") as worker_cls,
         ):
             tab._start_apply()
@@ -340,10 +366,10 @@ class TestStalePlan:
         tab._on_scan_finished(screen.plan(test_config.config_version + 1))
         assert tab.apply_button.objectName() == "primary"
 
-        with patch(f"{screen.module}.QMessageBox") as box:
+        with patch.object(QMessageBox, "question") as question:
             tab._start_apply()
 
-        box.question.assert_not_called()
+        question.assert_not_called()
         assert tab._plan is None
         assert tab.preview_table.rowCount() == 0
         assert not tab.apply_button.isEnabled()
@@ -352,6 +378,7 @@ class TestStalePlan:
 
 
 class TestApplyGate:
+    @pytest.mark.parametrize("screen", ["backfill", "deckfilter"], indirect=True)
     def test_each_screen_keeps_its_own_rule_for_warnings_off_screen(self, tab, test_config, screen):
         tab._on_scan_finished(screen.plan(test_config.config_version), ("Dictionary missing.",))
         assert tab.apply_button.isEnabled()  # the warning is in the visible summary
@@ -396,6 +423,75 @@ class TestDeckList:
             load.assert_called_once_with()
         tab._on_decks_fetched(["Default", "Premade"])
         assert _combo(tab, screen).count() == 3  # a refill never stacks a second copy
+
+    def test_opening_the_dropdown_fetches_the_decks_again(self, tab, screen, qtbot):
+        """A deck made in Anki while this screen is on view showed up only on the
+        next visit: the list was fetched on show, and QComboBox says nothing when
+        it opens. Opening the dropdown is the moment the user wants it fresh."""
+        combo = _combo(tab, screen)
+        with patch.object(tab, "_load_decks") as load:
+            tab.show()
+            qtbot.waitExposed(tab)
+            tab._on_decks_fetched(["Default"])
+            assert load.call_count == 1  # the show
+
+            combo.showPopup()
+            assert load.call_count == 2
+            combo.hidePopup()
+            combo.showPopup()
+            assert load.call_count == 3
+            combo.hidePopup()
+
+    def test_an_opening_during_a_run_fetches_nothing(self, tab, screen, qtbot):
+        combo = _combo(tab, screen)
+        with patch.object(tab, "_load_decks") as load:
+            tab.show()
+            qtbot.waitExposed(tab)
+            tab.worker_thread = _running()
+
+            combo.showPopup()
+            combo.hidePopup()
+            tab.worker_thread = None
+
+        assert load.call_count == 1  # the show, before the run
+
+    def test_a_finished_fetch_releases_its_worker(self, tab, screen):
+        """Each opening fetches again, so a finished worker must not stay parented to the tab."""
+        worker = MagicMock(name="FetchDecksWorker")
+        with (
+            patch(f"{screen.module}.AnkiService"),
+            patch(f"{screen.module}.FetchDecksWorker", return_value=worker),
+        ):
+            tab._load_decks()
+
+        worker.finished.connect.assert_called_once_with(worker.deleteLater)
+        worker.start.assert_called_once_with()
+
+    def test_an_unchanged_answer_leaves_the_open_dropdown_untouched(self, tab, screen):
+        combo = _combo(tab, screen)
+        tab._on_decks_fetched(["Default", "Premade"])
+        with QSignalBlocker(combo):  # picking a deck would ask Anki for its fields
+            combo.setCurrentIndex(2)
+        model = combo.model()
+        touched: list[str] = []
+        for name in ("rowsInserted", "rowsRemoved", "modelReset", "dataChanged", "layoutChanged"):
+            getattr(model, name).connect(lambda *_a, name=name: touched.append(name))
+
+        tab._on_decks_fetched(["Default", "Premade"])
+
+        assert touched == []
+        assert combo.currentText() == "Premade"
+
+    def test_a_changed_answer_refills_in_place_and_keeps_the_pick(self, tab, screen):
+        combo = _combo(tab, screen)
+        tab._on_decks_fetched(["Default", "Premade"])
+        with QSignalBlocker(combo):  # picking a deck would ask Anki for its fields
+            combo.setCurrentIndex(2)
+
+        tab._on_decks_fetched(["Default", "Made just now", "Premade"])
+
+        assert [combo.itemText(i) for i in range(1, combo.count())] == ["Default", "Made just now", "Premade"]
+        assert combo.currentText() == "Premade"
 
     def test_a_scan_message_survives_a_deck_fetch(self, tab):
         """Only the fetch failure is cleared, never whatever else wrote there."""
@@ -445,6 +541,11 @@ class TestWorkerError:
         assert issue.details == "Scan failed: boom"
         assert tab._run_failed is True
         assert tab.scan_button.isEnabled()
+
+    def test_a_closed_anki_is_named(self, tab):
+        tab._on_worker_error("Scan failed: Cannot connect to AnkiConnect. Is Anki running?")
+
+        assert _issue(tab).summary == "Cannot connect to AnkiConnect. Is Anki running?"
 
 
 class TestCloseWorkers:

@@ -16,9 +16,11 @@ from anki_miner.models import MediaData
 from anki_miner.services.media_extractor import (
     MIN_CLIP_SECONDS,
     MediaExtractorService,
+    _ffmpeg_reason,
     resolve_audio_window,
     resolve_screenshot_time,
 )
+from anki_miner.utils.audio_track_detector import AudioStream
 
 MODULE = "anki_miner.services.media_extractor"
 DETECTOR_MODULE = "anki_miner.utils.audio_track_detector"
@@ -411,7 +413,8 @@ class TestExtractScreenshot:
             patch(f"{MODULE}.subprocess.Popen", return_value=mock_proc),
             patch(f"{MODULE}.subprocess.run") as mock_run,
         ):
-            result = service._extract_screenshot(video_file, 1.0, 2.0, output_path)
+            # Zero length: the picture is at the line's start, so there is one attempt.
+            result = service._extract_screenshot(video_file, 1.0, 0.0, output_path)
 
         assert result is False
         mock_proc.kill.assert_called_once()
@@ -754,13 +757,11 @@ class TestAnimatedScreenshot:
             result = svc.extract_media_batch(video_file, words, recording_progress)
 
         # The word is skipped (no screenshot), nothing is spawned, nothing raises.
-        # OVH-043: a dropped word now emits on_error (non-fatal; run completes normally).
+        # OVH-043: a dropped word is counted in on_error's summary (non-fatal; run completes normally).
         assert result == []
         mock_popen.assert_not_called()
         mock_run.assert_not_called()
-        assert len(recording_progress.errors) == 1
-        assert recording_progress.errors[0][0] == "食べる"
-        assert "media extraction failed" in recording_progress.errors[0][1]
+        assert recording_progress.errors == [("", "Audio or picture failed for 1 word(s).")]
         assert recording_progress.completes == 1
 
 
@@ -1619,9 +1620,7 @@ class TestExtractMediaBatch:
         assert len(result) == 1
         assert result[0][0].lemma == "良い"
         # The error should be reported for the exception case only
-        assert len(recording_progress.errors) == 1
-        assert recording_progress.errors[0][0] == "悪い"
-        assert "ffmpeg exploded" in recording_progress.errors[0][1]
+        assert recording_progress.errors == [("", "Audio or picture failed for 1 word(s): ffmpeg exploded")]
 
 
 class TestExtractCoverArt:
@@ -1964,12 +1963,6 @@ class TestAudioOnlyMode:
 
         mock_cover.assert_not_called()
         assert len(result) == 1
-
-
-# ---------------------------------------------------------------------------
-# Helper: import AudioStream from public API
-# ---------------------------------------------------------------------------
-from anki_miner.utils import AudioStream  # noqa: E402
 
 
 def _make_audio_stream(audio_index: int, global_index: int) -> AudioStream:
@@ -2404,11 +2397,65 @@ class TestFfmpegResolverWiring:
         assert kwargs.get("ffprobe_cmd") == str(fake_ffprobe)
 
 
+def _audio_track(index, tag, title=None):
+    return AudioStream(index + 1, index, tag, title, "aac", 2, index == 0)
+
+
+@pytest.mark.parametrize(
+    ("tracks", "override", "expected"),
+    [
+        ([_audio_track(0, "eng"), _audio_track(1, "jpn")], None, None),
+        ([_audio_track(0, "eng")], None, 0),
+        ([_audio_track(0, None), _audio_track(1, None)], None, 0),
+        ([_audio_track(0, "und")], None, None),
+        ([_audio_track(0, "eng"), _audio_track(1, "spa")], 1, None),
+        ([], None, None),
+    ],
+)
+def test_unmatched_audio_track(service, video_file, tracks, override, expected):
+    with (
+        patch(f"{MODULE}.list_audio_streams", return_value=tracks),
+        patch(f"{DETECTOR_MODULE}.list_audio_streams", return_value=tracks),
+    ):
+        track = service.unmatched_audio_track(video_file, override)
+    assert (track.audio_index if track else None) == expected
+
+
+@pytest.mark.parametrize(
+    ("stderr", "reason"),
+    [
+        (
+            "[out#0/mp3 @ 0x55d] Error writing trailer: No space left on device\n"
+            "[out#0/mp3 @ 0x55d] Task finished with error code: -28 (No space left on device)\n"
+            "[out#0/mp3 @ 0x55d] video:0KiB audio:1KiB\nsize=       1KiB time=00:00:01.00\nConversion failed!\n",
+            "No space left on device",
+        ),
+        ("/media/話 01.mkv: No such file or directory\n", "No such file or directory"),
+        ("Conversion failed!\n", ""),
+        ("", ""),
+    ],
+)
+def test_ffmpeg_reason_is_the_cause_without_tags_or_paths(stderr, reason):
+    assert _ffmpeg_reason(stderr) == reason
+
+
+def test_failed_cuts_are_reported_once_with_the_most_common_reason(
+    service, video_file, make_tokenized_word, recording_progress
+):
+    words = [make_tokenized_word(lemma=lemma, start_time=float(i)) for i, lemma in enumerate("一二三")]
+    proc = _popen_mock(returncode=1, stderr="/x/話.mkv: No space left on device\nConversion failed!\n")
+
+    with patch(f"{MODULE}.subprocess.Popen", return_value=proc), patch(f"{MODULE}.list_audio_streams", return_value=[]):
+        assert service.extract_media_batch(video_file, words, recording_progress) == []
+
+    assert recording_progress.errors == [("", "Audio or picture failed for 3 word(s): No space left on device")]
+
+
 class TestOVH043DroppedWordOnError:
     """OVH-043: words dropped by extract_media_batch surface via on_error (non-fatal)."""
 
     def test_dropped_word_triggers_on_error(self, service, video_file, make_tokenized_word, recording_progress):
-        """A word with no screenshot (keep=False) must call on_error with a failure message."""
+        """A word with no screenshot (keep=False) must be counted in the on_error summary."""
         words = [make_tokenized_word(surface="失敗", lemma="失敗", start_time=1.0)]
 
         def fake_extract(vf, word, temp_folder=None, **kwargs):
@@ -2421,10 +2468,7 @@ class TestOVH043DroppedWordOnError:
             result = service.extract_media_batch(video_file, words, recording_progress)
 
         assert result == []
-        assert len(recording_progress.errors) == 1
-        lemma, msg = recording_progress.errors[0]
-        assert lemma == "失敗"
-        assert "media extraction failed" in msg
+        assert recording_progress.errors == [("", "Audio or picture failed for 1 word(s).")]
 
     def test_successful_word_does_not_trigger_on_error(
         self, service, video_file, make_tokenized_word, recording_progress, tmp_path
@@ -2485,8 +2529,7 @@ class TestOVH043DroppedWordOnError:
         assert len(result) == 1
         assert result[0][0].lemma == "成功"
         # Dropped word emitted an error but run continued
-        assert len(recording_progress.errors) == 1
-        assert recording_progress.errors[0][0] == "失敗"
+        assert recording_progress.errors == [("", "Audio or picture failed for 1 word(s).")]
         assert recording_progress.completes == 1
 
     def test_audio_only_dropped_word_triggers_on_error(
@@ -2507,8 +2550,7 @@ class TestOVH043DroppedWordOnError:
             result = service.extract_media_batch(video_file, words, recording_progress, audio_only=True)
 
         assert result == []
-        assert len(recording_progress.errors) == 1
-        assert recording_progress.errors[0][0] == "失敗音声"
+        assert recording_progress.errors == [("", "Audio or picture failed for 1 word(s).")]
 
 
 class TestOVH044AudioFailedOnError:
@@ -2517,7 +2559,7 @@ class TestOVH044AudioFailedOnError:
     def test_screenshot_ok_audio_failed_emits_on_error(
         self, service, video_file, make_tokenized_word, recording_progress, tmp_path
     ):
-        """Default mode: screenshot succeeded, audio failed → on_error with 'audio extraction failed'."""
+        """Default mode: screenshot succeeded, audio failed → the card is named as without audio."""
         words = [make_tokenized_word(surface="音声なし", lemma="音声なし", start_time=1.0)]
 
         def fake_extract(vf, word, temp_folder=None, **kwargs):
@@ -2535,10 +2577,10 @@ class TestOVH044AudioFailedOnError:
         assert len(result) == 1
         assert result[0][0].lemma == "音声なし"
         # Error is surfaced to the GUI
-        assert len(recording_progress.errors) == 1
-        lemma, msg = recording_progress.errors[0]
-        assert lemma == "音声なし"
-        assert "audio extraction failed" in msg
+        assert recording_progress.errors == [
+            ("", "Audio or picture failed for 1 word(s)."),
+            ("", "Cards without audio: 音声なし"),
+        ]
 
     def test_screenshot_and_audio_ok_no_error(
         self, service, video_file, make_tokenized_word, recording_progress, tmp_path
@@ -3196,13 +3238,11 @@ class TestExtractFullAudioWaveReadable:
         assert float(np.max(np.abs(samples))) > 0.01
 
 
-class TestAudioFilterCapabilityProbe:
-    """``_audio_filter_capability``: which filter-file flag, and does aselect work.
+class TestAudioFilterFileFlagProbe:
+    """``_audio_filter_file_flag``: which option reads a filter graph from a file.
 
     ``-filter_script`` was removed in ffmpeg 9.0 and ``-/opt <path>`` only exists
-    from 7.0, so the spelling has to be probed. The same probe catches builds
-    whose ``aselect`` passes every frame (Ubuntu's ffmpeg 8.0.1-3ubuntu2), which
-    would otherwise write a full-length file named like a condensed one.
+    from 7.0, so the spelling has to be probed.
     """
 
     @pytest.fixture(autouse=True)
@@ -3212,27 +3252,25 @@ class TestAudioFilterCapabilityProbe:
         Path(test_config.media_temp_folder).mkdir(parents=True, exist_ok=True)
 
     @staticmethod
-    def _probe(returncode: int = 0, stdout: bytes = b"") -> MagicMock:
+    def _probe(returncode: int = 0) -> MagicMock:
         proc = MagicMock()
         proc.returncode = returncode
-        proc.stdout = stdout
         return proc
 
-    def test_modern_flag_when_probe_succeeds_and_selects_nothing(self, service):
+    def test_modern_flag_when_probe_succeeds(self, service):
         with patch(f"{MODULE}.subprocess.run", return_value=self._probe()) as mock_run:
-            assert service._audio_filter_capability() == ("-/filter:a", True)
+            assert service._audio_filter_file_flag() == "-/filter:a"
 
         assert mock_run.call_count == 1
         cmd = mock_run.call_args[0][0]
         assert cmd[0] == "ffmpeg"
         assert "-/filter:a" in cmd
         assert cmd[cmd.index("-i") + 1].startswith("anullsrc=")
-        # A finite source is load-bearing: anullsrc is otherwise infinite and -t
-        # caps OUTPUT duration, so a select-nothing graph would never terminate.
+        # anullsrc is otherwise infinite; d= lets the probe terminate.
         assert ":d=" in cmd[cmd.index("-i") + 1]
-        assert cmd[-3:] == ["-f", "s16le", "pipe:1"]
+        assert cmd[-3:] == ["-f", "null", "-"]
 
-    def test_probe_graph_file_is_written_selects_nothing_and_removed(self, service, tmp_path):
+    def test_probe_graph_file_is_a_pass_through_and_removed(self, service):
         seen: dict = {}
 
         def _capture(cmd, **kwargs):
@@ -3242,36 +3280,24 @@ class TestAudioFilterCapabilityProbe:
             return self._probe()
 
         with patch(f"{MODULE}.subprocess.run", side_effect=_capture):
-            service._audio_filter_capability()
+            service._audio_filter_file_flag()
 
-        assert seen["graph"].startswith("aselect=")
-        # Far past any probe input, so a healthy aselect emits zero samples.
-        assert "between(t,1000,1001)" in seen["graph"]
+        assert seen["graph"] == "anull"
         assert not seen["path"].exists()
 
     def test_legacy_flag_when_modern_spelling_is_rejected(self, service):
         """ffmpeg <= 6.x rejects -/filter:a with exit 8; fall back to -filter_script:a."""
         results = [self._probe(returncode=8), self._probe()]
         with patch(f"{MODULE}.subprocess.run", side_effect=results) as mock_run:
-            assert service._audio_filter_capability() == ("-filter_script:a", True)
+            assert service._audio_filter_file_flag() == "-filter_script:a"
 
         assert mock_run.call_count == 2
         assert "-filter_script:a" in mock_run.call_args_list[1][0][0]
 
-    def test_inert_aselect_reported_when_probe_returns_audio(self, service):
-        """Output from a select-nothing graph means aselect is not filtering."""
-        with patch(f"{MODULE}.subprocess.run", return_value=self._probe(stdout=b"\x00" * 17640)):
-            assert service._audio_filter_capability() == ("-/filter:a", False)
-
-    def test_inert_aselect_detected_on_the_legacy_flag_too(self, service):
-        results = [self._probe(returncode=8), self._probe(stdout=b"\x00" * 128)]
-        with patch(f"{MODULE}.subprocess.run", side_effect=results):
-            assert service._audio_filter_capability() == ("-filter_script:a", False)
-
     def test_result_is_cached(self, service):
         with patch(f"{MODULE}.subprocess.run", return_value=self._probe()) as mock_run:
             for _ in range(3):
-                assert service._audio_filter_capability() == ("-/filter:a", True)
+                assert service._audio_filter_file_flag() == "-/filter:a"
 
         assert mock_run.call_count == 1
 
@@ -3282,13 +3308,13 @@ class TestAudioFilterCapabilityProbe:
     def test_unrunnable_probe_falls_back_to_pre_probe_behaviour(self, service, caplog, boom):
         """An inconclusive probe must not regress a setup that works today."""
         with patch(f"{MODULE}.subprocess.run", side_effect=boom):
-            assert service._audio_filter_capability() == ("-filter_script:a", True)
+            assert service._audio_filter_file_flag() == "-filter_script:a"
 
         assert "probe failed" in caplog.text
 
     def test_probe_leaves_no_graph_file_behind_when_it_cannot_run(self, service, test_config):
         with patch(f"{MODULE}.subprocess.run", side_effect=OSError("boom")):
-            service._audio_filter_capability()
+            service._audio_filter_file_flag()
 
         assert list(Path(test_config.media_temp_folder).glob("filter_probe_*.txt")) == []
 
@@ -3302,7 +3328,7 @@ class TestAudioFilterCapabilityProbe:
             svc = MediaExtractorService(cfg)
 
         with patch(f"{MODULE}.subprocess.run", return_value=self._probe()) as mock_run:
-            svc._audio_filter_capability()
+            svc._audio_filter_file_flag()
 
         assert mock_run.call_args[0][0][0] == str(fake_ffmpeg)
 
@@ -3344,9 +3370,7 @@ class TestProgressLinesNameTheCardForm:
         assert any(word.mined_form in label for label in labels), labels
         assert not any(word.lemma in label for label in labels), labels
 
-    def test_skip_line_and_error_band_name_the_mined_form(
-        self, service, video_file, make_tokenized_word, recording_progress
-    ):
+    def test_skip_line_names_the_mined_form(self, service, video_file, make_tokenized_word, recording_progress):
         word = make_tokenized_word(surface="猫", lemma="ねこ", pos="名詞", start_time=1.0)
 
         def fake_extract(vf, w, temp_folder=None, **kwargs):
@@ -3360,7 +3384,6 @@ class TestProgressLinesNameTheCardForm:
         assert result == []
         labels = [label for _current, label in recording_progress.progresses]
         assert any(word.mined_form in label for label in labels), labels
-        assert [item for item, _msg in recording_progress.errors] == [word.mined_form]
 
 
 class TestExtractAudioWindow:
@@ -3602,3 +3625,16 @@ class TestZeroLengthWindowIsBounded:
 
         assert media.audio_path is not None
         assert float(_probe_stream(media.audio_path, "format=duration")["duration"]) < 1.0
+
+
+@_needs_real_ffmpeg
+def test_a_line_running_past_the_end_of_the_video_still_gets_a_picture(service, tmp_path, make_tokenized_word) -> None:
+    """The last auto-caption cue ends after the video, so its start plus the offset can too."""
+    clip = _make_real_clip(tmp_path / "clip.mkv", seconds=4)
+    word = make_tokenized_word(start_time=3.5, duration=3.0)
+    assert resolve_screenshot_time(word, 3.5, 3.0, service.config.screenshot_offset) > 4.0
+
+    kept = service.extract_media_batch(clip, [word], temp_folder=tmp_path, include_audio=False)
+
+    assert [w for w, _media in kept] == [word]
+    assert kept[0][1].screenshot_path.stat().st_size > 0

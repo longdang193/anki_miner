@@ -145,6 +145,35 @@ class TestDeckAndFields:
         assert tab.sentence_combo.currentText() == "Expression"  # the field picks were not wiped
         assert tab.mine_button.isEnabled()
 
+    def test_opening_the_dropdown_fetches_the_decks_again(self, tab, deck_service, qtbot):
+        """A deck imported while this screen is on view appears when the dropdown opens."""
+        tab.show()
+        qtbot.waitExposed(tab)
+        _pick_first_deck(tab)
+        deck_service.decks = ["Just Imported", "Show::Ep01", "Other"]
+
+        tab.deck_combo.showPopup()
+        tab.deck_combo.hidePopup()
+
+        items = [tab.deck_combo.itemText(i) for i in range(1, tab.deck_combo.count())]
+        assert items == ["Just Imported", "Show::Ep01", "Other"]
+        assert tab.deck_combo.currentText() == "Show::Ep01"
+
+    def test_an_unchanged_answer_leaves_the_open_dropdown_untouched(self, tab, qtbot):
+        tab.show()
+        qtbot.waitExposed(tab)
+        _pick_first_deck(tab)
+        touched: list[str] = []
+        model = tab.deck_combo.model()
+        for name in ("rowsInserted", "rowsRemoved", "modelReset", "dataChanged", "layoutChanged"):
+            getattr(model, name).connect(lambda *_a, name=name: touched.append(name))
+
+        tab.deck_combo.showPopup()
+        tab.deck_combo.hidePopup()
+
+        assert touched == []
+        assert tab.deck_combo.currentText() == "Show::Ep01"
+
     def test_a_picked_deck_that_disappears_resets_the_pickers(self, tab, deck_service):
         _pick_first_deck(tab)
 
@@ -174,6 +203,23 @@ class TestDeckAndFields:
         tab.ensure_decks()
         assert tab.deck_combo.count() == 2
         assert tab.issue_banner().current_issue() is None
+
+    @pytest.mark.parametrize("decks", [["Show::Ep01", "Other"], ["Just Imported", "Show::Ep01", "Other"]])
+    def test_a_deck_that_could_not_be_read_is_read_once_anki_is_back(self, tab, deck_service, monkeypatch, decks):
+        def unreachable(service, deck, **kw):
+            raise ConnectionError("Anki is not reachable")
+
+        monkeypatch.setattr(tab_module, "inspect_deck", unreachable)
+        _pick_first_deck(tab)
+        assert tab.fields_widget.isHidden()
+
+        monkeypatch.setattr(tab_module, "inspect_deck", lambda service, deck, **kw: _inspection())
+        deck_service.decks = decks
+        tab.ensure_decks()
+
+        assert tab.deck_combo.currentText() == "Show::Ep01"
+        assert tab.sentence_combo.currentText() == "Expression"
+        assert not tab.fields_widget.isHidden()
 
     def test_a_stale_inspection_is_ignored(self, tab, monkeypatch):
         pending: list[tuple] = []
@@ -289,6 +335,10 @@ class TestMine:
 
             assert widget.worker_thread is not None
             assert widget.log_widget.append_warning.call_count == 1
+            issue = widget.issue_banner().current_issue()
+            assert "the deck's pictures won't be copied" in issue.summary
+            assert "audio" not in issue.summary
+            assert issue.action_text == "Open Settings"
 
 
 def _deck_document(*, with_media: bool) -> ReadingDocument:
@@ -404,7 +454,15 @@ class TestDeckFirst:
 
     def test_the_note_count_sits_right_under_the_deck(self, tab):
         layout = tab.status_label.parentWidget().layout()
-        assert layout.indexOf(tab.fields_widget) == layout.indexOf(tab.status_label) + 1
+        status_row = layout.itemAt(layout.indexOf(tab.fields_widget) - 1).layout()
+        assert status_row.indexOf(tab.status_label) >= 0
+
+        assert tab.status_label.isHidden()  # nothing to say before a deck is picked
+        _pick_first_deck(tab)
+        tab.resize(1000, 700)
+        tab.layout().activate()
+        assert not tab.status_label.isHidden()
+        assert tab.status_label.x() == tab.deck_combo.x()
 
     def test_no_heading_repeats_the_tab(self, tab):
         from PyQt6.QtWidgets import QLabel

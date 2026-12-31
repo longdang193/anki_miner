@@ -350,9 +350,7 @@ def _load_acceptance_manifest(path: Path, subtitle: Path) -> AcceptanceDecision:
     if isinstance(raw, list):
         raw_ids = raw
     elif isinstance(raw, dict):
-        if "records" in raw and not any(
-            k in raw for k in ("accepted_ids", "candidate_ids", "accepted_candidate_ids")
-        ):
+        if "records" in raw and not any(k in raw for k in ("accepted_ids", "candidate_ids", "accepted_candidate_ids")):
             raise DiscoverUsageError(
                 "Acceptance manifest must explicitly declare accepted_ids; "
                 "an unedited export file cannot implicitly accept candidates."
@@ -505,13 +503,9 @@ def validate_discover_inputs(args: argparse.Namespace) -> dict[str, Any]:
     if args.include_known_words is not None:
         overrides["include_known_words"] = bool(args.include_known_words)
     if args.min_frequency_rank is not None:
-        overrides["min_frequency_rank"] = _validate_extraction_value(
-            "min_frequency_rank", args.min_frequency_rank
-        )
+        overrides["min_frequency_rank"] = _validate_extraction_value("min_frequency_rank", args.min_frequency_rank)
     if args.max_frequency_rank is not None:
-        overrides["max_frequency_rank"] = _validate_extraction_value(
-            "max_frequency_rank", args.max_frequency_rank
-        )
+        overrides["max_frequency_rank"] = _validate_extraction_value("max_frequency_rank", args.max_frequency_rank)
     if args.deck:
         overrides["anki_deck_name"] = _validate_extraction_value("anki_deck_name", args.deck)
 
@@ -669,7 +663,9 @@ def _duplicate_check_payload(outcome: DiscoveryOutcome) -> dict[str, object]:
     }
 
 
-def _destinations_payload(spec: DiscoverSpec, outcome: DiscoveryOutcome, *, cancelled: bool) -> dict[str, dict[str, object]]:
+def _destinations_payload(
+    spec: DiscoverSpec, outcome: DiscoveryOutcome, *, cancelled: bool
+) -> dict[str, dict[str, object]]:
     export_requested = spec.output_mode in {"export_only", "anki_and_export"}
     anki_requested = spec.output_mode in {"anki_only", "anki_and_export"}
     result = outcome.result
@@ -700,7 +696,9 @@ def _destinations_payload(spec: DiscoverSpec, outcome: DiscoveryOutcome, *, canc
             "attempt": int(export_outcome.attempt),
             "is_retry": bool(export_outcome.is_retry),
             "error_code": export_outcome.error_code,
-            "error": (export_outcome.error_message or outcome.export_error) if export_outcome.status != "succeeded" else None,
+            "error": (
+                (export_outcome.error_message or outcome.export_error) if export_outcome.status != "succeeded" else None
+            ),
         }
     elif result.export_path:
         export_dest = {

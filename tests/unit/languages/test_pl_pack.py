@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from anki_miner.services.language_pack_installer import load_pack
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
 
 ROOT = Path(__file__).resolve().parents[3]
 PL_WHEEL_SHA256 = "9b536db854b0cdb9132a74f68b392b8112ab6030f971bb03282462362a940dbb"
@@ -12,7 +13,6 @@ PL_WHEEL_URL = (
     "https://github.com/explosion/spacy-models/releases/download/"
     "pl_core_news_sm-3.8.0/pl_core_news_sm-3.8.0-py3-none-any.whl"
 )
-SEED_ANCHOR = 'fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds"'
 
 
 def test_the_model_pack_requires_the_engine():
@@ -32,10 +32,10 @@ def test_ci_installs_the_same_wheel_bytes():
 
 def test_the_release_workflow_seeds_and_smokes_polish():
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    seed_lines = [line for line in workflow.splitlines() if SEED_ANCHOR in line]
+    seed_lines = stable_release_seed_commands(workflow)
     assert seed_lines
     for line in seed_lines:
         codes = line.split('"$RUNNER_TEMP/lang_pack_seeds"', 1)[1].split()
         assert "pl" in codes and codes.index("pl") < codes.index("asr")
-    requested = [line.split(":", 1)[1].split() for line in workflow.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    requested = stable_release_smoke_languages(workflow)
     assert requested and all("pl" in group for group in requested)

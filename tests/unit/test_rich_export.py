@@ -335,7 +335,6 @@ def test_rich_export_does_not_overwrite_destination_created_during_publication(t
     assert not staged_paths[0].exists()
 
 
-
 def test_json_v2_preserves_v1_fields_and_occurrence_translation_provenance_independent_of_fields(
     tmp_path: Path,
 ) -> None:
@@ -592,6 +591,7 @@ def test_missing_translation_and_mixed_occurrences_never_leak_and_preserve_nativ
     assert native_rec["occurrences"][0]["sentence_translation"] == "That is a house."
     assert native_rec["occurrences"][0]["sentence_translation_source"] == "ai"
 
+
 @pytest.mark.parametrize("fmt", ["markdown", "csv", "json"])
 def test_large_export_cancels_between_records_without_publishing(tmp_path, monkeypatch, fmt):
     original_record = rich_export._record
@@ -606,7 +606,10 @@ def test_large_export_cancels_between_records_without_publishing(tmp_path, monke
     destination = tmp_path / "existing"
     destination.write_text("leave intact", encoding="utf-8")
     result = export_rich_candidates(
-        destination, [{"expression": "example"}] * 5_480, fmt, cancelled=lambda: seen >= 7,
+        destination,
+        [{"expression": "example"}] * 5_480,
+        fmt,
+        cancelled=lambda: seen >= 7,
     )
     assert result.status == "cancelled"
     assert (seen, result.serialized_count, result.published_count) == (7, 7, 0)
@@ -616,7 +619,9 @@ def test_large_export_cancels_between_records_without_publishing(tmp_path, monke
 
 def test_unicode_encoding_failure_is_counted_on_the_json_record(tmp_path):
     result = export_rich_candidates(
-        tmp_path / "out.json", [{"expression": "good"}, {"expression": chr(0xD800)}], "json",
+        tmp_path / "out.json",
+        [{"expression": "good"}, {"expression": chr(0xD800)}],
+        "json",
     )
     assert result.error_code == "export_serialization_failed"
     assert (result.serialized_count, result.published_count) == (1, 0)

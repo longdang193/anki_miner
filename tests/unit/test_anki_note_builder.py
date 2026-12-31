@@ -81,8 +81,11 @@ def test_native_study_sentence_labels_only_the_stored_source_clip(source_clip, s
         audio_source_range=(1.0, 3.0) if source_clip else None,
     )
     config = _config(
-        sentence="Sentence", definition="Meaning", audio="Audio",
-        picture="Picture", sentence_translation="Translation",
+        sentence="Sentence",
+        definition="Meaning",
+        audio="Audio",
+        picture="Picture",
+        sentence_translation="Translation",
     )
     payload = CardPayload(word=word, media=media, definition="Test definition")
     stored_files = {"source.mp3", "frame.png"} if stored else {"frame.png"}

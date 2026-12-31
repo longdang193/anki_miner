@@ -8,9 +8,9 @@ from pathlib import Path
 from anki_miner.gui import app as app_module
 from anki_miner.languages.vi.pack import PACK
 from anki_miner.services.language_pack_installer import load_pack
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
 
 ROOT = Path(__file__).resolve().parents[3]
-SEED_ANCHOR = 'fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds"'
 ENGINE = ("underthesea", "underthesea_core", "joblib", "cloudpickle")
 
 
@@ -40,12 +40,12 @@ def test_the_ported_code_notice_ships_in_the_bundle():
 
 def test_the_release_workflow_seeds_and_smokes_vietnamese():
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    seed_lines = [line for line in workflow.splitlines() if SEED_ANCHOR in line]
+    seed_lines = stable_release_seed_commands(workflow)
     assert seed_lines
     for line in seed_lines:
         codes = line.split('"$RUNNER_TEMP/lang_pack_seeds"', 1)[1].split()
         assert "vi" in codes and codes.index("vi") < codes.index("asr")
-    requested = [line.split(":", 1)[1].split() for line in workflow.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    requested = stable_release_smoke_languages(workflow)
     assert requested and all("vi" in group for group in requested)
 
 

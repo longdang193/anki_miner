@@ -3,9 +3,13 @@
 import base64
 import logging
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from anki_miner.exceptions import AnkiConnectionError
 from anki_miner.models import CardPayload, MediaData
 from anki_miner.services import anki_media_store
 from anki_miner.services.anki_media_store import (
@@ -17,6 +21,9 @@ from anki_miner.services.anki_media_store import (
 )
 from anki_miner.services.anki_note_builder import build_note
 from anki_miner.services.dictionary.yomitan_renderer import structured_content_to_html
+
+# Captured at import, before the autouse stub in conftest.py replaces it.
+_ASK_LOCAL_MEDIA_DIR = AnkiMediaStore._ask_local_media_dir
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -364,6 +371,42 @@ class TestStoreBatchLazyEncoding:
             assert item.media.screenshot_filename == cover_hashed
 
 
+class TestMediaReadSize:
+    def test_small_clip_uses_its_size_instead_of_the_limit(self, tmp_path):
+        path = tmp_path / "clip.mp3"
+        path.write_bytes(b"audio")
+        with (
+            patch.object(anki_media_store, "open", return_value=BytesIO(b"audio"), create=True) as opened,
+            patch.object(opened.return_value, "read", wraps=opened.return_value.read) as read,
+        ):
+            action = _build_store_media_action(path.name, path, content_hash=True, by_path=True)
+
+        read.assert_called_once_with(6)
+        assert action["params"] == {
+            "filename": _content_addressed_name(path.name, b"audio"),
+            "path": str(path.absolute()),
+        }
+
+    def test_growth_after_stat_still_hashes_the_full_file_up_to_the_limit(self, tmp_path, monkeypatch):
+        path = tmp_path / "clip.mp3"
+        path.write_bytes(b"a")
+        monkeypatch.setattr(anki_media_store, "_MAX_MEDIA_FILE_BYTES", 5)
+        with patch.object(anki_media_store, "open", return_value=BytesIO(b"audio"), create=True):
+            action = _build_store_media_action(path.name, path, content_hash=True)
+
+        assert action["params"] == {
+            "filename": _content_addressed_name(path.name, b"audio"),
+            "data": base64.b64encode(b"audio").decode(),
+        }
+
+    def test_growth_after_stat_over_the_limit_is_rejected(self, tmp_path, monkeypatch):
+        path = tmp_path / "clip.mp3"
+        path.write_bytes(b"a")
+        monkeypatch.setattr(anki_media_store, "_MAX_MEDIA_FILE_BYTES", 5)
+        with patch.object(anki_media_store, "open", return_value=BytesIO(b"audio!"), create=True):
+            assert _build_store_media_action(path.name, path, by_path=True) is None
+
+
 # ---------------------------------------------------------------------------
 # TestContentHashNames (7.5) — collision hardening + returned-name adoption
 # ---------------------------------------------------------------------------
@@ -622,6 +665,79 @@ class TestDictionaryMediaConfirmedNames:
         assert 'src="d__icon_1.svg"' in final_note["fields"][definition_field]
 
 
+class TestDictMediaAlreadyInAnki:
+    """A dictionary image Anki's media folder already holds is not sent again."""
+
+    HTML = ['<img class="anki-miner-dict-media" src="d__icon.svg">']
+    LOOPBACK = "http://127.0.0.1:8765/?key=K"
+
+    @pytest.fixture(autouse=True)
+    def _real_folder_lookup(self, monkeypatch):
+        monkeypatch.setattr(AnkiMediaStore, "_ask_local_media_dir", _ASK_LOCAL_MEDIA_DIR)
+
+    @pytest.fixture
+    def anki_media(self, tmp_path):
+        folder = tmp_path / "collection.media"
+        folder.mkdir()
+        return folder
+
+    def _store(self, test_config, tmp_path, url=LOOPBACK, name="icon.svg"):
+        dict_media = tmp_path / "dicts" / "d" / "media"
+        dict_media.mkdir(parents=True)
+        (dict_media / name).write_bytes(b"<svg/>")
+        return AnkiMediaStore(replace(test_config, dicts_root=tmp_path / "dicts", ankiconnect_url=url))
+
+    def _upload(self, store, answer, html=None):
+        """``(names returned, files sent, folder questions)`` of two uploads in one run."""
+        html = html or self.HTML
+        ask = {"side_effect": answer} if isinstance(answer, Exception) else {"return_value": answer}
+        with (
+            patch.object(anki_media_store, "post_action", **ask) as asked,
+            patch.object(
+                anki_media_store, "post_multi", side_effect=lambda _u, actions, timeout: [None] * len(actions)
+            ) as multi,
+        ):
+            names = store.upload_dict_media_srcs(html)
+            assert store.upload_dict_media_srcs(html) == names
+        return names, sum(len(call.args[1]) for call in multi.call_args_list), asked.call_count
+
+    def test_same_name_and_bytes_is_not_sent(self, test_config, tmp_path, anki_media):
+        (anki_media / "d__icon.svg").write_bytes(b"<svg/>")
+        store = self._store(test_config, tmp_path)
+        assert self._upload(store, str(anki_media)) == ({"d__icon.svg": "d__icon.svg"}, 0, 1)
+
+    def test_same_name_with_other_bytes_is_sent(self, test_config, tmp_path, anki_media):
+        (anki_media / "d__icon.svg").write_bytes(b"<svg></svg>")
+        store = self._store(test_config, tmp_path)
+        assert self._upload(store, str(anki_media)) == ({"d__icon.svg": "d__icon.svg"}, 1, 1)
+
+    @pytest.mark.parametrize("answer", ["/no/such/collection.media", None, AnkiConnectionError("no")])
+    def test_unreadable_folder_sends_and_asks_once(self, test_config, tmp_path, answer):
+        store = self._store(test_config, tmp_path)
+        assert self._upload(store, answer) == ({"d__icon.svg": "d__icon.svg"}, 1, 1)
+
+    def test_remote_anki_is_never_checked_here(self, test_config, tmp_path, anki_media):
+        # The remote collection's path can exist on this machine too.
+        (anki_media / "d__icon.svg").write_bytes(b"<svg/>")
+        store = self._store(test_config, tmp_path, url="http://192.168.1.5:8765")
+        assert self._upload(store, str(anki_media)) == ({"d__icon.svg": "d__icon.svg"}, 1, 0)
+
+    def test_a_name_anki_would_normalize_is_sent(self, test_config, tmp_path, anki_media):
+        name = "か\u3099.svg"  # NFD が
+        (anki_media / f"d__{name}").write_bytes(b"<svg/>")
+        store = self._store(test_config, tmp_path, name=name)
+        html = [f'<img class="anki-miner-dict-media" src="d__{name}">']
+        assert self._upload(store, str(anki_media), html)[1] == 1
+
+    def test_a_new_run_asks_again(self, test_config, tmp_path, anki_media):
+        (anki_media / "d__icon.svg").write_bytes(b"<svg/>")
+        store = self._store(test_config, tmp_path)
+        assert self._upload(store, str(anki_media))[1:] == (0, 1)
+        (anki_media / "d__icon.svg").unlink()
+        store.forget_sent_dict_media()
+        assert self._upload(store, str(anki_media))[1:] == (1, 1)
+
+
 class TestStoreFiles:
     """store_files: the path-oriented engine Card Backfill uploads through."""
 
@@ -779,3 +895,70 @@ class TestStoreFilesByPath:
         sent = [a["params"]["filename"] for c in post.call_args_list for a in c[1]["json"]["params"]["actions"]]
         assert not any(name.startswith("big") for name in sent)
         assert sum("big.webp" in r.getMessage() for r in caplog.records) == 1
+
+
+class TestReplaceFiles:
+    """The Volume tool's store: the exact name, over the old file, or not at all."""
+
+    def test_the_name_is_sent_as_is_and_replaces(self, test_config, tmp_path):
+        clip = tmp_path / "0.mp3"
+        clip.write_bytes(b"new")
+        store = AnkiMediaStore(test_config)
+
+        with patch(
+            "anki_miner.services._ankiconnect.requests.post",
+            return_value=_mock_response(result=[{"result": "食べる_1.mp3", "error": None}]),
+        ) as post:
+            assert store.replace_files({"食べる_1.mp3": clip}) == {"食べる_1.mp3"}
+
+        [call] = post.call_args_list
+        [action] = call[1]["json"]["params"]["actions"]
+        # No content hash in the name, and deleteExisting left at AnkiConnect's default (true).
+        assert action["params"] == {"filename": "食べる_1.mp3", "path": str(clip)}
+
+    def test_a_file_anki_cannot_read_by_path_goes_inline_under_the_same_name(self, test_config, tmp_path):
+        clip = tmp_path / "0.mp3"
+        clip.write_bytes(b"new")
+        inline = MagicMock(return_value=_mock_response(result=[{"result": "a.mp3", "error": None}]))
+
+        with patch("anki_miner.services._ankiconnect.requests.post", side_effect=_anki_without_path_access(inline)):
+            assert AnkiMediaStore(test_config).replace_files({"a.mp3": clip}) == {"a.mp3"}
+
+        [action] = inline.call_args[1]["json"]["params"]["actions"]
+        assert action["params"] == {"filename": "a.mp3", "data": base64.b64encode(b"new").decode()}
+
+    def test_a_file_stored_under_another_name_is_not_replaced(self, test_config, tmp_path, caplog):
+        """The notes still play the old clip, so it must not count, nor be stored a second time inline."""
+        clip = tmp_path / "0.mp3"
+        clip.write_bytes(b"new")
+
+        with (
+            patch(
+                "anki_miner.services._ankiconnect.requests.post",
+                return_value=_mock_response(result=[{"result": "a-1.mp3", "error": None}]),
+            ) as post,
+            caplog.at_level(logging.WARNING, logger="anki_miner.services.anki_media_store"),
+        ):
+            assert AnkiMediaStore(test_config).replace_files({"a.mp3": clip}) == set()
+
+        assert post.call_count == 1
+        assert "stored=a-1.mp3" in caplog.text
+
+
+class TestRetrieveFiles:
+    def test_missing_and_failed_files_are_left_out(self, test_config):
+        answers = [
+            {"result": base64.b64encode(b"clip").decode(), "error": None},
+            {"result": False, "error": None},
+            {"result": None, "error": "boom"},
+        ]
+        with patch(
+            "anki_miner.services._ankiconnect.requests.post", return_value=_mock_response(result=answers)
+        ) as post:
+            found = AnkiMediaStore(test_config).retrieve_files(["a.mp3", "gone.mp3", "bad.mp3"])
+
+        assert found == {"a.mp3": b"clip"}
+        actions = post.call_args[1]["json"]["params"]["actions"]
+        assert [(a["action"], a["params"]) for a in actions] == [
+            ("retrieveMediaFile", {"filename": name}) for name in ("a.mp3", "gone.mp3", "bad.mp3")
+        ]

@@ -18,13 +18,12 @@ would attribute run diagnostics to a test.
 
 import logging
 
-from PyQt6.QtCore import QCoreApplication, QObject, pyqtSignal
+from PyQt6.QtCore import QObject, pyqtSignal
 
 from anki_miner.models import (
     ProcessingResult,
     ValidationResult,
 )
-from anki_miner.utils.i18n import tr_format
 from anki_miner.utils.logging_ext import log_summary
 
 logger = logging.getLogger(__name__)

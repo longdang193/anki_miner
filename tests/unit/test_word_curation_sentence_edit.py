@@ -411,9 +411,9 @@ def test_double_click_selected_source_list_seeds_visible_sentence(qtbot, sync_of
     dialog.sentence_list.setCurrentRow(1)
     item = dialog.sentence_list.currentItem()
     dialog.sentence_list.scrollToItem(item)
-    qtbot.waitUntil(lambda: dialog.sentence_list.viewport().rect().contains(
-        dialog.sentence_list.visualItemRect(item).center()
-    ))
+    qtbot.waitUntil(
+        lambda: dialog.sentence_list.viewport().rect().contains(dialog.sentence_list.visualItemRect(item).center())
+    )
     pos = dialog.sentence_list.visualItemRect(item).center()
     qtbot.mouseClick(dialog.sentence_list.viewport(), Qt.MouseButton.LeftButton, pos=pos)
     qtbot.mouseDClick(dialog.sentence_list.viewport(), Qt.MouseButton.LeftButton, pos=pos)

@@ -7,12 +7,12 @@ from pathlib import Path
 
 from anki_miner.gui import app as app_module
 from anki_miner.services.language_pack_installer import load_pack
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
 
 ROOT = Path(__file__).resolve().parents[3]
 LICENSE_DIR = ROOT / "licenses" / "nb_core_news_sm"
 NB_WHEEL_SHA256 = "086f2cfcc1568b2ee49a2ab297f7910f2645ae6892f2d5d15d8b077f5d0bd773"
 MIT_SHA256 = "3933c176979b68bc6d0bcc902c7d6c130f1d127f476f17ba5cdba8d99cfd0012"
-SEED_ANCHOR = 'fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds"'
 
 
 def test_the_model_pack_requires_the_engine():
@@ -30,12 +30,12 @@ def test_the_model_pack_requires_the_engine():
 
 def test_the_release_workflow_seeds_and_smokes_norwegian():
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    seed_lines = [line for line in workflow.splitlines() if SEED_ANCHOR in line]
+    seed_lines = stable_release_seed_commands(workflow)
     assert seed_lines
     for line in seed_lines:
         codes = line.split('"$RUNNER_TEMP/lang_pack_seeds"', 1)[1].split()
         assert "nb" in codes and codes.index("nb") < codes.index("asr")
-    requested = [line.split(":", 1)[1].split() for line in workflow.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    requested = stable_release_smoke_languages(workflow)
     assert requested and all("nb" in group for group in requested)
 
 

@@ -23,6 +23,9 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from anki_miner.utils.audio_track_detector import has_no_audio
+from anki_miner.utils.ffmpeg_resolver import resolve_ffprobe
+
 if TYPE_CHECKING:
     from anki_miner.config.config import AnkiMinerConfig
     from anki_miner.services.asr.transcriber import Ct2ModelSession
@@ -36,6 +39,8 @@ class SubtitleGenStatus(Enum):
     SUCCESS = auto()
     #: ``extract_full_audio`` returned False for a non-cancel reason.
     EXTRACTION_FAILED = auto()
+    #: The file has no audio stream.
+    NO_AUDIO = auto()
     #: Transcription returned no segments (silence / music-only track).
     NO_SPEECH = auto()
     #: A cancel landed during extraction, load, or transcription.
@@ -137,6 +142,8 @@ def generate_subtitle_one(
     if result.status is long_audio.LongAudioStatus.CANCELLED or (cancel_event is not None and cancel_event.is_set()):
         return SubtitleGenResult(SubtitleGenStatus.CANCELLED)
     if result.status is long_audio.LongAudioStatus.EXTRACTION_FAILED:
+        if has_no_audio(video_path, resolve_ffprobe(config)):
+            return SubtitleGenResult(SubtitleGenStatus.NO_AUDIO)
         return SubtitleGenResult(SubtitleGenStatus.EXTRACTION_FAILED)
 
     # No recognised speech: surface it rather than writing a blank SRT and

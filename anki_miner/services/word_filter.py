@@ -15,9 +15,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.models import LineLemmas, TokenizedWord
 from anki_miner.models.word import select_mined_form
+from anki_miner.services.morphology import reread_in_context
 from anki_miner.utils import (
-    generate_furigana,
-    generate_reading,
     is_hiragana_only,
     is_kana_only,
     is_katakana_only,
@@ -833,8 +832,8 @@ class WordFilterService:
             max_duration: The Sentences duration cap (``0.0`` = none).
             max_chars: The Sentences character cap (``0`` = none).
             max_unknown: The most unknown words a moved-to line may hold
-                (``0`` = no limit). The i+1 filter passes ``1`` so the pick
-                stays among i+1 lines: a word whose only i+1 line breaks a cap
+                (``0`` = no limit). An i+N run passes ``N`` so the pick
+                stays among i+N lines: a word whose only i+N line breaks a cap
                 must not move onto a line with more unknowns.
 
         Returns:
@@ -910,18 +909,23 @@ class WordFilterService:
         line_index: list[LineLemmas],
         all_unknown_lemmas: set[str] | None = None,
         all_unknown_fronts: set[str] | None = None,
+        *,
+        max_unknown: int = 1,
     ) -> list[TokenizedWord]:
-        """Restrict mining to words covered by at least one i+1 example sentence.
+        """Restrict mining to words covered by at least one i+N example sentence.
 
         An "i+1" line is a subtitle line containing exactly one UNKNOWN word
         — checked against the full unknown set — and that one unknown must
         also be a mineable target. Checking against the mineable set alone is
         wrong (Issue #74): unknowns removed by optional filters (frequency
         rank, blacklist, script type, name wordsets) are still unknown to the
-        learner, so a line packed with them must not qualify. For each
-        candidate word, the earliest such line in ``line_index`` order whose
-        card front remains compatible wins the tie-break; words with no
-        compatible i+1 line are dropped.
+        learner, so a line packed with them must not qualify. ``max_unknown``
+        widens that to "up to i+N" (Issue #156): a line holding at most N
+        unknowns serves each mineable target among them, so two words of one
+        i+2 line both keep it. For each candidate word, the earliest such line
+        in ``line_index`` order whose card front remains compatible wins the
+        tie-break, whatever its count (the best-sentence pick, when on, ranks
+        fewer unknowns first); words with no compatible line are dropped.
 
         A word is its card front (P4): a line that carries ``front_spans`` (every
         parsed line) is counted and matched on ``all_unknown_fronts``, so a
@@ -962,10 +966,12 @@ class WordFilterService:
                 basis on every line that carries fronts. ``None`` with
                 ``all_unknown_lemmas`` given keeps those lines on the lemma
                 count (a lemma-only caller).
+            max_unknown: The most unknown words a qualifying line may hold
+                (``config.sentence_rule_max_unknown``); ``1`` is i+1.
 
         Returns:
-            Filtered list of words with i+1 sentence/timing swapped in,
-            preserving the input order of ``mineable_unknowns``.
+            Filtered list of words with the chosen line's sentence/timing
+            swapped in, preserving the input order of ``mineable_unknowns``.
         """
         if not mineable_unknowns or not line_index:
             return []
@@ -978,8 +984,9 @@ class WordFilterService:
         unknown_fronts = (all_unknown_fronts | target_fronts) if all_unknown_fronts is not None else target_fronts
         by_front = all_unknown_fronts is not None or all_unknown_lemmas is None
 
-        # (position, line) per sole unknown, so the two keyings merge back
-        # into subtitle order for the earliest-line tie-break.
+        # (position, line) per unknown target of a qualifying line, so the two
+        # keyings merge back into subtitle order for the earliest-line
+        # tie-break.
         lines_by_front: dict[str, list[tuple[int, LineLemmas]]] = {}
         lines_by_lemma: dict[str, list[tuple[int, LineLemmas]]] = {}
         for position, line in enumerate(line_index):
@@ -988,10 +995,9 @@ class WordFilterService:
             else:
                 keys, unknown, targets, lines = line.lemmas, unknown_lemmas, target_lemmas, lines_by_lemma
             unknown_in_line = keys & unknown
-            if len(unknown_in_line) == 1:
-                (only,) = unknown_in_line
-                if only in targets:
-                    lines.setdefault(only, []).append((position, line))
+            if len(unknown_in_line) <= max_unknown:
+                for key in unknown_in_line & targets:
+                    lines.setdefault(key, []).append((position, line))
 
         result: list[TokenizedWord] = []
         for word in mineable_unknowns:
@@ -1046,7 +1052,7 @@ class WordFilterService:
         Swaps ``surface``/offsets/``sentence``/timing and the precomputed
         ``sentence_furigana``/``sentence_reading``/bolded variants to the
         matched line; recomputes ``expression_furigana``/``expression_reading``
-        for surface-mined POS whose Expression follows the new surface. The
+        from the card front for surface-mined POS. The
         returned word's ``sentence_candidates`` is cleared so candidate
         variants stay leaves.
         """
@@ -1086,9 +1092,10 @@ class WordFilterService:
         # The swap above replaces ``surface``. For surface-mined POS (nouns and
         # everything that is not 動詞/形容詞), callers only select a surface
         # that resolves to the same card Expression. Its
-        # ``expression_furigana``/``expression_reading`` (computed from the
-        # ORIGINAL surface at parse time) would otherwise go stale, leaving the
-        # swapped spelling inconsistent with its furigana/reading (T-37).
+        # ``expression_furigana``/``expression_reading`` (T-37) are read from
+        # that front, never the new surface: a front can fold its spelling
+        # (ワタシ → 私, 手ぇ → 手). ``reread_in_context`` is the parser's own
+        # correction for a headword read alone (私 is わたし, not わたくし).
         # Verbs/adjectives mine as ``orth_base``, which dataclasses.replace
         # below preserves (it is not swapped), so their Expression fields stay
         # valid and are left untouched. Recompute
@@ -1106,8 +1113,9 @@ class WordFilterService:
             and self._tracks_surface(word)
             and self.tagger is not None
         ):
-            expr_furigana = generate_furigana(new_surface, self.tagger)
-            expr_reading = generate_reading(new_surface, self.tagger)
+            front_tokens = reread_in_context(list(self.tagger(word.mined_form)))
+            expr_furigana = generate_furigana_from_tokens(front_tokens, text=word.mined_form)
+            expr_reading = generate_reading_from_tokens(front_tokens)
 
         # Avoid building a slot-state dictionary on this hot path.
         variant = (
@@ -1156,7 +1164,7 @@ class WordFilterService:
         annotations generated the way :meth:`expand_word_lines` generates them.
         ``reading`` replaces the word's readings, and its furigana in a language
         that annotates, after the swap (which regenerates a surface-tracked
-        word's reading from its new surface).
+        word's reading from its card front).
         """
         start_time, end_time, text = line
         start, end = span
@@ -1358,7 +1366,7 @@ class WordFilterService:
             unknown_lemmas: Phase 2's pre-filter unknown snapshot, as lemmas.
             unknown_fronts: The same snapshot as card fronts.
             max_unknown: The most unknown words an offered line may hold
-                (``0`` = no limit). An i+1 run passes ``1``.
+                (``0`` = no limit). An i+N run passes ``N``.
         """
         if not words or not line_index:
             return
@@ -1370,7 +1378,8 @@ class WordFilterService:
             lemmas = (unknown_lemmas or set()) | {word.lemma for word in words}
             fronts = (unknown_fronts or set()) | {word.mined_form for word in words}
             eligible_lines = [
-                line for line in line_index
+                line
+                for line in line_index
                 if within_sentence_caps(line.duration, line.line_text, max_duration, max_chars)
                 and (max_unknown <= 0 or _line_unknowns(line, lemmas, fronts) <= max_unknown)
             ]

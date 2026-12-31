@@ -16,8 +16,15 @@ def _word(entry, surface):
     start, end, text = entry
     offset = text.index(surface)
     return TokenizedWord(
-        surface, surface.lower(), "", text, start, end, end - start,
-        surface_start=offset, surface_end=offset + len(surface),
+        surface,
+        surface.lower(),
+        "",
+        text,
+        start,
+        end,
+        end - start,
+        surface_start=offset,
+        surface_end=offset + len(surface),
     )
 
 
@@ -43,15 +50,26 @@ def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
             if "study_sentence_forms" in record:
                 assert record["text"] == fragment[2]
                 assert "pattern_target_ranges" not in record
-                result = {"sentence_id": sid, "items": [], "study_sentence": "Es gibt eine eingebaute Lupe für die genaue Arbeit."}
+                result = {
+                    "sentence_id": sid,
+                    "items": [],
+                    "study_sentence": "Es gibt eine eingebaute Lupe für die genaue Arbeit.",
+                }
             else:
                 assert record["text"] == source[2]
                 assert record["pattern_target_ranges"] == [{"start": 3, "end": 3}]
-                result = {"sentence_id": sid, "items": [
-                    {"expression": expr, "category": "collocation",
-                     "evidence_ranges": [{"start": first, "end": last}], "meaning": "Short meaning."}
-                    for expr, first, last in [("keine Ahnung", 2, 3), ("unter Druck", 7, 8)]
-                ]}
+                result = {
+                    "sentence_id": sid,
+                    "items": [
+                        {
+                            "expression": expr,
+                            "category": "collocation",
+                            "evidence_ranges": [{"start": first, "end": last}],
+                            "meaning": "Short meaning.",
+                        }
+                        for expr, first, last in [("keine Ahnung", 2, 3), ("unter Druck", 7, 8)]
+                    ],
+                }
             return SimpleNamespace(text=json.dumps({"sentences": [result]}))
 
     monkeypatch.setattr(service, "AIClient", Client)
@@ -59,9 +77,17 @@ def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
     for _ in range(2):
         events = []
         result = pipeline.enrich_subtitle_entries(
-            cfg, source_key=mode, episode=mode, source_language="de", entries=entries,
-            merge_cues=False, reading_units=mode == "reading", selected_word_plan=plan,
-            credential_backend=CredentialBackend(), prefer_ai_study_examples=True, progress_callback=events.append,
+            cfg,
+            source_key=mode,
+            episode=mode,
+            source_language="de",
+            entries=entries,
+            merge_cues=False,
+            reading_units=mode == "reading",
+            selected_word_plan=plan,
+            credential_backend=CredentialBackend(),
+            prefer_ai_study_examples=True,
+            progress_callback=events.append,
         )
         assert all(event.state in {"queued", "in_progress"} for event in events)
         repairs = [event for event in events if getattr(event, "stage", "") == "study_repair"]
@@ -77,12 +103,13 @@ def test_scoped_selected_word_transport_and_cache(mode, tmp_path, monkeypatch):
     assert ["pattern_target_ranges" in record for record in requests] == [True, False]
 
 
-
 def test_cancelling_repair_keeps_completed_discovery(tmp_path, monkeypatch):
     source = (0.0, 4.0, "Ich habe keine Ahnung.")
     fragment = (5.0, 9.0, "eine eingebaute Lupe für die genaue Arbeit")
     plan = build_selected_word_plan(
-        [_word(source, "Ahnung"), _word(fragment, "Lupe")], [source, fragment], "de",
+        [_word(source, "Ahnung"), _word(fragment, "Lupe")],
+        [source, fragment],
+        "de",
     )
     was_cancelled = False
     stages = []
@@ -100,19 +127,38 @@ def test_cancelling_repair_keeps_completed_discovery(tmp_path, monkeypatch):
                 was_cancelled = True
                 raise service.CancelledError()
             stages.append("discovery")
-            return SimpleNamespace(text=json.dumps({"sentences": [{
-                "sentence_id": sid, "items": [{
-                    "expression": "keine Ahnung", "category": "collocation",
-                    "evidence_ranges": [{"start": 2, "end": 3}], "meaning": "No idea.",
-                }],
-            }]}))
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "sentences": [
+                            {
+                                "sentence_id": sid,
+                                "items": [
+                                    {
+                                        "expression": "keine Ahnung",
+                                        "category": "collocation",
+                                        "evidence_ranges": [{"start": 2, "end": 3}],
+                                        "meaning": "No idea.",
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                )
+            )
 
     monkeypatch.setattr(service, "AIClient", Client)
     cfg = replace(configured(tmp_path), ai_cache_enabled=False)
     result = pipeline.enrich_subtitle_entries(
-        cfg, source_key="selected-cancel", episode="selected", source_language="de",
-        entries=[source, fragment], merge_cues=False, selected_word_plan=plan,
-        credential_backend=CredentialBackend(), cancelled=lambda: was_cancelled,
+        cfg,
+        source_key="selected-cancel",
+        episode="selected",
+        source_language="de",
+        entries=[source, fragment],
+        merge_cues=False,
+        selected_word_plan=plan,
+        credential_backend=CredentialBackend(),
+        cancelled=lambda: was_cancelled,
     )
     assert stages == ["discovery", "repair"]
     assert result.state == "cancelled"
@@ -131,16 +177,22 @@ def test_repair_keeps_the_condition_but_not_adjacent_listing_fields():
     [repair] = plan.repair_inputs
     assert not plan.pattern_examples
     assert repair.text == "Rückerstattung des Kaufpreises, wenn Sie unzufrieden sind"
-    corrected = plan.apply(words, {repair.sentence_id: "Es gibt eine Rückerstattung des Kaufpreises, wenn Sie unzufrieden sind."})
+    corrected = plan.apply(
+        words, {repair.sentence_id: "Es gibt eine Rückerstattung des Kaufpreises, wenn Sie unzufrieden sind."}
+    )
     # The scoped offer has no source determiner. Do not turn it into
     # a default existential statement by inventing the article.
     assert corrected == words
     assert plan.apply(words, {repair.sentence_id: "Es gibt eine Rückerstattung des Kaufpreises."}) == words
 
+
 @pytest.mark.parametrize("mode", ["reading", "video", "audiobook"])
 @pytest.mark.parametrize("interrupt", ["failure", "pause"])
 def test_selected_checkpoint_resumes_exact_plan_without_replaying_completed_provider_units(
-    mode, interrupt, tmp_path, monkeypatch,
+    mode,
+    interrupt,
+    tmp_path,
+    monkeypatch,
 ):
     from anki_miner.models.curation import PostCurationHandoffContext, PostCurationHandoffDecision
     from anki_miner.orchestration.episode_processor import EpisodeProcessor
@@ -205,9 +257,17 @@ def test_selected_checkpoint_resumes_exact_plan_without_replaying_completed_prov
     def call(checkpoint):
         stage = {"selected_checkpoint": checkpoint, "run_id": checkpoint.run_id} if checkpoint else {}
         return pipeline.enrich_subtitle_entries(
-            cfg, source_key=mode, episode=mode, source_language="de", entries=entries,
-            merge_cues=False, reading_units=mode == "reading", selected_word_plan=plan,
-            credential_backend=CredentialBackend(), cancelled=lambda: paused, **stage,
+            cfg,
+            source_key=mode,
+            episode=mode,
+            source_language="de",
+            entries=entries,
+            merge_cues=False,
+            reading_units=mode == "reading",
+            selected_word_plan=plan,
+            credential_backend=CredentialBackend(),
+            cancelled=lambda: paused,
+            **stage,
         )
 
     def handoff(context):
@@ -218,7 +278,10 @@ def test_selected_checkpoint_resumes_exact_plan_without_replaying_completed_prov
         return PostCurationHandoffDecision(resume_ai_enrichment=True, output_selected=False)
 
     result = EpisodeProcessor._run_selected_ai_with_checkpoint(
-        Runner(), call, owner=Owner(), handoff=handoff,
+        Runner(),
+        call,
+        owner=Owner(),
+        handoff=handoff,
         context=PostCurationHandoffContext(len(words), len(words), mode, None),
     )
     assert len(presented) == 1
@@ -231,6 +294,7 @@ def test_selected_checkpoint_resumes_exact_plan_without_replaying_completed_prov
     }
     assert wire_texts == [entry[2] for entry in entries] + [fragments[-1][2]]
 
+
 def test_selected_checkpoint_survives_failed_resume_preflight_and_only_reviews_when_requested():
     from anki_miner.models.curation import PostCurationHandoffContext, PostCurationHandoffDecision
     from anki_miner.orchestration.episode_processor import EpisodeProcessor
@@ -239,15 +303,19 @@ def test_selected_checkpoint_survives_failed_resume_preflight_and_only_reviews_w
         cancelled = False
 
     original = pipeline.EpisodeEnrichment(
-        state="cancelled", run_id="held", selected_word_repairs={"repair": "Es gibt eine Lupe."},
+        state="cancelled",
+        run_id="held",
+        selected_word_repairs={"repair": "Es gibt eine Lupe."},
     )
     failed = pipeline.EpisodeEnrichment(state="failed", run_id="held", warning_codes=["ai_credential_unavailable"])
     invocations = []
     observed = []
-    decisions = iter([
-        PostCurationHandoffDecision(resume_ai_enrichment=True, output_selected=False),
-        PostCurationHandoffDecision(output_selected=False),
-    ])
+    decisions = iter(
+        [
+            PostCurationHandoffDecision(resume_ai_enrichment=True, output_selected=False),
+            PostCurationHandoffDecision(output_selected=False),
+        ]
+    )
 
     def call(checkpoint):
         invocations.append(checkpoint)
@@ -258,7 +326,8 @@ def test_selected_checkpoint_survives_failed_resume_preflight_and_only_reviews_w
         return next(decisions)
 
     result = EpisodeProcessor._run_selected_ai_with_checkpoint(
-        Runner(), call,
+        Runner(),
+        call,
         owner=SimpleNamespace(
             supports_ai_checkpoint_resume=True,
             on_ai_enrichment_finished=lambda **payload: observed.append(payload["enrichment"]),
@@ -302,9 +371,13 @@ def test_quality_only_partial_run_goes_to_review_without_checkpoint(mode, tmp_pa
                 "meaning": "Under pressure.",
                 "evidence_ranges": [{"start": 2 if accepted else 7, "end": 3 if accepted else 8}],
             }
-            return SimpleNamespace(text=json.dumps({
-                "sentences": [{"sentence_id": record["sentence_id"], "items": [item]}],
-            }))
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "sentences": [{"sentence_id": record["sentence_id"], "items": [item]}],
+                    }
+                )
+            )
 
     monkeypatch.setattr(service, "AIClient", Client)
     cfg = replace(configured(tmp_path), ai_cache_enabled=False, ai_batch_size=1, ai_concurrency=1)
@@ -312,8 +385,14 @@ def test_quality_only_partial_run_goes_to_review_without_checkpoint(mode, tmp_pa
     def call(checkpoint):
         assert checkpoint is None, "validation-only partial results must not replay the provider"
         return pipeline.enrich_subtitle_entries(
-            cfg, source_key=mode, episode=mode, source_language="de", entries=sources,
-            merge_cues=False, reading_units=mode == "reading", selected_word_plan=plan,
+            cfg,
+            source_key=mode,
+            episode=mode,
+            source_language="de",
+            entries=sources,
+            merge_cues=False,
+            reading_units=mode == "reading",
+            selected_word_plan=plan,
             credential_backend=CredentialBackend(),
         )
 
@@ -321,8 +400,10 @@ def test_quality_only_partial_run_goes_to_review_without_checkpoint(mode, tmp_pa
         pytest.fail("validation-only partial results must not open the interruption modal")
 
     result = EpisodeProcessor._run_selected_ai_with_checkpoint(
-        SimpleNamespace(cancelled=False), call,
-        owner=SimpleNamespace(supports_ai_checkpoint_resume=True), handoff=handoff,
+        SimpleNamespace(cancelled=False),
+        call,
+        owner=SimpleNamespace(supports_ai_checkpoint_resume=True),
+        handoff=handoff,
         context=PostCurationHandoffContext(len(words), len(words), mode, None),
     )
     assert result.state == "partial"
@@ -338,7 +419,8 @@ def test_transport_interruption_can_resume_into_quality_only_review():
 
     interrupted = pipeline.EpisodeEnrichment(state="partial", warning_codes=["provider_error", "off_target_patterns"])
     reviewable = pipeline.EpisodeEnrichment(
-        state="partial", warning_codes=["off_target_patterns", "invalid_response"],
+        state="partial",
+        warning_codes=["off_target_patterns", "invalid_response"],
         phrase_repair_counts={"no_usable_result": 1, "not_attempted": 1},
     )
     prior_runs = []
@@ -354,8 +436,10 @@ def test_transport_interruption_can_resume_into_quality_only_review():
         return PostCurationHandoffDecision(resume_ai_enrichment=True, output_selected=False)
 
     result = EpisodeProcessor._run_selected_ai_with_checkpoint(
-        SimpleNamespace(cancelled=False), call,
-        owner=SimpleNamespace(supports_ai_checkpoint_resume=True), handoff=handoff,
+        SimpleNamespace(cancelled=False),
+        call,
+        owner=SimpleNamespace(supports_ai_checkpoint_resume=True),
+        handoff=handoff,
         context=PostCurationHandoffContext(1, 1, "book", None),
     )
     assert result is reviewable
@@ -365,7 +449,10 @@ def test_transport_interruption_can_resume_into_quality_only_review():
 
 @pytest.mark.parametrize(("translation_enabled", "provider_failure"), [(True, False), (False, False), (True, True)])
 def test_media_translates_full_verbatim_cue_not_pattern_excerpt(
-    tmp_path, monkeypatch, translation_enabled, provider_failure,
+    tmp_path,
+    monkeypatch,
+    translation_enabled,
+    provider_failure,
 ):
     text = " ".join(
         ["Meine Freundinnen trafen sich, um zu besprechen, was sie jetzt tun sollten."] * 9
@@ -375,7 +462,11 @@ def test_media_translates_full_verbatim_cue_not_pattern_excerpt(
     fragment = (280.0, 283.0, "eine eingebaute Lupe fuer genaue Arbeit")
     words = [_word(cue, "Feingefuehl"), _word(fragment, "Lupe")]
     plan = build_selected_word_plan(
-        words, [cue, fragment], "de", allow_repairs=False, show_source_excerpts=False,
+        words,
+        [cue, fragment],
+        "de",
+        allow_repairs=False,
+        show_source_excerpts=False,
     )
     assert [example.text for example in plan.pattern_examples] == ["Wir machen es eben mit Feingefuehl."]
     assert not plan.repair_inputs
@@ -392,20 +483,43 @@ def test_media_translates_full_verbatim_cue_not_pattern_excerpt(
                 raise service.AIError("The provider returned HTTP 401; check the credential.")
             rows = payload["sentences"]
             if "study_sentence" in rows[0]:
-                return SimpleNamespace(text=json.dumps({
-                    "translations": [{"id": row["id"], "translation": "Translation of: " + row["study_sentence"]}
-                                     for row in rows],
-                }))
-            return SimpleNamespace(text=json.dumps({
-                "sentences": [{"sentence_id": row["sentence_id"], "items": [],
-                               "sentence_translation": "Wrong-length excerpt translation."} for row in rows],
-            }))
+                return SimpleNamespace(
+                    text=json.dumps(
+                        {
+                            "translations": [
+                                {"id": row["id"], "translation": "Translation of: " + row["study_sentence"]}
+                                for row in rows
+                            ],
+                        }
+                    )
+                )
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "sentences": [
+                            {
+                                "sentence_id": row["sentence_id"],
+                                "items": [],
+                                "sentence_translation": "Wrong-length excerpt translation.",
+                            }
+                            for row in rows
+                        ],
+                    }
+                )
+            )
 
     monkeypatch.setattr(service, "AIClient", Client)
     cfg = replace(configured(tmp_path), ai_cache_enabled=False, ai_sentence_translation_enabled=translation_enabled)
     result = pipeline.enrich_subtitle_entries(
-        cfg, source_key="media", episode="media", source_language="de", entries=[cue, fragment],
-        merge_cues=False, media_verbatim=True, selected_word_plan=plan, credential_backend=CredentialBackend(),
+        cfg,
+        source_key="media",
+        episode="media",
+        source_language="de",
+        entries=[cue, fragment],
+        merge_cues=False,
+        media_verbatim=True,
+        selected_word_plan=plan,
+        credential_backend=CredentialBackend(),
     )
     assert result.state == ("failed" if provider_failure else "completed")
     assert result.selected_word_drafts == result.selected_word_repairs == {}
@@ -419,7 +533,8 @@ def test_media_translates_full_verbatim_cue_not_pattern_excerpt(
         assert {row["study_sentence"] for row in requests[1]["sentences"]} == {*segments, fragment[2]}
         assert len(requests) == 2  # Repeated identical segments were translated once.
         assert result.media_source_translations[cue] == (
-            " ".join("Translation of: " + segment for segment in segments), "ai",
+            " ".join("Translation of: " + segment for segment in segments),
+            "ai",
         )
     else:
         assert len(requests) == 1
@@ -432,7 +547,11 @@ def test_reading_repair_switch_preserves_original_without_touching_pattern_scope
     words = [_word(source, "Ahnung"), _word(fragment, "Lupe")]
     enabled = build_selected_word_plan(words, [source, fragment], "de")
     disabled = build_selected_word_plan(
-        words, [source, fragment], "de", allow_repairs=False, show_source_excerpts=False,
+        words,
+        [source, fragment],
+        "de",
+        allow_repairs=False,
+        show_source_excerpts=False,
     )
     assert enabled.pattern_examples == disabled.pattern_examples
     assert len(enabled.repair_inputs) == 1
@@ -440,14 +559,21 @@ def test_reading_repair_switch_preserves_original_without_touching_pattern_scope
     assert not disabled.show_source_excerpts
     assert disabled.apply(words, {}) == words
 
+
 @pytest.mark.parametrize("show_recommendations", [True, False])
 def test_reading_discovery_uses_excerpt_only_when_recommendations_are_enabled(
-    tmp_path, monkeypatch, show_recommendations,
+    tmp_path,
+    monkeypatch,
+    show_recommendations,
 ):
     cue = (0.0, 0.0, "Heute ist Montag. Er steht unter Druck.")
     words = [_word(cue, "Druck")]
     plan = build_selected_word_plan(
-        words, [cue], "de", allow_repairs=show_recommendations, show_source_excerpts=show_recommendations,
+        words,
+        [cue],
+        "de",
+        allow_repairs=show_recommendations,
+        show_source_excerpts=show_recommendations,
     )
     [excerpt] = plan.pattern_examples
     assert excerpt.text == "Er steht unter Druck."
@@ -458,18 +584,38 @@ def test_reading_discovery_uses_excerpt_only_when_recommendations_are_enabled(
 
         def complete(self, _conn, messages, **_kwargs):
             [row] = json.loads(messages[-1]["content"])["sentences"]
-            return SimpleNamespace(text=json.dumps({
-                "sentences": [{"sentence_id": row["sentence_id"], "items": [{
-                    "expression": "unter Druck", "category": "collocation",
-                    "meaning": "Under pressure.", "evidence_ranges": [{"start": 2, "end": 3}],
-                }]}],
-            }))
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "sentences": [
+                            {
+                                "sentence_id": row["sentence_id"],
+                                "items": [
+                                    {
+                                        "expression": "unter Druck",
+                                        "category": "collocation",
+                                        "meaning": "Under pressure.",
+                                        "evidence_ranges": [{"start": 2, "end": 3}],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                )
+            )
 
     monkeypatch.setattr(service, "AIClient", Client)
     cfg = replace(configured(tmp_path), ai_cache_enabled=False, ai_sentence_translation_enabled=False)
     result = pipeline.enrich_subtitle_entries(
-        cfg, source_key="reading", episode="reading", source_language="de", entries=[cue],
-        merge_cues=False, reading_units=True, selected_word_plan=plan, credential_backend=CredentialBackend(),
+        cfg,
+        source_key="reading",
+        episode="reading",
+        source_language="de",
+        entries=[cue],
+        merge_cues=False,
+        reading_units=True,
+        selected_word_plan=plan,
+        credential_backend=CredentialBackend(),
     )
     [discovery] = result.candidates
     assert discovery.source_sentence == cue[2]
@@ -484,7 +630,11 @@ def test_media_translates_anchorless_source_and_never_uses_incomplete_cue(tmp_pa
     cue = (1.0, 7.0, "aufgenommen. Ich habe keinen Nacht mehr durchgeschlafen.")
     word = replace(_word(cue, "durchgeschlafen"), surface_start=-1, surface_end=-1)
     plan = build_selected_word_plan(
-        [word], [cue], "de", allow_repairs=False, show_source_excerpts=False,
+        [word],
+        [cue],
+        "de",
+        allow_repairs=False,
+        show_source_excerpts=False,
     )
     assert plan.rows[0].reason == "unverified_target"
     assert not plan.pattern_examples
@@ -497,26 +647,37 @@ def test_media_translates_anchorless_source_and_never_uses_incomplete_cue(tmp_pa
         def complete(self, _conn, messages, **_kwargs):
             rows = json.loads(messages[-1]["content"])["sentences"]
             calls.append([row["study_sentence"] for row in rows])
-            return SimpleNamespace(text=json.dumps({
-                "translations": [
-                    {"id": row["id"], "translation": "EN " + row["study_sentence"]}
-                    for row in rows
-                    if row["study_sentence"] != "aufgenommen." or (recover and len(calls) == 2)
-                ],
-            }))
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "translations": [
+                            {"id": row["id"], "translation": "EN " + row["study_sentence"]}
+                            for row in rows
+                            if row["study_sentence"] != "aufgenommen." or (recover and len(calls) == 2)
+                        ],
+                    }
+                )
+            )
 
     monkeypatch.setattr(service, "AIClient", Client)
     cfg = replace(configured(tmp_path), ai_cache_enabled=False, ai_sentence_translation_enabled=True)
     result = pipeline.enrich_subtitle_entries(
-        cfg, source_key="media", episode="media", source_language="de", entries=[cue],
-        media_verbatim=True, selected_word_plan=plan, credential_backend=CredentialBackend(),
+        cfg,
+        source_key="media",
+        episode="media",
+        source_language="de",
+        entries=[cue],
+        media_verbatim=True,
+        selected_word_plan=plan,
+        credential_backend=CredentialBackend(),
     )
     assert calls == [["aufgenommen.", "Ich habe keinen Nacht mehr durchgeschlafen."], ["aufgenommen."]]
     assert (cue in result.media_source_translations) is recover
     assert ("translation_unavailable" in result.warning_codes) is not recover
     if recover:
         assert result.media_source_translations[cue] == (
-            "EN aufgenommen. EN Ich habe keinen Nacht mehr durchgeschlafen.", "ai",
+            "EN aufgenommen. EN Ich habe keinen Nacht mehr durchgeschlafen.",
+            "ai",
         )
     assert plan.apply([word], {}) == [word]
 
@@ -529,8 +690,12 @@ def test_media_finding_quality_warns_without_discarding_grounded_evidence():
     plan = build_selected_word_plan([_word(entry, "dickköpfig")], [entry], "de")
     [example] = plan.pattern_examples
     candidate = LearningCandidate(
-        candidate_id="frame", kind="grammar", category="grammar_pattern", canonical_expression="in dem Alter können Sie ... sein",
-        source_spans=((0, 7),), surface=text,
+        candidate_id="frame",
+        kind="grammar",
+        category="grammar_pattern",
+        canonical_expression="in dem Alter können Sie ... sein",
+        source_spans=((0, 7),),
+        surface=text,
     )
     assert pipeline._media_finding_review_flags(candidate, example, "de") == {"target_only_in_example"}
     candidate.canonical_expression = "dickköpfig sein"

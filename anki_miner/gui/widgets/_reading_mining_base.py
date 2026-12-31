@@ -73,7 +73,13 @@ from anki_miner.gui.utils.service_factory import create_episode_processor
 from anki_miner.gui.widgets._queue_mining_tab_base import _QueueMiningTabBase, _QueueRunStrings
 from anki_miner.gui.widgets.base import ScreenIssue
 from anki_miner.gui.workers.reading_queue_worker import ReadingQueueWorker
-from anki_miner.models import MiningOutcome, TerminalOutcome, classify_result, classify_terminal_outcome
+from anki_miner.models import (
+    MiningOutcome,
+    TerminalOutcome,
+    classify_result,
+    classify_terminal_outcome,
+    result_error_text,
+)
 from anki_miner.models.mining_queue import ReadyItemStatus
 from anki_miner.services.reading import detector
 from anki_miner.utils.i18n import tr_format
@@ -217,7 +223,7 @@ class _ReadingMiningTabBase(_QueueMiningTabBase):
             )
             return None
 
-    def _record_item_outcome(self, result: object, error: object) -> MiningOutcome:
+    def _record_item_outcome(self, result: object, error: object, name: str = "") -> MiningOutcome:
         """Classify and accumulate one worker item outcome.
 
         All five reading tabs forward their results from their own
@@ -225,7 +231,7 @@ class _ReadingMiningTabBase(_QueueMiningTabBase):
         of them routes the outcome through here, so this is where the run
         receipt is fed for reading (D20).
         """
-        self._record_receipt_result(result, error)
+        self._record_receipt_result(result, error, name=name)
         outcome = MiningOutcome.FAILED if error is not None else classify_result(result)
         if outcome is MiningOutcome.SUCCESS:
             self._run_cards_total += int(getattr(result, "cards_created", 0) or 0)
@@ -234,6 +240,9 @@ class _ReadingMiningTabBase(_QueueMiningTabBase):
             self._run_cancelled_count += 1
         else:
             self._run_failed_count += 1
+            if len(self._run_items) == 1:
+                # A run of several keeps its receipt; each reason is in Activity.
+                self._show_run_failure(str(error) if error is not None else result_error_text(result))
         return outcome
 
     def _freeze_run_bar(self, widget) -> None:
@@ -304,8 +313,10 @@ class _ReadingMiningTabBase(_QueueMiningTabBase):
         """
         registry, handle = self._task_registry, self._task_handle
         snapshot = registry.snapshot(handle.task_id) if registry is not None and handle is not None else None
-        if handle is not None and snapshot is not None and snapshot.stage_name == QCoreApplication.translate(
-            "MiningTabBase", "Preparing Anki cards"
+        if (
+            handle is not None
+            and snapshot is not None
+            and snapshot.stage_name == QCoreApplication.translate("MiningTabBase", "Preparing Anki cards")
         ):
             # The handoff label masks worker detail until the first real
             # progress update. Keep numbered stages and other handoffs intact.

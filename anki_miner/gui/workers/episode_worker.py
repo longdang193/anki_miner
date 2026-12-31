@@ -125,12 +125,17 @@ class EpisodeWorkerThread(ProcessorOwningWorker):
             if self.processor is None:
                 assert self._processor_factory is not None  # validated in __init__
                 self.processor = self._processor_factory()
+            self.processor.waits_for_anki_after_review = True
 
             if self.saved_session is not None:
                 self.saved_session.configure_curator(
-                    self, self.video_file, self.subtitle_file, kind="video-single",
+                    self,
+                    self.video_file,
+                    self.subtitle_file,
+                    kind="video-single",
                     offset=self.processor.config.subtitle_offset,
-                    secondary=self.secondary_subtitle_file, secondary_offset=self.secondary_subtitle_offset,
+                    secondary=self.secondary_subtitle_file,
+                    secondary_offset=self.secondary_subtitle_offset,
                     audio_track=self.audio_track_override,
                 )
             result = self.processor.process_episode(

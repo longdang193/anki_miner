@@ -540,6 +540,10 @@ Xóa chúng khỏi Anki? Lịch sử ôn tập của chúng cũng bị xóa theo
 </context><context>
     <name>AnkiSettingsPanel</name>
     <message>
+        <source>Select a note type…</source>
+        <translation>Chọn loại ghi chú…</translation>
+    </message>
+    <message>
         <source>Measure Word Field</source>
         <translation>Trường Lượng từ</translation>
     </message>
@@ -740,10 +744,6 @@ Xóa chúng khỏi Anki? Lịch sử ôn tập của chúng cũng bị xóa theo
         <translation>Bộ thẻ đích cho thẻ mới.</translation>
     </message>
     <message>
-        <source>Select a note type…</source>
-        <translation>Chọn loại ghi chú…</translation>
-    </message>
-    <message>
         <source>Note Type</source>
         <translation>Loại ghi chú</translation>
     </message>
@@ -868,8 +868,8 @@ Xóa chúng khỏi Anki? Lịch sử ôn tập của chúng cũng bị xóa theo
         <translation>Trường Âm thanh Biểu thức</translation>
     </message>
     <message>
-        <source>Word pronunciation audio; blank disables. Configure sources under Audio settings.</source>
-        <translation>Âm thanh phát âm từ; để trống để tắt. Cấu hình nguồn trong phần Cài đặt âm thanh.</translation>
+        <source>Word pronunciation audio; blank disables. Sources are in Settings → Word Audio.</source>
+        <translation>Âm thanh phát âm của từ; để trống để tắt. Các nguồn nằm trong Cài đặt → Âm thanh từ.</translation>
     </message>
     <message>
         <source>Expression Furigana Field</source>
@@ -980,8 +980,8 @@ Xóa chúng khỏi Anki? Lịch sử ôn tập của chúng cũng bị xóa theo
         <translation>Trường Bản dịch</translation>
     </message>
     <message>
-        <source>Stores the secondary-language subtitle line for the sentence (Video -&gt; Single, with secondary subtitles enabled under Sentences). Blank = skip.</source>
-        <translation>Lưu dòng phụ đề ngôn ngữ thứ hai của câu (Video -&gt; Đơn lẻ, khi đã bật phụ đề ngôn ngữ thứ hai trong mục Câu). Để trống = bỏ qua.</translation>
+        <source>Stores the translation line from the second subtitle. Turn it on in Settings → Sentences. Blank = skip.</source>
+        <translation>Lưu dòng dịch từ phụ đề thứ hai. Bật trong Cài đặt → Câu. Để trống = bỏ qua.</translation>
     </message>
     <message>
         <source>Language Field</source>
@@ -1140,6 +1140,14 @@ Vẫn tiếp tục?</translation>
         <translation>Đang tải Anki Miner v%1</translation>
     </message>
     <message>
+        <source>The update could not be downloaded. %1</source>
+        <translation>Không thể tải bản cập nhật. %1</translation>
+    </message>
+    <message>
+        <source>The update could not be installed: %1</source>
+        <translation>Không thể cài đặt bản cập nhật: %1</translation>
+    </message>
+    <message>
         <source>Finish or cancel the running task, then restart to update.</source>
         <translation>Hoàn tất hoặc hủy tác vụ đang chạy, rồi khởi động lại để cập nhật.</translation>
     </message>
@@ -1232,8 +1240,20 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
 Định dạng được hỗ trợ: AJT (index.json + media/), NHK16 (entries.json + audio/), Forvo (thư mục con theo người đọc), JPod legacy (tên tệp gốc dạng {reading} - {expression}).</translation>
     </message>
     <message>
+        <source>This audio pack is already installed.</source>
+        <translation>Gói âm thanh này đã được cài đặt.</translation>
+    </message>
+    <message>
         <source>Pack %1 of %2: %3</source>
         <translation>Gói %1 trên %2: %3</translation>
+    </message>
+    <message>
+        <source>The audio pack could not be imported.</source>
+        <translation>Không thể nhập gói âm thanh.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>Không có gì được nhập.</translation>
     </message>
     <message>
         <source>Imported %1 audio pack(s):</source>
@@ -1248,10 +1268,6 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
         <translation>Đã hủy trước các gói còn lại.</translation>
     </message>
     <message>
-        <source>Nothing was imported.</source>
-        <translation>Không có gì được nhập.</translation>
-    </message>
-    <message>
         <source>Audio Packs Added</source>
         <translation>Đã thêm gói âm thanh</translation>
     </message>
@@ -1262,10 +1278,6 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
     <message>
         <source>Cancelling…</source>
         <translation>Đang hủy…</translation>
-    </message>
-    <message>
-        <source>The audio pack could not be imported.</source>
-        <translation>Không thể nhập gói âm thanh.</translation>
     </message>
     <message>
         <source>The import stopped before it finished. Try again.</source>
@@ -1294,6 +1306,10 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
     <message>
         <source>The Android audio database could not be added.</source>
         <translation>Không thể thêm cơ sở dữ liệu âm thanh Android.</translation>
+    </message>
+    <message>
+        <source>This Android audio database is already installed.</source>
+        <translation>Cơ sở dữ liệu âm thanh Android này đã được cài đặt.</translation>
     </message>
     <message>
         <source>Another import is still finishing. Wait for it to finish and try again.</source>
@@ -1441,7 +1457,7 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
     </message>
     <message>
         <source>Re-try words an online source had no audio for on the next run</source>
-        <translation type="unfinished" />
+        <translation>Thử lại các từ mà nguồn trực tuyến không có âm thanh ở lần chạy tiếp theo</translation>
     </message>
     <message>
         <source>Restore from Disk</source>
@@ -1966,6 +1982,10 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Đang khai thác loạt phim %1 trên %2: %3</translation>
     </message>
     <message>
+        <source>Some episodes could not be mined.</source>
+        <translation>Không thể khai thác một số tập.</translation>
+    </message>
+    <message>
         <source>Folder not found: %1</source>
         <translation>Không tìm thấy thư mục: %1</translation>
     </message>
@@ -2039,17 +2059,23 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <source>This audio file could not be synced.</source>
         <translation>Không thể đồng bộ tệp âm thanh này.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) synced</source>
-        <translation>Hoàn tất — đã đồng bộ %1 tệp</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) synced</source>
+        <translation>
+            <numerusform>Hoàn tất — đã đồng bộ %n tệp</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 synced, %2 skipped</source>
-        <translation>Hoàn tất — đã đồng bộ %1, đã bỏ qua %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n synced, %1 skipped</source>
+        <translation>
+            <numerusform>Hoàn tất — đã đồng bộ %n, đã bỏ qua %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles written — all %1 skipped; see log.</source>
-        <translation>Không có phụ đề nào được ghi — tất cả %1 đã bị bỏ qua; xem nhật ký.</translation>
+    <message numerus="yes">
+        <source>No subtitles written — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Không có phụ đề nào được ghi — tất cả %n đã bị bỏ qua; xem nhật ký.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -2064,6 +2090,22 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Đồng bộ sách nói</translation>
     </message>
     <message>
+        <source>No subtitles written — %1: %2.</source>
+        <translation>Không ghi phụ đề nào — %1: %2.</translation>
+    </message>
+    <message>
+        <source>Nothing in this audio matched the book.</source>
+        <translation>Không có phần nào trong âm thanh này khớp với sách.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>Không thể đọc âm thanh trong tệp này.</translation>
+    </message>
+    <message>
+        <source>The book could not be opened.</source>
+        <translation>Không thể mở sách.</translation>
+    </message>
+    <message>
         <source>Audiobook</source>
         <translation>Sách nói</translation>
     </message>
@@ -2074,6 +2116,10 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     <message>
         <source>Transcribes the audiobook and times the book's own sentences to it, writing an .srt beside each audio file. A folder is read as one book in file-name order.</source>
         <translation>Phiên âm sách nói rồi khớp thời gian các câu của sách với bản ghi, ghi tệp .srt bên cạnh mỗi tệp âm thanh. Một thư mục được coi là một cuốn sách, theo thứ tự tên tệp.</translation>
+    </message>
+    <message>
+        <source>EPUB or Text File:</source>
+        <translation>Tệp EPUB hoặc văn bản:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -2094,10 +2140,6 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     <message>
         <source>Every audio file in the folder, in file-name order, one .srt each. A folder of book folders (each with its EPUB and audio) syncs every book in turn.</source>
         <translation>Mọi tệp âm thanh trong thư mục, theo thứ tự tên tệp, mỗi tệp một .srt. Một thư mục chứa các thư mục sách (mỗi thư mục có EPUB và âm thanh) sẽ đồng bộ lần lượt từng cuốn.</translation>
-    </message>
-    <message>
-        <source>EPUB or Text File:</source>
-        <translation>Tệp EPUB hoặc văn bản:</translation>
     </message>
     <message>
         <source>Audio File:</source>
@@ -2208,6 +2250,10 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Không ghi được vào thư mục đầu ra.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Thư mục đầu ra đó không còn tồn tại.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>Mô hình phiên âm %1 chưa sẵn sàng.</translation>
     </message>
@@ -2222,6 +2268,10 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     <message>
         <source>Books: %1 — %2</source>
         <translation>Sách: %1 — %2</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>Không thể dùng card đồ họa. Đang phiên âm bằng bộ xử lý, chậm hơn.</translation>
     </message>
     <message>
         <source>%1: sentences %2%, audio %3% — grade %4</source>
@@ -2242,12 +2292,12 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Không thể tải %1: %2</translation>
     </message>
     <message>
-        <source>Its book could not be loaded</source>
-        <translation>Không thể tải sách tương ứng</translation>
+        <source>its book could not be loaded</source>
+        <translation>không thể tải sách của tệp này</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Đã bỏ qua, đã tồn tại</translation>
+        <source>already exists</source>
+        <translation>đã tồn tại</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -2274,8 +2324,8 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>%1 câu đã được khớp thời gian, %2 câu ở giữa không có âm thanh</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>Không phát hiện giọng nói nào</translation>
+        <source>no speech detected</source>
+        <translation>không phát hiện lời nói</translation>
     </message>
     <message>
         <source>Nothing in %1 matched the book</source>
@@ -2596,8 +2646,8 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Khai thác câu i+1</translation>
     </message>
     <message>
-        <source>Mine only sentences that contain exactly one unknown word.</source>
-        <translation>Chỉ khai thác các câu chứa đúng một từ chưa biết.</translation>
+        <source>Mine only sentences that contain exactly one unknown word, or up to two or three (i+2, i+3).</source>
+        <translation>Chỉ khai thác các câu chứa đúng một từ chưa biết, hoặc tối đa hai hay ba từ (i+2, i+3).</translation>
     </message>
     <message>
         <source>Keep words inside a frequency band</source>
@@ -2689,35 +2739,35 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>Khai thác điểm ngữ pháp</translation>
     </message>
     <message>
         <source>Card sentence grammar such as んだ, でしょう and ください. Turn it off to mine words only.</source>
-        <translation type="unfinished" />
+        <translation>Tạo thẻ cho ngữ pháp trong câu như んだ, でしょう và ください. Tắt để chỉ khai thác từ.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>Khai thác thán từ</translation>
     </message>
     <message>
         <source>Card the interjections the dictionary lists, such as えっと, ねえ, あっ and ははは. Off by default.</source>
-        <translation type="unfinished" />
+        <translation>Tạo thẻ cho các thán từ có trong từ điển, như えっと, ねえ, あっ và ははは. Tắt theo mặc định.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>Khai thác tên người</translation>
     </message>
     <message>
         <source>Card people's names, such as 佐藤, 美咲 and 山田太郎. Off by default: a name is no card even when proper nouns are mined.</source>
-        <translation type="unfinished" />
+        <translation>Tạo thẻ cho tên người, như 佐藤, 美咲 và 山田太郎. Tắt theo mặc định: tên người không thành thẻ ngay cả khi khai thác danh từ riêng.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>Khai thác từ đứng sau thể て</translation>
     </message>
     <message>
         <source>Card やる, いただく, くださる and いい after a て-form, such as 見ていただく and 渡ってもいい. On by default.</source>
-        <translation type="unfinished" />
+        <translation>Tạo thẻ cho やる, いただく, くださる và いい đứng sau thể て, như 見ていただく và 渡ってもいい. Bật theo mặc định.</translation>
     </message>
     <message>
         <source>Blacklist / whitelist words</source>
@@ -2872,12 +2922,12 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Tạo phụ đề từ âm thanh bằng mô hình Whisper cục bộ khi không có sẵn phụ đề.</translation>
     </message>
     <message>
-        <source>Move the resource storage folder</source>
-        <translation>Di chuyển thư mục lưu trữ tài nguyên</translation>
+        <source>Change the dictionary storage folder</source>
+        <translation>Đổi thư mục lưu trữ từ điển</translation>
     </message>
     <message>
-        <source>Relocate where dictionaries and other indexed resources are stored, restore them from disk, or reimport everything.</source>
-        <translation>Di chuyển nơi lưu trữ từ điển và các tài nguyên đã lập chỉ mục khác, khôi phục chúng từ đĩa, hoặc nhập lại toàn bộ.</translation>
+        <source>Choose where dictionaries are stored. Dictionaries already installed are not moved. Restore from Disk and Reimport All are on the same page.</source>
+        <translation>Chọn nơi lưu từ điển. Các từ điển đã cài đặt không được di chuyển. Khôi phục từ đĩa và Nhập lại tất cả nằm trên cùng trang.</translation>
     </message>
     <message>
         <source>Speed up subtitle generation (GPU)</source>
@@ -2944,8 +2994,8 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Chụp một khung hình tĩnh từ cảnh để đặt lên thẻ. Cắt ảnh manga theo bong bóng thoại cho thấy bong bóng và phần tranh xung quanh thay vì cả trang.</translation>
     </message>
     <message>
-        <source>Animated clips (GIF/WebP)</source>
-        <translation>Đoạn clip động (GIF/WebP)</translation>
+        <source>Animated clips (AVIF/WebP)</source>
+        <translation>Đoạn clip động (AVIF/WebP)</translation>
     </message>
     <message>
         <source>Use a short animated clip instead of a still screenshot.</source>
@@ -2980,8 +3030,8 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Tạo kiểu thẻ / CSS</translation>
     </message>
     <message>
-        <source>Apply a built-in card style or your own CSS.</source>
-        <translation>Áp dụng kiểu thẻ có sẵn hoặc CSS tùy chỉnh riêng.</translation>
+        <source>Definitions are styled automatically, including each dictionary's own style. To refresh the styling on older cards, use Styling in Utilities → Card Backfill.</source>
+        <translation>Định nghĩa được tạo kiểu tự động, kể cả kiểu riêng của từng từ điển. Để làm mới phần tạo kiểu trên các thẻ cũ, dùng Tạo kiểu trong Tiện ích → Điền dữ liệu còn thiếu cho thẻ.</translation>
     </message>
     <message>
         <source>Furigana / readings</source>
@@ -3032,6 +3082,14 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Đặt địa chỉ AnkiConnect; Làm mới kiểm tra lại kết nối tới Anki đang chạy. Nếu AnkiConnect được thiết lập khóa API, hãy thêm nó vào địa chỉ: http://127.0.0.1:8765/?key=YOUR_KEY. Anki Miner gửi khóa này cùng mọi yêu cầu và không bao giờ ghi nó vào nhật ký.</translation>
     </message>
     <message>
+        <source>Open Anki with Anki Miner</source>
+        <translation>Mở Anki cùng Anki Miner</translation>
+    </message>
+    <message>
+        <source>Start Anki when Anki Miner opens, if it isn't already running.</source>
+        <translation>Khởi động Anki khi Anki Miner mở, nếu Anki chưa chạy.</translation>
+    </message>
+    <message>
         <source>Sync Anki after mining</source>
         <translation>Đồng bộ Anki sau khi khai thác</translation>
     </message>
@@ -3048,12 +3106,36 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Tự động điền đọc các trường của loại ghi chú và điền mọi ánh xạ. Lapis, Kiku và Senren (chỉ tiếng Nhật) cùng Anki Miner Note được nhận ra và điền đầy đủ.</translation>
     </message>
     <message>
+        <source>Choose the card type</source>
+        <translation>Chọn loại thẻ</translation>
+    </message>
+    <message>
+        <source>For note types with marker fields, such as JP Mining Note, choose which card each word becomes: word and sentence, click, sentence or audio.</source>
+        <translation>Với các loại ghi chú có trường đánh dấu, như JP Mining Note, chọn loại thẻ cho mỗi từ: từ và câu, nhấp, câu hoặc âm thanh.</translation>
+    </message>
+    <message>
+        <source>Create cards in order of appearance</source>
+        <translation>Tạo thẻ theo thứ tự xuất hiện</translation>
+    </message>
+    <message>
+        <source>Add cards to Anki in the order their words appear in the media.</source>
+        <translation>Thêm thẻ vào Anki theo thứ tự các từ xuất hiện trong phương tiện.</translation>
+    </message>
+    <message>
         <source>Bold the mined word in the sentence</source>
         <translation>In đậm từ đã khai thác trong câu</translation>
     </message>
     <message>
         <source>Wrap the mined word in bold inside the sentence fields on your cards.</source>
         <translation>Bọc từ đã khai thác trong định dạng đậm bên trong các trường câu trên thẻ của bạn.</translation>
+    </message>
+    <message>
+        <source>Mine full sentences across subtitle lines</source>
+        <translation>Khai thác câu đầy đủ qua các dòng phụ đề</translation>
+    </message>
+    <message>
+        <source>Join neighbouring subtitle lines, so the card has the whole sentence instead of a fragment.</source>
+        <translation>Nối các dòng phụ đề liền kề để thẻ có cả câu thay vì một mẩu câu.</translation>
     </message>
     <message>
         <source>Themes, dark mode &amp; zoom</source>
@@ -3132,8 +3214,8 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Đồng bộ sách nói với EPUB của nó</translation>
     </message>
     <message>
-        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobook tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
-        <translation>Chép lời sách nói và căn thời gian các câu của chính cuốn sách theo nó, ghi ra tệp .srt mà tab Sách nói, Đọc → Tệp phụ đề hoặc trình đọc có thể dùng. Lần chạy thứ hai trên cùng âm thanh dùng lại bản chép lời đã lưu thay vì chép lại.</translation>
+        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobooks tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
+        <translation>Phiên âm sách nói rồi khớp thời gian các câu của chính cuốn sách với bản ghi, ghi ra tệp .srt mà tab Sách nói, Đọc → Tệp phụ đề hoặc một ứng dụng đọc có thể dùng. Lượt chạy thứ hai trên cùng âm thanh sẽ dùng lại bản chép lời đã lưu thay vì phiên âm lại.</translation>
     </message>
     <message>
         <source>Sync a shelf of audiobooks in one run</source>
@@ -3166,6 +3248,14 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     <message>
         <source>Pick an .mkv or another video, or a folder of them, tick its subtitle or audio tracks and save each as its own file, copied without re-encoding. A single subtitle is named after its video, so Video mining finds it. The video is never changed.</source>
         <translation>Chọn một tệp .mkv hoặc video khác, hoặc một thư mục video, đánh dấu các rãnh phụ đề hoặc âm thanh rồi lưu mỗi rãnh thành một tệp riêng, sao chép nguyên trạng không mã hóa lại. Một phụ đề duy nhất được đặt tên theo video của nó, nên khai thác trên tab Video sẽ tìm thấy nó. Video không bao giờ bị thay đổi.</translation>
+    </message>
+    <message>
+        <source>Even out the volume of existing cards</source>
+        <translation>Cân bằng âm lượng của thẻ hiện có</translation>
+    </message>
+    <message>
+        <source>Measure the sentence audio on cards already in Anki, then bring the clips that are too quiet or too loud to one loudness. Only the audio files change, never the notes. There is no undo.</source>
+        <translation>Đo âm thanh câu trên các thẻ đã có trong Anki, rồi đưa những đoạn âm thanh quá nhỏ hoặc quá to về cùng một độ to. Chỉ tệp âm thanh thay đổi, ghi chú không bao giờ thay đổi. Không thể hoàn tác thao tác này.</translation>
     </message>
     <message>
         <source>System health check</source>
@@ -3326,8 +3416,8 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Cài đặt đã thay đổi kể từ lần quét này; hãy quét lại trước khi áp dụng.</translation>
     </message>
     <message>
-        <source>Couldn't fetch deck names from Anki — scanning all decks.</source>
-        <translation>Không thể lấy tên bộ thẻ từ Anki — đang quét tất cả bộ thẻ.</translation>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>Không thể lấy tên bộ thẻ từ Anki — Anki có đang chạy không?</translation>
     </message>
     <message>
         <source>Card Backfill could not finish.</source>
@@ -3522,8 +3612,8 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Các trường sau không có trên loại ghi chú: {fields}. Hãy sửa trong Cài đặt → Thẻ &amp; Anki.</translation>
     </message>
     <message>
-        <source>Skipped (resource not loaded): {fields}.</source>
-        <translation>Đã bỏ qua (tài nguyên chưa được tải): {fields}.</translation>
+        <source>Skipped, no source set up in Settings: {fields}.</source>
+        <translation>Đã bỏ qua, chưa thiết lập nguồn trong Cài đặt: {fields}.</translation>
     </message>
     <message numerus="yes">
         <source>%n note(s) skipped — empty Expression field.</source>
@@ -3572,8 +3662,8 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         </translation>
     </message>
     <message>
-        <source>Tagging failed for some notes (see log).</source>
-        <translation>Không thể gắn thẻ cho một số ghi chú (xem nhật ký).</translation>
+        <source>Tagging failed for some notes.</source>
+        <translation>Không thể gắn thẻ cho một số ghi chú.</translation>
     </message>
     <message numerus="yes">
         <source>%n note update(s) were not confirmed by Anki; scan again to retry.</source>
@@ -3583,8 +3673,14 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
     </message>
     <message numerus="yes">
         <source>%n media file(s) could not be added to Anki; scan again to retry.</source>
-        <translation type="unfinished">
-            <numerusform />
+        <translation>
+            <numerusform>Không thể thêm %n tệp phương tiện vào Anki; hãy quét lại để thử lại.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Card Backfill could not finish. %n note(s) were already updated.</source>
+        <translation>
+            <numerusform>Không thể hoàn tất điền dữ liệu còn thiếu cho thẻ. Đã cập nhật %n ghi chú.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -3683,17 +3779,23 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <source>This file could not be condensed.</source>
         <translation>Không thể cô đọng tệp này.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Hoàn tất — đã xử lý %1 tệp</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Hoàn tất — đã xử lý %n tệp</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Hoàn tất — đã xử lý %1, đã bỏ qua %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Hoàn tất — đã xử lý %n, đã bỏ qua %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing condensed — all %1 skipped because their output already exists. Enable Overwrite to condense again.</source>
-        <translation>Không có gì được cô đọng — tất cả %1 đã bỏ qua do đầu ra đã tồn tại. Bật Ghi đè để cô đọng lại.</translation>
+    <message numerus="yes">
+        <source>Nothing condensed — all %n skipped because their output already exists. Enable Overwrite to condense again.</source>
+        <translation>
+            <numerusform>Không có gì được cô đọng — tất cả %n đã bỏ qua do đầu ra đã tồn tại. Bật Ghi đè để cô đọng lại.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -3708,12 +3810,32 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <translation>Cô đọng âm thanh</translation>
     </message>
     <message>
-        <source>This ffmpeg build cannot condense audio. Install a different ffmpeg build.</source>
-        <translation>Bản ffmpeg này không cô đọng được âm thanh. Hãy cài một bản ffmpeg khác.</translation>
-    </message>
-    <message>
         <source>This ffmpeg build cannot write the chosen format. Pick another format, or install a different ffmpeg build.</source>
         <translation>Bản ffmpeg này không ghi được định dạng đã chọn. Hãy chọn định dạng khác, hoặc cài một bản ffmpeg khác.</translation>
+    </message>
+    <message>
+        <source>No subtitles found for this file. Choose a subtitle file.</source>
+        <translation>Không tìm thấy phụ đề cho tệp này. Hãy chọn một tệp phụ đề.</translation>
+    </message>
+    <message>
+        <source>The chosen subtitle track is not in this file.</source>
+        <translation>Rãnh phụ đề đã chọn không có trong tệp này.</translation>
+    </message>
+    <message>
+        <source>This file only has image subtitles, which can't be condensed.</source>
+        <translation>Tệp này chỉ có phụ đề dạng ảnh, không thể cô đọng.</translation>
+    </message>
+    <message>
+        <source>The subtitles inside this file could not be read. Choose a subtitle file.</source>
+        <translation>Không thể đọc phụ đề bên trong tệp này. Hãy chọn một tệp phụ đề.</translation>
+    </message>
+    <message>
+        <source>No dialogue found in the subtitles for this file.</source>
+        <translation>Không tìm thấy lời thoại trong phụ đề của tệp này.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>Tệp này không có rãnh âm thanh.</translation>
     </message>
     <message>
         <source>Input</source>
@@ -3726,22 +3848,6 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
     <message>
         <source>Condense a video or audio file down to just its spoken dialogue.</source>
         <translation>Cô đọng tệp video hoặc âm thanh xuống chỉ còn lời thoại.</translation>
-    </message>
-    <message>
-        <source>Media File:</source>
-        <translation>Tệp phương tiện:</translation>
-    </message>
-    <message>
-        <source>Subtitle File:</source>
-        <translation>Tệp phụ đề:</translation>
-    </message>
-    <message>
-        <source>Media Folder:</source>
-        <translation>Thư mục phương tiện:</translation>
-    </message>
-    <message>
-        <source>Subtitle Folder:</source>
-        <translation>Thư mục phụ đề:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -3764,6 +3870,10 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <translation>Cô đọng mọi tệp phương tiện trong thư mục đã chọn.</translation>
     </message>
     <message>
+        <source>Media File:</source>
+        <translation>Tệp phương tiện:</translation>
+    </message>
+    <message>
         <source>This field takes a video or audio file.</source>
         <translation>Trường này nhận tệp video hoặc âm thanh.</translation>
     </message>
@@ -3784,6 +3894,10 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <translation>Chọn rãnh âm thanh hoặc rãnh phụ đề nhúng cần cô đọng.</translation>
     </message>
     <message>
+        <source>Subtitle File:</source>
+        <translation>Tệp phụ đề:</translation>
+    </message>
+    <message>
         <source>Optional — found automatically</source>
         <translation>Tùy chọn — tự động tìm</translation>
     </message>
@@ -3792,16 +3906,32 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <translation>Trường này nhận tệp phụ đề.</translation>
     </message>
     <message>
+        <source>Media Folder:</source>
+        <translation>Thư mục phương tiện:</translation>
+    </message>
+    <message>
+        <source>Subtitle Folder:</source>
+        <translation>Thư mục phụ đề:</translation>
+    </message>
+    <message>
         <source>Optional. When set, media is paired to subtitles by episode number; otherwise each file auto-detects.</source>
         <translation>Tùy chọn. Khi được đặt, phương tiện được ghép với phụ đề theo số tập; nếu không, mỗi tệp tự động phát hiện.</translation>
     </message>
     <message>
-        <source>Options</source>
-        <translation>Tùy chọn</translation>
-    </message>
-    <message>
         <source>Padding:</source>
         <translation>Đệm:</translation>
+    </message>
+    <message>
+        <source>Subtitle offset:</source>
+        <translation>Độ lệch phụ đề:</translation>
+    </message>
+    <message>
+        <source>Format:</source>
+        <translation>Định dạng:</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Tùy chọn</translation>
     </message>
     <message>
         <source> ms</source>
@@ -3812,20 +3942,12 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <translation>Khoảng lặng giữ lại ở mỗi bên của từng dòng thoại trước khi hợp nhất.</translation>
     </message>
     <message>
-        <source>Subtitle offset:</source>
-        <translation>Độ lệch phụ đề:</translation>
-    </message>
-    <message>
         <source> seconds</source>
         <translation> giây</translation>
     </message>
     <message>
         <source>Adjust subtitle timing (positive = later, negative = earlier)</source>
         <translation>Điều chỉnh canh thời gian phụ đề (dương = trễ hơn, âm = sớm hơn)</translation>
-    </message>
-    <message>
-        <source>Format:</source>
-        <translation>Định dạng:</translation>
     </message>
     <message>
         <source>Also write condensed subtitles (SRT + LRC)</source>
@@ -3928,12 +4050,20 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <translation>Tệp đã hợp nhất đó đã tồn tại. Đổi tên tệp, hoặc bật Ghi đè.</translation>
     </message>
     <message>
+        <source>No media files were found in that folder.</source>
+        <translation>Không tìm thấy tệp phương tiện nào trong thư mục đó.</translation>
+    </message>
+    <message>
         <source>Multiple media files would write to the same output file.</source>
         <translation>Nhiều tệp phương tiện sẽ ghi vào cùng một tệp đầu ra.</translation>
     </message>
     <message>
         <source>Output folder is not writable.</source>
         <translation>Không ghi được vào thư mục đầu ra.</translation>
+    </message>
+    <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Thư mục đầu ra đó không còn tồn tại.</translation>
     </message>
     <message>
         <source>Choose a media file before condensing.</source>
@@ -3956,10 +4086,6 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <translation>Thư mục phụ đề đó không còn tồn tại.</translation>
     </message>
     <message>
-        <source>No media files were found in that folder.</source>
-        <translation>Không tìm thấy tệp phương tiện nào trong thư mục đó.</translation>
-    </message>
-    <message>
         <source>That media folder could not be scanned.</source>
         <translation>Không thể quét thư mục phương tiện đó.</translation>
     </message>
@@ -3968,8 +4094,12 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <translation>Đã khớp %1 trên %2 tệp phương tiện.</translation>
     </message>
     <message>
-        <source>Unmatched media files: %1.</source>
-        <translation>Tệp phương tiện không khớp: %1.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>Không tìm thấy phụ đề cho: %1 và %2 tệp khác.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>Không tìm thấy phụ đề cho: %1.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any media file in those folders.</source>
@@ -3998,8 +4128,8 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <translation>Đang hợp nhất: %1%</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Đã bỏ qua, đã tồn tại</translation>
+        <source>already exists</source>
+        <translation>đã tồn tại</translation>
     </message>
     <message>
         <source>Condensing: %1%</source>
@@ -4040,6 +4170,10 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
     <message>
         <source>No dialogue lines found in %1</source>
         <translation>Không tìm thấy dòng thoại nào trong %1</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>%1 không có rãnh âm thanh.</translation>
     </message>
     <message>
         <source>Condensing failed for %1</source>
@@ -4124,10 +4258,6 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <translation>Hủy</translation>
     </message>
     <message>
-        <source>Season folders</source>
-        <translation>Thư mục mùa</translation>
-    </message>
-    <message>
         <source>Video Folder:</source>
         <translation>Thư mục video:</translation>
     </message>
@@ -4148,6 +4278,18 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <translation>Độ lệch phụ đề dịch:</translation>
     </message>
     <message>
+        <source>Deck Name:</source>
+        <translation>Tên bộ thẻ:</translation>
+    </message>
+    <message>
+        <source>Word Selection:</source>
+        <translation>Lựa chọn từ:</translation>
+    </message>
+    <message>
+        <source>Season folders</source>
+        <translation>Thư mục mùa</translation>
+    </message>
+    <message>
         <source> seconds</source>
         <translation> giây</translation>
     </message>
@@ -4162,14 +4304,6 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
     <message>
         <source>Deck Settings</source>
         <translation>Cài đặt bộ thẻ</translation>
-    </message>
-    <message>
-        <source>Deck Name:</source>
-        <translation>Tên bộ thẻ:</translation>
-    </message>
-    <message>
-        <source>Word Selection:</source>
-        <translation>Lựa chọn từ:</translation>
     </message>
     <message>
         <source>Enter deck name…</source>
@@ -4338,12 +4472,16 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <translation>Bộ thẻ nguồn:</translation>
     </message>
     <message>
-        <source>Select a deck…</source>
-        <translation>Chọn bộ thẻ…</translation>
-    </message>
-    <message>
         <source>Word field:</source>
         <translation>Trường từ:</translation>
+    </message>
+    <message>
+        <source>New deck:</source>
+        <translation>Bộ thẻ mới:</translation>
+    </message>
+    <message>
+        <source>Select a deck…</source>
+        <translation>Chọn bộ thẻ…</translation>
     </message>
     <message>
         <source>(first field)</source>
@@ -4356,10 +4494,6 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
     <message>
         <source>(none — generate)</source>
         <translation>(không có — tạo tự động)</translation>
-    </message>
-    <message>
-        <source>New deck:</source>
-        <translation>Bộ thẻ mới:</translation>
     </message>
     <message>
         <source>Name for the filtered deck</source>
@@ -4465,7 +4599,7 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
     </message>
     <message>
         <source>The new deck can't be inside the source deck.</source>
-        <translation type="unfinished" />
+        <translation>Bộ thẻ mới không thể nằm trong bộ thẻ nguồn.</translation>
     </message>
     <message>
         <source>Deck filter scan</source>
@@ -4554,9 +4688,15 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         </translation>
     </message>
     <message numerus="yes">
-        <source>%n note(s) were not accepted by Anki (see log).</source>
+        <source>%n note(s) were not accepted by Anki.</source>
         <translation>
-            <numerusform>Anki không chấp nhận %n ghi chú (xem nhật ký).</numerusform>
+            <numerusform>Anki không chấp nhận %n ghi chú.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Deck Filter could not finish. %n note(s) were already copied.</source>
+        <translation>
+            <numerusform>Không thể hoàn tất lọc bộ thẻ. Đã sao chép %n ghi chú.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -4634,12 +4774,20 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
         <translation>Từ điển (*.zip *.ifo *.tar.gz *.tgz *.tar.bz2 *.tar.xz *.csv *.tsv)</translation>
     </message>
     <message>
+        <source>This dictionary is already installed.</source>
+        <translation>Từ điển này đã được cài đặt.</translation>
+    </message>
+    <message>
         <source>Dictionary %1 of %2: %3</source>
         <translation>Từ điển %1 trên %2: %3</translation>
     </message>
     <message>
         <source>The dictionary could not be imported.</source>
         <translation>Không thể nhập từ điển.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>Không có gì được nhập.</translation>
     </message>
     <message>
         <source>Dictionary added</source>
@@ -4660,10 +4808,6 @@ Thao tác này sẽ sửa %n ghi chú (%1) và gắn thẻ %2 cho chúng. Tiếp
     <message>
         <source>Cancelled before remaining dictionaries.</source>
         <translation>Đã hủy trước khi xử lý các từ điển còn lại.</translation>
-    </message>
-    <message>
-        <source>Nothing was imported.</source>
-        <translation>Không có gì được nhập.</translation>
     </message>
     <message>
         <source>Dictionaries added</source>
@@ -5034,6 +5178,14 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
         <translation>Đang tải yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>Không thể tải yt-dlp.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Thử lại</translation>
+    </message>
+    <message>
         <source>Progress</source>
         <translation>Tiến trình</translation>
     </message>
@@ -5081,17 +5233,23 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
         <source>This URL could not be downloaded.</source>
         <translation>Không thể tải URL này.</translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded</source>
-        <translation>Hoàn tất — đã tải %1</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded</source>
+        <translation>
+            <numerusform>Hoàn tất — đã tải %n</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded, %2 already present</source>
-        <translation>Hoàn tất — đã tải %1, %2 đã có sẵn</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded, %1 already present</source>
+        <translation>
+            <numerusform>Hoàn tất — đã tải %n, %1 đã có sẵn</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing downloaded — all %1 already present in the download folder.</source>
-        <translation>Không tải gì — cả %1 mục đều đã có trong thư mục tải về.</translation>
+    <message numerus="yes">
+        <source>Nothing downloaded — all %n already present in the download folder.</source>
+        <translation>
+            <numerusform>Không tải gì — cả %n mục đều đã có trong thư mục tải về.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Download Folder</source>
@@ -5142,6 +5300,14 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
         <translation>Chất lượng:</translation>
     </message>
     <message>
+        <source>Custom format:</source>
+        <translation>Định dạng tùy chỉnh:</translation>
+    </message>
+    <message>
+        <source>Audio language:</source>
+        <translation>Ngôn ngữ âm thanh:</translation>
+    </message>
+    <message>
         <source>Best available</source>
         <translation>Tốt nhất hiện có</translation>
     </message>
@@ -5174,10 +5340,6 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
         <translation>Định dạng tùy chỉnh…</translation>
     </message>
     <message>
-        <source>Custom format:</source>
-        <translation>Định dạng tùy chỉnh:</translation>
-    </message>
-    <message>
         <source>yt-dlp format string, e.g. bv*[height&lt;=480]+ba</source>
         <translation>Chuỗi định dạng yt-dlp, ví dụ bv*[height&lt;=480]+ba</translation>
     </message>
@@ -5200,10 +5362,6 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
     <message>
         <source>Pick subtitle languages by name.</source>
         <translation>Chọn ngôn ngữ phụ đề theo tên.</translation>
-    </message>
-    <message>
-        <source>Audio language:</source>
-        <translation>Ngôn ngữ âm thanh:</translation>
     </message>
     <message>
         <source>Preferred audio track on videos that carry several. A video without this language still downloads, with its default audio.</source>
@@ -5331,10 +5489,6 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
         <source>Already downloaded</source>
         <translation>Đã tải trước đó</translation>
     </message>
-    <message>
-        <source>Cancelled</source>
-        <translation>Đã hủy</translation>
-    </message>
 </context><context>
     <name>EnhancedDialog</name>
     <message>
@@ -5376,6 +5530,10 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
         <translation>TTS âm thanh câu trả về phản hồi không phải âm thanh (có thể bị giới hạn tần suất) — bỏ qua âm thanh câu lần chạy này, sẽ thử lại lần chạy sau</translation>
     </message>
     <message>
+        <source>%1 is not answering. It is skipped for the rest of this run; the next run tries it again.</source>
+        <translation>%1 không phản hồi. Nguồn này bị bỏ qua trong phần còn lại của lượt chạy; lượt chạy sau sẽ thử lại.</translation>
+    </message>
+    <message>
         <source>Fetching expression audio</source>
         <translation>Đang tải âm thanh biểu thức</translation>
     </message>
@@ -5414,6 +5572,14 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
     <message>
         <source>hanja-containing</source>
         <translation>có chứa hanja</translation>
+    </message>
+    <message>
+        <source>Waiting for Anki to finish syncing…</source>
+        <translation>Đang chờ Anki đồng bộ xong…</translation>
+    </message>
+    <message>
+        <source>Anki is not running. Open Anki to continue.</source>
+        <translation>Anki chưa chạy. Hãy mở Anki để tiếp tục.</translation>
     </message>
     <message>
         <source>This document contains no %1 text</source>
@@ -5488,12 +5654,6 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
         <translation>Mức độ hiểu: %1% số từ đã biết</translation>
     </message>
     <message numerus="yes">
-        <source>All %n word(s) from this run are already known — no new cards created</source>
-        <translation>
-            <numerusform>Tất cả %n từ trong lần chạy này đều đã biết — không có thẻ mới nào được tạo</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
         <source>Whitelist: force-included %n word(s)</source>
         <translation>
             <numerusform>Danh sách trắng: đã buộc bao gồm %n từ</numerusform>
@@ -5502,6 +5662,10 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
     <message>
         <source>Including words already known</source>
         <translation>Bao gồm cả từ đã biết</translation>
+    </message>
+    <message>
+        <source>Your known-words list could not be read. Words you marked as known may appear in this run.</source>
+        <translation>Không thể đọc danh sách từ đã biết của bạn. Các từ bạn đã đánh dấu là đã biết có thể xuất hiện trong lượt chạy này.</translation>
     </message>
     <message>
         <source>Known word DB synced: %1 new words (%2 total)</source>
@@ -5514,6 +5678,14 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
     <message>
         <source>Only %1% of the first %2 words have an entry in your dictionaries. Is this file in the language you are mining?</source>
         <translation>Chỉ %1% trong %2 từ đầu tiên có mục trong từ điển của bạn. Tệp này có đúng ngôn ngữ bạn đang khai thác không?</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2.</source>
+        <translation>Không tìm thấy rãnh âm thanh %1. Đang dùng rãnh %2.</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2 (%3).</source>
+        <translation>Không tìm thấy rãnh âm thanh %1. Đang dùng rãnh %2 (%3).</translation>
     </message>
     <message>
         <source>Frequency cutoff ignored — no ranked frequency source is loaded (Settings → Frequency).</source>
@@ -5532,8 +5704,8 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
         <translation>Bộ lọc tập tên riêng: đã loại bỏ %1 từ</translation>
     </message>
     <message>
-        <source>i+1 filter: kept %1/%2 words (%3%)</source>
-        <translation>Bộ lọc i+1: đã giữ %1/%2 từ (%3%)</translation>
+        <source>i+%1 filter: kept %2/%3 words (%4%)</source>
+        <translation>Bộ lọc i+%1: đã giữ %2/%3 từ (%4%)</translation>
     </message>
     <message>
         <source>Sentence deduplication: removed %1 duplicate-sentence words</source>
@@ -5606,9 +5778,9 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
         </translation>
     </message>
     <message numerus="yes">
-        <source>Skipped %n word(s) Anki flagged as duplicates (same Expression)</source>
+        <source>Skipped %n word(s) already in Anki</source>
         <translation>
-            <numerusform>Đã bỏ qua %n từ mà Anki đánh dấu là trùng lặp (cùng Expression)</numerusform>
+            <numerusform>Đã bỏ qua %n từ đã có trong Anki</numerusform>
         </translation>
     </message>
     <message>
@@ -5908,20 +6080,20 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
         <translation>Từ vẫn được tính là đã biết sau khi thẻ Anki của chúng bị xóa, tạm ngưng hoặc chuyển sang bộ thẻ bị loại trừ. Dựng lại (trong Quản lý từ đã biết) sẽ quên chúng.</translation>
     </message>
     <message>
-        <source>Manage Known Words…</source>
-        <translation>Quản lý từ đã biết…</translation>
-    </message>
-    <message>
-        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
-        <translation>Xem, gỡ bỏ, xuất, hoặc đặt lại các từ bạn đã thêm vào danh sách từ đã biết cục bộ từ Trình quản lý từ.</translation>
-    </message>
-    <message>
         <source>Treat Kana Spellings of Known Words as Known</source>
         <translation>Coi cách viết kana của từ đã biết là đã biết</translation>
     </message>
     <message>
         <source>When a subtitle spells a word in kana (e.g. うなずく) and the kanji dictionary form (頷く) is already in your collection or known list, skip it instead of creating a second card. Kanji spellings are never merged this way.</source>
         <translation>Khi phụ đề viết một từ bằng kana (ví dụ: うなずく) và dạng từ điển bằng kanji (頷く) đã có trong bộ sưu tập hoặc danh sách từ đã biết, bỏ qua từ đó thay vì tạo thêm thẻ thứ hai. Cách viết kanji không bao giờ được gộp theo cách này.</translation>
+    </message>
+    <message>
+        <source>Manage Known Words…</source>
+        <translation>Quản lý từ đã biết…</translation>
+    </message>
+    <message>
+        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
+        <translation>Xem, gỡ bỏ, xuất, hoặc đặt lại các từ bạn đã thêm vào danh sách từ đã biết cục bộ từ Trình quản lý từ.</translation>
     </message>
     <message>
         <source>Excluded Decks</source>
@@ -6041,39 +6213,39 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
     </message>
     <message>
         <source>Grammar</source>
-        <translation type="unfinished" />
+        <translation>Ngữ pháp</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>Khai thác điểm ngữ pháp</translation>
     </message>
     <message>
         <source>Sentence grammar such as んだ, でしょう and ください becomes cards.</source>
-        <translation type="unfinished" />
+        <translation>Tạo thẻ cho ngữ pháp trong câu như んだ, でしょう và ください.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>Khai thác thán từ</translation>
     </message>
     <message>
         <source>Interjections the dictionary lists become cards: えっと, ねえ, あっ, ははは. Stammers and sounds with no dictionary entry never do.</source>
-        <translation type="unfinished" />
+        <translation>Tạo thẻ cho các thán từ có trong từ điển: えっと, ねえ, あっ, ははは. Tiếng nói lắp và âm không có mục trong từ điển không bao giờ thành thẻ.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>Khai thác tên người</translation>
     </message>
     <message>
         <source>People's names become cards: 佐藤, 美咲, 山田太郎. Off, a name is never a card, even when proper nouns are mined. Whitelisted names are mined either way.</source>
-        <translation type="unfinished" />
+        <translation>Tạo thẻ cho tên người: 佐藤, 美咲, 山田太郎. Khi tắt, tên người không bao giờ thành thẻ, ngay cả khi khai thác danh từ riêng. Tên trong danh sách trắng luôn được khai thác.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>Khai thác từ đứng sau thể て</translation>
     </message>
     <message>
         <source>やる, いただく and くださる after て, and いい after て or ても, become cards: 見ていただく, 渡ってもいい. ている and てしまう never do.</source>
-        <translation type="unfinished" />
+        <translation>Tạo thẻ cho やる, いただく và くださる đứng sau て, và いい đứng sau て hoặc ても: 見ていただく, 渡ってもいい. ている và てしまう không bao giờ thành thẻ.</translation>
     </message>
     <message>
         <source>Reading</source>
@@ -6148,6 +6320,10 @@ Không có tệp nào trên ổ đĩa bị xóa.</translation>
     <message>
         <source>The frequency source could not be imported.</source>
         <translation>Không thể nhập nguồn tần suất.</translation>
+    </message>
+    <message>
+        <source>This frequency source is already installed.</source>
+        <translation>Nguồn tần suất này đã được cài đặt.</translation>
     </message>
     <message>
         <source>Frequency Source Added</source>
@@ -6686,6 +6862,14 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Quản lý từ đã biết</translation>
     </message>
     <message>
+        <source>Loading…</source>
+        <translation>Đang tải…</translation>
+    </message>
+    <message>
+        <source>The known words list could not be opened.</source>
+        <translation>Không thể mở danh sách từ đã biết.</translation>
+    </message>
+    <message>
         <source>Local Known Words</source>
         <translation>Từ đã biết cục bộ</translation>
     </message>
@@ -6754,6 +6938,10 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Do bạn thêm: %1 · Do Anki Miner khai thác: %2 · Từ Anki: %3</translation>
     </message>
     <message>
+        <source>The known words list could not be changed.</source>
+        <translation>Không thể thay đổi danh sách từ đã biết.</translation>
+    </message>
+    <message>
         <source>jpdb review export</source>
         <translation>tệp xuất ôn tập jpdb</translation>
     </message>
@@ -6783,7 +6971,7 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     </message>
     <message>
         <source>Anki Miner known words export</source>
-        <translation type="unfinished" />
+        <translation>Danh sách từ đã biết xuất từ Anki Miner</translation>
     </message>
     <message>
         <source>plain word list</source>
@@ -6800,18 +6988,18 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     <message>
         <source>Detected: %1 — every entry is imported.
 
-Words to add: %2. Continue?</source>
+Words found: %2. Continue?</source>
         <translation>Đã phát hiện: %1 — mọi mục đều được nhập.
 
-Số từ sẽ thêm: %2. Tiếp tục?</translation>
+Số từ tìm thấy: %2. Tiếp tục?</translation>
     </message>
     <message>
         <source>Detected: %1 — %2 entries, %3 qualify as known.
 
-Words to add: %3. Continue?</source>
-        <translation>Đã phát hiện: %1 — %2 mục, %3 đủ điều kiện là đã biết.
+Words found: %3. Continue?</source>
+        <translation>Đã phát hiện: %1 — %2 mục, %3 mục đủ điều kiện là đã biết.
 
-Số từ sẽ thêm: %3. Tiếp tục?</translation>
+Số từ tìm thấy: %3. Tiếp tục?</translation>
     </message>
     <message>
         <source>Import Complete</source>
@@ -7174,6 +7362,14 @@ Số từ sẽ thêm: %3. Tiếp tục?</translation>
         <translation>Video OCR</translation>
     </message>
     <message>
+        <source>Volume</source>
+        <translation>Âm lượng</translation>
+    </message>
+    <message>
+        <source>Settings are busy with a download or import. Try again when it finishes.</source>
+        <translation>Cài đặt đang bận tải xuống hoặc nhập. Hãy thử lại khi hoàn tất.</translation>
+    </message>
+    <message>
         <source>Anki Miner updated</source>
         <translation>Anki Miner đã cập nhật</translation>
     </message>
@@ -7282,10 +7478,6 @@ Số từ sẽ thêm: %3. Tiếp tục?</translation>
         <translation>Tham gia Discord</translation>
     </message>
     <message>
-        <source>Settings are busy with a download or import. Try again when it finishes.</source>
-        <translation>Cài đặt đang bận tải xuống hoặc nhập. Hãy thử lại khi hoàn tất.</translation>
-    </message>
-    <message>
         <source>The desktop shortcut could not be created.</source>
         <translation>Không thể tạo lối tắt trên màn hình.</translation>
     </message>
@@ -7342,8 +7534,20 @@ Số từ sẽ thêm: %3. Tiếp tục?</translation>
         <translation>Không có từ điển nào phát hành bản cập nhật.</translation>
     </message>
     <message>
-        <source>Dictionaries are up to date (%1 could not be checked).</source>
-        <translation>Các từ điển đã là bản mới nhất (không thể kiểm tra %1 từ điển).</translation>
+        <source>Could not check for dictionary updates. Check your internet connection.</source>
+        <translation>Không thể kiểm tra bản cập nhật từ điển. Hãy kiểm tra kết nối internet của bạn.</translation>
+    </message>
+    <message>
+        <source>Could not check for dictionary updates. Try again later.</source>
+        <translation>Không thể kiểm tra bản cập nhật từ điển. Hãy thử lại sau.</translation>
+    </message>
+    <message>
+        <source>Could not check %1. The others are up to date.</source>
+        <translation>Không thể kiểm tra %1. Các từ điển khác đã là bản mới nhất.</translation>
+    </message>
+    <message>
+        <source>Could not check %1 dictionaries. The others are up to date.</source>
+        <translation>Không thể kiểm tra %1 từ điển. Các từ điển khác đã là bản mới nhất.</translation>
     </message>
     <message>
         <source>Dictionaries are up to date.</source>
@@ -7434,6 +7638,10 @@ Số từ sẽ thêm: %3. Tiếp tục?</translation>
         <translation>JMdict sẵn sàng (%1 mục)</translation>
     </message>
     <message>
+        <source>The JMdict dictionary could not be prepared.</source>
+        <translation>Không thể chuẩn bị từ điển JMdict.</translation>
+    </message>
+    <message>
         <source>Version %1 is available.</source>
         <translation>Đã có phiên bản %1.</translation>
     </message>
@@ -7522,10 +7730,6 @@ Số từ sẽ thêm: %3. Tiếp tục?</translation>
         <translation>Đang trích xuất phương tiện: %1</translation>
     </message>
     <message>
-        <source>audio extraction failed</source>
-        <translation>trích xuất âm thanh thất bại</translation>
-    </message>
-    <message>
         <source>No audio: %1</source>
         <translation>Không có âm thanh: %1</translation>
     </message>
@@ -7533,9 +7737,21 @@ Số từ sẽ thêm: %3. Tiếp tục?</translation>
         <source>No screenshot: %1</source>
         <translation>Không có ảnh chụp màn hình: %1</translation>
     </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s): %1</source>
+        <translation>
+            <numerusform>Không lấy được âm thanh hoặc hình ảnh cho %n từ: %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s).</source>
+        <translation>
+            <numerusform>Không lấy được âm thanh hoặc hình ảnh cho %n từ.</numerusform>
+        </translation>
+    </message>
     <message>
-        <source>media extraction failed — see log</source>
-        <translation>trích xuất phương tiện thất bại — xem nhật ký</translation>
+        <source>Cards without audio: %1</source>
+        <translation>Thẻ không có âm thanh: %1</translation>
     </message>
 </context><context>
     <name>MediaSettingsPanel</name>
@@ -7774,10 +7990,6 @@ Số từ sẽ thêm: %3. Tiếp tục?</translation>
         <translation>Ngôn ngữ khai thác</translation>
     </message>
     <message>
-        <source>Language</source>
-        <translation>Ngôn ngữ</translation>
-    </message>
-    <message>
         <source>Switching swaps dictionaries, filters, deck and card fields to that language's own settings. The interface language is separate (Settings → General).</source>
         <translation>Việc chuyển đổi sẽ thay từ điển, bộ lọc, bộ thẻ và trường thẻ bằng cài đặt riêng của ngôn ngữ đó. Ngôn ngữ giao diện là thiết lập riêng (Cài đặt → Chung).</translation>
     </message>
@@ -7848,6 +8060,54 @@ Số từ sẽ thêm: %3. Tiếp tục?</translation>
         <translation>Không thể kết nối tới AnkiConnect. Anki có đang chạy không?</translation>
     </message>
     <message>
+        <source>Anki is syncing. Wait for it to finish, then try again.</source>
+        <translation>Anki đang đồng bộ. Hãy đợi đồng bộ xong rồi thử lại.</translation>
+    </message>
+    <message>
+        <source>Anki is busy and did not answer. Wait for it to finish, then try again.</source>
+        <translation>Anki đang bận và không phản hồi. Hãy đợi Anki xong việc rồi thử lại.</translation>
+    </message>
+    <message>
+        <source>Deck '%1' is not in Anki. Pick an existing deck in Settings → Cards &amp; Anki.</source>
+        <translation>Bộ thẻ '%1' không có trong Anki. Hãy chọn một bộ thẻ hiện có trong Cài đặt → Thẻ &amp; Anki.</translation>
+    </message>
+    <message>
+        <source>No note type is chosen yet. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>Chưa chọn loại ghi chú nào. Hãy chọn trong Cài đặt → Thẻ &amp; Anki.</translation>
+    </message>
+    <message>
+        <source>Note type '%1' is not in Anki. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>Loại ghi chú '%1' không có trong Anki. Hãy chọn loại khác trong Cài đặt → Thẻ &amp; Anki.</translation>
+    </message>
+    <message>
+        <source>The card fields don't fit your note type. Fix them in Settings → Cards &amp; Anki.</source>
+        <translation>Các trường thẻ không khớp với loại ghi chú của bạn. Hãy sửa trong Cài đặt → Thẻ &amp; Anki.</translation>
+    </message>
+    <message>
+        <source>This file has no video picture.</source>
+        <translation>Tệp này không có hình ảnh video.</translation>
+    </message>
+    <message>
+        <source>This video file cannot be read.</source>
+        <translation>Không thể đọc tệp video này.</translation>
+    </message>
+    <message>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>Khai thác cần có từ điển. Hãy thêm một từ điển trong Cài đặt → Từ điển.</translation>
+    </message>
+    <message>
+        <source>%1 must be reimported after the app update. In Settings, use More → Reimport All.</source>
+        <translation>Cần nhập lại %1 sau khi cập nhật ứng dụng. Trong Cài đặt, dùng Khác → Nhập lại tất cả.</translation>
+    </message>
+    <message>
+        <source>Failed: %1 — %2</source>
+        <translation>Thất bại: %1 — %2</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Mở Cài đặt</translation>
+    </message>
+    <message>
         <source>Mining failed.</source>
         <translation>Khai thác thất bại.</translation>
     </message>
@@ -7870,10 +8130,6 @@ Số từ sẽ thêm: %3. Tiếp tục?</translation>
     <message>
         <source>Waiting for your word review</source>
         <translation>Đang chờ bạn duyệt từ</translation>
-    </message>
-    <message>
-        <source>Failed: %1 — %2</source>
-        <translation>Thất bại: %1 — %2</translation>
     </message>
 </context><context>
     <name>ModernButton</name>
@@ -7983,17 +8239,23 @@ Số từ sẽ thêm: %3. Tiếp tục?</translation>
         <source>This volume could not be processed.</source>
         <translation>Không thể xử lý tập này.</translation>
     </message>
-    <message>
-        <source>Complete — %1 volume(s) processed</source>
-        <translation>Hoàn tất — đã xử lý %1 tập</translation>
+    <message numerus="yes">
+        <source>Complete — %n volume(s) processed</source>
+        <translation>
+            <numerusform>Hoàn tất — đã xử lý %n tập</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 already had a .mokuro file</source>
-        <translation>Hoàn tất — đã xử lý %1, %2 đã có tệp .mokuro</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 already had a .mokuro file</source>
+        <translation>
+            <numerusform>Hoàn tất — đã xử lý %n, %1 đã có tệp .mokuro</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing processed — all %1 already have a .mokuro file. Tick Redo to run OCR again.</source>
-        <translation>Không có gì được xử lý — cả %1 đều đã có tệp .mokuro. Đánh dấu Làm lại để chạy OCR lần nữa.</translation>
+    <message numerus="yes">
+        <source>Nothing processed — all %n already have a .mokuro file. Tick Redo to run OCR again.</source>
+        <translation>
+            <numerusform>Không có gì được xử lý — cả %n đều đã có tệp .mokuro. Đánh dấu Làm lại để chạy OCR lần nữa.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Manga OCR</source>
@@ -8002,6 +8264,14 @@ Số từ sẽ thêm: %3. Tiếp tục?</translation>
     <message>
         <source>mokuro is not installed. Install it in the Manga OCR setup section.</source>
         <translation>Chưa cài mokuro. Hãy cài trong phần thiết lập Manga OCR.</translation>
+    </message>
+    <message>
+        <source>The graphics card ran out of memory. Untick Use GPU when available and run again.</source>
+        <translation>Card đồ họa đã hết bộ nhớ. Hãy bỏ đánh dấu Dùng GPU khi có sẵn rồi chạy lại.</translation>
+    </message>
+    <message>
+        <source>The OCR models could not be downloaded. Check your connection.</source>
+        <translation>Không thể tải các mô hình OCR. Hãy kiểm tra kết nối của bạn.</translation>
     </message>
     <message>
         <source>Manga</source>
@@ -8133,20 +8403,20 @@ Số từ sẽ thêm: %3. Tiếp tục?</translation>
         <translation>Thư mục đó không còn tồn tại.</translation>
     </message>
     <message>
-        <source>Manga folder is not writable.</source>
-        <translation>Thư mục manga không ghi được.</translation>
-    </message>
-    <message>
-        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
-        <translation>mokuro ghi các tệp .mokuro bên cạnh các tập; hãy kiểm tra quyền truy cập cho %1.</translation>
-    </message>
-    <message>
         <source>No manga volumes found in that folder.</source>
         <translation>Không tìm thấy tập manga nào trong thư mục đó.</translation>
     </message>
     <message>
         <source>A volume is a folder of page images (.jpg, .png, .webp, .avif) or a .cbz/.zip archive. A series folder holds one of those per volume.</source>
         <translation>Một tập là một thư mục ảnh trang (.jpg, .png, .webp, .avif) hoặc một kho lưu trữ .cbz/.zip. Một thư mục bộ chứa một trong số đó cho mỗi tập.</translation>
+    </message>
+    <message>
+        <source>Manga folder is not writable.</source>
+        <translation>Thư mục manga không ghi được.</translation>
+    </message>
+    <message>
+        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
+        <translation>mokuro ghi các tệp .mokuro bên cạnh các tập; hãy kiểm tra quyền truy cập cho %1.</translation>
     </message>
     <message>
         <source>That folder could not be scanned.</source>
@@ -8309,6 +8579,10 @@ Số từ sẽ thêm: %3. Tiếp tục?</translation>
     <message>
         <source>The pitch source could not be imported.</source>
         <translation>Không thể nhập nguồn trọng âm cao độ.</translation>
+    </message>
+    <message>
+        <source>This pitch source is already installed.</source>
+        <translation>Nguồn trọng âm cao độ này đã được cài đặt.</translation>
     </message>
     <message>
         <source>Pitch Source Added</source>
@@ -8631,6 +8905,14 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     <message>
         <source>Added %1 videos from playlist '%2'.</source>
         <translation>Đã thêm %1 video từ danh sách phát '%2'.</translation>
+    </message>
+    <message>
+        <source>%1 is private or deleted.</source>
+        <translation>%1 ở chế độ riêng tư hoặc đã bị xóa.</translation>
+    </message>
+    <message>
+        <source>%1 are private or deleted.</source>
+        <translation>Các video sau ở chế độ riêng tư hoặc đã bị xóa: %1.</translation>
     </message>
 </context><context>
     <name>PlaylistPickerDialog</name>
@@ -9186,13 +9468,17 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <source>This file could not be read.</source>
         <translation>Không thể đọc tệp này.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) checked</source>
-        <translation>Hoàn tất — đã kiểm tra %1 tệp</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) checked</source>
+        <translation>
+            <numerusform>Hoàn tất — đã kiểm tra %n tệp</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 checked, %2 skipped (no words in the mining language)</source>
-        <translation>Hoàn tất — đã kiểm tra %1, đã bỏ qua %2 (không có từ nào bằng ngôn ngữ khai thác)</translation>
+    <message numerus="yes">
+        <source>Complete — %n checked, %1 skipped (no words in the mining language)</source>
+        <translation>
+            <numerusform>Hoàn tất — đã kiểm tra %n, đã bỏ qua %1 (không có từ nào bằng ngôn ngữ khai thác)</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing to report — no file had words in the mining language.</source>
@@ -9455,6 +9741,10 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     <message>
         <source>No Picture field is mapped in Settings → Cards &amp; Anki, so the deck's pictures won't be copied.</source>
         <translation>Chưa ánh xạ trường Hình ảnh trong Cài đặt → Thẻ &amp; Anki, nên hình ảnh của bộ thẻ sẽ không được sao chép.</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Mở Cài đặt</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -9988,6 +10278,10 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Không tải được trang nào.</translation>
     </message>
     <message>
+        <source>%1 of %2 pages could not be fetched.</source>
+        <translation>Không thể tải %1 trên %2 trang.</translation>
+    </message>
+    <message>
         <source>Fetched %1.</source>
         <translation>Đã tải %1.</translation>
     </message>
@@ -10000,8 +10294,16 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Không thể truy cập trang. Hãy kiểm tra địa chỉ và kết nối của bạn.</translation>
     </message>
     <message>
-        <source>The site did not send the page.</source>
-        <translation>Trang web không gửi trang về.</translation>
+        <source>This page does not exist. Check the address.</source>
+        <translation>Trang này không tồn tại. Hãy kiểm tra địa chỉ.</translation>
+    </message>
+    <message>
+        <source>The site is not answering right now. Try again later.</source>
+        <translation>Trang web hiện không phản hồi. Hãy thử lại sau.</translation>
+    </message>
+    <message>
+        <source>The site did not send the page. Copy the text from your browser and paste it here.</source>
+        <translation>Trang web không gửi nội dung trang. Hãy sao chép văn bản từ trình duyệt và dán vào đây.</translation>
     </message>
     <message>
         <source>This address is not a web page.</source>
@@ -10016,8 +10318,8 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Đây không phải là địa chỉ web.</translation>
     </message>
     <message>
-        <source>No article text found on this page. Pages that draw their text with JavaScript cannot be read.</source>
-        <translation>Không tìm thấy nội dung bài viết trên trang này. Không thể đọc các trang vẽ chữ bằng JavaScript.</translation>
+        <source>No article text found on this page. Copy the text from your browser and paste it here.</source>
+        <translation>Không tìm thấy nội dung bài viết trên trang này. Hãy sao chép văn bản từ trình duyệt và dán vào đây.</translation>
     </message>
     <message>
         <source>Paste some text first.</source>
@@ -10424,6 +10726,10 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Hủy</translation>
     </message>
     <message>
+        <source>Try again</source>
+        <translation>Thử lại</translation>
+    </message>
+    <message>
         <source>Retry setup</source>
         <translation>Thử lại thiết lập</translation>
     </message>
@@ -10442,6 +10748,10 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     <message>
         <source>Resource settings are busy or could not be saved. Wait for the active task and try again.</source>
         <translation>Cài đặt tài nguyên đang bận hoặc không thể lưu. Hãy đợi tác vụ đang hoạt động rồi thử lại.</translation>
+    </message>
+    <message>
+        <source>The mining language or a resource folder has changed. Start the download again.</source>
+        <translation>Ngôn ngữ khai thác hoặc một thư mục tài nguyên đã thay đổi. Hãy bắt đầu tải lại.</translation>
     </message>
     <message>
         <source>Another task is using the indexed resources — try again when it finishes.</source>
@@ -10527,11 +10837,11 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     </message>
     <message>
         <source>Waiting for the language pack to finish downloading…</source>
-        <translation type="unfinished" />
+        <translation>Đang chờ gói ngôn ngữ tải xong…</translation>
     </message>
     <message>
         <source>The language pack download failed, so nothing was downloaded.</source>
-        <translation type="unfinished" />
+        <translation>Tải gói ngôn ngữ thất bại nên không có gì được tải xuống.</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -10562,16 +10872,20 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Đã nhập nhưng chưa bật. Nhấn Tải về để thử lại.</translation>
     </message>
     <message>
-        <source>%1 installed, %2 failed.</source>
-        <translation>%1 đã cài đặt, %2 thất bại.</translation>
-    </message>
-    <message>
-        <source>No resources were installed.</source>
-        <translation>Không có tài nguyên nào được cài đặt.</translation>
-    </message>
-    <message>
         <source>Resources installed.</source>
         <translation>Đã cài đặt tài nguyên.</translation>
+    </message>
+    <message>
+        <source>Dictionary installed. Could not install %1.</source>
+        <translation>Đã cài đặt từ điển. Không thể cài đặt %1.</translation>
+    </message>
+    <message>
+        <source>The dictionary was not installed. %1 Press Download to try again.</source>
+        <translation>Chưa cài đặt được từ điển. %1 Nhấn Tải về để thử lại.</translation>
+    </message>
+    <message>
+        <source>Could not install %1. %2 Press Download to try again.</source>
+        <translation>Không thể cài đặt %1. %2 Nhấn Tải về để thử lại.</translation>
     </message>
     <message>
         <source>Dictionary: none installed. Add one in Settings → Dictionaries after setup.</source>
@@ -10618,6 +10932,22 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     <message>
         <source>No cards created. Every word is already known.</source>
         <translation>Không tạo thẻ nào. Mọi từ đều đã biết.</translation>
+    </message>
+    <message>
+        <source>No cards created. No words were found.</source>
+        <translation>Không tạo thẻ nào. Không tìm thấy từ nào.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your dictionaries have no entry for any new word.</source>
+        <translation>Không tạo thẻ nào. Từ điển của bạn không có mục cho bất kỳ từ mới nào.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your filters removed every new word.</source>
+        <translation>Không tạo thẻ nào. Bộ lọc của bạn đã loại bỏ mọi từ mới.</translation>
+    </message>
+    <message>
+        <source>No cards created. Anki did not accept them.</source>
+        <translation>Không tạo thẻ nào. Anki không chấp nhận các thẻ.</translation>
     </message>
     <message>
         <source>Copied</source>
@@ -10748,8 +11078,8 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Một từ khác trong cùng câu đã được tạo thẻ — Cài đặt → Câu</translation>
     </message>
     <message>
-        <source>No sentence where it is the only unknown word — Settings → Sentences</source>
-        <translation>Không có câu nào mà từ này là từ chưa biết duy nhất — Cài đặt → Câu</translation>
+        <source>No sentence with few enough unknown words — Settings → Sentences</source>
+        <translation>Không có câu nào có đủ ít từ chưa biết — Cài đặt → Câu</translation>
     </message>
     <message>
         <source>Sentence too long — Settings → Sentences</source>
@@ -10774,6 +11104,10 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     <message>
         <source>%1 (%2): %3</source>
         <translation>%1 (%2): %3</translation>
+    </message>
+    <message>
+        <source>%1 (%2): %3 — %4</source>
+        <translation>%1 (%2): %3 — %4</translation>
     </message>
 </context><context>
     <name>ResultsDialog</name>
@@ -10824,6 +11158,10 @@ Không có tệp chỉ mục nào bị xóa.</translation>
     <message>
         <source>Export words…</source>
         <translation>Xuất từ…</translation>
+    </message>
+    <message>
+        <source>Undo is available when mining finishes.</source>
+        <translation>Có thể hoàn tác khi khai thác xong.</translation>
     </message>
     <message>
         <source>Close</source>
@@ -11084,6 +11422,22 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Chỉ khai thác các từ trong câu có đúng một từ chưa biết (i+1); ghi đè lên việc loại bỏ câu trùng lặp. Từ trong danh sách trắng vẫn được khai thác.</translation>
     </message>
     <message>
+        <source>Up to i+2 sentences (at most two unknown words)</source>
+        <translation>Câu tối đa i+2 (nhiều nhất hai từ chưa biết)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most two unknown words (i+1 or i+2). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>Chỉ khai thác các từ trong câu có tối đa hai từ chưa biết (i+1 hoặc i+2). Mỗi từ chưa biết trong câu như vậy có thể có thẻ riêng. Từ trong danh sách trắng vẫn được khai thác.</translation>
+    </message>
+    <message>
+        <source>Up to i+3 sentences (at most three unknown words)</source>
+        <translation>Câu tối đa i+3 (nhiều nhất ba từ chưa biết)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most three unknown words (i+1 to i+3). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>Chỉ khai thác các từ trong câu có tối đa ba từ chưa biết (i+1 đến i+3). Mỗi từ chưa biết trong câu như vậy có thể có thẻ riêng. Từ trong danh sách trắng vẫn được khai thác.</translation>
+    </message>
+    <message>
         <source>Sentence Rule</source>
         <translation>Quy tắc câu</translation>
     </message>
@@ -11150,40 +11504,40 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Không thể quét thư mục từ điển: %1</translation>
     </message>
     <message>
-        <source>Couldn't load dictionary chain: %1</source>
-        <translation>Không thể tải chuỗi từ điển: %1</translation>
+        <source>Your dictionaries could not be loaded. Reimport them in Settings → Dictionaries.</source>
+        <translation>Không thể tải các từ điển của bạn. Hãy nhập lại trong Cài đặt → Từ điển.</translation>
     </message>
     <message>
         <source>Dictionary chain loaded: %1</source>
         <translation>Đã tải chuỗi từ điển: %1</translation>
     </message>
     <message>
-        <source>Skipping unavailable provider(s): %1</source>
-        <translation>Bỏ qua nhà cung cấp không khả dụng: %1</translation>
+        <source>Dictionary '%1' could not be loaded. Reimport it in Settings → Dictionaries.</source>
+        <translation>Không thể tải từ điển '%1'. Hãy nhập lại trong Cài đặt → Từ điển.</translation>
     </message>
     <message>
-        <source>Cards will have no definitions until you add a dictionary in Settings → Dictionaries.</source>
-        <translation>Thẻ sẽ không có định nghĩa cho đến khi bạn thêm từ điển trong Cài đặt → Từ điển.</translation>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>Khai thác cần có từ điển. Hãy thêm một từ điển trong Cài đặt → Từ điển.</translation>
     </message>
     <message>
-        <source>Pitch accent source '%1' unavailable; skipped</source>
-        <translation>Nguồn trọng âm cao độ '%1' không khả dụng; đã bỏ qua</translation>
+        <source>Pitch accent source '%1' could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>Không thể tải nguồn trọng âm cao độ '%1'. Hãy nhập lại trong Cài đặt → Trọng âm cao độ.</translation>
     </message>
     <message>
         <source>Pitch accent data loaded: %1 source(s), %2 entries</source>
         <translation>Đã tải dữ liệu trọng âm cao độ: %1 nguồn, %2 mục</translation>
     </message>
     <message>
-        <source>Couldn't load pitch accent data: %1</source>
-        <translation>Không thể tải dữ liệu trọng âm cao độ: %1</translation>
+        <source>Pitch accent data could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>Không thể tải dữ liệu trọng âm cao độ. Hãy nhập lại trong Cài đặt → Trọng âm cao độ.</translation>
     </message>
     <message>
         <source>Frequency data loaded: %1 source(s), %2 entries</source>
         <translation>Đã tải dữ liệu tần suất: %1 nguồn, %2 mục</translation>
     </message>
     <message>
-        <source>Couldn't load frequency data: %1</source>
-        <translation>Không thể tải dữ liệu tần suất: %1</translation>
+        <source>Frequency data could not be loaded. Reimport it in Settings → Frequency.</source>
+        <translation>Không thể tải dữ liệu tần suất. Hãy nhập lại trong Cài đặt → Tần suất.</translation>
     </message>
     <message>
         <source>Skipping %1 audio entry with no URL</source>
@@ -11194,8 +11548,8 @@ Không có tệp chỉ mục nào bị xóa.</translation>
         <translation>Bỏ qua mục gói âm thanh không có mã gói</translation>
     </message>
     <message>
-        <source>Audio pack '%1' unavailable; skipped</source>
-        <translation>Gói âm thanh '%1' không khả dụng; đã bỏ qua</translation>
+        <source>Audio pack '%1' could not be loaded. Reimport it in Settings → Word Audio.</source>
+        <translation>Không thể tải gói âm thanh '%1'. Hãy nhập lại trong Cài đặt → Âm thanh từ.</translation>
     </message>
     <message>
         <source>Name wordsets loaded: %1 set(s) enabled</source>
@@ -11378,12 +11732,32 @@ Nguồn không còn hoạt động sau khi ứng dụng nâng cấp được s�
         <translation>Đang tải xuống…</translation>
     </message>
     <message>
-        <source>yt-dlp could not be updated. Check your connection and try again.</source>
-        <translation>Không thể cập nhật yt-dlp. Kiểm tra kết nối và thử lại.</translation>
+        <source>No internet connection.</source>
+        <translation>Không có kết nối internet.</translation>
+    </message>
+    <message>
+        <source>GitHub is limiting requests. Try again in an hour.</source>
+        <translation>GitHub đang giới hạn yêu cầu. Hãy thử lại sau một giờ.</translation>
+    </message>
+    <message>
+        <source>The new version is still being published. Try again later.</source>
+        <translation>Phiên bản mới vẫn đang được phát hành. Hãy thử lại sau.</translation>
+    </message>
+    <message>
+        <source>There is no yt-dlp build for this system. Install yt-dlp and put it on your PATH.</source>
+        <translation>Không có bản dựng yt-dlp cho hệ thống này. Hãy cài đặt yt-dlp và thêm vào PATH.</translation>
+    </message>
+    <message>
+        <source>GitHub did not give a usable answer. Try again later.</source>
+        <translation>GitHub không trả về phản hồi dùng được. Hãy thử lại sau.</translation>
+    </message>
+    <message>
+        <source>yt-dlp could not be updated.</source>
+        <translation>Không thể cập nhật yt-dlp.</translation>
     </message>
     <message>
         <source>Settings could not be saved. Anki Miner keeps retrying; closing it now loses your latest changes.</source>
-        <translation type="unfinished" />
+        <translation>Không thể lưu cài đặt. Anki Miner vẫn đang thử lại; đóng ngay bây giờ sẽ mất các thay đổi mới nhất của bạn.</translation>
     </message>
     <message>
         <source>dictionary folder (Dictionaries)</source>
@@ -11484,6 +11858,10 @@ Your installed resources and your theme are kept.</source>
         <translation>Đặt lại mọi cài đặt về mặc định?
 
 Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên.</translation>
+    </message>
+    <message>
+        <source>Settings could not be reset.</source>
+        <translation>Không thể đặt lại cài đặt.</translation>
     </message>
     <message>
         <source>✓ Reset to defaults</source>
@@ -11592,6 +11970,14 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
     <message>
         <source>Cancel processing</source>
         <translation>Hủy xử lý</translation>
+    </message>
+    <message>
+        <source>Review words before mining</source>
+        <translation>Xem lại từ trước khi khai thác</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards before they are made.</source>
+        <translation>Chọn từ nào được tạo thẻ trước khi tạo thẻ.</translation>
     </message>
     <message>
         <source>Episode Mining Tab</source>
@@ -11829,17 +12215,23 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <source>This file could not be transcribed.</source>
         <translation>Không thể phiên âm tệp này.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Hoàn tất — đã xử lý %1 tệp</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Hoàn tất — đã xử lý %n tệp</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Hoàn tất — đã xử lý %1, đã bỏ qua %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Hoàn tất — đã xử lý %n, đã bỏ qua %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles generated — all %1 skipped; see log.</source>
-        <translation>Không có phụ đề nào được tạo — tất cả %1 đã bị bỏ qua; xem nhật ký.</translation>
+    <message numerus="yes">
+        <source>No subtitles generated — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Không có phụ đề nào được tạo — tất cả %n đã bị bỏ qua; xem nhật ký.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -11854,6 +12246,18 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Tạo phụ đề</translation>
     </message>
     <message>
+        <source>No subtitles generated — %1: %2.</source>
+        <translation>Không tạo phụ đề nào — %1: %2.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>Không thể đọc âm thanh trong tệp này.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>Tệp này không có rãnh âm thanh.</translation>
+    </message>
+    <message>
         <source>Input</source>
         <translation>Đầu vào</translation>
     </message>
@@ -11862,12 +12266,20 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Ngôn ngữ:</translation>
     </message>
     <message>
-        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
-        <translation>Phiên âm chưa sẵn sàng. Mở Cài đặt → Phiên âm &amp; Căn chỉnh để hoàn tất thiết lập.</translation>
-    </message>
-    <message>
         <source>Mode:</source>
         <translation>Chế độ:</translation>
+    </message>
+    <message>
+        <source>Video or Audio File:</source>
+        <translation>Tệp video hoặc âm thanh:</translation>
+    </message>
+    <message>
+        <source>Video or Audio Folder:</source>
+        <translation>Thư mục video hoặc âm thanh:</translation>
+    </message>
+    <message>
+        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
+        <translation>Phiên âm chưa sẵn sàng. Mở Cài đặt → Phiên âm &amp; Căn chỉnh để hoàn tất thiết lập.</translation>
     </message>
     <message>
         <source>Single File</source>
@@ -11886,16 +12298,8 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Phiên âm mọi tệp video hoặc âm thanh trong thư mục đã chọn.</translation>
     </message>
     <message>
-        <source>Video or Audio File:</source>
-        <translation>Tệp video hoặc âm thanh:</translation>
-    </message>
-    <message>
         <source>This field takes a video or audio file.</source>
         <translation>Trường này nhận tệp video hoặc âm thanh.</translation>
-    </message>
-    <message>
-        <source>Video or Audio Folder:</source>
-        <translation>Thư mục video hoặc âm thanh:</translation>
     </message>
     <message>
         <source>Output</source>
@@ -11934,12 +12338,20 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Không ghi được vào thư mục đầu ra.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Thư mục đầu ra đó không còn tồn tại.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>Mô hình phiên âm %1 chưa sẵn sàng.</translation>
     </message>
     <message>
         <source>Open Transcription Settings</source>
         <translation>Mở cài đặt phiên âm</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>Không thể dùng card đồ họa. Đang phiên âm bằng bộ xử lý, chậm hơn.</translation>
     </message>
     <message>
         <source>Choose a video or audio file before generating subtitles.</source>
@@ -11972,8 +12384,8 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
 </context><context>
     <name>SubtitleGenWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Đã bỏ qua, đã tồn tại</translation>
+        <source>already exists</source>
+        <translation>đã tồn tại</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -11988,8 +12400,12 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Hoàn tất</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>Không phát hiện giọng nói nào</translation>
+        <source>no speech detected</source>
+        <translation>không phát hiện lời nói</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>%1 không có rãnh âm thanh.</translation>
     </message>
     <message>
         <source>Audio extraction failed for %1</source>
@@ -12091,17 +12507,23 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <source>This file could not be retimed.</source>
         <translation>Không thể căn lại thời gian cho tệp này.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Hoàn tất — đã xử lý %1 tệp</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Hoàn tất — đã xử lý %n tệp</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Hoàn tất — đã xử lý %1, đã bỏ qua %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Hoàn tất — đã xử lý %n, đã bỏ qua %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No files retimed — all %1 skipped because their output already exists. Enable Overwrite to replace it.</source>
-        <translation>Không có tệp nào được chỉnh lại thời gian — tất cả %1 đã bỏ qua do đầu ra đã tồn tại. Bật Ghi đè để thay thế.</translation>
+    <message numerus="yes">
+        <source>No files retimed — all %n skipped because their output already exists. Enable Overwrite to replace it.</source>
+        <translation>
+            <numerusform>Không có tệp nào được chỉnh lại thời gian — tất cả %n đã bỏ qua do đầu ra đã tồn tại. Bật Ghi đè để thay thế.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -12148,6 +12570,10 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Thư mục phụ đề:</translation>
     </message>
     <message>
+        <source>Align against:</source>
+        <translation>Căn chỉnh theo:</translation>
+    </message>
+    <message>
         <source>Mode:</source>
         <translation>Chế độ:</translation>
     </message>
@@ -12174,10 +12600,6 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
     <message>
         <source>This field takes a subtitle file.</source>
         <translation>Trường này nhận tệp phụ đề.</translation>
-    </message>
-    <message>
-        <source>Align against:</source>
-        <translation>Căn chỉnh theo:</translation>
     </message>
     <message>
         <source>Change…</source>
@@ -12264,6 +12686,10 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Không ghi được vào thư mục đầu ra.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Thư mục đầu ra đó không còn tồn tại.</translation>
+    </message>
+    <message>
         <source>Choose a video file before retiming subtitles.</source>
         <translation>Chọn tệp video trước khi chỉnh lại thời gian phụ đề.</translation>
     </message>
@@ -12292,12 +12718,20 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Thư mục phụ đề đó không còn tồn tại.</translation>
     </message>
     <message>
+        <source>No videos were found in that folder.</source>
+        <translation>Không tìm thấy video nào trong thư mục đó.</translation>
+    </message>
+    <message>
         <source>Matched %1 of %2 video files.</source>
         <translation>Đã khớp %1 trên %2 tệp video.</translation>
     </message>
     <message>
-        <source>Unmatched video files: %1.</source>
-        <translation>Tệp video không khớp: %1.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>Không tìm thấy phụ đề cho: %1 và %2 tệp khác.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>Không tìm thấy phụ đề cho: %1.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any video file in those folders.</source>
@@ -12314,8 +12748,8 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
 </context><context>
     <name>SubtitleRetimeWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Đã bỏ qua, đã tồn tại</translation>
+        <source>already exists</source>
+        <translation>đã tồn tại</translation>
     </message>
     <message>
         <source>Done</source>
@@ -12326,15 +12760,23 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Đã căn chỉnh lại thời gian với %1</translation>
     </message>
     <message>
-        <source>no trustworthy alignment</source>
-        <translation>không có căn chỉnh đáng tin cậy</translation>
-    </message>
-    <message>
         <source>Retiming failed for %1: %2</source>
         <translation>Căn chỉnh lại thời gian không thành công cho %1: %2</translation>
     </message>
 </context><context>
     <name>SubtitleRetimer</name>
+    <message>
+        <source>This subtitle could not be matched to the video. It may be for another episode or cut.</source>
+        <translation>Không thể khớp phụ đề này với video. Có thể phụ đề dành cho tập khác hoặc bản dựng khác.</translation>
+    </message>
+    <message>
+        <source>This video has no audio track.</source>
+        <translation>Video này không có rãnh âm thanh.</translation>
+    </message>
+    <message>
+        <source>The subtitle file has no lines.</source>
+        <translation>Tệp phụ đề không có dòng nào.</translation>
+    </message>
     <message>
         <source>the reference subtitle has no dialogue lines</source>
         <translation>phụ đề tham chiếu không có dòng thoại</translation>
@@ -12350,10 +12792,6 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
     <message>
         <source>%1 result rejected: %2</source>
         <translation>Kết quả %1 bị từ chối: %2</translation>
-    </message>
-    <message>
-        <source>no trustworthy alignment</source>
-        <translation>không có căn chỉnh đáng tin cậy</translation>
     </message>
     <message>
         <source>Retimed with %1 (offset %2).</source>
@@ -12518,10 +12956,6 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Mô hình Vulkan</translation>
     </message>
     <message>
-        <source>Download model</source>
-        <translation>Tải mô hình</translation>
-    </message>
-    <message>
         <source>Download the selected Whisper model weights into Anki Miner's ASR models folder. Required before subtitle generation can run.</source>
         <translation>Tải trọng số mô hình Whisper đã chọn vào thư mục mô hình ASR của Anki Miner. Bắt buộc trước khi có thể chạy tạo phụ đề.</translation>
     </message>
@@ -12612,6 +13046,14 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
     <message>
         <source>Set up speech-to-text (about %1 MB)</source>
         <translation>Thiết lập chuyển giọng nói thành văn bản (khoảng %1 MB)</translation>
+    </message>
+    <message>
+        <source>Download model</source>
+        <translation>Tải mô hình</translation>
+    </message>
+    <message>
+        <source>Download model (about %1 MB)</source>
+        <translation>Tải mô hình (khoảng %1 MB)</translation>
     </message>
     <message>
         <source>Silence removal is available.</source>
@@ -12883,13 +13325,17 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <source>Some tracks of this video could not be saved.</source>
         <translation>Không thể lưu một số rãnh của video này.</translation>
     </message>
-    <message>
-        <source>Complete — tracks saved from %1 video(s)</source>
-        <translation>Hoàn tất — đã lưu rãnh từ %1 video</translation>
+    <message numerus="yes">
+        <source>Complete — tracks saved from %n video(s)</source>
+        <translation>
+            <numerusform>Hoàn tất — đã lưu rãnh từ %n video</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 video(s) done, %2 skipped</source>
-        <translation>Hoàn tất — đã xong %1 video, đã bỏ qua %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n video(s) done, %1 skipped</source>
+        <translation>
+            <numerusform>Hoàn tất — đã xong %n video, đã bỏ qua %1</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing saved — every video was skipped. The log says why.</source>
@@ -12906,6 +13352,10 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
     <message>
         <source>Track extraction</source>
         <translation>Trích xuất rãnh</translation>
+    </message>
+    <message>
+        <source>Nothing saved. %1.</source>
+        <translation>Không lưu gì cả. %1.</translation>
     </message>
     <message>
         <source>Video</source>
@@ -13102,6 +13552,10 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Không ghi được vào thư mục đầu ra.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Thư mục đầu ra đó không còn tồn tại.</translation>
+    </message>
+    <message>
         <source>Saving tracks from video %1 of %2</source>
         <translation>Đang lưu rãnh từ video %1 trên %2</translation>
     </message>
@@ -13180,16 +13634,16 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Nhấp vào bản xem trước giao diện để áp dụng ngay; &lt;b&gt;Hoàn tác&lt;/b&gt; sẽ hủy áp dụng. Gắn sao cho giao diện để thêm chúng vào bộ chọn ở góc trên bên phải.</translation>
     </message>
     <message>
-        <source>Open themes folder</source>
-        <translation>Mở thư mục chủ đề</translation>
-    </message>
-    <message>
         <source>Revert</source>
         <translation>Hoàn tác</translation>
     </message>
     <message>
         <source>Restore the theme that was active when this tab was opened.</source>
         <translation>Khôi phục chủ đề đã hoạt động khi tab này được mở.</translation>
+    </message>
+    <message>
+        <source>Open themes folder</source>
+        <translation>Mở thư mục chủ đề</translation>
     </message>
     <message>
         <source>Open %1; drop theme JSON files here to install on next launch.</source>
@@ -13272,6 +13726,10 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
     <message>
         <source>Update now</source>
         <translation>Cập nhật ngay</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Thử lại</translation>
     </message>
     <message>
         <source>View release</source>
@@ -13371,17 +13829,23 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <source>This video could not be read.</source>
         <translation>Không thể đọc video này.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Hoàn tất — đã xử lý %1 tệp</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Hoàn tất — đã xử lý %n tệp</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Hoàn tất — đã xử lý %1, đã bỏ qua %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Hoàn tất — đã xử lý %n, đã bỏ qua %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles saved — all %1 skipped; see log.</source>
-        <translation>Không có phụ đề nào được lưu — tất cả %1 đã bị bỏ qua; xem nhật ký.</translation>
+    <message numerus="yes">
+        <source>No subtitles saved — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Không có phụ đề nào được lưu — tất cả %n đã bị bỏ qua; xem nhật ký.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -13394,6 +13858,10 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
     <message>
         <source>Video OCR</source>
         <translation>Video OCR</translation>
+    </message>
+    <message>
+        <source>No subtitles saved — %1: %2.</source>
+        <translation>Không lưu phụ đề nào — %1: %2.</translation>
     </message>
     <message>
         <source>Reading subtitles in file %1 of %2</source>
@@ -13424,6 +13892,18 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Chế độ:</translation>
     </message>
     <message>
+        <source>Video File:</source>
+        <translation>Tệp video:</translation>
+    </message>
+    <message>
+        <source>Read from:</source>
+        <translation>Đọc từ:</translation>
+    </message>
+    <message>
+        <source>Video Folder:</source>
+        <translation>Thư mục video:</translation>
+    </message>
+    <message>
         <source>Single File</source>
         <translation>Một tệp</translation>
     </message>
@@ -13440,36 +13920,24 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Đọc mọi video trong một thư mục với cùng một vùng.</translation>
     </message>
     <message>
-        <source>Video File:</source>
-        <translation>Tệp video:</translation>
-    </message>
-    <message>
         <source>This field takes a video or an image subtitle file (.sup, .idx, .sub).</source>
         <translation>Trường này nhận video hoặc tệp phụ đề dạng ảnh (.sup, .idx, .sub).</translation>
-    </message>
-    <message>
-        <source>Read from:</source>
-        <translation>Đọc từ:</translation>
     </message>
     <message>
         <source>Read text drawn into the picture, or one of the video's image subtitle tracks.</source>
         <translation>Đọc chữ vẽ trong hình, hoặc một trong các rãnh phụ đề dạng ảnh của video.</translation>
     </message>
     <message>
-        <source>Video Folder:</source>
-        <translation>Thư mục video:</translation>
-    </message>
-    <message>
         <source>Subtitle region</source>
         <translation>Vùng phụ đề</translation>
     </message>
     <message>
-        <source>Set region…</source>
-        <translation>Đặt vùng…</translation>
-    </message>
-    <message>
         <source>Draw a box around where the dialogue appears. One region is used for every video in a folder.</source>
         <translation>Vẽ một khung quanh vị trí lời thoại xuất hiện. Mọi video trong một thư mục dùng chung một vùng.</translation>
+    </message>
+    <message>
+        <source>Set region…</source>
+        <translation>Đặt vùng…</translation>
     </message>
     <message>
         <source>OCR engine</source>
@@ -13540,6 +14008,10 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Phụ đề dạng ảnh được đọc trên toàn khung hình nên không cần vùng.</translation>
     </message>
     <message>
+        <source>Installed</source>
+        <translation>Đã cài đặt</translation>
+    </message>
+    <message>
         <source>Download OCR models</source>
         <translation>Tải mô hình OCR</translation>
     </message>
@@ -13572,6 +14044,10 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Không ghi được vào thư mục đầu ra.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Thư mục đầu ra đó không còn tồn tại.</translation>
+    </message>
+    <message>
         <source>Choose a video before reading subtitles.</source>
         <translation>Hãy chọn một video trước khi đọc phụ đề.</translation>
     </message>
@@ -13594,8 +14070,8 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
 </context><context>
     <name>VideoOcrWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Đã bỏ qua, đã tồn tại</translation>
+        <source>already exists</source>
+        <translation>đã tồn tại</translation>
     </message>
     <message>
         <source>Reading subtitles: %1 / %2</source>
@@ -13610,12 +14086,176 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
         <translation>Xong</translation>
     </message>
     <message>
-        <source>No subtitles found in the region</source>
-        <translation>Không tìm thấy phụ đề nào trong vùng</translation>
+        <source>no subtitles found in this track</source>
+        <translation>không tìm thấy phụ đề trong rãnh này</translation>
+    </message>
+    <message>
+        <source>no subtitles found in the region; set it again on a frame that shows a subtitle</source>
+        <translation>không tìm thấy phụ đề trong vùng; hãy đặt lại vùng trên một khung hình có phụ đề</translation>
     </message>
     <message>
         <source>Could not read the video %1</source>
         <translation>Không thể đọc video %1</translation>
+    </message>
+</context><context>
+    <name>VolumeTab</name>
+    <message>
+        <source>Applying…</source>
+        <translation>Đang áp dụng…</translation>
+    </message>
+    <message>
+        <source>Cancelling…</source>
+        <translation>Đang hủy…</translation>
+    </message>
+    <message>
+        <source>Cancelled.</source>
+        <translation>Đã hủy.</translation>
+    </message>
+    <message>
+        <source>Settings changed since this scan; re-scan before applying.</source>
+        <translation>Cài đặt đã thay đổi kể từ lần quét này; hãy quét lại trước khi áp dụng.</translation>
+    </message>
+    <message>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>Không thể lấy tên bộ thẻ từ Anki — Anki có đang chạy không?</translation>
+    </message>
+    <message>
+        <source>Volume could not finish.</source>
+        <translation>Không thể hoàn tất Âm lượng.</translation>
+    </message>
+    <message>
+        <source>Deck</source>
+        <translation>Bộ thẻ</translation>
+    </message>
+    <message>
+        <source>Even out the volume of the sentence audio on cards already in Anki. Each clip is replaced under the same file name, and there is no undo.</source>
+        <translation>Cân bằng âm lượng của âm thanh câu trên các thẻ đã có trong Anki. Mỗi đoạn âm thanh được thay thế với cùng tên tệp và không thể hoàn tác.</translation>
+    </message>
+    <message>
+        <source>All decks</source>
+        <translation>Tất cả bộ thẻ</translation>
+    </message>
+    <message>
+        <source>Scan Anki (read-only)</source>
+        <translation>Quét Anki (chỉ đọc)</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Hủy</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Xem trước</translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation>Đoạn âm thanh</translation>
+    </message>
+    <message>
+        <source>Loudness (LUFS)</source>
+        <translation>Độ to (LUFS)</translation>
+    </message>
+    <message>
+        <source>Change (dB)</source>
+        <translation>Thay đổi (dB)</translation>
+    </message>
+    <message>
+        <source>Replace Clips in Anki</source>
+        <translation>Thay thế đoạn âm thanh trong Anki</translation>
+    </message>
+    <message>
+        <source>Volume works on the selected Anki deck.</source>
+        <translation>Âm lượng hoạt động trên bộ thẻ Anki đã chọn.</translation>
+    </message>
+    <message>
+        <source>Map the Audio Field in Settings → Cards &amp; Anki first.</source>
+        <translation>Trước tiên hãy ánh xạ Trường Âm thanh trong Cài đặt → Thẻ &amp; Anki.</translation>
+    </message>
+    <message>
+        <source>Volume scan</source>
+        <translation>Quét âm lượng</translation>
+    </message>
+    <message>
+        <source>Scanning…</source>
+        <translation>Đang quét…</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1" in deck "%2". Check Settings → Cards &amp; Anki.</source>
+        <translation>Không có ghi chú nào khớp — loại ghi chú "%1" trong bộ thẻ "%2". Kiểm tra Cài đặt → Thẻ &amp; Anki.</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1". Check Settings → Cards &amp; Anki.</source>
+        <translation>Không có ghi chú nào khớp — loại ghi chú "%1". Kiểm tra Cài đặt → Thẻ &amp; Anki.</translation>
+    </message>
+    <message>
+        <source>These notes have no sentence audio.</source>
+        <translation>Các ghi chú này không có âm thanh câu.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) will change, out of %1 checked.</source>
+        <translation>
+            <numerusform>Sẽ thay đổi %n đoạn âm thanh trong số %1 đoạn đã kiểm tra.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Showing first %n row(s).</source>
+        <translation>
+            <numerusform>Đang hiển thị %n dòng đầu tiên.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No clip needs a change.</source>
+        <translation>Không có đoạn âm thanh nào cần thay đổi.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — too short or silent.</source>
+        <translation>
+            <numerusform>Đã bỏ qua %n đoạn âm thanh — quá ngắn hoặc không có tiếng.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not MP3 or Opus.</source>
+        <translation>
+            <numerusform>Đã bỏ qua %n đoạn âm thanh — không phải MP3 hoặc Opus.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not in Anki's media.</source>
+        <translation>
+            <numerusform>Đã bỏ qua %n đoạn âm thanh — không có trong phương tiện của Anki.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — could not be read.</source>
+        <translation>
+            <numerusform>Đã bỏ qua %n đoạn âm thanh — không thể đọc.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>Âm lượng</translation>
+    </message>
+    <message>
+        <source>Finished with errors.</source>
+        <translation>Hoàn tất với lỗi.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) could not be replaced; scan again to retry.</source>
+        <translation>
+            <numerusform>Không thể thay thế %n đoạn âm thanh; hãy quét lại để thử lại.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Evened out %n clip(s).</source>
+        <translation>
+            <numerusform>Đã cân bằng âm lượng %n đoạn âm thanh.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n skipped — changed or deleted since the scan.</source>
+        <translation>
+            <numerusform>Đã bỏ qua %n — đã thay đổi hoặc bị xóa kể từ lần quét.</numerusform>
+        </translation>
     </message>
 </context><context>
     <name>VulkanModelDownloadWorker</name>
@@ -13636,10 +14276,6 @@ Tài nguyên đã cài đặt và chủ đề của bạn được giữ nguyên
     <message>
         <source>Word Curation</source>
         <translation>Chọn lọc từ</translation>
-    </message>
-    <message>
-        <source>Select words for card creation</source>
-        <translation>Chọn từ để tạo thẻ</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -14014,8 +14650,8 @@ Sắp xếp theo cột này để duyệt hết một bản thu dài theo thứ 
 </context><context>
     <name>YouTubeQueueWorker</name>
     <message>
-        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings -&gt; Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
-        <translation>Lượt chạy này cần phiên âm cục bộ, nhưng chưa cài đặt mô hình %1. Cài đặt mô hình tại Cài đặt -&gt; Phiên âm &amp; Căn chỉnh, hoặc đặt Phụ đề thành Chỉ dùng phụ đề.</translation>
+        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings → Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
+        <translation>Lượt chạy này cần phiên âm cục bộ, nhưng mô hình %1 chưa được cài đặt. Hãy cài đặt trong Cài đặt → Phiên âm &amp; Căn chỉnh, hoặc đặt Phụ đề thành Chỉ dùng phụ đề.</translation>
     </message>
     <message>
         <source>%1 · %2%</source>
@@ -14242,16 +14878,16 @@ Sắp xếp theo cột này để duyệt hết một bản thu dài theo thứ 
         <translation>Đang tải yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>Không thể tải yt-dlp.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Thử lại</translation>
+    </message>
+    <message>
         <source>Paste video or playlist links from YouTube, Bilibili or another site, one per line, then click Mine</source>
         <translation>Dán liên kết video hoặc danh sách phát từ YouTube, Bilibili hay trang khác, mỗi dòng một mục, rồi nhấn Khai thác</translation>
-    </message>
-    <message>
-        <source>Review words before mining</source>
-        <translation>Xem lại từ trước khi khai thác</translation>
-    </message>
-    <message>
-        <source>Pick which words get cards, once per video.</source>
-        <translation>Chọn từ nào được tạo thẻ, một lần cho mỗi video.</translation>
     </message>
     <message>
         <source>Subtitles:</source>
@@ -14274,6 +14910,14 @@ Sắp xếp theo cột này để duyệt hết một bản thu dài theo thứ 
         <translation>Tự động dùng phụ đề sẵn có của video nếu có, và phiên âm video nếu không có. Luôn phiên âm bỏ qua phụ đề. Chỉ dùng phụ đề bỏ qua video không có phụ đề.</translation>
     </message>
     <message>
+        <source>Review words before mining</source>
+        <translation>Xem lại từ trước khi khai thác</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards, once per video.</source>
+        <translation>Chọn từ nào được tạo thẻ, một lần cho mỗi video.</translation>
+    </message>
+    <message>
         <source>Some lines are not valid URLs.</source>
         <translation>Một số dòng không phải URL hợp lệ.</translation>
     </message>
@@ -14284,6 +14928,10 @@ Sắp xếp theo cột này để duyệt hết một bản thu dài theo thứ 
     <message>
         <source>None of the videos can be mined. The Activity Log says why.</source>
         <translation>Không video nào có thể khai thác. Nhật ký hoạt động ghi lý do.</translation>
+    </message>
+    <message>
+        <source>Already in the queue. Clear the queue to mine it again.</source>
+        <translation>Đã có trong hàng đợi. Hãy xóa hàng đợi để khai thác lại.</translation>
     </message>
     <message>
         <source>Interrupted when Anki Miner closed</source>

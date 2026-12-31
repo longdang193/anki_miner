@@ -422,9 +422,7 @@ class TaskRegistry(QObject):
         needs to know whether anything is happening.
         """
         moment = self._now(now)
-        delegated = {
-            (parent.task_id, parent.run_token) for parent, _stage in self._progress_parents.values()
-        }
+        delegated = {(parent.task_id, parent.run_token) for parent, _stage in self._progress_parents.values()}
         for task_id, snap in list(self._snapshots.items()):
             if not snap.is_running:
                 continue
@@ -505,9 +503,7 @@ class TaskRegistry(QObject):
         )
         self.snapshot_changed.emit(handle.task_id)
 
-    def _delegate_progress(
-        self, parent: TaskHandle, child: TaskHandle, stage: str, now: float | None
-    ) -> None:
+    def _delegate_progress(self, parent: TaskHandle, child: TaskHandle, stage: str, now: float | None) -> None:
         # A child must have been started after its parent, precluding cycles.
         if child.task_id == parent.task_id or child.run_token <= parent.run_token:
             return

@@ -35,7 +35,7 @@ from anki_miner.exceptions import (
     SubtitleParseError,
 )
 from anki_miner.interfaces import PresenterProtocol, ProgressCallback
-from anki_miner.languages.registry import config_language, get_profile
+from anki_miner.languages.registry import audio_track_language_name, config_language, get_profile
 from anki_miner.models import (
     CANCELLED_ERROR,
     AnkiWriteState,
@@ -46,6 +46,7 @@ from anki_miner.models import (
     ProcessingResult,
     TokenizedWord,
     WhitelistCoverage,
+    ZeroCardsReason,
 )
 from anki_miner.models.curation import (
     CurationDecisions,
@@ -80,7 +81,11 @@ from anki_miner.services import (
     WordFilterService,
 )
 from anki_miner.services.anki_note_builder import CARD_TAGS_KEY, has_tag_tokens, render_card_tags
-from anki_miner.services.anki_service import is_transient_anki_transport_error
+from anki_miner.services.anki_service import (
+    BUSY_WAIT_S,
+    is_anki_closed_error,
+    is_transient_anki_transport_error,
+)
 from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seconds
 from anki_miner.services.definition_service import preferred_dictionaries
 from anki_miner.services.dictionary.card_style_block import attach_card_style_block
@@ -111,7 +116,7 @@ from anki_miner.services.rich_export import (
     export_rich_candidates,
 )
 from anki_miner.services.rich_export_media import export_with_selected_media, usable_media_file
-from anki_miner.services.secondary_subtitles import attach_translations, load_auto_translation, match_secondary_line
+from anki_miner.services.secondary_subtitles import SecondaryCues, attach_translations, load_auto_translation
 from anki_miner.services.sentence_edit import resolve_sentence_edit
 from anki_miner.services.subtitle_cleaner import op_ed_skip_ranges
 from anki_miner.services.subtitle_parser import SubtitleMiningStats, _differs_by_okurigana_only
@@ -127,6 +132,7 @@ from anki_miner.services.word_filter import (
 from anki_miner.services.word_list_service import active_whitelist
 from anki_miner.services.youtube_postfetch import StepReport, align_fetched, transcribe_fetched
 from anki_miner.utils import ensure_directory, katakana_to_hiragana
+from anki_miner.utils.audio_track_detector import AudioStream
 from anki_miner.utils.ffmpeg_resolver import resolve_ffprobe
 from anki_miner.utils.i18n import tr_format
 from anki_miner.utils.logging_ext import capped, log_summary, suppressed
@@ -174,7 +180,7 @@ def _log_reading_image_failure(ref: ImageRef, exc: BaseException) -> None:
 def _is_recoverable_anki_scan_error(exc: BaseException) -> bool:
     """Whether *exc* is a recoverable Anki scan failure (timeout, decode, HTTP error).
 
-    Matches ``AnkiService.get_existing_vocabulary``'s degraded-scan predicate:
+    The pipeline alone marks and handles degraded scans:
     an ``AnkiConnectionError`` (excluding ``AnkiActionError`` / ``AnkiBusyError``)
     whose ``__cause__`` is a transport/decode exception other than
     ``requests.exceptions.ConnectionError``. Unchained errors (unreachable
@@ -204,6 +210,8 @@ def _pipeline_outcome(result: ProcessingResult) -> str:
 
 
 if TYPE_CHECKING:
+    from PIL import Image
+
     from anki_miner.interfaces.expression_audio import ExpressionAudioFetcher
     from anki_miner.interfaces.sentence_audio import SentenceAudioFetcher
     from anki_miner.languages.profile import LanguageProfile
@@ -291,6 +299,40 @@ _LEADING_GROUP_RE = re.compile(r"^\s*\[[^\]\s]*\]\s*")
 _OFFLINE_DICTIONARY_REQUIRED_MESSAGE = (
     "No usable offline dictionary is installed. Use Tools → Download Recommended Resources or Settings → Dictionaries."
 )
+
+_FFMPEG_REQUIRED_MESSAGE = "ffmpeg was not found. Install it, then mine again."
+#: ``gui/utils/run_failure.py`` recognises these two by their words.
+_NO_PICTURE_MESSAGE = "This file has no video picture."
+_VIDEO_UNREADABLE_MESSAGE = "This video file cannot be read."
+
+
+def wait_for_anki_sync(anki_service: AnkiService, presenter: PresenterProtocol, cancelled: Callable[[], bool]) -> None:
+    """Wait for a sync Anki is running, and say so while waiting (I1-015).
+
+    Raises:
+        OperationCancelled: *cancelled* reported true during the wait.
+        AnkiBusyError: Anki was still syncing after ``BUSY_WAIT_S``.
+    """
+    anki_service.wait_until_free(
+        BUSY_WAIT_S,
+        cancelled,
+        on_wait=lambda: presenter.show_info(
+            QCoreApplication.translate("EpisodeProcessor", "Waiting for Anki to finish syncing…")
+        ),
+    )
+    if cancelled():
+        raise OperationCancelled(CANCELLED_ERROR)
+
+
+def verify_card_target_when_free(
+    anki_service: AnkiService, presenter: PresenterProtocol, cancelled: Callable[[], bool]
+) -> None:
+    """``verify_card_target``, waiting first if Anki turns it away because it is syncing."""
+    try:
+        anki_service.verify_card_target()
+    except AnkiBusyError:
+        wait_for_anki_sync(anki_service, presenter, cancelled)
+        anki_service.verify_card_target()
 
 
 def require_usable_offline_provider(
@@ -458,6 +500,10 @@ _LANGUAGE_CHECK_SAMPLE = 200
 _LANGUAGE_CHECK_MIN_WORDS = 30
 _LANGUAGE_CHECK_FLOOR = 0.5
 
+#: Seconds between looks while a reviewed run waits for Anki; also how long
+#: Cancel can take to be noticed there.
+_ANKI_WAIT_POLL_S = 1.0
+
 
 def _build_pos_context(words: list[TokenizedWord]) -> dict[str, str]:
     """Map each word's ``mined_form`` to its token's part of speech for the
@@ -532,8 +578,14 @@ class _NativeStudyPlan:
             key = (word.start_time, word.end_time, word.sentence)
             binding = bindings.get(key) if bindings is not None else (key, 0)
             if (
-                binding is None or binding[0] not in eligible or word.example_is_generated or word.sentence_edit is not None
-                or word.line_expansion != (0, 0) or word.line_skip or word.study_sentence or not word.surface.strip()
+                binding is None
+                or binding[0] not in eligible
+                or word.example_is_generated
+                or word.sentence_edit is not None
+                or word.line_expansion != (0, 0)
+                or word.line_skip
+                or word.study_sentence
+                or not word.surface.strip()
             ):
                 continue
             self.words.setdefault(key, []).append(index)
@@ -551,21 +603,34 @@ class _NativeStudyPlan:
             if not forms:
                 continue
             merged_text = provider[2]
-            spans = set() if clean and provider == key else {
-                usable_source_sentence_span(
-                    merged_text, offset + word.surface_start, offset + word.surface_end, language,
-                )
-                if 0 <= word.surface_start < word.surface_end <= len(source)
-                and source[word.surface_start:word.surface_end] == word.surface else None
-                for word in group
-            }
+            spans = (
+                set()
+                if clean and provider == key
+                else {
+                    (
+                        usable_source_sentence_span(
+                            merged_text,
+                            offset + word.surface_start,
+                            offset + word.surface_end,
+                            language,
+                        )
+                        if 0 <= word.surface_start < word.surface_end <= len(source)
+                        and source[word.surface_start : word.surface_end] == word.surface
+                        else None
+                    )
+                    for word in group
+                }
+            )
             if len(spans) == 1 and None not in spans:
                 span = next(iter(spans))
                 if span is not None:
                     # An exact, complete merged continuation can be a better
                     # study option without rewriting either original cue.
                     excerpt = validated_study_sentence(
-                        merged_text[span[0]:span[1]], language, forms, source_text=source if provider == key else None,
+                        merged_text[span[0] : span[1]],
+                        language,
+                        forms,
+                        source_text=source if provider == key else None,
                     )
                     if excerpt and excerpt != source:
                         self.suggestions[key] = excerpt
@@ -645,6 +710,8 @@ class _EpisodeContext:
     receipt: dict[str, Any] | None = None
 
     # Accumulator fields populated as phases progress.
+    #: The user chose this run's words, so they are worth waiting for Anki.
+    reviewed: bool = False
     errors: list[str] = field(default_factory=list)
     anki_conflict_targets: set[str] = field(default_factory=set)
     anki_confirmed_existing: bool = False
@@ -711,6 +778,9 @@ class _EpisodeContext:
     prepared_export_policy: RichExportPolicy = DEFAULT_EXPORT_POLICY
     prepared_export_metadata: dict[str, str] | None = None
 
+    #: Set where the run turns out to have nothing to card.
+    zero_cards_reason: ZeroCardsReason | None = None
+
     def build_result(self, **overrides: Any) -> ProcessingResult:
         """Construct a ProcessingResult from accumulated state.
 
@@ -741,6 +811,7 @@ class _EpisodeContext:
             "prepared_export_fields": self.prepared_export_fields,
             "prepared_export_policy": self.prepared_export_policy,
             "prepared_export_metadata": self.prepared_export_metadata,
+            "zero_cards_reason": self.zero_cards_reason,
         }
         defaults.update(overrides)
         if (
@@ -797,6 +868,9 @@ class EpisodeProcessor:
     #: Builder sets False, because those are integrity gates (R2), not the
     #: optional filters a build ignores. Not a setting: the caller decides.
     bypass_skips_dictionary_gates: bool = True
+    #: Whether a run that cuts media first makes sure ffmpeg is there. The --api
+    #: sets False: it checks once per call, and its dry run cuts nothing.
+    preflight_ffmpeg: bool = True
 
     def __init__(
         self,
@@ -939,6 +1013,10 @@ class EpisodeProcessor:
         # run N+1. Dropping the reference in a ``finally`` makes the bridge
         # per-run by construction.
         self._external_cancel: Callable[[], bool] | None = None
+        #: The app's workers set this: a closed Anki after a word review is waited
+        #: out, so the choices survive. Off for the command line, where nobody
+        #: may be there to open Anki.
+        self.waits_for_anki_after_review = False
         # What _parse_sentence passes as subtitle_cleanup: each entry point sets
         # it to what its own phase-1 parse used, so the curator's sentence editor
         # and _materialize_sentence_edits tokenise the way the run did.
@@ -995,6 +1073,37 @@ class EpisodeProcessor:
             return True
         external = self._external_cancel
         return external is not None and external()
+
+    def wait_for_anki(self, progress_callback: ProgressCallback | None = None) -> bool:
+        """Wait until Anki answers. False when the run was cancelled first."""
+        message = QCoreApplication.translate("EpisodeProcessor", "Anki is not running. Open Anki to continue.")
+        self.presenter.show_warning(message)
+        if progress_callback:
+            progress_callback.on_start(0, message)
+        while not self.cancelled:
+            time.sleep(_ANKI_WAIT_POLL_S)
+            if self.anki_service.collection_answers():
+                return True
+        return False
+
+    def _create_cards(
+        self, ctx: _EpisodeContext, card_data: list[CardPayload], progress_callback: ProgressCallback | None
+    ) -> list[int]:
+        """``create_cards_batch``, repeated once Anki is open again after a review.
+
+        Only while no note was submitted: repeating after that could add cards twice.
+        """
+        while True:
+            try:
+                return self.anki_service.create_cards_batch(card_data, progress_callback)
+            except AnkiConnectionError as e:
+                if (
+                    not (ctx.reviewed and self.waits_for_anki_after_review and is_anki_closed_error(e))
+                    or self.anki_service.anki_write_state is not AnkiWriteState.NO_NOTE_WRITE
+                ):
+                    raise
+                if not self.wait_for_anki(progress_callback):
+                    return []
 
     @property
     def _reading_tts_active(self) -> bool:
@@ -1312,6 +1421,11 @@ class EpisodeProcessor:
         so it does not enumerate a specific list.
         """
         if ctx.candidate_words_found > 0:
+            ctx.zero_cards_reason = (
+                ZeroCardsReason.NO_DEFINITION
+                if len(self.last_definition_rejects) == ctx.candidate_words_found
+                else ZeroCardsReason.FILTERED
+            )
             self.presenter.show_warning(
                 tr_format(
                     QCoreApplication.translate(
@@ -1322,10 +1436,13 @@ class EpisodeProcessor:
                 )
             )
         else:
+            # Never drop this line: Issue #20's reporter re-mined an episode and
+            # took the silent zero-card run for a broken card option.
             # Kept byte-identical to ``gui.utils.result_copy.nothing_new_to_mine``
             # (D47-B). Orchestration must not import the GUI, so the sentence is
             # duplicated rather than shared; ``test_result_copy`` fails if the two
             # drift apart.
+            ctx.zero_cards_reason = ZeroCardsReason.ALL_KNOWN
             self.presenter.show_info(
                 QCoreApplication.translate("EpisodeProcessor", "No cards created. Every word is already known.")
             )
@@ -1349,6 +1466,7 @@ class EpisodeProcessor:
                 QCoreApplication.translate("EpisodeProcessor", "Mining %n selected word(s)", "", len(kept))
             )
         else:
+            ctx.zero_cards_reason = ZeroCardsReason.ALL_KNOWN
             self.presenter.show_info(
                 QCoreApplication.translate("EpisodeProcessor", "No cards created. Every word is already known.")
             )
@@ -1422,7 +1540,8 @@ class EpisodeProcessor:
         offset = self.config.subtitle_offset if subtitle_offset is None else subtitle_offset
         key = (
             saved_session.parse_key(subtitle_file, offset=offset, ranges=chapter_ranges, line_index=need_index)
-            if saved_session is not None else None
+            if saved_session is not None
+            else None
         )
         if saved_session is not None and key is not None:
             saved = saved_session.load_parse(key)
@@ -1445,7 +1564,9 @@ class EpisodeProcessor:
         try:
             with cancellation:
                 if need_index:
-                    all_words, line_index = self.subtitle_parser.parse_subtitle_file_with_index(subtitle_file, subtitle_offset)
+                    all_words, line_index = self.subtitle_parser.parse_subtitle_file_with_index(
+                        subtitle_file, subtitle_offset
+                    )
                 else:
                     all_words = self.subtitle_parser.parse_subtitle_file(subtitle_file, subtitle_offset)
                 rejects = self._parse_rejects()
@@ -1469,9 +1590,13 @@ class EpisodeProcessor:
                         front_counts = self.subtitle_parser.count_fronts(subtitle_file)
                         ctx.saved_front_counts = front_counts
                     # Do not publish a result when the source was replaced during parse.
-                    current_key = saved_session.parse_key(subtitle_file, offset=offset, ranges=chapter_ranges, line_index=need_index)
+                    current_key = saved_session.parse_key(
+                        subtitle_file, offset=offset, ranges=chapter_ranges, line_index=need_index
+                    )
                     if key == current_key and not self.cancelled:
-                        saved_session.save_parse(key, MediaParseCheckpoint(all_words, line_index, front_counts, rejects))
+                        saved_session.save_parse(
+                            key, MediaParseCheckpoint(all_words, line_index, front_counts, rejects)
+                        )
         except OperationCancelled:
             if not self.cancelled:
                 raise
@@ -1538,14 +1663,21 @@ class EpisodeProcessor:
         from anki_miner.services.sentence_audio import apply_sentence_audio
 
         load = load_timings or EpisodeProcessor._sentence_audio_timing_loader(
-            self, subtitle, media, subtitle_offset, audio_track_override,
+            self,
+            subtitle,
+            media,
+            subtitle_offset,
+            audio_track_override,
         )
 
         def prepare(words: list[TokenizedWord]) -> list[TokenizedWord]:
             if not words or media is None:
                 return words
             result = apply_sentence_audio(
-                words, load(), media=media, parse_sentence=self._parse_sentence,
+                words,
+                load(),
+                media=media,
+                parse_sentence=self._parse_sentence,
                 preserve_source_cues=preserve_source_cues,
             )
             count = sum(word.sentence_audio_window is not None for word in result)
@@ -1580,7 +1712,11 @@ class EpisodeProcessor:
         if not candidates or media is None or preserve_reviewed_cues:
             return candidates
         return apply_candidate_sentence_audio(
-            candidates, load_timings(), subtitle=subtitle, media=media, preserve_source_cues=preserve_source_cues,
+            candidates,
+            load_timings(),
+            subtitle=subtitle,
+            media=media,
+            preserve_source_cues=preserve_source_cues,
         )
 
     def _register_op_ed_chapters(
@@ -1790,22 +1926,6 @@ class EpisodeProcessor:
         ctx.comprehension_percentage = comprehension
         ctx.known_share_assessed = True
 
-        # Surface the "everything was already known" case explicitly. Without
-        # this, users who enable a card-format option (bold target word, etc.)
-        # and re-mine the same episode see no visible change because every
-        # word was filtered out before card creation. The pipeline silently
-        # produces zero cards. Issue #20 (reopened): user mistook silent
-        # no-op for "bold isn't working".
-        if all_words and not unknown_words:
-            self.presenter.show_warning(
-                QCoreApplication.translate(
-                    "EpisodeProcessor",
-                    "All %n word(s) from this run are already known — no new cards created",
-                    "",
-                    len(all_words),
-                )
-            )
-
         # Issue #74: snapshot the full unknown-lemma set before optional
         # filters (frequency, word-list, script-type, wordset) shrink it.
         # The i+1 check must see ALL words the learner doesn't know, not
@@ -1923,7 +2043,7 @@ class EpisodeProcessor:
             self._mark_anki_check_incomplete(ctx, warn=not defer)
             return None
         try:
-            return self.anki_service.get_existing_vocabulary(allow_degraded=False)
+            return self.anki_service.get_existing_vocabulary()
         except (AnkiConnectionError, AnkiActionError) as exc:
             anki_only = self.config.output_mode not in {"export_only", "anki_and_export"} and not defer
             if anki_only and not _is_recoverable_anki_scan_error(exc):
@@ -1976,6 +2096,7 @@ class EpisodeProcessor:
             # on failure we drop the user ignore list and fall back to Anki's
             # existing vocabulary, warning and continuing rather than bubbling the
             # sqlite3.OperationalError into process_episode's generic except.
+            # Only the first failure loses words the user marked, so only it is said.
             user_words: set[str] = set()
             if self.known_word_db and self.known_word_db.is_available():
                 try:
@@ -1984,6 +2105,13 @@ class EpisodeProcessor:
                     logger.warning(
                         "Could not read the user ignore list from known_words.db (%s); proceeding without it this run.",
                         e,
+                    )
+                    self.presenter.show_warning(
+                        QCoreApplication.translate(
+                            "EpisodeProcessor",
+                            "Your known-words list could not be read. "
+                            "Words you marked as known may appear in this run.",
+                        )
                     )
 
             if self.config.use_known_words_db and self.known_word_db and self.known_word_db.is_available():
@@ -1994,7 +2122,9 @@ class EpisodeProcessor:
                     # diff in-memory below to avoid a post-sync re-read.
                     anki_vocab = self._get_existing_vocabulary_for_phase2(ctx)
                     if anki_vocab is not None:
-                        if self.config.output_mode == "export_only" or (ctx is not None and ctx.defer_destination_preflight):
+                        if self.config.output_mode == "export_only" or (
+                            ctx is not None and ctx.defer_destination_preflight
+                        ):
                             known_words = known_words | anki_vocab
                         else:
                             added, total = self.known_word_db.sync_with_anki(anki_vocab, existing=known_words)
@@ -2280,6 +2410,42 @@ class EpisodeProcessor:
             )
         )
 
+    def _check_picture(self, video_file: Path) -> None:
+        """Fail before the word review when every card needs a picture the file cannot give.
+
+        Not on an API run, which checks its video itself (and a dry run cuts nothing).
+        """
+        if not self.preflight_ffmpeg or not self.config.anki_fields.get("picture"):
+            return
+        has_picture = self.media_extractor.has_picture(video_file)
+        if has_picture is None:
+            raise AnkiMinerException(_VIDEO_UNREADABLE_MESSAGE)
+        if has_picture is False:
+            raise AnkiMinerException(_NO_PICTURE_MESSAGE)
+
+    def _warn_if_other_audio(self, video_file: Path, audio_track_override: int | None) -> None:
+        """Warn when the clips will come from a track not in the mining language (I1-012)."""
+        if not self.config.anki_fields.get("audio"):
+            return
+        track = self.media_extractor.unmatched_audio_track(video_file, audio_track_override)
+        if not isinstance(track, AudioStream):
+            return
+        language = self.profile.english_name
+        if track.language_tag in (None, "und"):
+            message = tr_format(
+                QCoreApplication.translate("EpisodeProcessor", "No %1 audio track found. Using track %2."),
+                language,
+                track.audio_index + 1,
+            )
+        else:
+            message = tr_format(
+                QCoreApplication.translate("EpisodeProcessor", "No %1 audio track found. Using track %2 (%3)."),
+                language,
+                track.audio_index + 1,
+                audio_track_language_name(track.language_tag),
+            )
+        self.presenter.show_warning(message)
+
     def _phase2_coverage_filters(
         self,
         unknown_words: list[TokenizedWord],
@@ -2444,11 +2610,11 @@ class EpisodeProcessor:
             _note_dropped(drops, NotMinedReason.OCCURRENCE, previous, unknown_words)
             counts.episode_rejects += before - len(unknown_words)
 
-        # i+1 sentence filtering. Restricts mining to words with an i+1 example
-        # sentence (exactly one unknown overall — checked against the pre-filter
-        # snapshot, Issue #74 — and that unknown must be mineable). Rescans
-        # lines and may swap the chosen sentence per word. Drops words with no
-        # i+1 coverage.
+        # i+N sentence filtering. Restricts mining to words with an i+N example
+        # sentence (at most N unknowns overall, N = sentence_rule_max_unknown —
+        # checked against the pre-filter snapshot, Issue #74 — and the word one
+        # of them). Rescans lines and may swap the chosen sentence per word.
+        # Drops words with no i+N coverage.
         if self.config.use_i_plus_one_filter and not self.config.bypass_optional_filters:
             before = len(unknown_words)
             previous = unknown_words
@@ -2457,6 +2623,7 @@ class EpisodeProcessor:
                 line_index or [],
                 all_unknown_lemmas=all_unknown_lemmas,
                 all_unknown_fronts=all_unknown_fronts,
+                max_unknown=self.config.sentence_rule_max_unknown,
             )
             _note_dropped(drops, NotMinedReason.I_PLUS_ONE, previous, unknown_words)
             kept = len(unknown_words)
@@ -2464,7 +2631,8 @@ class EpisodeProcessor:
             pct = (kept / before * 100.0) if before else 0.0
             self.presenter.show_info(
                 tr_format(
-                    QCoreApplication.translate("EpisodeProcessor", "i+1 filter: kept %1/%2 words (%3%)"),
+                    QCoreApplication.translate("EpisodeProcessor", "i+%1 filter: kept %2/%3 words (%4%)"),
+                    self.config.sentence_rule_max_unknown,
                     kept,
                     before,
                     f"{pct:.0f}",
@@ -2473,8 +2641,8 @@ class EpisodeProcessor:
 
         # Best sentence (F-07, ruling R5). A word that appears on several lines
         # moves to its clearest one: fewest unknown words, then a length inside
-        # the band, then the shorter, then the earlier line. After i+1, whose
-        # pick it refines among i+1 lines (every line holds the word itself, so
+        # the band, then the shorter, then the earlier line. After i+N, whose
+        # pick it refines among i+N lines (every line holds the word itself, so
         # the fewest unknowns there is 1); before dedup, which then sees the
         # chosen lines. Lines over the length caps are never picked. Whether
         # length counts words or characters is the profile's
@@ -2489,17 +2657,18 @@ class EpisodeProcessor:
                 spaced=self.profile.sentence_rules.space_aware,
                 max_duration=self.config.max_sentence_duration_seconds,
                 max_chars=self.config.max_sentence_chars,
-                # With i+1 the pick stays among i+1 lines (one unknown, the word).
-                max_unknown=1 if self.config.use_i_plus_one_filter else 0,
+                # With i+N the pick stays among i+N lines.
+                max_unknown=self.config.sentence_rule_max_unknown if self.config.use_i_plus_one_filter else 0,
             )
             _log_sentence_moves("Best sentence", previous, unknown_words)
 
-        # Sentence deduplication (one card per sentence). i+1 filter does its own
-        # sentence picking; dedup would be a no-op (post-i+1 sentences are unique
-        # by construction). With a line index, a word whose line an earlier word
-        # kept moves to another of its lines that no word holds and that passes
-        # the length caps (F-06); only a word with no such line is dropped. The
-        # one-argument call without an index is the pre-F-06 first-wins rule.
+        # Sentence deduplication (one card per sentence). The Sentence Rule picks
+        # one of dedup and i+N, and a config holding both (from before the
+        # combo) means i+N: the i+N filter does its own sentence picking. With
+        # a line index, a word whose line an earlier word kept moves to another
+        # of its lines that no word holds and that passes the length caps
+        # (F-06); only a word with no such line is dropped. The one-argument
+        # call without an index is the pre-F-06 first-wins rule.
         if (
             self.config.deduplicate_sentences
             and not self.config.use_i_plus_one_filter
@@ -2711,6 +2880,7 @@ class EpisodeProcessor:
                     )
                 )
 
+        dropped_media: dict[str, MediaData] = {}
         if picture_mapped or audio_mapped:
             media_results = self.media_extractor.extract_media_batch(
                 video_file,
@@ -2722,6 +2892,7 @@ class EpisodeProcessor:
                 audio_only=audio_only,
                 include_screenshot=picture_mapped,
                 include_audio=audio_mapped,
+                dropped_media=dropped_media,
                 **extra_kwargs,
             )
         else:
@@ -2733,16 +2904,17 @@ class EpisodeProcessor:
         self._audio_stage.fetch_expression_audio(media_results, progress_callback)
 
         # Which mapped cut each word came out without (the API's per-word
-        # media_missing). A word extract_media_batch dropped lost every cut.
+        # media_missing), a word extract_media_batch dropped included.
         # Expression audio is not a cut: a word no source has is not "missing".
         produced = {word.mined_form: media for word, media in media_results}
+        cuts = {**dropped_media, **produced}
         wants_picture = picture_mapped and not audio_only
         self.last_media_missing = {
             word.mined_form: [
                 name
                 for name, wanted, path in (
-                    ("picture", wants_picture, getattr(produced.get(word.mined_form), "screenshot_path", None)),
-                    ("audio", audio_mapped, getattr(produced.get(word.mined_form), "audio_path", None)),
+                    ("picture", wants_picture, getattr(cuts.get(word.mined_form), "screenshot_path", None)),
+                    ("audio", audio_mapped, getattr(cuts.get(word.mined_form), "audio_path", None)),
                 )
                 if wanted and path is None
             ]
@@ -3173,7 +3345,7 @@ class EpisodeProcessor:
 
         self.anki_service.set_cancelled_check(lambda: self.cancelled)
         try:
-            created_note_ids = self.anki_service.create_cards_batch(card_data, progress_callback)
+            created_note_ids = self._create_cards(ctx, card_data, progress_callback)
         finally:
             self.anki_service.set_cancelled_check(None)
             missing_media = getattr(self.anki_service, "last_missing_candidate_media", 0)
@@ -3199,10 +3371,17 @@ class EpisodeProcessor:
                 ctx.anki_confirmed_existing |= "duplicate" in not_created.values()
                 unresolved = sum(reason in {"refused", "uncertain"} for reason in not_created.values())
                 if unresolved and not self.cancelled:
-                    ctx.errors.append(QCoreApplication.translate(
-                        "EpisodeProcessor",
-                        "Anki did not confirm writing %n submitted note(s).", "", unresolved,
-                    ))
+                    ctx.errors.append(
+                        QCoreApplication.translate(
+                            "EpisodeProcessor",
+                            "Anki did not confirm writing %n submitted note(s).",
+                            "",
+                            unresolved,
+                        )
+                    )
+
+        if card_data and not created_note_ids:
+            ctx.zero_cards_reason = ZeroCardsReason.ANKI_REFUSED
         confirmed_mined_forms = list(self.anki_service.last_created_mined_forms)
         if self.cancelled and CANCELLED_ERROR not in ctx.errors:
             ctx.errors.append(CANCELLED_ERROR)
@@ -3225,7 +3404,7 @@ class EpisodeProcessor:
             self.presenter.show_warning(
                 QCoreApplication.translate(
                     "EpisodeProcessor",
-                    "Skipped %n word(s) Anki flagged as duplicates (same Expression)",
+                    "Skipped %n word(s) already in Anki",
                     "",
                     skipped_duplicates,
                 )
@@ -3568,7 +3747,7 @@ class EpisodeProcessor:
         if config.deduplicate_sentences and not config.use_i_plus_one_filter:
             names.append("dedup")
         if config.use_i_plus_one_filter:
-            names.append("i+1")
+            names.append(f"i+{config.sentence_rule_max_unknown}")
         if config.max_sentence_duration_seconds > 0.0 or config.max_sentence_chars > 0:
             names.append("sentence-length")
         return names
@@ -3619,12 +3798,13 @@ class EpisodeProcessor:
         self.anki_service.last_created_mined_forms = []
         self.anki_service.last_created_lemmas = []
         self.anki_service.last_not_created = {}
+        self.anki_service.last_refusal_reasons = {}
 
     def _run_pipeline(
         self,
         ctx: _EpisodeContext,
         cancel_event: threading.Event | None,
-        body: Callable[[Path], ProcessingResult],
+        body: Callable[[Callable[[], Path]], ProcessingResult],
     ) -> ProcessingResult:
         """Stamp the run receipt around :meth:`_run_pipeline_body`.
 
@@ -3664,30 +3844,36 @@ class EpisodeProcessor:
         self,
         ctx: _EpisodeContext,
         cancel_event: threading.Event | None,
-        body: Callable[[Path], ProcessingResult],
+        body: Callable[[Callable[[], Path]], ProcessingResult],
     ) -> ProcessingResult:
         """Shared run skeleton for :meth:`process_episode` / :meth:`process_reading`.
 
         Owns ONLY the machinery both entry points share verbatim: the pre-flight
-        gates (staleness backstop, card-target verify, then offline dictionary),
+        gates (staleness backstop, card-target verify, offline dictionary, then ffmpeg),
         all *outside* the main try so a ``SetupError``/``AnkiConnectionError``
-        propagates instead of collapsing into a "completed" result and *before*
-        temp allocation so no dir leaks on failure), the per-run temp folder, the
-        partial-IDs reset, the per-run ``_external_cancel`` bridge, and the
-        try/except/finally tail (partial-card harvest on failure; bridge drop +
-        definition-service run-cache clear + temp cleanup in ``finally``). A
-        narrower try wraps only the two pre-flight
-        steps that touch the network/filesystem (card-target verify, temp-folder
-        allocation): any ``AnkiMinerException`` they raise still propagates raw
-        (unchanged contract), but a genuinely unexpected exception (e.g. an
-        ``OSError`` from ``mkdtemp``) is converted to a structured
-        ``ProcessingResult`` via :meth:`_unexpected_exception_result` instead of
-        escaping with no result at all (Task 15 / SM7). ``body`` receives the
-        allocated ``run_temp_folder`` and returns this run's ``ProcessingResult``;
-        it may early-return at phase boundaries and may raise (caught here).
-        Everything path-specific — identity/ctx construction, the video-only
-        audio-stream-cache invalidation, the occurrence counts the reading
-        path hands phase 2's floor — lives in the caller's ``body`` closure.
+        propagates instead of collapsing into a "completed" result), the per-run
+        temp folder, the partial-IDs reset, the per-run ``_external_cancel``
+        bridge, and the try/except/finally tail (partial-card harvest on failure;
+        bridge drop + definition-service run-cache clear + temp cleanup in
+        ``finally``). A narrower try wraps the pre-flight network step
+        (card-target verify): any ``AnkiMinerException`` it raises still
+        propagates raw (unchanged contract), but a genuinely unexpected exception
+        is converted to a structured ``ProcessingResult`` via
+        :meth:`_unexpected_exception_result` instead of escaping with no result
+        at all (Task 15 / SM7).
+
+        ``body`` receives ``temp_folder``, which creates this run's temp folder
+        on its first call and returns the same folder after that. A phase calls
+        it when it is about to write media, which is after the word review: a
+        folder made before parse would sit empty in the system temp dir through
+        a curator wait of any length, and a temp cleaner that removes it there
+        fails every cut of the run. An ``OSError`` from ``mkdtemp`` is caught by
+        the main try and still becomes a structured result. ``body`` returns
+        this run's ``ProcessingResult``; it may early-return at phase boundaries
+        and may raise (caught here). Everything path-specific — identity/ctx
+        construction, the video-only audio-stream-cache invalidation, the
+        occurrence counts the reading path hands phase 2's floor — lives in the
+        caller's ``body`` closure.
         """
         # Reset the run-scoped Anki accumulators FIRST — before the pre-flight
         # gates, which can raise SetupError straight out of this method. A
@@ -3712,7 +3898,9 @@ class EpisodeProcessor:
         try:
             if not ctx.defer_destination_preflight and self.config.output_mode != "export_only":
                 try:
-                    self._preflight_card_target()
+                    self._preflight_card_target(
+                        lambda: self.cancelled or (cancel_event is not None and cancel_event.is_set())
+                    )
                 except AnkiConnectionError as exc:
                     if self.config.output_mode != "anki_and_export":
                         raise
@@ -3724,7 +3912,10 @@ class EpisodeProcessor:
                     ctx.anki_destination_error = str(exc)
                     self._mark_anki_check_incomplete(ctx, warn=True)
             self.check_offline_dictionary()
-            run_temp_folder = self._allocate_run_temp_folder()
+            if ctx.kind != "reading":
+                self._check_ffmpeg()
+        except OperationCancelled:
+            return self._cancelled_result_from_ctx(ctx)
         except AnkiMinerException:
             # SetupError (bad note type/field mapping, no offline dictionary) and
             # AnkiConnectionError (AnkiConnect unreachable) are the documented,
@@ -3734,13 +3925,20 @@ class EpisodeProcessor:
         except (MemoryError, DiscoveryAcceptanceError):
             raise
         except Exception as e:
-            # _preflight_card_target reaches AnkiConnect and
-            # _allocate_run_temp_folder does mkdtemp — an OSError or other bug
-            # here used to escape as a raw exception with no ProcessingResult,
-            # bypassing MiningOutcome classification entirely (Task 15 / SM7).
-            # Reuse the same conversion the pipeline body's catch-all uses below.
+            # _preflight_card_target reaches AnkiConnect — an OSError or other
+            # bug here used to escape as a raw exception with no
+            # ProcessingResult, bypassing MiningOutcome classification entirely
+            # (Task 15 / SM7). Reuse the same conversion the pipeline body's
+            # catch-all uses below.
             return self._unexpected_exception_result(ctx, e)
         keep_temp = bool(os.environ.get("ANKI_MINER_KEEP_TEMP"))
+        # At most one folder; empty while the run has written no media.
+        allocated: list[Path] = []
+
+        def temp_folder() -> Path:
+            if not allocated:
+                allocated.append(self._allocate_run_temp_folder())
+            return allocated[0]
 
         # Bridge the caller's cancel_event into this run's cancellation
         # checkpoints for the duration of this call only: the phase checkpoints
@@ -3751,7 +3949,7 @@ class EpisodeProcessor:
         if cancel_event is not None:
             self._external_cancel = cancel_event.is_set
         try:
-            result = body(run_temp_folder)
+            result = body(temp_folder)
             if result.success:
                 self._record_difficulty(ctx)
             return self._stamp_not_mined(ctx, self._stamp_whitelist_coverage(ctx, self._stamp_write_provenance(result)))
@@ -3795,13 +3993,14 @@ class EpisodeProcessor:
             # without this the cache would grow across every item instead of
             # just the one that just finished.
             self.definition_service.clear_run_cache()
-            if keep_temp:
-                logger.info(
-                    "ANKI_MINER_KEEP_TEMP set; leaving run temp folder at %s",
-                    run_temp_folder,
-                )
-            else:
-                shutil.rmtree(run_temp_folder, ignore_errors=True)
+            for run_temp_folder in allocated:
+                if keep_temp:
+                    logger.info(
+                        "ANKI_MINER_KEEP_TEMP set; leaving run temp folder at %s",
+                        run_temp_folder,
+                    )
+                else:
+                    shutil.rmtree(run_temp_folder, ignore_errors=True)
 
     def _run_curation(
         self,
@@ -3840,16 +4039,25 @@ class EpisodeProcessor:
             # Attach alternative example sentences so the curator can offer a
             # per-word sentence picker (no-op for words on a single line). The
             # picker offers only lines phase 2 could have mined the word from:
-            # inside the length caps and, under i+1, i+1 lines. Whitelist
+            # inside the length caps and, under i+N, i+N lines. Whitelist
             # force-includes bypassed those filters, so they keep every line.
+
+            # The API only needs alternatives for possible matches. Keep
+            # all words in the i+N counts above and in the callback below.
+            needs_candidates = getattr(curation_callback, "needs_sentence_candidates", None)
+            candidate_words = (
+                [word for word in unknown_words if needs_candidates(word)]
+                if needs_candidates is not None
+                else unknown_words
+            )
             if self.config.bypass_optional_filters:
-                self.word_filter.attach_sentence_candidates(unknown_words, line_index)
+                self.word_filter.attach_sentence_candidates(candidate_words, line_index)
             else:
                 forced: list[TokenizedWord] = []
-                rest = unknown_words
+                rest = candidate_words
                 whitelist_service = self._active_whitelist()
                 if whitelist_service is not None:
-                    forced, rest = self.word_filter.partition_whitelisted(unknown_words, whitelist_service)
+                    forced, rest = self.word_filter.partition_whitelisted(candidate_words, whitelist_service)
                 self.word_filter.attach_sentence_candidates(forced, line_index)
                 self.word_filter.attach_sentence_candidates(
                     rest,
@@ -3858,7 +4066,7 @@ class EpisodeProcessor:
                     max_chars=self.config.max_sentence_chars,
                     unknown_lemmas=unknown_lemmas,
                     unknown_fronts=unknown_fronts,
-                    max_unknown=1 if self.config.use_i_plus_one_filter else 0,
+                    max_unknown=self.config.sentence_rule_max_unknown if self.config.use_i_plus_one_filter else 0,
                 )
             # Per-word i+1 signal for the curator's "Unknowns in line" column.
             # Runs after the candidates, which it stamps too.
@@ -3909,20 +4117,17 @@ class EpisodeProcessor:
         if curated is None:
             # The user cancelled/rejected the curation dialog.
             return self._cancelled_result_from_ctx(ctx)
+        ctx.reviewed = True
         selected_words = [item for item in curated if isinstance(item, TokenizedWord)]
         if candidates and supports_candidates:
             ctx.learning_candidates = [
-                item
-                for item in curated
-                if isinstance(item, LearningCandidate) and item.curation_state != "rejected"
+                item for item in curated if isinstance(item, LearningCandidate) and item.curation_state != "rejected"
             ]
         elif candidates:
             ctx.learning_candidates = self._accept_pending_candidates(candidates)
         elif not candidates:
             mixed_candidates = [
-                item
-                for item in curated
-                if isinstance(item, LearningCandidate) and item.curation_state != "rejected"
+                item for item in curated if isinstance(item, LearningCandidate) and item.curation_state != "rejected"
             ]
             if mixed_candidates:
                 ctx.learning_candidates = mixed_candidates
@@ -3947,7 +4152,7 @@ class EpisodeProcessor:
         for holder in (callback, curation_callback_owner(callback)):
             method = getattr(holder, "enrichment_curation_callback", None)
             if callable(method):
-                return method
+                return cast(Callable[..., list | None], method)
         return None
 
     def _review_enrichment_selection(
@@ -3967,6 +4172,7 @@ class EpisodeProcessor:
             return None  # Custom/headless callers retain their existing contract.
         if not words and not ctx.learning_candidates:
             return []
+
         def word_key(word: TokenizedWord) -> tuple[float, float, str, int]:
             return word.start_time, word.end_time, word.mined_form, word.surface_start
 
@@ -4002,11 +4208,17 @@ class EpisodeProcessor:
             if plan is not None:
                 for occurrence in candidate.occurrences:
                     example = pattern_examples.get(occurrence.sentence_id or "")
-                    matches = {
-                        index for index in example.exact_target_rows(occurrence)
-                        if 0 <= index < len(words) and plan.rows[index].matches(words[index])
-                        and expression in {fold(words[index].mined_form), fold(words[index].lemma)}
-                    } if example is not None else set()
+                    matches = (
+                        {
+                            index
+                            for index in example.exact_target_rows(occurrence)
+                            if 0 <= index < len(words)
+                            and plan.rows[index].matches(words[index])
+                            and expression in {fold(words[index].mined_form), fold(words[index].lemma)}
+                        }
+                        if example is not None
+                        else set()
+                    )
                     # Keep distinct or ambiguous observations as a discovery;
                     # one matching occurrence cannot absorb unrelated evidence.
                     complete_link &= len(matches) == 1
@@ -4019,7 +4231,8 @@ class EpisodeProcessor:
                         positions = ctx.reading_units_by_occurrence.get((occurrence.sentence_id or "", text), ())
                         if (
                             (word.start_time, word.end_time) == (occurrence.cue_start, occurrence.cue_end)
-                            or word.start_time == word.end_time and word.start_time in positions
+                            or word.start_time == word.end_time
+                            and word.start_time in positions
                         ):
                             linked.add(index)
             if (plan is None or complete_link) and len(linked) == 1 and not (linked & enriched.keys()):
@@ -4029,13 +4242,19 @@ class EpisodeProcessor:
             if candidate.sentence_id is not None and (example := pattern_examples.get(candidate.sentence_id)):
                 matched_rows.update(example.word_indices)
         successful = {
-            index for sentence in enrichment.sentences
-            if sentence.result.state == "success" and sentence.error_code is None and not sentence.result.items
+            index
+            for sentence in enrichment.sentences
+            if sentence.result.state == "success"
+            and sentence.error_code is None
+            and not sentence.result.items
             and (example := pattern_examples.get(sentence.sentence_id)) is not None
             for index in example.word_indices
         }
         curated = mixed_review(
-            words, candidates=discoveries, needing_example=needing_example, enriched=enriched,
+            words,
+            candidates=discoveries,
+            needing_example=needing_example,
+            enriched=enriched,
             no_discovery=successful - matched_rows - enriched.keys(),
         )
         if curated is None:
@@ -4049,9 +4268,7 @@ class EpisodeProcessor:
     def _accept_pending_candidates(candidates: Sequence[LearningCandidate]) -> list[LearningCandidate]:
         """Treat unreviewed candidates as selected when no candidate curator is available."""
         return [
-            replace(candidate, curation_state="accepted")
-            if candidate.curation_state == "pending"
-            else candidate
+            replace(candidate, curation_state="accepted") if candidate.curation_state == "pending" else candidate
             for candidate in candidates
             if candidate.curation_state != "rejected"
         ]
@@ -4091,11 +4308,11 @@ class EpisodeProcessor:
         kept it would be worse than not merging at all — and under phase 2's
         own gates, so a run that skipped a filter there skips it here too.
 
-        Under i+1 a merge is refused, not filtered: a window whose cues carry
-        more than one unknown word (``line_index`` against phase 2's
-        ``unknown_lemmas``/``unknown_fronts`` snapshot) would hand an i+1 card
-        an i+2 sentence, so the word keeps its i+1 fragment (P5). Force-included
-        words bypass i+1 in phase 2 and merge freely here.
+        Under i+N a merge is refused, not filtered: a window whose cues carry
+        more than N unknown words (``line_index`` against phase 2's
+        ``unknown_lemmas``/``unknown_fronts`` snapshot) would hand an i+N card
+        a sentence over its limit, so the word keeps its i+N fragment (P5).
+        Force-included words bypass i+N in phase 2 and merge freely here.
         """
         if not self.config.merge_incomplete_cues:
             return words
@@ -4117,7 +4334,7 @@ class EpisodeProcessor:
         i1_fronts = (unknown_fronts or set()) | {w.mined_form for w in words}
 
         def window_unknowns(index: int, prev_count: int, next_count: int) -> int:
-            """Distinct unknown words across the cues a merge would join (i+1's own count)."""
+            """Distinct unknown words across the cues a merge would join (i+N's own count)."""
             found: set[str] = set()
             for _start, _end, text in entries[max(0, index - prev_count) : index + next_count + 1]:
                 line = lines_by_text.get(text)
@@ -4140,7 +4357,9 @@ class EpisodeProcessor:
                 continue
             expansion = auto_line_expansion(entries, index, rules, max_seconds=budget)
             if expansion == (0, 0) or (
-                keep_i_plus_one and id(word) not in forced_ids and window_unknowns(index, *expansion) > 1
+                keep_i_plus_one
+                and id(word) not in forced_ids
+                and window_unknowns(index, *expansion) > self.config.sentence_rule_max_unknown
             ):
                 stamped.append(word)
                 continue
@@ -4303,8 +4522,12 @@ class EpisodeProcessor:
                 secondary_subtitle_file, 0.0, encodings=(), translation=True
             )
         except SubtitleParseError as exc:
-            # Two subtitle files are in play; the decoder's message names neither.
-            raise SubtitleParseError(f"Secondary subtitle file {secondary_subtitle_file.name}: {exc}") from exc
+            if isinstance(exc.__cause__, FileNotFoundError):
+                raise  # "not found" already names the file, and its format is not the problem
+            # Two subtitle files are in play: say which one.
+            raise SubtitleParseError(
+                f"The translation file {secondary_subtitle_file.name} could not be read. Check the file format."
+            ) from exc
         logger.info("secondary subtitle: %d cue(s) from %s", len(entries), secondary_subtitle_file.name)
         return entries
 
@@ -4317,7 +4540,11 @@ class EpisodeProcessor:
         """
         if video_file in self._auto_translations:
             return self._auto_translations[video_file]
-        picked = load_auto_translation(video_file, self.config, self.subtitle_parser, temp_dir)
+        picked = load_auto_translation(
+            video_file, self.config, self.subtitle_parser, temp_dir, is_cancelled=lambda: self.cancelled
+        )
+        if picked is None and self.cancelled:
+            return None  # not an answer: a later run looks again
         if picked is None:
             self._auto_translations[video_file] = None
             logger.info("secondary subtitle: no translation track found for %s", video_file.name)
@@ -4358,6 +4585,8 @@ class EpisodeProcessor:
         and ``parse_text_units``), so ``mined_form`` is a stable key that
         survives every phase-2 filter, the i+1 sentence swap and the curator's
         sentence-variant substitution — none of which change the card front.
+        A curator sentence edit can, so this runs before
+        :meth:`_materialize_sentence_edits`, which keeps the list order.
 
         This is the ONLY site that restores order, which is why it runs after
         curation: from here to ``addNotes`` every stage is strictly positional
@@ -4415,9 +4644,7 @@ class EpisodeProcessor:
         conflicting = {target for target, kinds in grouped.items() if len(kinds) > 1}
         if not conflicting:
             return card_data, []
-        filtered = [
-            item for item, target in zip(card_data, payload_targets, strict=True) if target not in conflicting
-        ]
+        filtered = [item for item, target in zip(card_data, payload_targets, strict=True) if target not in conflicting]
         return filtered, sorted(conflicting)
 
     def _eligible_dialogue_entries(
@@ -4531,8 +4758,8 @@ class EpisodeProcessor:
             ProcessingResult with statistics.
 
         Raises:
-            SetupError: note type / field mapping is misconfigured, or no usable
-                offline dictionary is installed.
+            SetupError: note type / field mapping is misconfigured, no usable
+                offline dictionary is installed, or ffmpeg is missing.
             AnkiConnectionError: AnkiConnect is unreachable.
         """
         # Cues: the closest match to _clean_line_text (annotation strip + regex
@@ -4574,7 +4801,7 @@ class EpisodeProcessor:
             ),
         )
 
-        def _body(run_temp_folder: Path) -> ProcessingResult:
+        def _body(temp_folder: Callable[[], Path]) -> ProcessingResult:
             # Invalidate the per-file audio stream cache before extraction so that
             # cross-run file replacement (re-encode, swap, restore) cannot strand
             # the resolver on stale ffprobe output. Within this run the cache will
@@ -4605,22 +4832,6 @@ class EpisodeProcessor:
             # Parsed here, not lazily: a second file that will not parse should
             # fail the run before filtering and curation spend their time.
             secondary_entries = self._load_secondary_entries(secondary_subtitle_file)
-            # F-04: the feature is on and no file was chosen, so the run picks a
-            # translation itself (a sidecar named for the video or a text track
-            # inside it). That track sits on the video's own timeline: the
-            # offset the caller passed belongs to a chosen file, not to it.
-            # Audiobooks and the YouTube inner run have no translation input;
-            # --api runs turn the switch off in resolve_run_config (the caller
-            # names its own track).
-            translation_offset = secondary_subtitle_offset
-            if (
-                secondary_entries is None
-                and self.config.secondary_subtitle_enabled
-                and not audio_only
-                and _outer_kind is None
-            ):
-                secondary_entries = self._auto_secondary_entries(video_file, run_temp_folder)
-                translation_offset = 0.0
             # The --api callback (cli/api/lines.py WordSelection) can make a named
             # word from its named line, so an empty parse, phase 2 or merge stamp
             # does not end its run: it gets whatever is left, possibly nothing.
@@ -4630,6 +4841,7 @@ class EpisodeProcessor:
                 if fixed_subset is None:
                     entries = self.subtitle_parser.parse_raw_entries(subtitle_file, subtitle_offset)
                     self.presenter.show_warning(self._no_words_message(text for _start, _end, text in entries))
+                ctx.zero_cards_reason = ZeroCardsReason.NO_WORDS
                 unknown_words: list[TokenizedWord] = []
             else:
                 # MS-28: before phase 2, so the warning leads the filter lines.
@@ -4640,6 +4852,24 @@ class EpisodeProcessor:
                     unknown_words = self._phase2_filter(ctx, all_words, line_index, progress_callback, collapse=False)
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
+            translation_offset = secondary_subtitle_offset
+            if (
+                secondary_entries is None
+                and self.config.secondary_subtitle_enabled
+                and not audio_only
+                and _outer_kind is None
+                and (
+                    unknown_words or makes_words or active_handoff is not None or self.config.ai_enabled or fixed_subset
+                )
+            ):
+                scratch = self._allocate_run_temp_folder()
+                try:
+                    secondary_entries = self._auto_secondary_entries(video_file, scratch)
+                finally:
+                    shutil.rmtree(scratch, ignore_errors=True)
+                if self.cancelled:
+                    return self._cancelled_result_from_ctx(ctx)
+                translation_offset = 0.0
             # Restoring a completed stage is local work, not new consent to
             # send subtitle text. The online stage can hit even when the
             # parser misses (e.g. after changing tokenization settings).
@@ -4677,6 +4907,7 @@ class EpisodeProcessor:
                 # reported this file's parse and filter drops; this pass's own
                 # phase 2 picked nothing (the season curator did).
                 ctx.not_mined.clear()
+                ctx.reviewed = True
                 subset_words = [item for item in fixed_subset if isinstance(item, TokenizedWord)]
                 ctx.learning_candidates = [
                     replace(
@@ -4743,21 +4974,31 @@ class EpisodeProcessor:
                 # this from its selection, a run without one reports it as is.
                 ctx.new_words_found = len(unknown_words)
 
+            if fixed_subset is None:
+                if not audio_only and active_handoff is None and self.config.output_mode != "export_only":
+                    self._check_picture(video_file)
+                self._warn_if_other_audio(video_file, audio_track_override)
+
             native_offered_count = len(unknown_words)
             # A matching saved episode should open the native review even if
             # the optional review toggle is now off. The queue's post-curation
             # callback supplies that same review and the explicit output gate.
             native_review = curation_callback or (post_curation_callback if resumed_saved_work else None)
-            if native_review is not None and fixed_subset is None and (
-                unknown_words or ctx.learning_candidates or makes_words
+            if (
+                native_review is not None
+                and fixed_subset is None
+                and (unknown_words or ctx.learning_candidates or makes_words)
             ):
                 # Indexed parses already counted occurrences during their first pass.
                 outcome = self._run_curation(
                     ctx,
                     unknown_words,
                     line_index,
-                    ctx.saved_front_counts if ctx.saved_front_counts is not None
-                    else self.subtitle_parser.count_fronts(subtitle_file),
+                    (
+                        ctx.saved_front_counts
+                        if ctx.saved_front_counts is not None
+                        else self.subtitle_parser.count_fronts(subtitle_file)
+                    ),
                     native_review,
                     candidates=() if active_handoff is not None else ctx.learning_candidates,
                     allow_empty_selection=active_handoff is not None,
@@ -4768,7 +5009,10 @@ class EpisodeProcessor:
 
             curation_decisions: CurationDecisions | None = None
             load_sentence_audio = self._sentence_audio_timing_loader(
-                subtitle_file, video_file, subtitle_offset, audio_track_override,
+                subtitle_file,
+                video_file,
+                subtitle_offset,
+                audio_track_override,
             )
             reviewed_native_examples: Collection[Cue] = frozenset()
             reviewed_discovery_audio = False
@@ -4903,9 +5147,16 @@ class EpisodeProcessor:
                     if self.cancelled:
                         return self._cancelled_result_from_ctx(ctx)
 
-                    mixed_outcome = self._review_enrichment_selection(
-                        ctx, confirmed_native_words, first_pass, ai_curation_callback,
-                    ) if first_pass is not None else None
+                    mixed_outcome = (
+                        self._review_enrichment_selection(
+                            ctx,
+                            confirmed_native_words,
+                            first_pass,
+                            ai_curation_callback,
+                        )
+                        if first_pass is not None
+                        else None
+                    )
                     if isinstance(mixed_outcome, ProcessingResult):
                         return mixed_outcome
                     if mixed_outcome is not None:
@@ -4929,8 +5180,11 @@ class EpisodeProcessor:
                                     ctx,
                                     [],
                                     line_index,
-                                    ctx.saved_front_counts if ctx.saved_front_counts is not None
-                                    else self.subtitle_parser.count_fronts(subtitle_file),
+                                    (
+                                        ctx.saved_front_counts
+                                        if ctx.saved_front_counts is not None
+                                        else self.subtitle_parser.count_fronts(subtitle_file)
+                                    ),
                                     ai_curation_callback,
                                     candidates=ctx.learning_candidates,
                                     allow_empty_selection=True,
@@ -4950,9 +5204,7 @@ class EpisodeProcessor:
                 # Confirmed native words remain retained separately and combine with accepted AI candidates.
                 unknown_words = list(confirmed_native_words)
                 ctx.new_words_found = len(unknown_words)
-                accepted_ai_candidates = [
-                    c for c in ctx.learning_candidates if c.curation_state != "rejected"
-                ]
+                accepted_ai_candidates = [c for c in ctx.learning_candidates if c.curation_state != "rejected"]
                 if not unknown_words and not accepted_ai_candidates:
                     self._announce_operation(
                         progress_callback,
@@ -4964,15 +5216,17 @@ class EpisodeProcessor:
                     self._announce_operation(
                         progress_callback, QCoreApplication.translate("EpisodeProcessor", "Choosing output options")
                     )
-                    output_decision = active_handoff(replace(
-                        handoff_context,
-                        native_selected_count=len(unknown_words),
-                        anki_available=(
-                            False if ctx.anki_destination_error is not None else handoff_context.anki_available
-                        ),
-                        stage="output",
-                        ai_selected_count=len(accepted_ai_candidates),
-                    ))
+                    output_decision = active_handoff(
+                        replace(
+                            handoff_context,
+                            native_selected_count=len(unknown_words),
+                            anki_available=(
+                                False if ctx.anki_destination_error is not None else handoff_context.anki_available
+                            ),
+                            stage="output",
+                            ai_selected_count=len(accepted_ai_candidates),
+                        )
+                    )
                     if output_decision is None or self.cancelled:
                         return self._cancelled_result_from_ctx(ctx)
                     if handoff_context.export_only_required and output_decision.output_mode != "export_only":
@@ -4983,8 +5237,11 @@ class EpisodeProcessor:
                     # when no study override exists. Do not silently narrow
                     # those cues after review just because timings are available.
                     reviewed_native_examples = {
-                        (word.start_time, word.end_time, word.sentence) for word in unknown_words
-                        if handoff_decision.run_ai_enrichment or word.study_sentence or word.study_sentence_source == "original"
+                        (word.start_time, word.end_time, word.sentence)
+                        for word in unknown_words
+                        if handoff_decision.run_ai_enrichment
+                        or word.study_sentence
+                        or word.study_sentence_source == "original"
                     }
                 else:
                     output_decision = handoff_decision
@@ -4993,7 +5250,9 @@ class EpisodeProcessor:
                 ctx.effective_rich_export_format = output_decision.rich_export_format
                 ctx.effective_rich_export_path = output_decision.rich_export_path
                 ctx.prepared_export_fields = output_decision.rich_export_fields
-                ctx.prepared_export_policy = replace(output_decision.rich_export_policy, audio_track_override=audio_track_override)
+                ctx.prepared_export_policy = replace(
+                    output_decision.rich_export_policy, audio_track_override=audio_track_override
+                )
                 output_message = {
                     "anki_only": "Output selected: Anki only (creates cards)",
                     "export_only": "Output selected: Export only (no Anki changes)",
@@ -5005,18 +5264,28 @@ class EpisodeProcessor:
                 )
 
             prepare_sentence_audio = self._sentence_audio_preparer(
-                subtitle_file, video_file, subtitle_offset, audio_track_override, load_timings=load_sentence_audio,
+                subtitle_file,
+                video_file,
+                subtitle_offset,
+                audio_track_override,
+                load_timings=load_sentence_audio,
                 preserve_source_cues=reviewed_native_examples,
             )
             ctx.learning_candidates = self._prepare_candidate_sentence_audio(
-                ctx.learning_candidates, subtitle_file, video_file, load_sentence_audio,
-                preserve_source_cues=reviewed_native_examples, preserve_reviewed_cues=reviewed_discovery_audio,
+                ctx.learning_candidates,
+                subtitle_file,
+                video_file,
+                load_sentence_audio,
+                preserve_source_cues=reviewed_native_examples,
+                preserve_reviewed_cues=reviewed_discovery_audio,
             )
             # Outside the curation branch: the merge can now be stamped with no
             # curator in the loop (Review words off, batch). Both
             # calls fast-path out when nothing was stamped or edited, so an
             # untouched run pays nothing for standing here.
             unknown_words = self._materialize_line_expansions(unknown_words, subtitle_file, subtitle_offset)
+            # Strict order precedes edits that can change the card front.
+            unknown_words = self._apply_strict_card_order(unknown_words, all_words)
             unknown_words = self._materialize_sentence_edits(prepare_sentence_audio(unknown_words))
 
             if secondary_entries is not None:
@@ -5030,9 +5299,7 @@ class EpisodeProcessor:
                 except Exception as exc:
                     logger.warning("Rich export definition lookup failed: error_type=%s", type(exc).__name__)
                     definitions = [None] * len(unknown_words)
-                self._write_learning_export(
-                    ctx, unknown_words, definitions, progress_callback=progress_callback
-                )
+                self._write_learning_export(ctx, unknown_words, definitions, progress_callback=progress_callback)
 
             if effective_mode == "export_only":
                 if self.cancelled:
@@ -5075,6 +5342,7 @@ class EpisodeProcessor:
                 if any(isinstance(item, TokenizedWord) for item in curation_decisions.accepted):
                     anki_words = [item for item in curation_decisions.items_for_anki if isinstance(item, TokenizedWord)]
                     anki_words = self._materialize_line_expansions(anki_words, subtitle_file, subtitle_offset)
+                    anki_words = self._apply_strict_card_order(anki_words, all_words)
                     anki_words = self._materialize_sentence_edits(prepare_sentence_audio(anki_words))
                     if secondary_entries is not None:
                         attach_translations(anki_words, secondary_entries, offset=translation_offset, preserve_ai=True)
@@ -5082,8 +5350,12 @@ class EpisodeProcessor:
                     item for item in curation_decisions.items_for_anki if isinstance(item, LearningCandidate)
                 ]
                 anki_candidates = self._prepare_candidate_sentence_audio(
-                    anki_candidates, subtitle_file, video_file, load_sentence_audio,
-                    preserve_source_cues=reviewed_native_examples, preserve_reviewed_cues=reviewed_discovery_audio,
+                    anki_candidates,
+                    subtitle_file,
+                    video_file,
+                    load_sentence_audio,
+                    preserve_source_cues=reviewed_native_examples,
+                    preserve_reviewed_cues=reviewed_discovery_audio,
                 )
                 conflict_targets.update(curation_decisions.anki_conflict_targets)
 
@@ -5092,9 +5364,7 @@ class EpisodeProcessor:
             if combined_collisions:
                 colliding_indices = {idx for group in combined_collisions for idx in group.indices}
                 conflict_targets.update(group.target_key for group in combined_collisions)
-                surviving = [
-                    item for idx, item in enumerate(combined_anki_items) if idx not in colliding_indices
-                ]
+                surviving = [item for idx, item in enumerate(combined_anki_items) if idx not in colliding_indices]
                 anki_words = [item for item in surviving if isinstance(item, TokenizedWord)]
                 anki_candidates = [item for item in surviving if isinstance(item, LearningCandidate)]
 
@@ -5125,15 +5395,13 @@ class EpisodeProcessor:
                 self._record_session(ctx, result)
                 return result
 
-            anki_words = self._apply_strict_card_order(anki_words, all_words)
-
             with timed_phase("extract", logger):
                 media_results = self._phase3_extract(
                     ctx,
                     video_file,
                     anki_words,
                     progress_callback,
-                    run_temp_folder,
+                    temp_folder(),
                     audio_track_override,
                     audio_only=audio_only,
                 )
@@ -5288,7 +5556,7 @@ class EpisodeProcessor:
         export_error: str | None = None
         anki_error: str | None = None
 
-        def _body(run_temp_folder: Path) -> ProcessingResult:
+        def _body(temp_folder: Callable[[], Path]) -> ProcessingResult:
             nonlocal discovered_candidates, discovery_id, export_error, anki_error
             if video_file is not None:
                 self.media_extractor.invalidate_audio_stream_cache(video_file)
@@ -5309,7 +5577,7 @@ class EpisodeProcessor:
             secondary_entries = self._load_secondary_entries(secondary_subtitle_file)
             translation_offset = secondary_subtitle_offset
             if secondary_entries is None and self.config.secondary_subtitle_enabled and video_file is not None:
-                secondary_entries = self._auto_secondary_entries(video_file, run_temp_folder)
+                secondary_entries = self._auto_secondary_entries(video_file, temp_folder())
                 translation_offset = 0.0
 
             if not all_words:
@@ -5337,7 +5605,10 @@ class EpisodeProcessor:
 
             load_sentence_audio = self._sentence_audio_timing_loader(subtitle_file, video_file, subtitle_offset)
             ctx.learning_candidates = self._prepare_candidate_sentence_audio(
-                ctx.learning_candidates, subtitle_file, video_file, load_sentence_audio,
+                ctx.learning_candidates,
+                subtitle_file,
+                video_file,
+                load_sentence_audio,
             )
             if unknown_words:
                 unknown_words = self._auto_stamp_line_expansions(
@@ -5355,7 +5626,10 @@ class EpisodeProcessor:
                 unknown_words = collapsed
                 unknown_words = self._materialize_line_expansions(unknown_words, subtitle_file, subtitle_offset)
                 prepare_sentence_audio = self._sentence_audio_preparer(
-                    subtitle_file, video_file, subtitle_offset, load_timings=load_sentence_audio,
+                    subtitle_file,
+                    video_file,
+                    subtitle_offset,
+                    load_timings=load_sentence_audio,
                 )
                 unknown_words = self._materialize_sentence_edits(prepare_sentence_audio(unknown_words))
                 if secondary_entries is not None:
@@ -5422,16 +5696,16 @@ class EpisodeProcessor:
                     for word, cand in zip(unknown_words, native_candidates, strict=True)
                     if cand.candidate_id in accepted_id_set
                 ]
-                accepted_ai_candidates = [
-                    cand for cand in ctx.learning_candidates if cand.curation_state == "accepted"
-                ]
+                accepted_ai_candidates = [cand for cand in ctx.learning_candidates if cand.curation_state == "accepted"]
 
             if self.config.output_mode in {"export_only", "anki_and_export"}:
                 path = self.config.rich_export_path
                 export_format = self.config.rich_export_format
                 # Freeze the file destination's input video on detached candidates,
                 # not on the original Anki delivery or discovery objects.
-                ctx.prepared_export_candidates = self._freeze_export_candidate_sources(discovered_candidates, video_file)
+                ctx.prepared_export_candidates = self._freeze_export_candidate_sources(
+                    discovered_candidates, video_file
+                )
                 ctx.prepared_export_format = export_format
                 ctx.prepared_export_path = str(path) if path is not None else ""
                 ctx.prepared_export_title = ctx.episode_name
@@ -5519,7 +5793,7 @@ class EpisodeProcessor:
                         video_file,
                         accepted_words,
                         progress_callback,
-                        run_temp_folder,
+                        temp_folder(),
                     )
                 else:
                     media_results = [(word, MediaData()) for word in accepted_words]
@@ -5621,7 +5895,9 @@ class EpisodeProcessor:
         if pos_context:
             kwargs["pos_context"] = pos_context
         stacked = self.profile.stacked_definition
-        lookup = self.definition_service.get_glossaries_batch if stacked else self.definition_service.get_definitions_batch
+        lookup = (
+            self.definition_service.get_glossaries_batch if stacked else self.definition_service.get_definitions_batch
+        )
         if not stacked:
             picks = preferred_dictionaries(list(words))
             if picks:
@@ -5636,14 +5912,18 @@ class EpisodeProcessor:
 
     @staticmethod
     def _freeze_export_candidate_sources(
-        candidates: Sequence[LearningCandidate], fallback_video: Path | None,
+        candidates: Sequence[LearningCandidate],
+        fallback_video: Path | None,
     ) -> list[LearningCandidate]:
         """Retain the original media path for a detached export retry."""
         return [
-            replace(candidate, video_file=fallback_video, occurrences=list(candidate.occurrences))
-            if fallback_video is not None and candidate.video_file is None
-            and ((occurrence := representative_occurrence(candidate)) is None or occurrence.video_file is None)
-            else candidate
+            (
+                replace(candidate, video_file=fallback_video, occurrences=list(candidate.occurrences))
+                if fallback_video is not None
+                and candidate.video_file is None
+                and ((occurrence := representative_occurrence(candidate)) is None or occurrence.video_file is None)
+                else candidate
+            )
             for candidate in candidates
         ]
 
@@ -5693,7 +5973,8 @@ class EpisodeProcessor:
                     for occurrence in candidate.occurrences
                 ]
         ctx.prepared_export_candidates = self._freeze_export_candidate_sources(
-            candidates, Path(ctx.video_file_str) if ctx.video_file_str and ctx.kind != "reading" else None,
+            candidates,
+            Path(ctx.video_file_str) if ctx.video_file_str and ctx.kind != "reading" else None,
         )
         ctx.prepared_export_format = export_format
         ctx.prepared_export_path = str(path) if path is not None else ""
@@ -5701,14 +5982,29 @@ class EpisodeProcessor:
         export_fields = DEFAULT_FIELDS if ctx.prepared_export_fields is None else ctx.prepared_export_fields
         if any(field in {"audio", "screenshot"} for field in export_fields):
             outcome = export_with_selected_media(
-                path, ctx.prepared_export_candidates, format=export_format, fields=export_fields,
-                policy=ctx.prepared_export_policy, extractor=self.media_extractor, progress=progress_callback,
-                title=ctx.episode_name, cancelled=lambda: self.cancelled, attempt=attempt, is_retry=is_retry,
+                path,
+                ctx.prepared_export_candidates,
+                format=export_format,
+                fields=export_fields,
+                policy=ctx.prepared_export_policy,
+                extractor=self.media_extractor,
+                progress=progress_callback,
+                title=ctx.episode_name,
+                cancelled=lambda: self.cancelled,
+                attempt=attempt,
+                is_retry=is_retry,
             )
         else:
             outcome = export_rich_candidates(
-                path, candidates, format=export_format, fields=export_fields, policy=ctx.prepared_export_policy,
-                title=ctx.episode_name, cancelled=lambda: self.cancelled, attempt=attempt, is_retry=is_retry,
+                path,
+                candidates,
+                format=export_format,
+                fields=export_fields,
+                policy=ctx.prepared_export_policy,
+                title=ctx.episode_name,
+                cancelled=lambda: self.cancelled,
+                attempt=attempt,
+                is_retry=is_retry,
             )
         ctx.export_outcome = outcome
         if outcome.status == "succeeded":
@@ -5769,7 +6065,8 @@ class EpisodeProcessor:
     @staticmethod
     def _ai_start_callback(owner: object | None, *, pausable: bool) -> object:
         if (
-            pausable and getattr(owner, "supports_ai_checkpoint_resume", False)
+            pausable
+            and getattr(owner, "supports_ai_checkpoint_resume", False)
             and callable(start := getattr(owner, "on_pausable_ai_enrichment_started", None))
         ):
             return start
@@ -5811,7 +6108,9 @@ class EpisodeProcessor:
             # checkpoint merely because credentials became unavailable.
             if resumed.state == "failed" and not resumed.sentences and not resumed.selected_word_repairs:
                 checkpoint = replace(
-                    checkpoint, state="failed", error_detail=resumed.error_detail,
+                    checkpoint,
+                    state="failed",
+                    error_detail=resumed.error_detail,
                     warning_codes=resumed.warning_codes,
                 )
             else:
@@ -5872,20 +6171,38 @@ class EpisodeProcessor:
             if selected_workflow:
                 language = config_language(self.config)
                 eligible = {(entry[0], entry[1], entry[2]) for entry in (*selected_entries, *selected_dialogue_entries)}
-                bindings = selected_media_cue_bindings(
-                    selected_entries, source_language=language, audio_padding=self.config.audio_padding,
-                ) if self.config.merge_incomplete_cues else None
-                timed_examples = {
-                    cue for cue, choices in load_sentence_audio().items()
-                    if cue in eligible and any(
-                        timing.text == cue[2] and timing.cue_offset == timing.sentence_offset == 0
-                        and timing.length == len(cue[2])
-                        for timing in choices
+                bindings = (
+                    selected_media_cue_bindings(
+                        selected_entries,
+                        source_language=language,
+                        audio_padding=self.config.audio_padding,
                     )
-                } if load_sentence_audio is not None and unknown_words and language in {"de", "en"} else set()
+                    if self.config.merge_incomplete_cues
+                    else None
+                )
+                timed_examples = (
+                    {
+                        cue
+                        for cue, choices in load_sentence_audio().items()
+                        if cue in eligible
+                        and any(
+                            timing.text == cue[2]
+                            and timing.cue_offset == timing.sentence_offset == 0
+                            and timing.length == len(cue[2])
+                            for timing in choices
+                        )
+                    }
+                    if load_sentence_audio is not None and unknown_words and language in {"de", "en"}
+                    else set()
+                )
                 enrich_kwargs["selected_word_plan"] = build_selected_word_plan(
-                    unknown_words, eligible, language, bindings=bindings, timed_examples=timed_examples,
-                    allow_repairs=False, show_source_excerpts=False,
+                    unknown_words,
+                    eligible,
+                    language,
+                    bindings=bindings,
+                    timed_examples=timed_examples,
+                    allow_repairs=False,
+                    show_source_excerpts=False,
                     english_tagger=getattr(self.subtitle_parser, "tagger", None) if language == "en" else None,
                 )
                 # Existing prior results are reusable only at exact selected
@@ -5899,10 +6216,17 @@ class EpisodeProcessor:
             if secondary_entries:
                 enrich_kwargs["secondary_entries"] = secondary_entries
                 enrich_kwargs["translation_offset"] = translation_offset
+
             def run_enrichment(checkpoint: EpisodeEnrichment | None) -> EpisodeEnrichment:
-                kwargs = enrich_kwargs if checkpoint is None else {
-                    **enrich_kwargs, "selected_checkpoint": checkpoint, "run_id": checkpoint.run_id,
-                }
+                kwargs = (
+                    enrich_kwargs
+                    if checkpoint is None
+                    else {
+                        **enrich_kwargs,
+                        "selected_checkpoint": checkpoint,
+                        "run_id": checkpoint.run_id,
+                    }
+                )
                 return enrich_subtitle_entries(
                     self.config,
                     subtitle_file=subtitle_file,
@@ -5914,23 +6238,31 @@ class EpisodeProcessor:
                     **kwargs,
                 )
 
-            enrichment = self._run_selected_ai_with_checkpoint(
-                run_enrichment, owner=ai_pause_owner, handoff=ai_pause_handoff, context=ai_pause_context,
-            ) if selected_workflow else run_enrichment(None)
+            enrichment = (
+                self._run_selected_ai_with_checkpoint(
+                    run_enrichment,
+                    owner=ai_pause_owner,
+                    handoff=ai_pause_handoff,
+                    context=ai_pause_context,
+                )
+                if selected_workflow
+                else run_enrichment(None)
+            )
             selected_plan = enrichment.selected_word_plan
             if selected_plan is not None and isinstance(unknown_words, list):
                 unknown_words[:] = selected_plan.apply(
-                    unknown_words, enrichment.selected_word_repairs, review_drafts=enrichment.selected_word_drafts,
+                    unknown_words,
+                    enrichment.selected_word_repairs,
+                    review_drafts=enrichment.selected_word_drafts,
                     study_translations=enrichment.selected_study_translations,
                 )
             ctx.learning_candidates = enrichment.candidates
+            secondary_cues = SecondaryCues(secondary_entries or ())
             for word in unknown_words:
                 if getattr(word, "sentence_translation", ""):
                     continue
                 if secondary_entries:
-                    matched_sub = match_secondary_line(
-                        secondary_entries, word.start_time, word.end_time, offset=translation_offset
-                    )
+                    matched_sub = secondary_cues.match(word.start_time, word.end_time, offset=translation_offset)
                     if matched_sub:
                         word.sentence_translation = matched_sub
                         word.sentence_translation_source = "subtitle"
@@ -5975,7 +6307,9 @@ class EpisodeProcessor:
                 source_text: str | None,
             ) -> tuple[str | None, TranslationSource | None]:
                 if (
-                    cue_start is not None and cue_end is not None and source_text is not None
+                    cue_start is not None
+                    and cue_end is not None
+                    and source_text is not None
                     and (exact := enrichment.media_source_translations.get((cue_start, cue_end, source_text)))
                 ):
                     return exact
@@ -5990,9 +6324,7 @@ class EpisodeProcessor:
                             and cue_end is not None
                             and (cue_start, cue_end) in source_windows
                         ):
-                            matched = match_secondary_line(
-                                secondary_entries, cue_start, cue_end, offset=translation_offset
-                            )
+                            matched = secondary_cues.match(cue_start, cue_end, offset=translation_offset)
                             if matched:
                                 return matched, "subtitle"
                         return trans, "ai" if prov == "ai" else existing_src
@@ -6002,7 +6334,7 @@ class EpisodeProcessor:
                     and cue_end is not None
                     and (cue_start, cue_end) in source_windows
                 ):
-                    matched = match_secondary_line(secondary_entries, cue_start, cue_end, offset=translation_offset)
+                    matched = secondary_cues.match(cue_start, cue_end, offset=translation_offset)
                     if matched:
                         return matched, "subtitle"
                 if existing_trans:
@@ -6155,10 +6487,16 @@ class EpisodeProcessor:
         )
         self._reset_run_write_state()
         load_sentence_audio = self._sentence_audio_timing_loader(
-            subtitle_file, video_file, subtitle_offset, audio_track_override,
+            subtitle_file,
+            video_file,
+            subtitle_offset,
+            audio_track_override,
         )
         ctx.learning_candidates = self._prepare_candidate_sentence_audio(
-            ctx.learning_candidates, subtitle_file, video_file, load_sentence_audio,
+            ctx.learning_candidates,
+            subtitle_file,
+            video_file,
+            load_sentence_audio,
             preserve_reviewed_cues=preserve_reviewed_cues,
         )
 
@@ -6173,7 +6511,9 @@ class EpisodeProcessor:
         anki_candidates = (
             self._prepare_candidate_sentence_audio(
                 [item for item in decisions.items_for_anki if isinstance(item, LearningCandidate)],
-                subtitle_file, video_file, load_sentence_audio,
+                subtitle_file,
+                video_file,
+                load_sentence_audio,
                 preserve_reviewed_cues=preserve_reviewed_cues,
             )
             if decisions is not None and decisions.anki_accepted is not None
@@ -6272,8 +6612,12 @@ class EpisodeProcessor:
             for candidate in ctx.learning_candidates
             if (key := f"candidate:{candidate.candidate_id}") in drops and candidate.canonical_expression.strip()
         }
+        refusals = getattr(self.anki_service, "last_refusal_reasons", None)
         result.not_mined = NotMinedReport.from_drops(
-            drops, mined=frozenset(forms) if isinstance(forms, list) else frozenset(), display_labels=labels,
+            drops,
+            mined=frozenset(forms) if isinstance(forms, list) else frozenset(),
+            display_labels=labels,
+            refusals=refusals if isinstance(refusals, dict) else None,
         )
         return result
 
@@ -6310,7 +6654,7 @@ class EpisodeProcessor:
         """Convert a non-``AnkiMinerException`` failure into a structured ``ProcessingResult``.
 
         Shared by :meth:`_run_pipeline`'s own catch-all and its pre-flight wrapper
-        (``_preflight_card_target`` / ``_allocate_run_temp_folder``, Task 15 / SM7)
+        (``_preflight_card_target``, Task 15 / SM7)
         so both routes produce the identical failure shape instead of one of them
         letting the exception escape raw with no ``ProcessingResult`` at all.
         """
@@ -6429,6 +6773,9 @@ class EpisodeProcessor:
         # refs share a handful of archives across hundreds of pages) instead of
         # re-parsing the central directory on every prepare_card_image call.
         archive_handles: dict[Path, zipfile.ZipFile] = {}
+        # The page decoded last: words come in reading order, so the next crop is
+        # usually cut from the same page.
+        page_cache: dict[ImageRef, Image.Image] = {}
 
         media_results: list[tuple[TokenizedWord, MediaData]] = []
 
@@ -6467,7 +6814,9 @@ class EpisodeProcessor:
                             if crop_box is None:
                                 image_path = prepare_card_image(ref, images_dir, archive_handles)
                             else:
-                                image_path = prepare_card_image(ref, images_dir, archive_handles, block_box=crop_box)
+                                image_path = prepare_card_image(
+                                    ref, images_dir, archive_handles, block_box=crop_box, page_cache=page_cache
+                                )
                         except SetupError as exc:
                             # Appending to document.warnings here would be lost (the
                             # up-front drain already ran) — surface directly, once
@@ -6558,6 +6907,7 @@ class EpisodeProcessor:
                         tr_format(image_item_template, word.mined_form),
                     )
         finally:
+            page_cache.clear()  # tens of MB, not needed through the audio stages
             for zf in archive_handles.values():
                 # Isolate each close(): one archive's OSError must not skip
                 # closing the rest of the still-open handles.
@@ -6659,7 +7009,7 @@ class EpisodeProcessor:
             nonlocal cursor, document_key
             # A confirmed selection is one review; the transport still uses
             # bounded batches. Only an unbounded whole-source scan paginates.
-            batch = chosen[cursor:] if selected_workflow else chosen[cursor:cursor + self._READING_AI_UNIT_LIMIT]
+            batch = chosen[cursor:] if selected_workflow else chosen[cursor : cursor + self._READING_AI_UNIT_LIMIT]
             cursor += len(batch)
             if document_key is None:
                 document_key = self._reading_enrichment_key(document)
@@ -6670,8 +7020,16 @@ class EpisodeProcessor:
             previous_index = {candidate.candidate_id: i for i, candidate in enumerate(previous_candidates)}
             plan = _NativeStudyPlan() if document.kind == "book" and not selected_workflow else None
             unresolved, enrichment = self._enrich_reading_entries(
-                ctx, document, words, batch, owner, native_studies=plan, document_key=document_key,
-                selected_workflow=selected_workflow, ai_pause_handoff=handoff, ai_pause_context=context,
+                ctx,
+                document,
+                words,
+                batch,
+                owner,
+                native_studies=plan,
+                document_key=document_key,
+                selected_workflow=selected_workflow,
+                ai_pause_handoff=handoff,
+                ai_pause_context=context,
             )
             if self.cancelled:
                 return self._cancelled_result_from_ctx(ctx)
@@ -6691,9 +7049,17 @@ class EpisodeProcessor:
                     pending.append(candidate)
             ctx.learning_candidates = pending
             reviewed_ids.update(candidate.candidate_id for candidate in pending)
-            mixed_outcome = self._review_enrichment_selection(
-                ctx, words, enrichment, review, prior_needing=needing_examples,
-            ) if selected_workflow else None
+            mixed_outcome = (
+                self._review_enrichment_selection(
+                    ctx,
+                    words,
+                    enrichment,
+                    review,
+                    prior_needing=needing_examples,
+                )
+                if selected_workflow
+                else None
+            )
             if isinstance(mixed_outcome, ProcessingResult):
                 return mixed_outcome
             if mixed_outcome is not None:
@@ -6703,8 +7069,13 @@ class EpisodeProcessor:
                     ctx.learning_candidates = self._accept_pending_candidates(ctx.learning_candidates)
                 else:
                     outcome = self._run_curation(
-                        ctx, [], line_index, counts, review,
-                        candidates=ctx.learning_candidates, allow_empty_selection=True,
+                        ctx,
+                        [],
+                        line_index,
+                        counts,
+                        review,
+                        candidates=ctx.learning_candidates,
+                        allow_empty_selection=True,
                     )
                     if isinstance(outcome, ProcessingResult):
                         return outcome
@@ -6720,9 +7091,11 @@ class EpisodeProcessor:
                     return outcome
             else:
                 ctx.ai_warning_codes.append("reading_ai_scope_unavailable")
-                self.presenter.show_warning(QCoreApplication.translate(
-                    "EpisodeProcessor", "No text was sent to AI: select a nonempty reading scope."
-                ))
+                self.presenter.show_warning(
+                    QCoreApplication.translate(
+                        "EpisodeProcessor", "No text was sent to AI: select a nonempty reading scope."
+                    )
+                )
 
         if not words and not ctx.learning_candidates and cursor == len(chosen) and not retries:
             return ctx.build_result(new_words_found=0, cards_created=0)
@@ -6773,8 +7146,14 @@ class EpisodeProcessor:
                     QCoreApplication.translate("EpisodeProcessor", "Retrying missing study sentences"),
                 )
                 unresolved_by_chunk[number], _ = self._enrich_reading_entries(
-                    ctx, document, words, batch, owner,
-                    native_studies=plan, retry_of=first_pass, document_key=document_key,
+                    ctx,
+                    document,
+                    words,
+                    batch,
+                    owner,
+                    native_studies=plan,
+                    retry_of=first_pass,
+                    document_key=document_key,
                 )
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
@@ -6843,7 +7222,9 @@ class EpisodeProcessor:
         progress = getattr(owner, "on_ai_enrichment_progress", None)
         cancelled = getattr(owner, "is_ai_enrichment_cancelled", None)
         done = getattr(owner, "on_ai_enrichment_finished", None)
-        retry_keys = native_studies.retry_keys(retry_of) if native_studies is not None and retry_of is not None else set()
+        retry_keys = (
+            native_studies.retry_keys(retry_of) if native_studies is not None and retry_of is not None else set()
+        )
         if callable(begin):
             begin(None, ctx.episode_name)
         if document_key is None:
@@ -6864,14 +7245,25 @@ class EpisodeProcessor:
         selected_plan_kwargs: dict[str, Any] = {}
         if selected_workflow:
             selected_plan_kwargs["selected_word_plan"] = build_selected_word_plan(
-                words, set(entries), language, body_starts=body_starts,
-                allow_repairs=allow_repair, show_source_excerpts=allow_repair,
+                words,
+                set(entries),
+                language,
+                body_starts=body_starts,
+                allow_repairs=allow_repair,
+                show_source_excerpts=allow_repair,
                 english_tagger=getattr(self.subtitle_parser, "tagger", None) if language == "en" else None,
             )
+
         def run_enrichment(checkpoint: EpisodeEnrichment | None) -> EpisodeEnrichment:
-            kwargs = selected_plan_kwargs if checkpoint is None else {
-                **selected_plan_kwargs, "selected_checkpoint": checkpoint, "run_id": checkpoint.run_id,
-            }
+            kwargs = (
+                selected_plan_kwargs
+                if checkpoint is None
+                else {
+                    **selected_plan_kwargs,
+                    "selected_checkpoint": checkpoint,
+                    "run_id": checkpoint.run_id,
+                }
+            )
             return enrich_subtitle_entries(
                 self.config,
                 source_key=document_key,
@@ -6891,14 +7283,23 @@ class EpisodeProcessor:
                 **kwargs,
             )
 
-        enrichment = self._run_selected_ai_with_checkpoint(
-            run_enrichment, owner=owner, handoff=ai_pause_handoff, context=ai_pause_context,
-        ) if selected_workflow else run_enrichment(None)
+        enrichment = (
+            self._run_selected_ai_with_checkpoint(
+                run_enrichment,
+                owner=owner,
+                handoff=ai_pause_handoff,
+                context=ai_pause_context,
+            )
+            if selected_workflow
+            else run_enrichment(None)
+        )
         unresolved_native = 0
         if enrichment.selected_word_plan is not None:
             selected_plan = enrichment.selected_word_plan
             words[:] = selected_plan.apply(
-                words, enrichment.selected_word_repairs, review_drafts=enrichment.selected_word_drafts,
+                words,
+                enrichment.selected_word_repairs,
+                review_drafts=enrichment.selected_word_drafts,
                 study_translations=enrichment.selected_study_translations,
             )
             unresolved_native = sum(
@@ -6991,14 +7392,17 @@ class EpisodeProcessor:
                     extracted_total=ctx.reading_ai_extracted_total,
                     extracted_success=ctx.reading_ai_extracted_success,
                     retry_eligible=len(retry_keys) if retry_of is not None else None,
-                    retry_proposed=len(retry_keys.intersection(native_studies.suggestions))
-                    if native_studies is not None else 0,
+                    retry_proposed=(
+                        len(retry_keys.intersection(native_studies.suggestions)) if native_studies is not None else 0
+                    ),
                 ),
             )
         return unresolved_native, enrichment
 
     def _reading_study_body_starts(
-        self, document: ReadingDocument, entries: Sequence[tuple[float, float, str]],
+        self,
+        document: ReadingDocument,
+        entries: Sequence[tuple[float, float, str]],
     ) -> dict[tuple[float, float, str], int]:
         # Bind the original layout hint only if both normalized parts still
         # reconstruct the exact selected entry. Never shift evidence offsets.
@@ -7010,8 +7414,8 @@ class EpisodeProcessor:
             unit = document.units[int(start)]
             if unit.index != start or not 0 < unit.study_body_start < len(unit.text):
                 continue
-            prefix = self.subtitle_parser.reading_sentence(unit.text[:unit.study_body_start]).strip()
-            body = self.subtitle_parser.reading_sentence(unit.text[unit.study_body_start:]).strip()
+            prefix = self.subtitle_parser.reading_sentence(unit.text[: unit.study_body_start]).strip()
+            body = self.subtitle_parser.reading_sentence(unit.text[unit.study_body_start :]).strip()
             if prefix and body and text == f"{prefix} {body}":
                 offsets[entry] = len(prefix) + 1
         return offsets
@@ -7140,7 +7544,7 @@ class EpisodeProcessor:
                 warnings=capped(document.warnings),
             )
 
-        def _body(run_temp_folder: Path) -> ProcessingResult:
+        def _body(temp_folder: Callable[[], Path]) -> ProcessingResult:
             # D4: fuse the triggers for building the line index. The episode
             # path splits this across caller (curation) and callee
             # (_wants_line_index); here we call parse_text_units directly, so a
@@ -7215,6 +7619,7 @@ class EpisodeProcessor:
                 self.presenter.show_warning(
                     self._no_words_message((unit.text for unit in document.units), reading=True)
                 )
+                ctx.zero_cards_reason = ZeroCardsReason.NO_WORDS
                 if not makes_words and handoff_callback is None and self.config.output_mode == "anki_only":
                     return ctx.build_result()
                 unknown_words: list[TokenizedWord] = []
@@ -7240,18 +7645,28 @@ class EpisodeProcessor:
             native_total = len(unknown_words)
             if curation_callback is not None and (unknown_words or makes_words or handoff_callback is None):
                 outcome = self._run_curation(
-                    ctx, unknown_words, line_index, counts, curation_callback,
+                    ctx,
+                    unknown_words,
+                    line_index,
+                    counts,
+                    curation_callback,
                     allow_empty_selection=handoff_callback is not None,
                 )
                 if isinstance(outcome, ProcessingResult):
                     return outcome
                 unknown_words = self._materialize_reading_expansions(outcome, document)
-                unknown_words = self._materialize_sentence_edits(unknown_words)
 
             if handoff_callback is not None:
                 decision = self._reading_handoff(
-                    ctx, document, unknown_words, native_total, line_index, counts,
-                    handoff_callback, ai_review_callback or curation_callback, progress_callback,
+                    ctx,
+                    document,
+                    unknown_words,
+                    native_total,
+                    line_index,
+                    counts,
+                    handoff_callback,
+                    ai_review_callback or curation_callback,
+                    progress_callback,
                 )
                 if isinstance(decision, ProcessingResult):
                     return decision
@@ -7262,6 +7677,7 @@ class EpisodeProcessor:
                 ctx.prepared_export_policy = decision.rich_export_policy
 
             unknown_words = self._apply_strict_card_order(unknown_words, all_words)
+            unknown_words = self._materialize_sentence_edits(unknown_words)
             effective_mode = self._effective_output_mode(ctx, self.config)
             if effective_mode in {"export_only", "anki_and_export"}:
                 try:
@@ -7269,9 +7685,7 @@ class EpisodeProcessor:
                 except Exception as exc:
                     logger.warning("Reading rich export definition lookup failed: error_type=%s", type(exc).__name__)
                     export_definitions = [None] * len(unknown_words)
-                self._write_learning_export(
-                    ctx, unknown_words, export_definitions, progress_callback=progress_callback
-                )
+                self._write_learning_export(ctx, unknown_words, export_definitions, progress_callback=progress_callback)
 
             if self.cancelled:
                 return self._cancelled_result_from_ctx(ctx)
@@ -7308,7 +7722,7 @@ class EpisodeProcessor:
             if unknown_words:
                 with timed_phase("reading-media", logger):
                     media_results = self._phase3_reading_media(
-                        ctx, document, unknown_words, progress_callback, run_temp_folder
+                        ctx, document, unknown_words, progress_callback, temp_folder()
                     )
             if self.cancelled:
                 return self._cancelled_result_from_ctx(ctx)
@@ -7324,7 +7738,13 @@ class EpisodeProcessor:
 
             with timed_phase("cards", logger):
                 cards_created, created_note_ids, mined_forms = self._phase5_create(
-                    ctx, media_results, definitions, glossaries, pitch_data, progress_callback, candidates=anki_candidates
+                    ctx,
+                    media_results,
+                    definitions,
+                    glossaries,
+                    pitch_data,
+                    progress_callback,
+                    candidates=anki_candidates,
                 )
             result = ctx.build_result(
                 cards_created=cards_created,
@@ -7389,15 +7809,23 @@ class EpisodeProcessor:
                 e,
             )
 
-    def _preflight_card_target(self) -> None:
-        """Fail fast on a misconfigured Anki target (Issue #52)."""
-        self.anki_service.verify_card_target()
+    def _preflight_card_target(self, cancelled: Callable[[], bool] | None = None) -> None:
+        """Fail fast on a misconfigured Anki target (Issue #52), waiting out a running sync."""
+        verify_card_target_when_free(self.anki_service, self.presenter, cancelled or (lambda: self.cancelled))
 
     def check_offline_dictionary(self) -> None:
         """Fail fast when standard filtering has no usable offline provider."""
         require_usable_offline_provider(
             self.config, self.definition_service, bypass_skips=self.bypass_skips_dictionary_gates
         )
+
+    def _check_ffmpeg(self) -> None:
+        """Fail before the parse and the word review when no picture or audio could be cut."""
+        fields = self.config.anki_fields
+        if not self.preflight_ffmpeg or not (fields.get("picture") or fields.get("audio")):
+            return
+        if not self.media_extractor.ffmpeg_available():
+            raise SetupError(_FFMPEG_REQUIRED_MESSAGE)
 
     def check_resource_staleness(self) -> None:
         """Raise SetupError if any enabled indexed slot needs reimport (4.0).
@@ -7567,8 +7995,8 @@ class EpisodeProcessor:
 
         Raises:
             RuntimeError: if no YouTubeFetcherService was injected.
-            SetupError: note type / field mapping is misconfigured, or no usable
-                offline dictionary is installed.
+            SetupError: note type / field mapping is misconfigured, no usable
+                offline dictionary is installed, or ffmpeg is missing.
             AnkiConnectionError: AnkiConnect is unreachable.
             Any fetcher exception propagates unchanged (no workspace cleanup
             happens here — the worker handles it).
@@ -7626,11 +8054,14 @@ class EpisodeProcessor:
             interactive_handoff = resolve_curation_handoff(post_curation_callback or curation_callback)
             if self.config.output_mode != "export_only" and interactive_handoff is None:
                 try:
-                    self._preflight_card_target()
+                    self._preflight_card_target(lambda: self.cancelled or cancel_event.is_set())
+                except OperationCancelled:
+                    return self._make_cancelled_result(start_time)
                 except AnkiConnectionError:
                     if self.config.output_mode != "anki_and_export":
                         raise
             self.check_offline_dictionary()
+            self._check_ffmpeg()
 
             # The fetch stage consults cancel_event directly (fetch_video gets it
             # verbatim and the post-fetch check below polls it); the mining stage
@@ -7656,8 +8087,14 @@ class EpisodeProcessor:
                 if cancel_event.is_set():
                     return self._make_cancelled_result(start_time)
                 with timed_phase("youtube-transcribe", logger):
-                    key = saved_session.online_subtitle_key(fetched, stage="transcribe", sub_mode=sub_mode) if saved_session else None
-                    cached = saved_session.load_online_subtitle(key, fetched, workspace) if saved_session and key else None
+                    key = (
+                        saved_session.online_subtitle_key(fetched, stage="transcribe", sub_mode=sub_mode)
+                        if saved_session
+                        else None
+                    )
+                    cached = (
+                        saved_session.load_online_subtitle(key, fetched, workspace) if saved_session and key else None
+                    )
                     if cached is not None:
                         reused_online_subtitle = True
                         fetched = cached
@@ -7679,8 +8116,14 @@ class EpisodeProcessor:
                     return self._make_cancelled_result(start_time)
                 with timed_phase("youtube-align", logger):
                     original_subtitle = fetched.subtitle_file
-                    key = saved_session.online_subtitle_key(fetched, stage="align", sub_mode=sub_mode) if saved_session else None
-                    cached = saved_session.load_online_subtitle(key, fetched, workspace) if saved_session and key else None
+                    key = (
+                        saved_session.online_subtitle_key(fetched, stage="align", sub_mode=sub_mode)
+                        if saved_session
+                        else None
+                    )
+                    cached = (
+                        saved_session.load_online_subtitle(key, fetched, workspace) if saved_session and key else None
+                    )
                     if cached is not None:
                         reused_online_subtitle = True
                         aligned = cached
@@ -7692,8 +8135,12 @@ class EpisodeProcessor:
                     else:
                         aligned = self._align_fetched(fetched, workspace, cancel_event, fetch_progress_cb, sub_mode)
                         if (
-                            saved_session and key and aligned and aligned.subtitle_file
-                            and aligned.subtitle_file != original_subtitle and not cancel_event.is_set()
+                            saved_session
+                            and key
+                            and aligned
+                            and aligned.subtitle_file
+                            and aligned.subtitle_file != original_subtitle
+                            and not cancel_event.is_set()
                         ):
                             saved_session.save_online_subtitle(key, aligned.subtitle_file)
                 if aligned is None:

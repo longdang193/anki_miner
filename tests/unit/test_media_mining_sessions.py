@@ -121,8 +121,14 @@ def test_phase_one_uses_indexed_counts_without_replaying_subtitle(tmp_path, test
         last_subtitle_mining_stats=SubtitleMiningStats(lines=1, tokens=2, fronts=Counter(Hund=2)),
     )
     proc = SimpleNamespace(
-        config=config, cancelled=False, presenter=Mock(), subtitle_parser=parser, _announce_stage=Mock(),
-        _wants_line_index=lambda: True, _parse_rejects=dict, _report_ambiguous_readings=Mock(),
+        config=config,
+        cancelled=False,
+        presenter=Mock(),
+        subtitle_parser=parser,
+        _announce_stage=Mock(),
+        _wants_line_index=lambda: True,
+        _parse_rejects=dict,
+        _report_ambiguous_readings=Mock(),
     )
     session = MediaMiningSession(config)
     ctx = _EpisodeContext(0.0, "", str(subtitle), "episode", "", "episode")
@@ -144,15 +150,21 @@ def test_cancelled_fresh_phase_one_preserves_checkpoint_and_can_retry(tmp_path, 
     )
     prior = MediaMiningSession(config)
     key = _stage_key(prior, subtitle)
-    previous = MediaParseCheckpoint([TokenizedWord("prior", "prior", "", "prior", 0.0, 1.0, 1.0)], [],
-                                    Counter(prior=1), {})
+    previous = MediaParseCheckpoint(
+        [TokenizedWord("prior", "prior", "", "prior", 0.0, 1.0, 1.0)], [], Counter(prior=1), {}
+    )
     prior.save_parse(key, previous)
 
     monkeypatch.setattr("anki_miner.services.subtitle_parser.get_shared_tagger", lambda: lambda _text: ())
     parser = SubtitleParserService(config)
     proc = SimpleNamespace(
-        config=config, cancelled=False, presenter=Mock(), subtitle_parser=parser, _announce_stage=Mock(),
-        _wants_line_index=lambda: True, _parse_rejects=lambda: parser.last_parse_rejects.copy(),
+        config=config,
+        cancelled=False,
+        presenter=Mock(),
+        subtitle_parser=parser,
+        _announce_stage=Mock(),
+        _wants_line_index=lambda: True,
+        _parse_rejects=lambda: parser.last_parse_rejects.copy(),
         _report_ambiguous_readings=Mock(),
     )
     seen = []

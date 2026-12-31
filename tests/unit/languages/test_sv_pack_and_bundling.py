@@ -7,6 +7,7 @@ from pathlib import Path
 
 from anki_miner.languages.sv.catalog import SV_CATALOG
 from anki_miner.services.language_pack_installer import load_pack
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
 
 ROOT = Path(__file__).resolve().parents[3]
 SV_WHEEL_SHA256 = "be4929fb30523dca0b6672f999cdbf4d64f165419f1eed0014ca3a36599b8b4d"
@@ -52,14 +53,11 @@ def test_the_model_licence_notice_ships():
     assert "CC BY-SA 4.0" in (notice / "README.md").read_text(encoding="utf-8")
 
 
-SEED_ANCHOR = 'fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds"'
-
-
 def test_the_release_workflow_seeds_and_smokes_swedish():
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    smoke_lines = [line for line in workflow.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
-    assert smoke_lines and all("sv" in line.split(":", 1)[1].split() for line in smoke_lines)
-    seed_lines = [line for line in workflow.splitlines() if SEED_ANCHOR in line]
+    requested = stable_release_smoke_languages(workflow)
+    assert requested and all("sv" in group for group in requested)
+    seed_lines = stable_release_seed_commands(workflow)
     assert seed_lines and all("sv" in line.split() for line in seed_lines)
 
 

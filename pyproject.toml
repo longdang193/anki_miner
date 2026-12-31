@@ -190,10 +190,13 @@ zh = [
 # Korean mining engine. kiwipiepy ships cp39-abi3 wheels for Linux/macOS/
 # Windows, so one wheel covers the whole 3.11-3.13 CI matrix; python-mecab-ko was
 # rejected for having no cp313 wheel (upstream #23/#24). kiwipiepy-model carries
-# the default model Kiwi() loads when no model_path is given.
+# the default model Kiwi() loads when no model_path is given. Held to one minor
+# version: each model release re-segments text, and the corrections in
+# languages/ko/overrides.py were measured against 0.26. Move both together with
+# the pins in languages/ko/pack.py, and re-measure.
 ko = [
-    "kiwipiepy>=0.20",
-    "kiwipiepy-model>=0.20",
+    "kiwipiepy>=0.26,<0.27",
+    "kiwipiepy-model>=0.26,<0.27",
 ]
 # English mining engine. spaCy is capped below 3.8.15: gTTS (a core dependency)
 # caps click<8.2 and spaCy >=3.8.15 needs click>=8.2.1 (R3). The model wheel is a
@@ -295,10 +298,10 @@ lt = [
 da = [
     "spacy>=3.8,<3.8.15",
 ]
-# Turkish mining engine: zeyrek (MIT, pure Python, with the Zemberek lexicon) pulls nltk and
-# regex. languages/tr/analyzer.py reads zeyrek 0.2.0 internals, hence the exact-minor cap.
+# Turkish mining engine: zeyrek (MIT and Apache-2.0, with the Zemberek lexicon) pulls only zeyrek-rs, a
+# Rust analyzer the app does not use. languages/tr/analyzer.py reads zeyrek 1.1.0 internals, hence the exact cap.
 tr = [
-    "zeyrek>=0.2.0,<0.2.1",
+    "zeyrek>=1.1.0,<1.1.1",
 ]
 # Russian mining engine (same spaCy cap as en, R3) plus pymorphy3, which ru_core_news_sm's lemmatizer
 # imports, and its Russian dictionaries (MIT code, CC BY-SA 3.0 OpenCorpora data). The model is a
@@ -310,10 +313,10 @@ ru = [
 ]
 # Vietnamese mining engine. underthesea (Apache-2.0) segments and POS-tags with CRF models
 # inside its wheel; underthesea-core is its Rust extension (per-CPython wheels, cp310-cp314).
-# Capped below 9.6: the tokenizer loads the v2.0 POS model from its path inside the package,
-# because pos_tag(model="v2.0") raises UnboundLocalError on every call after the first (9.5.0).
+# Capped below 9.7: the tokenizer loads the v2.0 POS model from its path inside the package,
+# because pos_tag(model="v2.0") segments the line again and normalises its spelling.
 vi = [
-    "underthesea>=9.5,<9.6",
+    "underthesea>=9.6,<9.7",
 ]
 # Thai mining engine: PyThaiNLP (Apache-2.0, pure Python) carries the newmm
 # dictionary tokenizer, the perceptron tagger and the TNC/TTC frequency lists.
@@ -356,14 +359,13 @@ dev = [
     "pytest-timeout>=2.3.0",
     "black>=26.3.1",
     "mypy>=1.15.0",
-    # PyQt6 6.12.0's stubs put `/` after `*args` (QtGui.pyi: drawPolygon,
-    # setPoints, …), a syntax error mypy can't skip. 6.12.1's stubs make
-    # pyqtSignal's `arguments` required and mistype `QWidget.__init__`'s self,
-    # 329 false errors. The runtime is fine, so this caps the dev env only. Drop
-    # it once a fixed PyQt6 release ships.
-    "PyQt6!=6.12.0,!=6.12.1",
+    # mypy reads PyQt6's stubs, and the code is typed against 6.12.2's: older ones
+    # lack pyqtProperty and connect()'s type argument, and 6.12.0 and 6.12.1 ship
+    # broken stubs. The runtime is fine on any, so this floors the dev env only.
+    "PyQt6>=6.12.2",
     "ruff>=0.9.0",
     "types-requests>=2.31.0",
+    "types-PyYAML>=6.0",
     "pre-commit>=4.0.0",
     # Workflow-parsing tests (test_support_docs, test_workflow_qt_deps) import it
     # directly. It only ever arrived transitively via pre-commit, so a pre-commit
@@ -383,7 +385,7 @@ i18n = [
 # Anki Miner Note in Chromium. Pinned, because the baseline it checks against is
 # what this Chromium computes; `python -m playwright install chromium` fetches it.
 card-css = [
-    "playwright==1.65.2",
+    "playwright==1.66.1",
 ]
 
 [project.scripts]
@@ -514,6 +516,11 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["faster_whisper.*", "ctranslate2.*", "pywhispercpp.*", "mpv.*", "kiwipiepy.*"]
+ignore_missing_imports = true
+
+# Optional imports of the model download path (services/asr/_engine.py).
+[[tool.mypy.overrides]]
+module = ["httpx.*", "huggingface_hub.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

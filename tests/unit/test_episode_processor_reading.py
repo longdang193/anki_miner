@@ -21,7 +21,7 @@ import requests
 from PIL import Image, UnidentifiedImageError
 
 from anki_miner.exceptions import AnkiConnectionError, AnkiMinerException, SetupError
-from anki_miner.models import AnkiWriteState, LineLemmas, NotMinedReason, SentenceEdit, TokenizedWord
+from anki_miner.models import AnkiWriteState, LineLemmas, NotMinedReason, SentenceEdit, TokenizedWord, ZeroCardsReason
 from anki_miner.models.curation import PostCurationHandoffDecision
 from anki_miner.models.reading import ImageRef, ReadingDocument, ReadingUnit
 from anki_miner.orchestration.episode_processor import EpisodeProcessor, _EpisodeContext, _format_timestamp
@@ -205,7 +205,7 @@ def _parse_returning(words, line_index, counts):
     calls: list[bool] = []
     cleanup_calls: list[bool] = []
 
-    def _parse(units, want_line_index, *, subtitle_cleanup=False):
+    def _parse(units, want_line_index, *, subtitle_cleanup=False, on_progress=None, cancel_check=None):
         calls.append(want_line_index)
         cleanup_calls.append(subtitle_cleanup)
         return (list(words), line_index, counts)
@@ -509,8 +509,9 @@ def test_no_mineable_words_message_names_filters_on_reading_path(test_config):
     presenter = MagicMock(spec=NullPresenter())
     proc = _make_processor(cfg, subtitle_parser=sp, presenter=presenter)
 
-    proc.process_reading(_document([_unit(0), _unit(1)]))
+    result = proc.process_reading(_document([_unit(0), _unit(1)]))
 
+    assert result.zero_cards_reason is ZeroCardsReason.FILTERED
     assert any(
         "removed by active filters" in str(c.args[0]).lower() for c in presenter.show_warning.call_args_list
     ), presenter.show_warning.call_args_list
@@ -1052,7 +1053,7 @@ def test_book_image_stage_strings(test_config):
 
     stages = [c.args for c in presenter.show_stage.call_args_list]
     assert (3, 5, "Preparing card images") in stages  # stage announcement
-    assert rec.start_descs[0] == "Preparing card images"  # on_start desc
+    assert rec.start_descs[:2] == ["Parsing text", "Preparing card images"]  # on_start desc
     assert f"Card image: {words[0].mined_form}" in rec.progress_descs  # per-word
     # No manga wording leaks into a book run.
     assert (3, 5, "Preparing page images") not in stages
@@ -1077,7 +1078,7 @@ def test_manga_image_stage_strings_unchanged(test_config):
 
     stages = [c.args for c in presenter.show_stage.call_args_list]
     assert (3, 5, "Preparing page images") in stages  # stage announcement
-    assert rec.start_descs[0] == "Preparing page images"  # on_start desc
+    assert rec.start_descs[:2] == ["Parsing text", "Preparing page images"]  # on_start desc
     assert f"Page image: {words[0].mined_form}" in rec.progress_descs  # per-word
     assert "Card image: 犬" not in rec.progress_descs
 
@@ -1109,7 +1110,7 @@ def test_warnings_emitted_before_phase1(test_config):
     order: list[str] = []
     sp = MagicMock()
 
-    def _parse(units, want_line_index, *, subtitle_cleanup=False):
+    def _parse(units, want_line_index, *, subtitle_cleanup=False, on_progress=None, cancel_check=None):
         order.append("parse")
         return (list(words), None, counts)
 
@@ -1196,20 +1197,29 @@ def test_subtitle_kind_locks_label_and_image_wording(test_config):
     # Image-stage wording: book-style, never manga's "page images".
     stages = [c.args for c in presenter.show_stage.call_args_list]
     assert (3, 5, "Preparing card images") in stages
-    assert rec.start_descs[0] == "Preparing card images"
+    assert rec.start_descs[:2] == ["Parsing text", "Preparing card images"]
     assert (3, 5, "Preparing page images") not in stages
     assert "Preparing page images" not in rec.start_descs
 
 
-@pytest.mark.parametrize(("delivery", "expected_status", "expected_ids"), [
-    ("written", "success", [111]),
-    ("duplicate", "success", []),
-    ("all_blocked", "failed", []),
-    ("write_failed", "failed", [222]),
-    ("ambiguous_null", "failed", [333]),
-])
+@pytest.mark.parametrize(
+    ("delivery", "expected_status", "expected_ids"),
+    [
+        ("written", "success", [111]),
+        ("duplicate", "success", []),
+        ("all_blocked", "failed", []),
+        ("write_failed", "failed", [222]),
+        ("ambiguous_null", "failed", [333]),
+    ],
+)
 def test_reading_target_conflicts_dont_erase_confirmed_delivery(
-    test_config, tmp_path, monkeypatch, caplog, delivery, expected_status, expected_ids,
+    test_config,
+    tmp_path,
+    monkeypatch,
+    caplog,
+    delivery,
+    expected_status,
+    expected_ids,
 ):
     from anki_miner.gui.workers.reading_queue_worker import ReadingQueueWorker
     from anki_miner.models.learning_candidate import LearningCandidate
@@ -1231,10 +1241,16 @@ def test_reading_target_conflicts_dont_erase_confirmed_delivery(
     processor = _make_processor(config, subtitle_parser=parser, presenter=presenter, anki_service=anki)
 
     def fake_handoff(ctx, *_args):
-        ctx.learning_candidates = [LearningCandidate(
-            "phrase", "aufpassen", "aufpassen", "fixed_expression",
-            source_sentence="Du musst aufpassen.", curation_state="accepted",
-        )]
+        ctx.learning_candidates = [
+            LearningCandidate(
+                "phrase",
+                "aufpassen",
+                "aufpassen",
+                "fixed_expression",
+                source_sentence="Du musst aufpassen.",
+                curation_state="accepted",
+            )
+        ]
         return PostCurationHandoffDecision(output_mode="anki_only")
 
     def create(card_data, _progress=None):
@@ -1908,7 +1924,7 @@ def test_reading_curation_materializes_a_sentence_edit(test_config):
     rebuilt = replace(_word("持久", 0), sentence=edited, surface_start=0, surface_end=2, mined_form_override="持久")
     parser = MagicMock(name="SubtitleParser")
 
-    def _parse(units, want_line_index, *, subtitle_cleanup=False):
+    def _parse(units, want_line_index, *, subtitle_cleanup=False, on_progress=None, cancel_check=None):
         if units[0].text == edited:
             return ([rebuilt], None, collections.Counter())
         return ([original], None, collections.Counter({"時給": 1}))
@@ -1948,7 +1964,7 @@ def test_sentence_edit_reparse_uses_the_document_s_cleanup(test_config, kind, cl
     parser = MagicMock(name="SubtitleParser")
     sentence_parses: list[bool] = []
 
-    def _parse(units, want_line_index, *, subtitle_cleanup=False):
+    def _parse(units, want_line_index, *, subtitle_cleanup=False, on_progress=None, cancel_check=None):
         if units[0].text == edited:
             sentence_parses.append(subtitle_cleanup)
             return ([rebuilt], None, collections.Counter())
@@ -2098,7 +2114,7 @@ def test_deck_kind_labels_the_card_with_the_deck_and_says_card_images(test_confi
     assert _sources(anki)[0] == "My Deck @ #1"
     stages = [c.args for c in presenter.show_stage.call_args_list]
     assert (3, 5, "Preparing card images") in stages
-    assert rec.start_descs[0] == "Preparing card images"
+    assert rec.start_descs[:2] == ["Parsing text", "Preparing card images"]
 
 
 def test_sentence_tts_never_replaces_the_decks_own_audio(test_config, tmp_path):
@@ -2238,9 +2254,7 @@ def test_generated_reading_example_is_exported_without_original_sentence_media(t
 
 
 @pytest.mark.parametrize("output_mode", ["anki_only", "export_only", "anki_and_export"])
-def test_reading_ai_only_reviews_then_delivers_source_backed_candidate(
-    test_config, tmp_path, monkeypatch, output_mode
-):
+def test_reading_ai_only_reviews_then_delivers_source_backed_candidate(test_config, tmp_path, monkeypatch, output_mode):
     exported = tmp_path / "reading-ai.json"
     config = replace(
         test_config,
@@ -2268,12 +2282,22 @@ def test_reading_ai_only_reviews_then_delivers_source_backed_candidate(
         assert sentence.text == unit.text
         assert not sentence.translation_requested
         result = validate_enrichment_response(
-            {"sentences": [{"sentence_id": sentence.sentence_id, "items": [{
-                "expression": "Das kommt darauf an",
-                "category": "conversational_chunk",
-                "evidence_ranges": [{"start": 0, "end": 3}],
-                "meaning": "It depends.",
-            }]}]}, sentences,
+            {
+                "sentences": [
+                    {
+                        "sentence_id": sentence.sentence_id,
+                        "items": [
+                            {
+                                "expression": "Das kommt darauf an",
+                                "category": "conversational_chunk",
+                                "evidence_ranges": [{"start": 0, "end": 3}],
+                                "meaning": "It depends.",
+                            }
+                        ],
+                    }
+                ]
+            },
+            sentences,
         ).sentences[0]
         return EnrichmentRunResult((SentenceEnrichment(sentence.sentence_id, result, "succeeded"),))
 
@@ -2987,6 +3011,8 @@ def test_reading_study_uses_exact_local_excerpt_without_requesting_clean_native_
     assert cards["Kleinwagen"].study_sentence is None
     assert cards["Bauarbeiten"].study_sentence is None
     assert cards["Straße"].study_sentence is None
+
+
 @pytest.mark.parametrize("accepted", [False, True])
 def test_reading_continuation_retains_review_and_new_occurrence(test_config, tmp_path, monkeypatch, accepted):
     from anki_miner.models.learning_candidate import CandidateOccurrence, LearningCandidate, OccurrenceLearning
@@ -2995,7 +3021,7 @@ def test_reading_continuation_retains_review_and_new_occurrence(test_config, tmp
     doc = _document([_unit(4), _unit(5)], kind="book")
     parser = MagicMock()
     parser.parse_text_units.return_value = ([_word("Hallo", 4)], None, collections.Counter({"Hallo": 1}))
-    parser.reading_entries.return_value = [(4., 4., "Einsatz zeigen"), (5., 5., "Sie muss Einsatz zeigen.")]
+    parser.reading_entries.return_value = [(4.0, 4.0, "Einsatz zeigen"), (5.0, 5.0, "Sie muss Einsatz zeigen.")]
     proc = _make_processor(replace(test_config, ai_enabled=True), subtitle_parser=parser)
     proc._READING_AI_UNIT_LIMIT = 1
     reviews = []
@@ -3003,25 +3029,47 @@ def test_reading_continuation_retains_review_and_new_occurrence(test_config, tmp
     def enrich(ctx, _document, _words, batch, *_args, **_kwargs):
         [(start, _, text)] = batch
         occurrence = CandidateOccurrence(
-            source=f"unit {start}", sentence_id=str(start), source_sentence=text,
+            source=f"unit {start}",
+            sentence_id=str(start),
+            source_sentence=text,
             learning=OccurrenceLearning(
-                surface="Einsatz zeigen", category="collocation",
-                study_example=f"Study at unit {start}.", study_example_source="ai",
+                surface="Einsatz zeigen",
+                category="collocation",
+                study_example=f"Study at unit {start}.",
+                study_example_source="ai",
             ),
         )
-        ctx.learning_candidates = [LearningCandidate(
-            kind="phrase", canonical_expression="Einsatz zeigen", surface="Einsatz zeigen",
-            category="collocation", source=occurrence.source, sentence_id=occurrence.sentence_id,
-            source_sentence=text, occurrences=[occurrence],
-            study_sentence=occurrence.learning.study_example, study_sentence_source="ai",
-        )]
+        ctx.learning_candidates = [
+            LearningCandidate(
+                kind="phrase",
+                canonical_expression="Einsatz zeigen",
+                surface="Einsatz zeigen",
+                category="collocation",
+                source=occurrence.source,
+                sentence_id=occurrence.sentence_id,
+                source_sentence=text,
+                occurrences=[occurrence],
+                study_sentence=occurrence.learning.study_example,
+                study_sentence_source="ai",
+            )
+        ]
         return 0, EpisodeEnrichment()
 
     def review(_words, *, candidates):
         [candidate] = candidates
         reviews.append(candidate.sentence_id)
-        return [replace(candidate, study_sentence="Manual example.", study_sentence_source="manual",
-                        curation_state="accepted")] if accepted else []
+        return (
+            [
+                replace(
+                    candidate,
+                    study_sentence="Manual example.",
+                    study_sentence_source="manual",
+                    curation_state="accepted",
+                )
+            ]
+            if accepted
+            else []
+        )
 
     def choose(context):
         if context.stage == "post_native":
@@ -3045,6 +3093,8 @@ def test_reading_continuation_retains_review_and_new_occurrence(test_config, tmp
         assert row.occurrences[1].learning.study_example == "Study at unit 5.0."
     else:
         assert not result.learning_candidates
+
+
 def test_reading_activity_distinguishes_two_chunks_and_study_retry(test_config, tmp_path, monkeypatch):
     from types import SimpleNamespace
 
@@ -3055,7 +3105,7 @@ def test_reading_activity_distinguishes_two_chunks_and_study_retry(test_config, 
 
     source = "Elegantes Design und intuitive Bedienung"
     clean = "Hilfe ist verfügbar."
-    entries = [(3., 3., source), (4., 4., clean)]
+    entries = [(3.0, 3.0, source), (4.0, 4.0, clean)]
     doc = _document([ReadingUnit(text, int(start), "ch.1") for start, _, text in entries], kind="book")
     words = [replace(_word("Design", 3), sentence=source), replace(_word("Hilfe", 4), sentence=clean)]
     parser = MagicMock()
@@ -3071,11 +3121,13 @@ def test_reading_activity_distinguishes_two_chunks_and_study_retry(test_config, 
         if kwargs["retry_study_sentences"]:
             assert entry == entries[0]
             return EpisodeEnrichment(
-                sentences=(outcome,), sentence_counts={"succeeded": 1},
+                sentences=(outcome,),
+                sentence_counts={"succeeded": 1},
                 study_sentences={entry: "Es bietet elegantes Design und intuitive Bedienung."},
             )
         return EpisodeEnrichment(
-            sentences=(outcome,), sentence_counts={"succeeded": 1},
+            sentences=(outcome,),
+            sentence_counts={"succeeded": 1},
             study_retryable_entries={entry} if entry == entries[0] else set(),
         )
 
@@ -3118,12 +3170,17 @@ def test_reading_selected_repair_reaches_mixed_review_before_output(test_config,
     fixed = "Es gibt eine eingebaute Lupe für die genaue Arbeit."
     entries = [(0.0, 0.0, original), (1.0, 1.0, fragment)]
     words = [
-        replace(_word(form, int(start)), sentence=text, surface_start=text.index(form),
-                surface_end=text.index(form) + len(form))
+        replace(
+            _word(form, int(start)),
+            sentence=text,
+            surface_start=text.index(form),
+            surface_end=text.index(form) + len(form),
+        )
         for (start, _, text), form in zip(entries, ("Fahrrad", "Lupe"), strict=True)
     ]
     doc = _document(
-        [ReadingUnit(text, int(start), "p.1") for start, _, text in entries], kind="book",
+        [ReadingUnit(text, int(start), "p.1") for start, _, text in entries],
+        kind="book",
     )
     parser = MagicMock()
     parser.reading_entries.return_value = entries
@@ -3176,8 +3233,12 @@ def test_reading_keeps_candidate_outcome_id_but_displays_the_expression(test_con
     anki = _make_anki_service()
     processor = _make_processor(config, subtitle_parser=parser, anki_service=anki)
     candidate = LearningCandidate(
-        "phrase", "unter Druck stehen", "steht unter Druck", "collocation",
-        source_sentence="Er steht unter Druck.", curation_state="accepted",
+        "phrase",
+        "unter Druck stehen",
+        "steht unter Druck",
+        "collocation",
+        source_sentence="Er steht unter Druck.",
+        curation_state="accepted",
     )
     machine_key = f"candidate:{candidate.candidate_id}"
 

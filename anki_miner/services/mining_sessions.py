@@ -113,8 +113,11 @@ def _curation_stage(words: list[Any], source: str, annotations: dict[str, Any] |
     mixed = annotations is not None
     digest = hashlib.sha256(b"enrichment-review-v1\n" if mixed else b"native-review-v2\n")
     encoder = json.JSONEncoder(
-        ensure_ascii=True, separators=(",", ":"), allow_nan=False,
-        sort_keys=mixed, default=_draft_json_default if mixed else None,
+        ensure_ascii=True,
+        separators=(",", ":"),
+        allow_nan=False,
+        sort_keys=mixed,
+        default=_draft_json_default if mixed else None,
     )
     try:
         digest.update(encoder.encode(source).encode("ascii") + b"\n")
@@ -165,8 +168,10 @@ def decode_session_word(payload: object) -> TokenizedWord:
         if raw.get(key) is not None:
             raw[key] = tuple(raw[key])
     if (pair := raw.get("study_translation_pair")) is not None:
-        if not isinstance(pair, (list, tuple)) or len(pair) != 2 or not all(
-            isinstance(value, str) and value for value in pair
+        if (
+            not isinstance(pair, (list, tuple))
+            or len(pair) != 2
+            or not all(isinstance(value, str) and value for value in pair)
         ):
             raise ValueError("Invalid mining-session study translation")
         raw["study_translation_pair"] = tuple(pair)
@@ -246,9 +251,7 @@ class MiningSessionStore:
         if not self.path.exists():
             return None
         with self._open() as db:
-            row = db.execute(
-                "SELECT payload FROM checkpoints WHERE session_key=? AND stage=?", (key, stage)
-            ).fetchone()
+            row = db.execute("SELECT payload FROM checkpoints WHERE session_key=? AND stage=?", (key, stage)).fetchone()
         if row is None:
             return None
         try:
@@ -275,4 +278,3 @@ class MiningSessionStore:
             return
         with self._open(write=True) as db:
             db.execute("DELETE FROM checkpoints WHERE session_key=?", (key,))
-

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from anki_miner.gui import app as app_module
 from anki_miner.services.language_pack_installer import load_pack
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
 
 ROOT = Path(__file__).resolve().parents[3]
 DE_WHEEL_SHA256 = "6da411d41d5b0465beb1725549039e05caf00fec9ae1dc41794c8f7555824905"
@@ -30,9 +31,9 @@ def test_the_model_pack_requires_the_engine():
 
 def test_the_release_workflow_seeds_and_smokes_german():
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    seed_lines = [line for line in workflow.splitlines() if "fetch_language_pack_seeds.py" in line and "run:" in line]
+    seed_lines = stable_release_seed_commands(workflow)
     assert seed_lines and all(" de" in line for line in seed_lines)
-    requested = [line.split(":", 1)[1].split() for line in workflow.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    requested = stable_release_smoke_languages(workflow)
     assert requested and all("de" in group for group in requested)
 
 

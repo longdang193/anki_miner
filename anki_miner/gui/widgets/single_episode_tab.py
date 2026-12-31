@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, cast
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -194,6 +195,14 @@ class SingleEpisodeTab(MiningTabBase):
         layout.addWidget(file_group)
         self.session_options = MediaSessionOptions(self.config)
         layout.addWidget(self.session_options)
+
+        # A09: the curation preference every mining screen shares, a plain row
+        # under the last input card. Off mines straight to cards, without the
+        # Word Curator.
+        self.review_words_checkbox = QCheckBox(self.tr("Review words before mining"))
+        self._bind_review_words_checkbox()
+        self.review_words_checkbox.setToolTip(self.tr("Pick which words get cards before they are made."))
+        layout.addWidget(self.review_words_checkbox)
 
         # Reset audio-track override when the video file changes
         self.video_selector.path_changed.connect(self._on_video_path_changed)
@@ -400,7 +409,7 @@ class SingleEpisodeTab(MiningTabBase):
         source_label.setBuddy(self.card_source_edit)
 
         source_layout.addWidget(source_label)
-        source_layout.addWidget(self.card_source_edit)
+        source_layout.addWidget(self.card_source_edit, 1)
         cap_row_field(self.card_source_edit, label_w, source_layout.spacing())
         source_layout.addStretch()
         layout.addWidget(self.card_source_row)
@@ -737,6 +746,7 @@ class SingleEpisodeTab(MiningTabBase):
         source_label = self.card_source_edit.text().strip() or sanitize_source_label(video_file.stem)
         if not source_label:
             source_label = video_file.stem.strip()
+        review_words = self.review_words_checkbox.isChecked()
 
         # Update config with subtitle offset
         offset = self.offset_spinbox.value()
@@ -776,7 +786,7 @@ class SingleEpisodeTab(MiningTabBase):
                 "deck": self.config.anki_deck_name,
                 "note_type": self.config.anki_note_type,
                 "language": config_language(self.config),
-                "review_words": True,  # Single always curates (see curation_cb below).
+                "review_words": review_words,
             },
         )
 
@@ -812,7 +822,7 @@ class SingleEpisodeTab(MiningTabBase):
         self._publish_task_start(self.tr("Single episode"))
 
         # Create and start worker thread
-        curation_cb = self._curation_bridge
+        curation_cb = self._curation_bridge if review_words else None
         self.worker_thread = EpisodeWorkerThread(
             None,
             video_file,
@@ -943,6 +953,7 @@ class SingleEpisodeTab(MiningTabBase):
                 self.progress_widget.set_status(self.tr("Failed — see log"))
                 self._show_run_failure("\n".join(result.errors))
 
+        found_no_words = result.total_words_found == 0
         if result.success:
             # The curation snapshots are also the completed run's immutable
             # inputs; live selectors may already hold the next pair.
@@ -963,19 +974,24 @@ class SingleEpisodeTab(MiningTabBase):
                 self._refresh_recent_combo()
 
             # Clear only inputs still owned by this run. A pair selected while
-            # processing stays ready for the next run.
-            if self._curation_video_raw is not None and self.video_selector.path_or_none() == self._curation_video_raw:
-                self.video_selector.clear()
-            if (
-                self._curation_subtitle_raw is not None
-                and self.subtitle_selector.path_or_none() == self._curation_subtitle_raw
-            ):
-                self.subtitle_selector.clear()
-            if (
-                self._curation_secondary_raw is not None
-                and self.secondary_selector.path_or_none() == self._curation_secondary_raw
-            ):
-                self.secondary_selector.clear()
+            # processing stays ready for the next run. A run that found no words
+            # had the wrong file: keep the picks, so only that one is changed.
+            if not found_no_words:
+                if (
+                    self._curation_video_raw is not None
+                    and self.video_selector.path_or_none() == self._curation_video_raw
+                ):
+                    self.video_selector.clear()
+                if (
+                    self._curation_subtitle_raw is not None
+                    and self.subtitle_selector.path_or_none() == self._curation_subtitle_raw
+                ):
+                    self.subtitle_selector.clear()
+                if (
+                    self._curation_secondary_raw is not None
+                    and self.secondary_selector.path_or_none() == self._curation_secondary_raw
+                ):
+                    self.secondary_selector.clear()
 
         # Show result (suppress modal results for cancelled runs that wrote no notes).
         from anki_miner.models import AnkiWriteState
@@ -983,9 +999,9 @@ class SingleEpisodeTab(MiningTabBase):
         if not self._cancel_requested or getattr(result, "anki_write_state", None) is not AnkiWriteState.NO_NOTE_WRITE:
             self.presenter.show_processing_result(result)
 
-        if result.success:
+        if result.success and not found_no_words:
             # Reset per-run override so the next Mine uses Auto unless the user picks again.
-            # Failed runs keep the override intact so the user can retry with the same
+            # Failed and no-word runs keep the override intact so the user can retry with the same
             # track pick without having to reopen the Audio track… dialog.
             self._audio_track_override = None
 
@@ -1089,6 +1105,7 @@ class SingleEpisodeTab(MiningTabBase):
         self.session_options.update_status(config)
         self._adopt_offset_config(config)
         self._apply_secondary_gate()
+        self._seed_review_words_checkbox()
 
     def shutdown(self) -> None:
         """Invalidate in-flight Audio track…/Test Timing probe callbacks before app close.

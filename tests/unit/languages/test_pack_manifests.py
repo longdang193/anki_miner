@@ -2,6 +2,7 @@
 
 import importlib
 import platform
+import re
 import sys
 from importlib.util import find_spec
 from pathlib import Path
@@ -24,6 +25,9 @@ _URL_PREFIXES = (
     "https://huggingface.co/huspacy/hu_core_news_md/resolve/v3.8.0/",
     "https://github.com/CAMeL-Lab/camel-tools-data/releases/download/",
 )
+
+# Only the torch component needs the official CPU-wheel index/CDN.
+TORCH_CPU_PREFIXES = ("https://download.pytorch.org/whl/cpu/", "https://download-r2.pytorch.org/whl/cpu/")
 
 
 def _packs():
@@ -54,7 +58,9 @@ def test_every_pack_is_well_formed():
             assert comp.sentinels
             for spec in ([comp.universal] if comp.universal else list(comp.per_platform.values())):
                 assert isinstance(spec, ArtifactSpec)
-                assert spec.url.startswith(_URL_PREFIXES)
+                assert spec.url.startswith(_URL_PREFIXES) or (
+                    comp.import_name == "torch" and spec.url.startswith(TORCH_CPU_PREFIXES)
+                )
                 assert len(spec.sha256) == 64
                 # A data zip is flat: its members land in the component dir unchanged.
                 assert spec.member_prefix.endswith("/") or (spec.kind == "zip" and spec.member_prefix == "")
@@ -68,11 +74,19 @@ def test_per_platform_tables_cover_the_release_matrix():
                 assert set(_RELEASE_PLATFORMS) <= set(comp.per_platform)
 
 
-def test_the_ko_model_pin_matches_the_retiring_installer():
-    """Same bytes users already download; drift here would re-fetch 88 MB."""
-    pack = _packs()["ko"]
-    model = next(c for c in pack.components if c.import_name == "kiwipiepy_model")
-    assert model.universal.sha256 == "498a22f5585e6c4a162423d7557eb3ee3f71cddc6e0aeb2650c50467e85933e2"
+def test_the_ko_engine_and_model_name_the_version_they_pin():
+    """The engine refuses a model of another minor version, so both halves of an old pack must read as missing.
+
+    Each component carries its version as a root member. A pin bumped without its
+    marker would leave the old copy counted as installed.
+    """
+    engine, model = _packs()["ko"].components
+    versions = set()
+    for spec in [*engine.per_platform.values(), model.universal]:
+        version = re.search(r"/kiwipiepy(?:_model)?-([\d.]+?)(?:-|\.tar)", spec.url)[1]
+        assert any(f"-{version}/" in member or f"-{version}.dist-info/" in member for member in spec.root_members)
+        versions.add(version.rsplit(".", 1)[0])
+    assert len(versions) == 1
 
 
 def test_the_kiwipiepy_wheels_declare_their_root_level_extension_module():
@@ -85,14 +99,25 @@ def test_the_kiwipiepy_wheels_declare_their_root_level_extension_module():
     ko = _packs()["ko"]
     kiwipiepy = next(c for c in ko.components if c.import_name == "kiwipiepy")
     for spec in kiwipiepy.per_platform.values():
-        assert spec.root_members == ("_kiwipiepy.",)
+        assert spec.root_members[0] == "_kiwipiepy."
 
 
-#: Components whose payload has a declared piece outside the package dir: kiwipiepy's extension module,
+#: Components whose payload has a declared piece outside the package dir: kiwipiepy's extension module
+#: and version marker, its model's version marker,
 #: the pymorphy3 dictionaries' .dist-info (pymorphy3 finds dictionaries only through their entry point),
 #: and pycantonese's, rustling's and zeyrek's .dist-info (each reads its own version from it at import).
 _ROOT_MEMBER_COMPONENTS = frozenset(
-    {"kiwipiepy", "pymorphy3_dicts_ru", "pymorphy3_dicts_uk", "pycantonese", "rustling", "zeyrek"}
+    {
+        "kiwipiepy",
+        "kiwipiepy_model",
+        "pymorphy3_dicts_ru",
+        "pymorphy3_dicts_uk",
+        "pycantonese",
+        "rustling",
+        "zeyrek",
+        "spacy_curated_transformers",
+        "torch",
+    }
 )
 
 

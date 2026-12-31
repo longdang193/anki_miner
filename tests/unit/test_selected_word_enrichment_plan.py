@@ -9,8 +9,15 @@ from anki_miner.services.enrichment.selected_words import build_selected_word_pl
 def _word(text: str, surface: str, start: float = 0, end: float = 0, *, at: int = 0) -> TokenizedWord:
     index = text.index(surface, at)
     return TokenizedWord(
-        surface, surface.lower(), "", text, start, end, end - start,
-        surface_start=index, surface_end=index + len(surface),
+        surface,
+        surface.lower(),
+        "",
+        text,
+        start,
+        end,
+        end - start,
+        surface_start=index,
+        surface_end=index + len(surface),
     )
 
 
@@ -119,5 +126,7 @@ def test_attempt_deduplication_does_not_remove_rows_or_replace_curated_example()
     [repair] = plan.repair_inputs
     repaired = "Es gibt eine gute Beleuchtung für die ganze Wohnung."
     assert [word.study_sentence for word in plan.apply(words, {repair.sentence_id: repaired})] == [
-        repaired, repaired, before.study_sentence,
+        repaired,
+        repaired,
+        before.study_sentence,
     ]

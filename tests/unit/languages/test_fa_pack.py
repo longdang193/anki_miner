@@ -12,6 +12,7 @@ from pathlib import Path
 
 from anki_miner.languages.fa import availability
 from anki_miner.languages.fa.pack import PACK
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
 
 COMPONENT_PATH = "anki_miner.services.language_pack_installer.component_path"
 
@@ -29,7 +30,7 @@ def test_without_the_pack_the_reason_names_the_download(monkeypatch):
     assert availability.data_root() is None
     reason = availability.fa_missing_reason()
     assert reason is not None
-    assert "Settings -> Mining Language" in reason
+    assert "Settings → Mining Language" in reason
 
 
 def test_with_the_pack_nothing_is_missing(monkeypatch, tmp_path):
@@ -83,13 +84,13 @@ SEED_ANCHOR = 'fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds"'
 def test_the_release_workflow_seeds_and_smokes_persian():
     """Two lines, both needed: a pack the smoke is not handed cannot run its leg."""
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    seed_lines = [line for line in workflow.splitlines() if SEED_ANCHOR in line]
+    seed_lines = stable_release_seed_commands(workflow)
     assert seed_lines
     for line in seed_lines:
         codes = line.split('"$RUNNER_TEMP/lang_pack_seeds"', 1)[1].split()
         # "A new language's code goes before asr" - the workflow's own comment.
         assert "fa" in codes and codes.index("fa") < codes.index("asr")
-    requested = [line.split(":", 1)[1].split() for line in workflow.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    requested = stable_release_smoke_languages(workflow)
     assert requested and all("fa" in group for group in requested)
 
 

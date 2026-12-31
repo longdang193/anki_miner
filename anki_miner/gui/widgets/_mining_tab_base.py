@@ -46,8 +46,10 @@ from anki_miner.gui.controllers.run_receipt import RunReceiptAccumulator
 from anki_miner.gui.controllers.task_registry import TaskOutcome, TaskSpec
 from anki_miner.gui.presenters import GUIProgressCallback
 from anki_miner.gui.resources.styles import SPACING
-from anki_miner.gui.utils import result_copy
+from anki_miner.gui.utils import queue_state_store, result_copy
 from anki_miner.gui.utils.keyboard_shortcuts import primary_action_shortcut
+from anki_miner.gui.utils.qt_helpers import reveal_settings
+from anki_miner.gui.utils.run_failure import known_run_failure
 from anki_miner.gui.utils.run_off_thread import join_or_retain, run_off_thread, still_running
 from anki_miner.gui.utils.run_options import RunOptionsMixin
 from anki_miner.gui.widgets.base import (
@@ -82,7 +84,7 @@ from anki_miner.models.curation import (
 )
 from anki_miner.models.export import RichExportPolicy
 from anki_miner.models.learning_candidate import LearningCandidate
-from anki_miner.models.processing import NOT_MINED_FAILURES
+from anki_miner.models.processing import NOT_MINED_FAILURES, ProcessingResult
 from anki_miner.services.enrichment.pipeline import EpisodeEnrichment, enrich_subtitle_entries
 from anki_miner.services.enrichment.service import EnrichmentProgress, SentenceEnrichment
 from anki_miner.services.mining_sessions import (
@@ -117,7 +119,10 @@ def _ai_diagnostic_summary(enrichment: EpisodeEnrichment, sentences: Sequence[Se
     lines: list[str] = []
     for code, label in (
         ("off_target_patterns", QCoreApplication.translate("MiningTabBase", "selected target not cited: %1")),
-        ("ungrounded_expression", QCoreApplication.translate("MiningTabBase", "expression not supported by cited text: %1")),
+        (
+            "ungrounded_expression",
+            QCoreApplication.translate("MiningTabBase", "expression not supported by cited text: %1"),
+        ),
         ("missing_response", QCoreApplication.translate("MiningTabBase", "no usable reply: %1")),
         ("other", QCoreApplication.translate("MiningTabBase", "other response issues: %1")),
     ):
@@ -125,7 +130,8 @@ def _ai_diagnostic_summary(enrichment: EpisodeEnrichment, sentences: Sequence[Se
             lines.append(tr_format(label, len(matching)))
     summary = tr_format(
         QCoreApplication.translate("MiningTabBase", "Source units with diagnostics: %1 (%2)."),
-        len(units), "; ".join(lines),
+        len(units),
+        "; ".join(lines),
     )
     if sum(map(len, groups.values())) > len(units):
         summary += " " + QCoreApplication.translate("MiningTabBase", "Reason counts can overlap.")
@@ -145,10 +151,11 @@ class _ReportedOutcomeSet:
         if existing is not None and existing() is outcome:
             return False
         owner_ref = weakref.ref(self)
-        self._refs[key] = weakref.ref(
-            outcome,
-            lambda ref, obj_id=key, owner=owner_ref: _ReportedOutcomeSet._evict(owner, obj_id, ref),
-        )
+
+        def evict(ref: weakref.ref[RichExportAttemptResult]) -> None:
+            _ReportedOutcomeSet._evict(owner_ref, key, ref)
+
+        self._refs[key] = weakref.ref(outcome, evict)
         return True
 
     @staticmethod
@@ -160,6 +167,7 @@ class _ReportedOutcomeSet:
         owner = owner_ref()
         if owner is not None and owner._refs.get(obj_id) is ref:
             owner._refs.pop(obj_id, None)
+
 
 if TYPE_CHECKING:
     from PyQt6.QtCore import QThread
@@ -227,6 +235,7 @@ class RetainedExportAttempt:
     metadata: dict[str, str] | None = None
     policy: RichExportPolicy = RichExportPolicy()
 
+
 logger = logging.getLogger(__name__)
 
 
@@ -234,6 +243,7 @@ class _TimedSourceOptions(TypedDict, total=False):
     timed_source_language: str
     enrichment_review: EnrichmentReview
     defer_table_population: bool
+
 
 # Smaller reviews are cheap enough to build immediately. Large tables yield
 # between GUI-thread batches while the mining worker remains parked.
@@ -260,11 +270,6 @@ _LEAKED_RUN_CLOSE_JOIN_MS = 2000
 # means a member is stuck in a socket read, and phase 3 then re-enters the same
 # fetcher alongside it (the log line says exactly that).
 _CURATION_PREFETCH_JOIN_MS = 3000
-
-#: The start of the English sentence ``services/_ankiconnect.py`` raises when
-#: AnkiConnect cannot be reached. Matched so the banner can say it in the
-#: user's language instead of "Mining failed." (A04).
-ANKI_UNREACHABLE_MARKER = "Cannot connect to AnkiConnect"
 
 
 class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidget):
@@ -308,11 +313,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
     # per-call type: ignore. Bare annotation only — no runtime class attribute.
     config: AnkiMinerConfig
 
-    # The curation opt-in, built by the seven mining screens that offer it
-    # (BatchProcessingTab plus the six _QueueMiningTabBase ones, which restate
-    # this declaration). SingleEpisodeTab always curates, so it does not build
-    # one — which is why _seed_review_words_checkbox reaches it through
-    # getattr. Bare annotation only — no runtime class attribute.
+    # The curation opt-in, built by every mining screen (the _QueueMiningTabBase
+    # ones restate this declaration). Bare annotation only — no runtime class
+    # attribute.
     review_words_checkbox: QCheckBox
 
     # The per-run offset rows, built by :meth:`_build_offset_rows` on the three
@@ -428,7 +431,10 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         lack a ``log_widget`` should not wire the progress callback through this
         base, or should override this method.
         """
-        self.log_widget.append_error(tr_format(self.tr("Failed: %1 — %2"), item, error))  # type: ignore[attr-defined]
+        message = (
+            tr_format(QCoreApplication.translate("MiningTabBase", "Failed: %1 — %2"), item, error) if item else error
+        )
+        self.log_widget.append_error(message)  # type: ignore[attr-defined]
 
     # ------------------------------------------------------------------
     # Inline run receipts (D20, D23)
@@ -515,17 +521,30 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         """Explain a failed run in this screen's banner (A04).
 
         The summary is a plain translated sentence; the raw error goes under
-        Details, as the ``ScreenIssue`` contract requires. A closed Anki gets its
-        own sentence because it is the most common first-run failure and the fix
-        is in the sentence.
+        Details, as the ``ScreenIssue`` contract requires. A setup failure the
+        user can fix gets its own sentence (:func:`known_run_failure`), and a
+        button to the Settings page that holds the fix.
 
         Args:
             details: The raw error text the run produced.
             summary: The screen's own summary for other failures; empty means
                 the shared "Mining failed.".
         """
-        if ANKI_UNREACHABLE_MARKER in details:
-            summary = QCoreApplication.translate("MiningTabBase", "Cannot connect to AnkiConnect. Is Anki running?")
+        known = known_run_failure(details)
+        if known is not None and known.settings_page:
+            page = known.settings_page
+            self.show_screen_issue(
+                ScreenIssue(
+                    summary=known.summary,
+                    details=details,
+                    action_id=f"settings.{page}",
+                    action_text=QCoreApplication.translate("MiningTabBase", "Open Settings"),
+                ),
+                action=lambda: reveal_settings(self, page),
+            )
+            return
+        if known is not None:
+            summary = known.summary
         elif not summary:
             summary = QCoreApplication.translate("MiningTabBase", "Mining failed.")
         self.show_screen_issue(ScreenIssue(summary=summary, details=details))
@@ -567,17 +586,27 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         )
         self._receipt_widget.clear()
 
-    def _record_receipt_result(self, result: object | None, error: object = None) -> None:
-        """Record one item from the ``(result, error)`` pair its worker emitted."""
+    def _record_receipt_result(self, result: object | None, error: object = None, *, name: str = "") -> None:
+        """Record one item from the ``(result, error)`` pair its worker emitted.
+
+        ``name`` is the queue item's title, shown with its errors in View details.
+        """
         if self._receipt_accumulator is not None:
-            self._receipt_accumulator.record_result(result, error)
+            self._receipt_accumulator.record_result(result, error, name=name)
         if isinstance(getattr(result, "export_outcome", None), RichExportAttemptResult):
             self._report_export_outcome(result)
 
     def _record_receipt_counts(self, *, notes_added: int, failed: bool, interrupted: bool = False) -> None:
-        """Record one item that reported counts but no result object."""
+        """Record one item that reported counts but no result object.
+
+        The window counts the session's cards, and marks Analytics out of date,
+        from the presenter's processing result, so the count is sent as one.
+        """
         if self._receipt_accumulator is not None:
             self._receipt_accumulator.record_counts(notes_added=notes_added, failed=failed, interrupted=interrupted)
+        show = getattr(getattr(self, "presenter", None), "show_processing_result", None)
+        if callable(show):
+            show(ProcessingResult(total_words_found=0, new_words_found=0, cards_created=notes_added))
 
     def _record_receipt_detail(self, result: object) -> None:
         """Keep an episode detail from a counts-only worker in the run receipt."""
@@ -596,10 +625,36 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         if self._receipt_accumulator is not None:
             self._receipt_accumulator.record_not_mined(report)
 
+    def _record_receipt_zero_cards_reason(self, reason: object) -> None:
+        """Note why a counts-only worker's run made no card."""
+        if self._receipt_accumulator is not None:
+            self._receipt_accumulator.record_zero_cards_reason(reason)
+
     def _mark_receipt_failed(self) -> None:
         """Note a run-level fatal (a preflight refusal, a worker exception)."""
         if self._receipt_accumulator is not None:
             self._receipt_accumulator.mark_failed()
+
+    def _save_queue_state(self, *_args: object) -> None:
+        """Save this screen's queue mid-session, so a crash does not lose it (D16-C).
+
+        Connected after the slots that settle row status, so a finished row is
+        saved as finished. Nothing on a screen without a durable queue. Nothing
+        once the app is closing either: ``closeEvent`` has already saved the
+        running row as interrupted, and the cancel that follows would replace it
+        with a ready one.
+        """
+        if not getattr(self, "QUEUE_STATE_KEY", None):
+            return
+        closing = getattr(self.window(), "is_shutting_down", None)
+        if callable(closing) and closing():
+            return
+        try:
+            snapshot = self.queue_snapshot()  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001 — bucket A: the saved queue keeps its last state.
+            logger.exception("Could not read the queue on %s", type(self).__name__)
+            return
+        queue_state_store.save(snapshot)
 
     def _on_run_thread_finished(self) -> None:
         """Seal the receipt when the run's own worker thread actually ends.
@@ -1163,7 +1218,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         """Seed the curation checkbox from config and persist a user edit.
 
         Call once, immediately after the subclass builds the checkbox. The
-        preference is deliberately shared by all seven mining screens: whether
+        preference is deliberately shared by every mining screen: whether
         you want to approve words before cards are made is one decision, so
         ticking it here ticks it everywhere at the next seed.
 
@@ -1182,8 +1237,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
     def _seed_review_words_checkbox(self) -> None:
         """Re-seed the checkbox from ``self.config``; call from update_config.
 
-        ``getattr``-guarded: ``SingleEpisodeTab`` is also a ``MiningTabBase``
-        subclass and owns no such checkbox.
+        ``getattr``-guarded for a ``MiningTabBase`` built without one.
         """
         checkbox = getattr(self, "review_words_checkbox", None)
         if checkbox is None:
@@ -1329,9 +1383,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             retained = self.retained_ai_run_for_subtitle(context.subtitle_file)
             if retained is not None:
                 retained_summary = tr_format(
-                    QCoreApplication.translate(
-                        "MiningTabBase", "Retained: %1/%2 succeeded (%3 pending/retryable)"
-                    ),
+                    QCoreApplication.translate("MiningTabBase", "Retained: %1/%2 succeeded (%3 pending/retryable)"),
                     retained.succeeded_sentences,
                     retained.total_sentences,
                     retained.pending_or_retryable_sentences,
@@ -1356,9 +1408,11 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             choosing_stage = (
                 QCoreApplication.translate("MiningTabBase", "AI enrichment paused")
                 if context.stage == "ai_interrupted"
-                else QCoreApplication.translate("MiningTabBase", "Choosing output options")
-                if context.stage == "output" or not self.config.ai_enabled
-                else QCoreApplication.translate("MiningTabBase", "Optional AI enrichment")
+                else (
+                    QCoreApplication.translate("MiningTabBase", "Choosing output options")
+                    if context.stage == "output" or not self.config.ai_enabled
+                    else QCoreApplication.translate("MiningTabBase", "Optional AI enrichment")
+                )
             )
             if hasattr(self, "progress_widget"):
                 self._stage_line.on_stage(0, 0, choosing_stage)
@@ -1512,7 +1566,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             label = QCoreApplication.translate("MiningTabBase", "Translating study examples")
             detail = tr_format(
                 QCoreApplication.translate("MiningTabBase", "%1: %2/%3 processed"),
-                label, progress.completed_sentences, progress.total_sentences,
+                label,
+                progress.completed_sentences,
+                progress.total_sentences,
             )
             if handle is not None:
                 handle.count(current=progress.completed_sentences, total=progress.total_sentences, detail=label)
@@ -1522,7 +1578,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         if progress.stage == "study_repair":
             if handle is not None:
                 handle.count(
-                    current=progress.completed_sentences, total=progress.total_sentences,
+                    current=progress.completed_sentences,
+                    total=progress.total_sentences,
                     detail=QCoreApplication.translate("MiningTabBase", "Repairing study examples"),
                 )
             log_widget = getattr(self, "log_widget", None)
@@ -1531,7 +1588,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     "in_progress",
                     detail=tr_format(
                         QCoreApplication.translate("MiningTabBase", "Study-example repair: %1/%2 processed"),
-                        progress.completed_sentences, progress.total_sentences,
+                        progress.completed_sentences,
+                        progress.total_sentences,
                     ),
                 )
             return
@@ -1541,14 +1599,20 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             elif progress.stage == "pattern_correction":
                 detail = tr_format(
                     QCoreApplication.translate(
-                        "MiningTabBase", "Correcting pattern replies: %1 requests finished, %2 in flight",
-                    ), progress.completed_stage_requests, progress.active_stage_requests,
+                        "MiningTabBase",
+                        "Correcting pattern replies: %1 requests finished, %2 in flight",
+                    ),
+                    progress.completed_stage_requests,
+                    progress.active_stage_requests,
                 )
             else:
                 detail = tr_format(
                     QCoreApplication.translate(
-                        "MiningTabBase", "Retrying missing translations: %1 requests finished, %2 in flight",
-                    ), progress.completed_stage_requests, progress.active_stage_requests,
+                        "MiningTabBase",
+                        "Retrying missing translations: %1 requests finished, %2 in flight",
+                    ),
+                    progress.completed_stage_requests,
+                    progress.active_stage_requests,
                 )
             if handle is not None:
                 handle.count(current=progress.completed_stage_requests, total=None, detail=detail)
@@ -1600,7 +1664,11 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         state = enrichment.state
         if state == "completed" and pending_or_retryable > 0:
             state = "partial"
-        if "ai_enrichment_failed" in enrichment.warning_codes or "ai_not_configured" in enrichment.warning_codes or "ai_credential_unavailable" in enrichment.warning_codes:
+        if (
+            "ai_enrichment_failed" in enrichment.warning_codes
+            or "ai_not_configured" in enrichment.warning_codes
+            or "ai_credential_unavailable" in enrichment.warning_codes
+        ):
             if succeeded == 0:
                 state = "failed"
             elif pending_or_retryable > 0:
@@ -1671,30 +1739,35 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
 
         log_widget = getattr(self, "log_widget", None)
         if log_widget is not None:
-            detail = tr_format(QCoreApplication.translate("MiningTabBase", "%1 candidate(s)"), len(enrichment.candidates))
+            detail = tr_format(
+                QCoreApplication.translate("MiningTabBase", "%1 candidate(s)"), len(enrichment.candidates)
+            )
             examples_need_attention = False
             if selected_plan is not None:
                 repair_rows = [row for row in selected_plan.rows if row.state in {"repair", "unresolved"}]
                 repaired = sum(row.repair_id in enrichment.selected_word_repairs for row in repair_rows)
                 drafts = sum(
-                    row.repair_id not in enrichment.selected_word_repairs and row.repair_id in enrichment.selected_word_drafts
+                    row.repair_id not in enrichment.selected_word_repairs
+                    and row.repair_id in enrichment.selected_word_drafts
                     for row in repair_rows
                 )
                 missing = len(repair_rows) - repaired - drafts
                 ready = sum(row.state == "source" for row in selected_plan.rows) + repaired
                 examples_need_attention = drafts > 0 or missing > 0
                 examples = tr_format(
-                    QCoreApplication.translate(
-                        "MiningTabBase", "Study examples: %1 ready, %2 for review, %3 missing."
-                    ),
-                    ready, drafts, missing,
+                    QCoreApplication.translate("MiningTabBase", "Study examples: %1 ready, %2 for review, %3 missing."),
+                    ready,
+                    drafts,
+                    missing,
                 )
                 if total:
                     extraction = tr_format(
                         QCoreApplication.translate(
                             "MiningTabBase", "Pattern extraction: %1/%2 source units succeeded; %3 finding(s)."
                         ),
-                        succeeded, total, len(enrichment.candidates),
+                        succeeded,
+                        total,
+                        len(enrichment.candidates),
                     )
                 else:
                     extraction = QCoreApplication.translate("MiningTabBase", "No source units processed for patterns.")
@@ -1702,21 +1775,25 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             elif reading is not None:
                 cumulative = tr_format(
                     QCoreApplication.translate("MiningTabBase", "Reading extraction total: %1/%2 units succeeded."),
-                    reading.extracted_success, reading.extracted_total,
+                    reading.extracted_success,
+                    reading.extracted_total,
                 )
                 if reading_retry:
                     summary = tr_format(
                         QCoreApplication.translate(
                             "MiningTabBase", "Reading study retry: %1/%2 eligible units gained a suggestion."
                         ),
-                        succeeded, total,
+                        succeeded,
+                        total,
                     )
                 else:
                     summary = tr_format(
                         QCoreApplication.translate(
                             "MiningTabBase", "Current Reading chunk: %1/%2 units succeeded; %3 candidate(s)."
                         ),
-                        succeeded, total, len(enrichment.candidates),
+                        succeeded,
+                        total,
+                        len(enrichment.candidates),
                     )
                 detail = f"{summary} {cumulative}"
             log_widget.update_ai_activity(
@@ -1743,7 +1820,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             elif state == "completed":
                 log_widget.append_success(
                     tr_format(
-                        QCoreApplication.translate("MiningTabBase", "[AI] Completed: %1 candidate(s) from %2/%3 sentences."),
+                        QCoreApplication.translate(
+                            "MiningTabBase", "[AI] Completed: %1 candidate(s) from %2/%3 sentences."
+                        ),
                         len(enrichment.candidates),
                         succeeded,
                         total,
@@ -1776,40 +1855,58 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 )
 
             without_expressions = sum(
-                1 for item in sentences
+                1
+                for item in sentences
                 if item.result.state == "success" and item.error_code is None and not item.result.items
             )
             if without_expressions:
-                log_widget.append_info(tr_format(
-                    QCoreApplication.translate("MiningTabBase", "[AI] No expressions found in %1 processed unit(s)."),
-                    without_expressions,
-                ))
+                log_widget.append_info(
+                    tr_format(
+                        QCoreApplication.translate(
+                            "MiningTabBase", "[AI] No expressions found in %1 processed unit(s)."
+                        ),
+                        without_expressions,
+                    )
+                )
             repair = enrichment.phrase_repair_counts
             if repair:
                 template = (
                     QCoreApplication.translate(
-                        "MiningTabBase", "[AI] Repair requests: %1 verified (%2 reused), %3 not verified, "
+                        "MiningTabBase",
+                        "[AI] Repair requests: %1 verified (%2 reused), %3 not verified, "
                         "%4 interrupted or failed, %5 not attempted.",
-                    ) if selected_path else QCoreApplication.translate(
-                        "MiningTabBase", "[AI] Study-example repair: %1 ready (%2 reused), %3 without a usable result, "
+                    )
+                    if selected_path
+                    else QCoreApplication.translate(
+                        "MiningTabBase",
+                        "[AI] Study-example repair: %1 ready (%2 reused), %3 without a usable result, "
                         "%4 interrupted or failed, %5 not attempted.",
                     )
                 )
-                log_widget.append_info(tr_format(
-                    template,
-                    repair.get("accepted", 0) + repair.get("cached", 0),
-                    repair.get("cached", 0),
-                    repair.get("no_usable_result", 0),
-                    sum(repair.get(status, 0) for status in (
-                        "transient_failed", "provider_failed", "cancelled_after_dispatch",
-                    )),
-                    repair.get("not_attempted", 0),
-                ))
+                log_widget.append_info(
+                    tr_format(
+                        template,
+                        repair.get("accepted", 0) + repair.get("cached", 0),
+                        repair.get("cached", 0),
+                        repair.get("no_usable_result", 0),
+                        sum(
+                            repair.get(status, 0)
+                            for status in (
+                                "transient_failed",
+                                "provider_failed",
+                                "cancelled_after_dispatch",
+                            )
+                        ),
+                        repair.get("not_attempted", 0),
+                    )
+                )
             if enrichment.selected_word_drafts:
-                log_widget.append_info(tr_format(
-                    QCoreApplication.translate("MiningTabBase", "[AI] Study-example drafts kept for review: %1."),
-                    len(enrichment.selected_word_drafts),
-                ))
+                log_widget.append_info(
+                    tr_format(
+                        QCoreApplication.translate("MiningTabBase", "[AI] Study-example drafts kept for review: %1."),
+                        len(enrichment.selected_word_drafts),
+                    )
+                )
 
         handle = self._ai_task_handle
         if handle is not None:
@@ -1817,11 +1914,11 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             outcome = (
                 TaskOutcome.CANCELLED
                 if state == "cancelled"
-                else TaskOutcome.FAILED
-                if state == "failed"
-                else TaskOutcome.PARTIAL
-                if state == "partial"
-                else TaskOutcome.SUCCEEDED
+                else (
+                    TaskOutcome.FAILED
+                    if state == "failed"
+                    else TaskOutcome.PARTIAL if state == "partial" else TaskOutcome.SUCCEEDED
+                )
             )
             handle.finish(outcome)
 
@@ -1895,14 +1992,16 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 _report(res, present=True)
 
         def _on_error(_msg: str) -> None:
-            _report(EpisodeEnrichment(
-                sentences=retained.sentences,
-                candidates=retained.candidates,
-                warning_codes=["ai_enrichment_failed"],
-                state="failed",
-                error_detail="AI enrichment failed to resume.",
-                run_id=retained.run_id,
-            ))
+            _report(
+                EpisodeEnrichment(
+                    sentences=retained.sentences,
+                    candidates=retained.candidates,
+                    warning_codes=["ai_enrichment_failed"],
+                    state="failed",
+                    error_detail="AI enrichment failed to resume.",
+                    run_id=retained.run_id,
+                )
+            )
 
         def _on_finished() -> None:
             self._ai_resume_worker = None
@@ -1911,12 +2010,14 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             # SingleCallWorker may emit neither result nor error if it was
             # cancelled before dispatch or while the callable was running.
             if self.is_ai_enrichment_cancelled():
-                _report(EpisodeEnrichment(
-                    sentences=retained.sentences,
-                    candidates=retained.candidates,
-                    state="cancelled",
-                    run_id=retained.run_id,
-                ))
+                _report(
+                    EpisodeEnrichment(
+                        sentences=retained.sentences,
+                        candidates=retained.candidates,
+                        state="cancelled",
+                        run_id=retained.run_id,
+                    )
+                )
             else:
                 _on_error("Resume finished without an enrichment result")
 
@@ -2075,7 +2176,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                         )
                     )
                 for err in res.errors:
-                    if not (isinstance(export_outcome, RichExportAttemptResult) and err == export_outcome.error_message):
+                    if not (
+                        isinstance(export_outcome, RichExportAttemptResult) and err == export_outcome.error_message
+                    ):
                         log_widget.append_error(f"[AI] {err}")
 
         def _err(_message: str) -> None:
@@ -2110,11 +2213,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         prepared_fields = getattr(result, "prepared_export_fields", None)
         prepared_metadata = getattr(result, "prepared_export_metadata", None)
         prepared_policy = getattr(result, "prepared_export_policy", RichExportPolicy())
-        can_retry = (
-            outcome.status in {"failed", "cancelled"}
-            and bool(prepared_candidates)
-            and bool(prepared_path_str)
-        )
+        can_retry = outcome.status in {"failed", "cancelled"} and bool(prepared_candidates) and bool(prepared_path_str)
         if can_retry:
             self._retained_export_attempt = RetainedExportAttempt(
                 config=config_override or self.config,
@@ -2283,8 +2382,11 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
     ) -> list | None:
         """Review the confirmed native selection and AI results through the same gate."""
         return self._curation_bridge(
-            words, candidates=candidates,
-            enrichment_review=EnrichmentReview(frozenset(needing_example), frozenset(no_discovery), dict(enriched or {})),
+            words,
+            candidates=candidates,
+            enrichment_review=EnrichmentReview(
+                frozenset(needing_example), frozenset(no_discovery), dict(enriched or {})
+            ),
         )
 
     def _curation_bridge(
@@ -2662,7 +2764,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     stage = native_curation_stage(words, source_name)
                 else:
                     stage = enrichment_curation_stage(
-                        words, source_name,
+                        words,
+                        source_name,
                         needing_example=enrichment_review.needing_example,
                         no_discovery=enrichment_review.no_discovery,
                         enriched=enrichment_review.enriched,
@@ -2680,9 +2783,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 timed_source_options["enrichment_review"] = enrichment_review
             processor = getattr(worker, "curation_processor", None)
             active_config = getattr(processor, "config", self.config)
-            if self.TIMED_SOURCE_PREVIEW and (enrichment_review is not None or not any(
-                isinstance(word, LearningCandidate) for word in words
-            )):
+            if self.TIMED_SOURCE_PREVIEW and (
+                enrichment_review is not None or not any(isinstance(word, LearningCandidate) for word in words)
+            ):
                 timed_source_options["timed_source_language"] = config_language(active_config)
             dialog = WordCurationDialog(
                 words,
@@ -2709,7 +2812,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 dialog.cancel_button.setToolTip(self.tr("Save this review and stop the run."))
                 if enrichment_review is not None:
                     dialog.cancel_button.setToolTip(
-                        self.tr("Save these choices. They are restored if you run enrichment again and the same results return.")
+                        self.tr(
+                            "Save these choices. They are restored if you run enrichment again and the same results return."
+                        )
                     )
 
                 def save_draft(_code: int, review: WordCurationDialog | None = dialog) -> None:
@@ -2717,7 +2822,8 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                         return  # don't overwrite a saved draft with a partial table
                     try:
                         draft = (
-                            review.native_session_draft() if enrichment_review is None
+                            review.native_session_draft()
+                            if enrichment_review is None
                             else review.enrichment_session_draft()
                         )
                         store.save(key, stage, draft)
@@ -2728,13 +2834,15 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 # following batch item from racing and replacing the source.
                 dialog.finished.connect(save_draft)
             elif draft_status == "unsupported_rows":
-                dialog.cancel_button.setToolTip(self.tr(
-                    "Cancel without saving these choices. This review's rows could not be matched to a saved draft."
-                ))
+                dialog.cancel_button.setToolTip(
+                    self.tr(
+                        "Cancel without saving these choices. This review's rows could not be matched to a saved draft."
+                    )
+                )
             elif draft_status == "incomplete_binding":
-                dialog.cancel_button.setToolTip(self.tr(
-                    "Cancel without saving these choices. No usable session was attached to this review."
-                ))
+                dialog.cancel_button.setToolTip(
+                    self.tr("Cancel without saving these choices. No usable session was attached to this review.")
+                )
 
             self._curation_dialog_seq += 1
             presentation = self._curation_dialog_seq
@@ -2755,8 +2863,10 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 nonlocal review_ready
                 if presentation != self._curation_pending_dialog:
                     return
-                if self._curation_cancelled or self._curation_gate_poisoned or (
-                    token is not None and token != self._curation_live_token
+                if (
+                    self._curation_cancelled
+                    or self._curation_gate_poisoned
+                    or (token is not None and token != self._curation_live_token)
                 ):
                     review.force_reject()
                     return

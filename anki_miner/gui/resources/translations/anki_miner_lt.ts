@@ -544,6 +544,10 @@ Ištrinti jas iš Anki? Kartu bus ištrinta ir jų kartojimo istorija. To negali
 </context><context>
     <name>AnkiSettingsPanel</name>
     <message>
+        <source>Select a note type…</source>
+        <translation>Pasirinkite užrašo tipą…</translation>
+    </message>
+    <message>
         <source>Measure Word Field</source>
         <translation>Skaitvardinio žodžio laukas</translation>
     </message>
@@ -744,10 +748,6 @@ Ištrinti jas iš Anki? Kartu bus ištrinta ir jų kartojimo istorija. To negali
         <translation>Kaladė naujoms kortelėms.</translation>
     </message>
     <message>
-        <source>Select a note type…</source>
-        <translation>Pasirinkite užrašo tipą…</translation>
-    </message>
-    <message>
         <source>Note Type</source>
         <translation>Užrašo tipas</translation>
     </message>
@@ -872,8 +872,8 @@ Ištrinti jas iš Anki? Kartu bus ištrinta ir jų kartojimo istorija. To negali
         <translation>Posakio garso laukas</translation>
     </message>
     <message>
-        <source>Word pronunciation audio; blank disables. Configure sources under Audio settings.</source>
-        <translation>Žodžio tarimo garsas; tuščia – išjungta. Šaltinius nustatykite garso nustatymuose.</translation>
+        <source>Word pronunciation audio; blank disables. Sources are in Settings → Word Audio.</source>
+        <translation>Žodžio tarimo garsas; palikus tuščią – išjungta. Šaltiniai yra skiltyje Nustatymai → Žodžių garsas.</translation>
     </message>
     <message>
         <source>Expression Furigana Field</source>
@@ -984,8 +984,8 @@ Ištrinti jas iš Anki? Kartu bus ištrinta ir jų kartojimo istorija. To negali
         <translation>Vertimo laukas</translation>
     </message>
     <message>
-        <source>Stores the secondary-language subtitle line for the sentence (Video -&gt; Single, with secondary subtitles enabled under Sentences). Blank = skip.</source>
-        <translation>Saugo sakinio antrosios kalbos subtitrų eilutę (Video -&gt; Pavienis, kai skiltyje Sakiniai įjungti antriniai subtitrai). Tuščia – praleisti.</translation>
+        <source>Stores the translation line from the second subtitle. Turn it on in Settings → Sentences. Blank = skip.</source>
+        <translation>Saugo vertimo eilutę iš antrųjų subtitrų. Įjunkite ją skiltyje Nustatymai → Sakiniai. Tuščia – praleisti.</translation>
     </message>
     <message>
         <source>Language Field</source>
@@ -1144,6 +1144,14 @@ Vis tiek tęsti?</translation>
         <translation>Atsisiunčiama Anki Miner v%1</translation>
     </message>
     <message>
+        <source>The update could not be downloaded. %1</source>
+        <translation>Nepavyko atsisiųsti naujinio. %1</translation>
+    </message>
+    <message>
+        <source>The update could not be installed: %1</source>
+        <translation>Nepavyko įdiegti naujinio: %1</translation>
+    </message>
+    <message>
         <source>Finish or cancel the running task, then restart to update.</source>
         <translation>Užbaikite arba atšaukite vykdomą užduotį, tada paleiskite iš naujo, kad atnaujintumėte.</translation>
     </message>
@@ -1236,8 +1244,20 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
 Palaikomi formatai: AJT (index.json + media/), NHK16 (entries.json + audio/), Forvo (kalbėtojų poaplankiai), senasis JPod ({reading} - {expression} pavadinimai).</translation>
     </message>
     <message>
+        <source>This audio pack is already installed.</source>
+        <translation>Šis garso paketas jau įdiegtas.</translation>
+    </message>
+    <message>
         <source>Pack %1 of %2: %3</source>
         <translation>Paketas %1 iš %2: %3</translation>
+    </message>
+    <message>
+        <source>The audio pack could not be imported.</source>
+        <translation>Nepavyko importuoti garso paketo.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>Niekas nebuvo importuota.</translation>
     </message>
     <message>
         <source>Imported %1 audio pack(s):</source>
@@ -1252,10 +1272,6 @@ Palaikomi formatai: AJT (index.json + media/), NHK16 (entries.json + audio/), Fo
         <translation>Atšaukta prieš likusius paketus.</translation>
     </message>
     <message>
-        <source>Nothing was imported.</source>
-        <translation>Niekas nebuvo importuota.</translation>
-    </message>
-    <message>
         <source>Audio Packs Added</source>
         <translation>Garso paketai pridėti</translation>
     </message>
@@ -1266,10 +1282,6 @@ Palaikomi formatai: AJT (index.json + media/), NHK16 (entries.json + audio/), Fo
     <message>
         <source>Cancelling…</source>
         <translation>Atšaukiama…</translation>
-    </message>
-    <message>
-        <source>The audio pack could not be imported.</source>
-        <translation>Nepavyko importuoti garso paketo.</translation>
     </message>
     <message>
         <source>The import stopped before it finished. Try again.</source>
@@ -1298,6 +1310,10 @@ Palaikomi formatai: AJT (index.json + media/), NHK16 (entries.json + audio/), Fo
     <message>
         <source>The Android audio database could not be added.</source>
         <translation>Nepavyko pridėti Android garso duomenų bazės.</translation>
+    </message>
+    <message>
+        <source>This Android audio database is already installed.</source>
+        <translation>Ši Android garso duomenų bazė jau įdiegta.</translation>
     </message>
     <message>
         <source>Another import is still finishing. Wait for it to finish and try again.</source>
@@ -1445,7 +1461,7 @@ Palaikomi formatai: AJT (index.json + media/), NHK16 (entries.json + audio/), Fo
     </message>
     <message>
         <source>Re-try words an online source had no audio for on the next run</source>
-        <translation type="unfinished" />
+        <translation>Kito vykdymo metu dar kartą bandyti žodžius, kuriems internetinis šaltinis neturėjo garso</translation>
     </message>
     <message>
         <source>Restore from Disk</source>
@@ -1970,6 +1986,10 @@ Indekso failai neištrinami.</translation>
         <translation>Renkama iš serialo %1 iš %2: %3</translation>
     </message>
     <message>
+        <source>Some episodes could not be mined.</source>
+        <translation>Iš kai kurių serijų surinkti nepavyko.</translation>
+    </message>
+    <message>
         <source>Folder not found: %1</source>
         <translation>Aplankas nerastas: %1</translation>
     </message>
@@ -2045,17 +2065,29 @@ Indekso failai neištrinami.</translation>
         <source>This audio file could not be synced.</source>
         <translation>Šio garso failo nepavyko sinchronizuoti.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) synced</source>
-        <translation>Baigta — sinchronizuota failų: %1</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) synced</source>
+        <translation>
+            <numerusform>Baigta — sinchronizuotas %n failas</numerusform>
+            <numerusform>Baigta — sinchronizuoti %n failai</numerusform>
+            <numerusform>Baigta — sinchronizuota %n failų</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 synced, %2 skipped</source>
-        <translation>Baigta — sinchronizuota: %1, praleista: %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n synced, %1 skipped</source>
+        <translation>
+            <numerusform>Baigta — sinchronizuota: %n, praleista: %1</numerusform>
+            <numerusform>Baigta — sinchronizuota: %n, praleista: %1</numerusform>
+            <numerusform>Baigta — sinchronizuota: %n, praleista: %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles written — all %1 skipped; see log.</source>
-        <translation>Subtitrai neįrašyti — praleisti visi (%1); žr. žurnalą.</translation>
+    <message numerus="yes">
+        <source>No subtitles written — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Subtitrai neįrašyti — praleistas %n failas; žr. žurnalą.</numerusform>
+            <numerusform>Subtitrai neįrašyti — praleisti visi %n failai; žr. žurnalą.</numerusform>
+            <numerusform>Subtitrai neįrašyti — praleisti visi (%n); žr. žurnalą.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -2070,6 +2102,22 @@ Indekso failai neištrinami.</translation>
         <translation>Audioknygos sinchronizavimas</translation>
     </message>
     <message>
+        <source>No subtitles written — %1: %2.</source>
+        <translation>Subtitrai neįrašyti — %1: %2.</translation>
+    </message>
+    <message>
+        <source>Nothing in this audio matched the book.</source>
+        <translation>Niekas šiame garse neatitiko knygos.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>Nepavyko nuskaityti šio failo garso.</translation>
+    </message>
+    <message>
+        <source>The book could not be opened.</source>
+        <translation>Nepavyko atverti knygos.</translation>
+    </message>
+    <message>
         <source>Audiobook</source>
         <translation>Audioknyga</translation>
     </message>
@@ -2080,6 +2128,10 @@ Indekso failai neištrinami.</translation>
     <message>
         <source>Transcribes the audiobook and times the book's own sentences to it, writing an .srt beside each audio file. A folder is read as one book in file-name order.</source>
         <translation>Transkribuoja audioknygą ir pagal ją sulygiuoja pačios knygos sakinius, šalia kiekvieno garso failo įrašydama .srt failą. Aplankas skaitomas kaip viena knyga failų pavadinimų tvarka.</translation>
+    </message>
+    <message>
+        <source>EPUB or Text File:</source>
+        <translation>EPUB arba tekstinis failas:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -2100,10 +2152,6 @@ Indekso failai neištrinami.</translation>
     <message>
         <source>Every audio file in the folder, in file-name order, one .srt each. A folder of book folders (each with its EPUB and audio) syncs every book in turn.</source>
         <translation>Kiekvienas aplanko garso failas, failų pavadinimų tvarka, kiekvienam po .srt. Knygų aplankų aplankas (kiekviename savas EPUB ir garsas) sinchronizuoja visas knygas paeiliui.</translation>
-    </message>
-    <message>
-        <source>EPUB or Text File:</source>
-        <translation>EPUB arba tekstinis failas:</translation>
     </message>
     <message>
         <source>Audio File:</source>
@@ -2214,6 +2262,10 @@ Indekso failai neištrinami.</translation>
         <translation>Į išvesties aplanką negalima rašyti.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Šio išvesties aplanko nebėra.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>Transkripcijos modelis %1 neparengtas.</translation>
     </message>
@@ -2228,6 +2280,10 @@ Indekso failai neištrinami.</translation>
     <message>
         <source>Books: %1 — %2</source>
         <translation>Knygos: %1 — %2</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>Nepavyko panaudoti vaizdo plokštės. Transkribuojama procesoriumi, o tai lėčiau.</translation>
     </message>
     <message>
         <source>%1: sentences %2%, audio %3% — grade %4</source>
@@ -2248,12 +2304,12 @@ Indekso failai neištrinami.</translation>
         <translation>Nepavyko įkelti %1: %2</translation>
     </message>
     <message>
-        <source>Its book could not be loaded</source>
-        <translation>Nepavyko įkelti jo knygos</translation>
+        <source>its book could not be loaded</source>
+        <translation>nepavyko įkelti jo knygos</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Praleista, jau yra</translation>
+        <source>already exists</source>
+        <translation>jau yra</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -2280,8 +2336,8 @@ Indekso failai neištrinami.</translation>
         <translation>Sulygiuota sakinių: %1, be garso tarp jų: %2</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>Kalbos neaptikta</translation>
+        <source>no speech detected</source>
+        <translation>kalbos neaptikta</translation>
     </message>
     <message>
         <source>Nothing in %1 matched the book</source>
@@ -2602,8 +2658,8 @@ Indekso failai neištrinami.</translation>
         <translation>i+1 sakinių rinkimas</translation>
     </message>
     <message>
-        <source>Mine only sentences that contain exactly one unknown word.</source>
-        <translation>Rinkite tik sakinius, kuriuose yra lygiai vienas nežinomas žodis.</translation>
+        <source>Mine only sentences that contain exactly one unknown word, or up to two or three (i+2, i+3).</source>
+        <translation>Rinkite tik sakinius, kuriuose yra lygiai vienas nežinomas žodis arba daugiausia du ar trys (i+2, i+3).</translation>
     </message>
     <message>
         <source>Keep words inside a frequency band</source>
@@ -2695,35 +2751,35 @@ Indekso failai neištrinami.</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>Rinkti gramatines konstrukcijas</translation>
     </message>
     <message>
         <source>Card sentence grammar such as んだ, でしょう and ください. Turn it off to mine words only.</source>
-        <translation type="unfinished" />
+        <translation>Sukuria korteles sakinio gramatikai, pvz., んだ, でしょう ir ください. Išjunkite, kad būtų renkami tik žodžiai.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>Rinkti jaustukus</translation>
     </message>
     <message>
         <source>Card the interjections the dictionary lists, such as えっと, ねえ, あっ and ははは. Off by default.</source>
-        <translation type="unfinished" />
+        <translation>Sukuria korteles žodyne esantiems jaustukams, pvz., えっと, ねえ, あっ ir ははは. Pagal numatytuosius išjungta.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>Rinkti asmenvardžius</translation>
     </message>
     <message>
         <source>Card people's names, such as 佐藤, 美咲 and 山田太郎. Off by default: a name is no card even when proper nouns are mined.</source>
-        <translation type="unfinished" />
+        <translation>Sukuria korteles asmenvardžiams, pvz., 佐藤, 美咲 ir 山田太郎. Pagal numatytuosius išjungta: asmenvardis netampa kortele, net kai renkami tikriniai daiktavardžiai.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>Rinkti žodžius po て formos</translation>
     </message>
     <message>
         <source>Card やる, いただく, くださる and いい after a て-form, such as 見ていただく and 渡ってもいい. On by default.</source>
-        <translation type="unfinished" />
+        <translation>Sukuria korteles žodžiams やる, いただく, くださる ir いい po て formos, pvz., 見ていただく ir 渡ってもいい. Pagal numatytuosius įjungta.</translation>
     </message>
     <message>
         <source>Blacklist / whitelist words</source>
@@ -2878,12 +2934,12 @@ Indekso failai neištrinami.</translation>
         <translation>Generuokite subtitrus iš garso vietiniu Whisper modeliu, kai jų nėra.</translation>
     </message>
     <message>
-        <source>Move the resource storage folder</source>
-        <translation>Perkelti išteklių saugojimo aplanką</translation>
+        <source>Change the dictionary storage folder</source>
+        <translation>Keisti žodynų saugojimo aplanką</translation>
     </message>
     <message>
-        <source>Relocate where dictionaries and other indexed resources are stored, restore them from disk, or reimport everything.</source>
-        <translation>Pakeiskite, kur saugomi žodynai ir kiti indeksuoti ištekliai, atkurkite juos iš disko arba importuokite viską iš naujo.</translation>
+        <source>Choose where dictionaries are stored. Dictionaries already installed are not moved. Restore from Disk and Reimport All are on the same page.</source>
+        <translation>Pasirinkite, kur saugomi žodynai. Jau įdiegti žodynai neperkeliami. „Atkurti iš disko“ ir „Importuoti visus iš naujo“ yra tame pačiame puslapyje.</translation>
     </message>
     <message>
         <source>Speed up subtitle generation (GPU)</source>
@@ -2950,8 +3006,8 @@ Indekso failai neištrinami.</translation>
         <translation>Užfiksuokite scenos kadrą kortelei. Apkirpti mangos paveikslėlius iki kalbos debesėlio rodo debesėlį ir aplink jį esantį piešinį vietoj viso puslapio.</translation>
     </message>
     <message>
-        <source>Animated clips (GIF/WebP)</source>
-        <translation>Animuoti įrašai (GIF/WebP)</translation>
+        <source>Animated clips (AVIF/WebP)</source>
+        <translation>Animuoti įrašai (AVIF/WebP)</translation>
     </message>
     <message>
         <source>Use a short animated clip instead of a still screenshot.</source>
@@ -2986,8 +3042,8 @@ Indekso failai neištrinami.</translation>
         <translation>Kortelių stilius / CSS</translation>
     </message>
     <message>
-        <source>Apply a built-in card style or your own CSS.</source>
-        <translation>Taikykite įtaisytąjį kortelių stilių arba savo CSS.</translation>
+        <source>Definitions are styled automatically, including each dictionary's own style. To refresh the styling on older cards, use Styling in Utilities → Card Backfill.</source>
+        <translation>Apibrėžtims stilius pritaikomas automatiškai, įskaitant kiekvieno žodyno savą stilių. Norėdami atnaujinti senesnių kortelių stilių, naudokite „Stilius“ skiltyje Priemonės → Papildyti.</translation>
     </message>
     <message>
         <source>Furigana / readings</source>
@@ -3038,6 +3094,14 @@ Indekso failai neištrinami.</translation>
         <translation>Nustatykite AnkiConnect adresą; Atnaujinti iš naujo patikrina ryšį su veikiančia Anki. Jei AnkiConnect nustatytas su API raktu, pridėkite jį prie adreso: http://127.0.0.1:8765/?key=YOUR_KEY. Anki Miner siunčia jį su kiekviena užklausa ir niekada neįrašo į žurnalą.</translation>
     </message>
     <message>
+        <source>Open Anki with Anki Miner</source>
+        <translation>Atverti Anki kartu su Anki Miner</translation>
+    </message>
+    <message>
+        <source>Start Anki when Anki Miner opens, if it isn't already running.</source>
+        <translation>Paleiskite Anki, kai atveriama Anki Miner, jei ji dar neveikia.</translation>
+    </message>
+    <message>
         <source>Sync Anki after mining</source>
         <translation>Sinchronizuoti Anki po rinkimo</translation>
     </message>
@@ -3054,12 +3118,36 @@ Indekso failai neištrinami.</translation>
         <translation>„Užpildyti automatiškai“ nuskaito užrašo tipo laukus ir užpildo visus susiejimus. Lapis, Kiku ir Senren (tik japonų) bei Anki Miner Note atpažįstami ir užpildomi visiškai.</translation>
     </message>
     <message>
+        <source>Choose the card type</source>
+        <translation>Pasirinkti kortelės tipą</translation>
+    </message>
+    <message>
+        <source>For note types with marker fields, such as JP Mining Note, choose which card each word becomes: word and sentence, click, sentence or audio.</source>
+        <translation>Užrašų tipams su žymiklio laukais, pavyzdžiui, JP Mining Note, pasirinkite, kokia kortele tampa kiekvienas žodis: žodis ir sakinys, spustelėjimas, sakinys ar garsas.</translation>
+    </message>
+    <message>
+        <source>Create cards in order of appearance</source>
+        <translation>Kurti korteles pasirodymo tvarka</translation>
+    </message>
+    <message>
+        <source>Add cards to Anki in the order their words appear in the media.</source>
+        <translation>Pridėkite korteles į Anki tokia tvarka, kokia jų žodžiai pasirodo medijoje.</translation>
+    </message>
+    <message>
         <source>Bold the mined word in the sentence</source>
         <translation>Paryškinti surinktą žodį sakinyje</translation>
     </message>
     <message>
         <source>Wrap the mined word in bold inside the sentence fields on your cards.</source>
         <translation>Paryškinkite surinktą žodį kortelių sakinių laukuose.</translation>
+    </message>
+    <message>
+        <source>Mine full sentences across subtitle lines</source>
+        <translation>Rinkti visus sakinius per kelias subtitrų eilutes</translation>
+    </message>
+    <message>
+        <source>Join neighbouring subtitle lines, so the card has the whole sentence instead of a fragment.</source>
+        <translation>Sujunkite gretimas subtitrų eilutes, kad kortelėje būtų visas sakinys, o ne jo fragmentas.</translation>
     </message>
     <message>
         <source>Themes, dark mode &amp; zoom</source>
@@ -3138,8 +3226,8 @@ Indekso failai neištrinami.</translation>
         <translation>Sinchronizuoti audioknygą su jos EPUB</translation>
     </message>
     <message>
-        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobook tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
-        <translation>Transkribuokite audioknygą ir suderinkite su ja pačios knygos sakinių laiką, įrašydami .srt, kurį gali naudoti kortelė Audioknygos, Skaitymas → Subtitrų failai arba skaityklė. Antras vykdymas su tuo pačiu garsu pakartotinai naudoja įrašytą transkripciją, užuot transkribavęs iš naujo.</translation>
+        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobooks tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
+        <translation>Transkribuokite audioknygą ir pagal ją sulygiuokite pačios knygos sakinius; įrašomas .srt, kurį gali naudoti skiltis Audioknygos, Skaitymas → Subtitrų failai arba skaityklė. Antrą kartą vykdant su tuo pačiu garsu naudojama įrašyta transkripcija, o ne transkribuojama iš naujo.</translation>
     </message>
     <message>
         <source>Sync a shelf of audiobooks in one run</source>
@@ -3172,6 +3260,14 @@ Indekso failai neištrinami.</translation>
     <message>
         <source>Pick an .mkv or another video, or a folder of them, tick its subtitle or audio tracks and save each as its own file, copied without re-encoding. A single subtitle is named after its video, so Video mining finds it. The video is never changed.</source>
         <translation>Pasirinkite .mkv ar kitą vaizdo įrašą arba jų aplanką, pažymėkite subtitrų ar garso takelius ir įrašykite kiekvieną kaip atskirą failą, nukopijuotą be perkodavimo. Vieni subtitrai pavadinami pagal vaizdo įrašą, kad rinkimas skiltyje Video juos rastų. Vaizdo įrašas niekada nekeičiamas.</translation>
+    </message>
+    <message>
+        <source>Even out the volume of existing cards</source>
+        <translation>Suvienodinti esamų kortelių garsumą</translation>
+    </message>
+    <message>
+        <source>Measure the sentence audio on cards already in Anki, then bring the clips that are too quiet or too loud to one loudness. Only the audio files change, never the notes. There is no undo.</source>
+        <translation>Išmatuoja jau Anki esančių kortelių sakinių garso garsumą ir suvienodina per tylių ir per garsių įrašų garsumą. Keičiami tik garso failai, o užrašai – niekada. To negalima atšaukti.</translation>
     </message>
     <message>
         <source>System health check</source>
@@ -3332,8 +3428,8 @@ Indekso failai neištrinami.</translation>
         <translation>Po šio nuskaitymo nustatymai pasikeitė; prieš taikydami nuskaitykite iš naujo.</translation>
     </message>
     <message>
-        <source>Couldn't fetch deck names from Anki — scanning all decks.</source>
-        <translation>Nepavyko gauti kaladžių pavadinimų iš Anki — nuskaitomos visos kaladės.</translation>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>Nepavyko gauti kaladžių pavadinimų iš Anki — ar Anki veikia?</translation>
     </message>
     <message>
         <source>Card Backfill could not finish.</source>
@@ -3540,8 +3636,8 @@ Indekso failai neištrinami.</translation>
         <translation>Šių laukų nėra užrašo tipe: {fields}. Pataisykite juos skiltyje Nustatymai → Kortelės ir Anki.</translation>
     </message>
     <message>
-        <source>Skipped (resource not loaded): {fields}.</source>
-        <translation>Praleista (išteklius neįkeltas): {fields}.</translation>
+        <source>Skipped, no source set up in Settings: {fields}.</source>
+        <translation>Praleista, nes nustatymuose nenurodytas šaltinis: {fields}.</translation>
     </message>
     <message numerus="yes">
         <source>%n note(s) skipped — empty Expression field.</source>
@@ -3604,8 +3700,8 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         </translation>
     </message>
     <message>
-        <source>Tagging failed for some notes (see log).</source>
-        <translation>Kai kurių užrašų nepavyko pažymėti žyma (žr. žurnalą).</translation>
+        <source>Tagging failed for some notes.</source>
+        <translation>Kai kurių užrašų pažymėti nepavyko.</translation>
     </message>
     <message numerus="yes">
         <source>%n note update(s) were not confirmed by Anki; scan again to retry.</source>
@@ -3617,8 +3713,18 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
     </message>
     <message numerus="yes">
         <source>%n media file(s) could not be added to Anki; scan again to retry.</source>
-        <translation type="unfinished">
-            <numerusform />
+        <translation>
+            <numerusform>Nepavyko į Anki pridėti %n medijos failo; nuskaitykite dar kartą, kad bandytumėte vėl.</numerusform>
+            <numerusform>Nepavyko į Anki pridėti %n medijos failų; nuskaitykite dar kartą, kad bandytumėte vėl.</numerusform>
+            <numerusform>Nepavyko į Anki pridėti %n medijos failų; nuskaitykite dar kartą, kad bandytumėte vėl.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Card Backfill could not finish. %n note(s) were already updated.</source>
+        <translation>
+            <numerusform>Kortelių papildymo nepavyko užbaigti. Jau atnaujintas %n užrašas.</numerusform>
+            <numerusform>Kortelių papildymo nepavyko užbaigti. Jau atnaujinti %n užrašai.</numerusform>
+            <numerusform>Kortelių papildymo nepavyko užbaigti. Jau atnaujinta %n užrašų.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -3717,17 +3823,29 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <source>This file could not be condensed.</source>
         <translation>Šio failo nepavyko suspausti.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Baigta — apdorota failų: %1</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Baigta — apdorotas %n failas</numerusform>
+            <numerusform>Baigta — apdoroti %n failai</numerusform>
+            <numerusform>Baigta — apdorota %n failų</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Baigta — apdorota: %1, praleista: %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Baigta — apdorota: %n, praleista: %1</numerusform>
+            <numerusform>Baigta — apdorota: %n, praleista: %1</numerusform>
+            <numerusform>Baigta — apdorota: %n, praleista: %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing condensed — all %1 skipped because their output already exists. Enable Overwrite to condense again.</source>
-        <translation>Niekas nesuspausta — praleisti visi (%1), nes jų išvestis jau yra. Įjunkite perrašymą, kad suspaustumėte dar kartą.</translation>
+    <message numerus="yes">
+        <source>Nothing condensed — all %n skipped because their output already exists. Enable Overwrite to condense again.</source>
+        <translation>
+            <numerusform>Niekas nesuspausta — praleistas %n failas, nes jo išvestis jau yra. Įjunkite „Perrašyti“, kad suspaustumėte dar kartą.</numerusform>
+            <numerusform>Niekas nesuspausta — praleisti visi %n failai, nes jų išvestis jau yra. Įjunkite „Perrašyti“, kad suspaustumėte dar kartą.</numerusform>
+            <numerusform>Niekas nesuspausta — praleisti visi (%n), nes jų išvestis jau yra. Įjunkite „Perrašyti“, kad suspaustumėte dar kartą.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -3742,12 +3860,32 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <translation>Garso suspaudimas</translation>
     </message>
     <message>
-        <source>This ffmpeg build cannot condense audio. Install a different ffmpeg build.</source>
-        <translation>Ši ffmpeg versija negali suspausti garso. Įdiekite kitą ffmpeg versiją.</translation>
-    </message>
-    <message>
         <source>This ffmpeg build cannot write the chosen format. Pick another format, or install a different ffmpeg build.</source>
         <translation>Ši ffmpeg versija negali įrašyti pasirinkto formato. Pasirinkite kitą formatą arba įdiekite kitą ffmpeg versiją.</translation>
+    </message>
+    <message>
+        <source>No subtitles found for this file. Choose a subtitle file.</source>
+        <translation>Šiam failui subtitrų nerasta. Pasirinkite subtitrų failą.</translation>
+    </message>
+    <message>
+        <source>The chosen subtitle track is not in this file.</source>
+        <translation>Pasirinkto subtitrų takelio šiame faile nėra.</translation>
+    </message>
+    <message>
+        <source>This file only has image subtitles, which can't be condensed.</source>
+        <translation>Šiame faile yra tik vaizdiniai subtitrai, kurių negalima suspausti.</translation>
+    </message>
+    <message>
+        <source>The subtitles inside this file could not be read. Choose a subtitle file.</source>
+        <translation>Nepavyko nuskaityti šiame faile esančių subtitrų. Pasirinkite subtitrų failą.</translation>
+    </message>
+    <message>
+        <source>No dialogue found in the subtitles for this file.</source>
+        <translation>Šio failo subtitruose dialogo nerasta.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>Šiame faile nėra garso takelio.</translation>
     </message>
     <message>
         <source>Input</source>
@@ -3760,22 +3898,6 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
     <message>
         <source>Condense a video or audio file down to just its spoken dialogue.</source>
         <translation>Suspauskite vaizdo ar garso failą, kad liktų tik ištarti dialogai.</translation>
-    </message>
-    <message>
-        <source>Media File:</source>
-        <translation>Medijos failas:</translation>
-    </message>
-    <message>
-        <source>Subtitle File:</source>
-        <translation>Subtitrų failas:</translation>
-    </message>
-    <message>
-        <source>Media Folder:</source>
-        <translation>Medijos aplankas:</translation>
-    </message>
-    <message>
-        <source>Subtitle Folder:</source>
-        <translation>Subtitrų aplankas:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -3798,6 +3920,10 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <translation>Suspausti visus pasirinkto aplanko medijos failus.</translation>
     </message>
     <message>
+        <source>Media File:</source>
+        <translation>Medijos failas:</translation>
+    </message>
+    <message>
         <source>This field takes a video or audio file.</source>
         <translation>Šiam laukui reikia vaizdo ar garso failo.</translation>
     </message>
@@ -3818,6 +3944,10 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <translation>Pasirinkite, kurį garso ar įterptų subtitrų takelį suspausti.</translation>
     </message>
     <message>
+        <source>Subtitle File:</source>
+        <translation>Subtitrų failas:</translation>
+    </message>
+    <message>
         <source>Optional — found automatically</source>
         <translation>Neprivaloma — randama automatiškai</translation>
     </message>
@@ -3826,16 +3956,32 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <translation>Šiam laukui reikia subtitrų failo.</translation>
     </message>
     <message>
+        <source>Media Folder:</source>
+        <translation>Medijos aplankas:</translation>
+    </message>
+    <message>
+        <source>Subtitle Folder:</source>
+        <translation>Subtitrų aplankas:</translation>
+    </message>
+    <message>
         <source>Optional. When set, media is paired to subtitles by episode number; otherwise each file auto-detects.</source>
         <translation>Neprivaloma. Kai nustatyta, medija su subtitrais susiejama pagal serijos numerį; kitaip kiekvienas failas aptinkamas automatiškai.</translation>
     </message>
     <message>
-        <source>Options</source>
-        <translation>Parinktys</translation>
-    </message>
-    <message>
         <source>Padding:</source>
         <translation>Atsarga:</translation>
+    </message>
+    <message>
+        <source>Subtitle offset:</source>
+        <translation>Subtitrų poslinkis:</translation>
+    </message>
+    <message>
+        <source>Format:</source>
+        <translation>Formatas:</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Parinktys</translation>
     </message>
     <message>
         <source> ms</source>
@@ -3846,20 +3992,12 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <translation>Tyla, paliekama abiejose kiekvienos dialogo eilutės pusėse prieš sujungiant.</translation>
     </message>
     <message>
-        <source>Subtitle offset:</source>
-        <translation>Subtitrų poslinkis:</translation>
-    </message>
-    <message>
         <source> seconds</source>
         <translation> s</translation>
     </message>
     <message>
         <source>Adjust subtitle timing (positive = later, negative = earlier)</source>
         <translation>Koreguoti subtitrų laiką (teigiama – vėliau, neigiama – anksčiau)</translation>
-    </message>
-    <message>
-        <source>Format:</source>
-        <translation>Formatas:</translation>
     </message>
     <message>
         <source>Also write condensed subtitles (SRT + LRC)</source>
@@ -3962,12 +4100,20 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <translation>Šis sujungtas failas jau yra. Pervardykite jį arba pažymėkite „Perrašyti“.</translation>
     </message>
     <message>
+        <source>No media files were found in that folder.</source>
+        <translation>Šiame aplanke medijos failų nerasta.</translation>
+    </message>
+    <message>
         <source>Multiple media files would write to the same output file.</source>
         <translation>Keli medijos failai būtų įrašyti į tą patį išvesties failą.</translation>
     </message>
     <message>
         <source>Output folder is not writable.</source>
         <translation>Į išvesties aplanką negalima rašyti.</translation>
+    </message>
+    <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Šio išvesties aplanko nebėra.</translation>
     </message>
     <message>
         <source>Choose a media file before condensing.</source>
@@ -3990,10 +4136,6 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <translation>Šio subtitrų aplanko nebėra.</translation>
     </message>
     <message>
-        <source>No media files were found in that folder.</source>
-        <translation>Šiame aplanke medijos failų nerasta.</translation>
-    </message>
-    <message>
         <source>That media folder could not be scanned.</source>
         <translation>Nepavyko nuskaityti šio medijos aplanko.</translation>
     </message>
@@ -4002,8 +4144,12 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <translation>Susieta medijos failų: %1 iš %2.</translation>
     </message>
     <message>
-        <source>Unmatched media files: %1.</source>
-        <translation>Nesusieti medijos failai: %1.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>Subtitrų nerasta: %1 ir dar %2.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>Subtitrų nerasta: %1.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any media file in those folders.</source>
@@ -4032,8 +4178,8 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <translation>Sujungiama: %1%</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Praleista, jau yra</translation>
+        <source>already exists</source>
+        <translation>jau yra</translation>
     </message>
     <message>
         <source>Condensing: %1%</source>
@@ -4074,6 +4220,10 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
     <message>
         <source>No dialogue lines found in %1</source>
         <translation>Faile %1 dialogo eilučių nerasta</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>Faile %1 nėra garso takelio.</translation>
     </message>
     <message>
         <source>Condensing failed for %1</source>
@@ -4158,10 +4308,6 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <translation>Atšaukti</translation>
     </message>
     <message>
-        <source>Season folders</source>
-        <translation>Sezono aplankai</translation>
-    </message>
-    <message>
         <source>Video Folder:</source>
         <translation>Vaizdo įrašų aplankas:</translation>
     </message>
@@ -4182,6 +4328,18 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <translation>Vertimo poslinkis:</translation>
     </message>
     <message>
+        <source>Deck Name:</source>
+        <translation>Kaladės pavadinimas:</translation>
+    </message>
+    <message>
+        <source>Word Selection:</source>
+        <translation>Žodžių atranka:</translation>
+    </message>
+    <message>
+        <source>Season folders</source>
+        <translation>Sezono aplankai</translation>
+    </message>
+    <message>
         <source> seconds</source>
         <translation> s</translation>
     </message>
@@ -4196,14 +4354,6 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
     <message>
         <source>Deck Settings</source>
         <translation>Kaladės nustatymai</translation>
-    </message>
-    <message>
-        <source>Deck Name:</source>
-        <translation>Kaladės pavadinimas:</translation>
-    </message>
-    <message>
-        <source>Word Selection:</source>
-        <translation>Žodžių atranka:</translation>
     </message>
     <message>
         <source>Enter deck name…</source>
@@ -4374,12 +4524,16 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <translation>Šaltinio kaladė:</translation>
     </message>
     <message>
-        <source>Select a deck…</source>
-        <translation>Pasirinkite kaladę…</translation>
-    </message>
-    <message>
         <source>Word field:</source>
         <translation>Žodžio laukas:</translation>
+    </message>
+    <message>
+        <source>New deck:</source>
+        <translation>Nauja kaladė:</translation>
+    </message>
+    <message>
+        <source>Select a deck…</source>
+        <translation>Pasirinkite kaladę…</translation>
     </message>
     <message>
         <source>(first field)</source>
@@ -4392,10 +4546,6 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
     <message>
         <source>(none — generate)</source>
         <translation>(nėra — generuoti)</translation>
-    </message>
-    <message>
-        <source>New deck:</source>
-        <translation>Nauja kaladė:</translation>
     </message>
     <message>
         <source>Name for the filtered deck</source>
@@ -4503,7 +4653,7 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
     </message>
     <message>
         <source>The new deck can't be inside the source deck.</source>
-        <translation type="unfinished" />
+        <translation>Nauja kaladė negali būti šaltinio kaladės viduje.</translation>
     </message>
     <message>
         <source>Deck filter scan</source>
@@ -4602,11 +4752,19 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <source>%n note(s) were not accepted by Anki (see log).</source>
+        <source>%n note(s) were not accepted by Anki.</source>
         <translation>
-            <numerusform>Anki nepriėmė %n užrašo (žr. žurnalą).</numerusform>
-            <numerusform>Anki nepriėmė %n užrašų (žr. žurnalą).</numerusform>
-            <numerusform>Anki nepriėmė %n užrašų (žr. žurnalą).</numerusform>
+            <numerusform>Anki nepriėmė %n užrašo.</numerusform>
+            <numerusform>Anki nepriėmė %n užrašų.</numerusform>
+            <numerusform>Anki nepriėmė %n užrašų.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Deck Filter could not finish. %n note(s) were already copied.</source>
+        <translation>
+            <numerusform>Kaladžių filtravimo nepavyko užbaigti. Jau nukopijuotas %n užrašas.</numerusform>
+            <numerusform>Kaladžių filtravimo nepavyko užbaigti. Jau nukopijuoti %n užrašai.</numerusform>
+            <numerusform>Kaladžių filtravimo nepavyko užbaigti. Jau nukopijuota %n užrašų.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -4684,12 +4842,20 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
         <translation>Žodynai (*.zip *.ifo *.tar.gz *.tgz *.tar.bz2 *.tar.xz *.csv *.tsv)</translation>
     </message>
     <message>
+        <source>This dictionary is already installed.</source>
+        <translation>Šis žodynas jau įdiegtas.</translation>
+    </message>
+    <message>
         <source>Dictionary %1 of %2: %3</source>
         <translation>Žodynas %1 iš %2: %3</translation>
     </message>
     <message>
         <source>The dictionary could not be imported.</source>
         <translation>Nepavyko importuoti žodyno.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>Niekas nebuvo importuota.</translation>
     </message>
     <message>
         <source>Dictionary added</source>
@@ -4710,10 +4876,6 @@ Bus pakeista %n užrašų (%1) ir pažymėta žyma %2. Tęsti?</numerusform>
     <message>
         <source>Cancelled before remaining dictionaries.</source>
         <translation>Atšaukta prieš likusius žodynus.</translation>
-    </message>
-    <message>
-        <source>Nothing was imported.</source>
-        <translation>Niekas nebuvo importuota.</translation>
     </message>
     <message>
         <source>Dictionaries added</source>
@@ -5084,6 +5246,14 @@ Failai diske neištrinami.</translation>
         <translation>Atsisiunčiamas yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>Nepavyko atsisiųsti yt-dlp.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Bandyti dar kartą</translation>
+    </message>
+    <message>
         <source>Progress</source>
         <translation>Eiga</translation>
     </message>
@@ -5131,17 +5301,29 @@ Failai diske neištrinami.</translation>
         <source>This URL could not be downloaded.</source>
         <translation>Šio URL nepavyko atsisiųsti.</translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded</source>
-        <translation>Baigta — atsisiųsta: %1</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded</source>
+        <translation>
+            <numerusform>Baigta — atsisiųsta: %n</numerusform>
+            <numerusform>Baigta — atsisiųsta: %n</numerusform>
+            <numerusform>Baigta — atsisiųsta: %n</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded, %2 already present</source>
-        <translation>Baigta — atsisiųsta: %1, jau buvo: %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded, %1 already present</source>
+        <translation>
+            <numerusform>Baigta — atsisiųsta: %n, jau buvo: %1</numerusform>
+            <numerusform>Baigta — atsisiųsta: %n, jau buvo: %1</numerusform>
+            <numerusform>Baigta — atsisiųsta: %n, jau buvo: %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing downloaded — all %1 already present in the download folder.</source>
-        <translation>Nieko neatsisiųsta — visi (%1) jau yra atsisiuntimų aplanke.</translation>
+    <message numerus="yes">
+        <source>Nothing downloaded — all %n already present in the download folder.</source>
+        <translation>
+            <numerusform>Nieko neatsisiųsta — %n elementas jau yra atsisiuntimų aplanke.</numerusform>
+            <numerusform>Nieko neatsisiųsta — visi %n elementai jau yra atsisiuntimų aplanke.</numerusform>
+            <numerusform>Nieko neatsisiųsta — visi (%n) jau yra atsisiuntimų aplanke.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Download Folder</source>
@@ -5192,6 +5374,14 @@ Failai diske neištrinami.</translation>
         <translation>Kokybė:</translation>
     </message>
     <message>
+        <source>Custom format:</source>
+        <translation>Pasirinktinis formatas:</translation>
+    </message>
+    <message>
+        <source>Audio language:</source>
+        <translation>Garso kalba:</translation>
+    </message>
+    <message>
         <source>Best available</source>
         <translation>Geriausia prieinama</translation>
     </message>
@@ -5224,10 +5414,6 @@ Failai diske neištrinami.</translation>
         <translation>Pasirinktinis formatas…</translation>
     </message>
     <message>
-        <source>Custom format:</source>
-        <translation>Pasirinktinis formatas:</translation>
-    </message>
-    <message>
         <source>yt-dlp format string, e.g. bv*[height&lt;=480]+ba</source>
         <translation>yt-dlp formato eilutė, pvz., bv*[height&lt;=480]+ba</translation>
     </message>
@@ -5250,10 +5436,6 @@ Failai diske neištrinami.</translation>
     <message>
         <source>Pick subtitle languages by name.</source>
         <translation>Pasirinkite subtitrų kalbas pagal pavadinimą.</translation>
-    </message>
-    <message>
-        <source>Audio language:</source>
-        <translation>Garso kalba:</translation>
     </message>
     <message>
         <source>Preferred audio track on videos that carry several. A video without this language still downloads, with its default audio.</source>
@@ -5381,10 +5563,6 @@ Failai diske neištrinami.</translation>
         <source>Already downloaded</source>
         <translation>Jau atsisiųsta</translation>
     </message>
-    <message>
-        <source>Cancelled</source>
-        <translation>Atšaukta</translation>
-    </message>
 </context><context>
     <name>EnhancedDialog</name>
     <message>
@@ -5426,6 +5604,10 @@ Failai diske neištrinami.</translation>
         <translation>Sakinių garso TTS grąžino ne garso atsakymus (tikriausiai ribojamos užklausos) — šįkart sakinių garsas praleistas, bus bandoma kito vykdymo metu</translation>
     </message>
     <message>
+        <source>%1 is not answering. It is skipped for the rest of this run; the next run tries it again.</source>
+        <translation>%1 neatsako. Iki šio vykdymo pabaigos praleidžiama; kito vykdymo metu bus bandoma dar kartą.</translation>
+    </message>
+    <message>
         <source>Fetching expression audio</source>
         <translation>Gaunamas posakių garsas</translation>
     </message>
@@ -5464,6 +5646,14 @@ Failai diske neištrinami.</translation>
     <message>
         <source>hanja-containing</source>
         <translation>su hanča</translation>
+    </message>
+    <message>
+        <source>Waiting for Anki to finish syncing…</source>
+        <translation>Laukiama, kol Anki baigs sinchronizuoti…</translation>
+    </message>
+    <message>
+        <source>Anki is not running. Open Anki to continue.</source>
+        <translation>Anki neveikia. Atverkite Anki, kad tęstumėte.</translation>
     </message>
     <message>
         <source>This document contains no %1 text</source>
@@ -5546,14 +5736,6 @@ Failai diske neištrinami.</translation>
         <translation>Supratimas: jau žinoma %1% žodžių</translation>
     </message>
     <message numerus="yes">
-        <source>All %n word(s) from this run are already known — no new cards created</source>
-        <translation>
-            <numerusform>Visi šio vykdymo žodžiai (%n) jau žinomi — naujų kortelių nesukurta</numerusform>
-            <numerusform>Visi šio vykdymo žodžiai (%n) jau žinomi — naujų kortelių nesukurta</numerusform>
-            <numerusform>Visi šio vykdymo žodžiai (%n) jau žinomi — naujų kortelių nesukurta</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
         <source>Whitelist: force-included %n word(s)</source>
         <translation>
             <numerusform>Baltasis sąrašas: priverstinai įtrauktas %n žodis</numerusform>
@@ -5566,6 +5748,10 @@ Failai diske neištrinami.</translation>
         <translation>Įtraukiami jau žinomi žodžiai</translation>
     </message>
     <message>
+        <source>Your known-words list could not be read. Words you marked as known may appear in this run.</source>
+        <translation>Nepavyko nuskaityti jūsų žinomų žodžių sąrašo. Šio vykdymo metu gali pasirodyti žodžių, kuriuos pažymėjote žinomais.</translation>
+    </message>
+    <message>
         <source>Known word DB synced: %1 new words (%2 total)</source>
         <translation>Žinomų žodžių DB sinchronizuota: naujų žodžių %1 (iš viso %2)</translation>
     </message>
@@ -5576,6 +5762,14 @@ Failai diske neištrinami.</translation>
     <message>
         <source>Only %1% of the first %2 words have an entry in your dictionaries. Is this file in the language you are mining?</source>
         <translation>Tik %1% iš pirmųjų %2 žodžių turi įrašą jūsų žodynuose. Ar šis failas yra ta kalba, iš kurios renkate?</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2.</source>
+        <translation>Garso takelis nerastas (kalba: %1). Naudojamas takelis %2.</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2 (%3).</source>
+        <translation>Garso takelis nerastas (kalba: %1). Naudojamas takelis %2 (%3).</translation>
     </message>
     <message>
         <source>Frequency cutoff ignored — no ranked frequency source is loaded (Settings → Frequency).</source>
@@ -5594,8 +5788,8 @@ Failai diske neištrinami.</translation>
         <translation>Vardų rinkinių filtras: pašalinta žodžių %1</translation>
     </message>
     <message>
-        <source>i+1 filter: kept %1/%2 words (%3%)</source>
-        <translation>i+1 filtras: palikta žodžių %1/%2 (%3%)</translation>
+        <source>i+%1 filter: kept %2/%3 words (%4%)</source>
+        <translation>i+%1 filtras: palikta žodžių %2/%3 (%4%)</translation>
     </message>
     <message>
         <source>Sentence deduplication: removed %1 duplicate-sentence words</source>
@@ -5674,11 +5868,11 @@ Failai diske neištrinami.</translation>
         </translation>
     </message>
     <message numerus="yes">
-        <source>Skipped %n word(s) Anki flagged as duplicates (same Expression)</source>
+        <source>Skipped %n word(s) already in Anki</source>
         <translation>
-            <numerusform>Praleistas %n žodis, kurį Anki pažymėjo kaip dublikatą (tas pats posakis)</numerusform>
-            <numerusform>Praleisti %n žodžiai, kuriuos Anki pažymėjo kaip dublikatus (tas pats posakis)</numerusform>
-            <numerusform>Praleista %n žodžių, kuriuos Anki pažymėjo kaip dublikatus (tas pats posakis)</numerusform>
+            <numerusform>Praleistas %n žodis, kuris jau yra Anki</numerusform>
+            <numerusform>Praleisti %n žodžiai, kurie jau yra Anki</numerusform>
+            <numerusform>Praleista %n žodžių, kurie jau yra Anki</numerusform>
         </translation>
     </message>
     <message>
@@ -5982,20 +6176,20 @@ Failai diske neištrinami.</translation>
         <translation>Žodžiai lieka žinomi, kai jų Anki kortelės ištrinamos, sustabdomos ar perkeliamos į neįtrauktą kaladę. Perkurti žinomų žodžių DB (lange Tvarkyti žinomus žodžius) juos pamiršta.</translation>
     </message>
     <message>
-        <source>Manage Known Words…</source>
-        <translation>Tvarkyti žinomus žodžius…</translation>
-    </message>
-    <message>
-        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
-        <translation>Peržiūrėkite, šalinkite, eksportuokite ar atstatykite žodžius, kuriuos iš žodžių kuratoriaus pridėjote į vietinį žinomų žodžių sąrašą.</translation>
-    </message>
-    <message>
         <source>Treat Kana Spellings of Known Words as Known</source>
         <translation>Laikyti žinomų žodžių kana rašybą žinoma</translation>
     </message>
     <message>
         <source>When a subtitle spells a word in kana (e.g. うなずく) and the kanji dictionary form (頷く) is already in your collection or known list, skip it instead of creating a second card. Kanji spellings are never merged this way.</source>
         <translation>Kai subtitruose žodis parašytas kana (pvz., うなずく), o kandži žodyno forma (頷く) jau yra jūsų rinkinyje ar žinomų žodžių sąraše, jis praleidžiamas, užuot kūrus antrą kortelę. Kandži rašybos taip niekada nesujungiamos.</translation>
+    </message>
+    <message>
+        <source>Manage Known Words…</source>
+        <translation>Tvarkyti žinomus žodžius…</translation>
+    </message>
+    <message>
+        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
+        <translation>Peržiūrėkite, šalinkite, eksportuokite ar atstatykite žodžius, kuriuos iš žodžių kuratoriaus pridėjote į vietinį žinomų žodžių sąrašą.</translation>
     </message>
     <message>
         <source>Excluded Decks</source>
@@ -6115,39 +6309,39 @@ Failai diske neištrinami.</translation>
     </message>
     <message>
         <source>Grammar</source>
-        <translation type="unfinished" />
+        <translation>Gramatika</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>Rinkti gramatines konstrukcijas</translation>
     </message>
     <message>
         <source>Sentence grammar such as んだ, でしょう and ください becomes cards.</source>
-        <translation type="unfinished" />
+        <translation>Sakinio gramatika, pvz., んだ, でしょう ir ください, tampa kortelėmis.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>Rinkti jaustukus</translation>
     </message>
     <message>
         <source>Interjections the dictionary lists become cards: えっと, ねえ, あっ, ははは. Stammers and sounds with no dictionary entry never do.</source>
-        <translation type="unfinished" />
+        <translation>Žodyne esantys jaustukai tampa kortelėmis: えっと, ねえ, あっ, ははは. Užsikirtimai ir garsai be žodyno įrašo – niekada.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>Rinkti asmenvardžius</translation>
     </message>
     <message>
         <source>People's names become cards: 佐藤, 美咲, 山田太郎. Off, a name is never a card, even when proper nouns are mined. Whitelisted names are mined either way.</source>
-        <translation type="unfinished" />
+        <translation>Asmenvardžiai tampa kortelėmis: 佐藤, 美咲, 山田太郎. Kai išjungta, asmenvardis niekada netampa kortele, net kai renkami tikriniai daiktavardžiai. Baltojo sąrašo vardai renkami bet kuriuo atveju.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>Rinkti žodžius po て formos</translation>
     </message>
     <message>
         <source>やる, いただく and くださる after て, and いい after て or ても, become cards: 見ていただく, 渡ってもいい. ている and てしまう never do.</source>
-        <translation type="unfinished" />
+        <translation>やる, いただく ir くださる po て, taip pat いい po て arba ても tampa kortelėmis: 見ていただく, 渡ってもいい. ている ir てしまう – niekada.</translation>
     </message>
     <message>
         <source>Reading</source>
@@ -6222,6 +6416,10 @@ Failai diske neištrinami.</translation>
     <message>
         <source>The frequency source could not be imported.</source>
         <translation>Nepavyko importuoti dažnio šaltinio.</translation>
+    </message>
+    <message>
+        <source>This frequency source is already installed.</source>
+        <translation>Šis dažnio šaltinis jau įdiegtas.</translation>
     </message>
     <message>
         <source>Frequency Source Added</source>
@@ -6760,6 +6958,14 @@ Indekso failai neištrinami.</translation>
         <translation>Tvarkyti žinomus žodžius</translation>
     </message>
     <message>
+        <source>Loading…</source>
+        <translation>Įkeliama…</translation>
+    </message>
+    <message>
+        <source>The known words list could not be opened.</source>
+        <translation>Nepavyko atverti žinomų žodžių sąrašo.</translation>
+    </message>
+    <message>
         <source>Local Known Words</source>
         <translation>Vietiniai žinomi žodžiai</translation>
     </message>
@@ -6828,6 +7034,10 @@ Indekso failai neištrinami.</translation>
         <translation>Pridėjote jūs: %1 · Surinko Anki Miner: %2 · Iš Anki: %3</translation>
     </message>
     <message>
+        <source>The known words list could not be changed.</source>
+        <translation>Nepavyko pakeisti žinomų žodžių sąrašo.</translation>
+    </message>
+    <message>
         <source>jpdb review export</source>
         <translation>jpdb peržiūrų eksportas</translation>
     </message>
@@ -6857,7 +7067,7 @@ Indekso failai neištrinami.</translation>
     </message>
     <message>
         <source>Anki Miner known words export</source>
-        <translation type="unfinished" />
+        <translation>Anki Miner žinomų žodžių eksportas</translation>
     </message>
     <message>
         <source>plain word list</source>
@@ -6874,18 +7084,18 @@ Indekso failai neištrinami.</translation>
     <message>
         <source>Detected: %1 — every entry is imported.
 
-Words to add: %2. Continue?</source>
-        <translation>Aptikta: %1 — importuojamas kiekvienas įrašas.
+Words found: %2. Continue?</source>
+        <translation>Aptikta: %1 — importuojami visi įrašai.
 
-Pridedamų žodžių: %2. Tęsti?</translation>
+Rasta žodžių: %2. Tęsti?</translation>
     </message>
     <message>
         <source>Detected: %1 — %2 entries, %3 qualify as known.
 
-Words to add: %3. Continue?</source>
-        <translation>Aptikta: %1 — įrašų: %2, iš jų žinomais laikomi: %3.
+Words found: %3. Continue?</source>
+        <translation>Aptikta: %1 — įrašų: %2, iš jų žinomų: %3.
 
-Pridedamų žodžių: %3. Tęsti?</translation>
+Rasta žodžių: %3. Tęsti?</translation>
     </message>
     <message>
         <source>Import Complete</source>
@@ -7250,6 +7460,14 @@ Pridedamų žodžių: %3. Tęsti?</translation>
         <translation>Video OCR</translation>
     </message>
     <message>
+        <source>Volume</source>
+        <translation>Garsumas</translation>
+    </message>
+    <message>
+        <source>Settings are busy with a download or import. Try again when it finishes.</source>
+        <translation>Nustatymai užimti atsisiuntimo arba importo. Bandykite dar kartą, kai jis baigsis.</translation>
+    </message>
+    <message>
         <source>Anki Miner updated</source>
         <translation>Anki Miner atnaujinta</translation>
     </message>
@@ -7358,10 +7576,6 @@ Pridedamų žodžių: %3. Tęsti?</translation>
         <translation>Prisijungti prie Discord</translation>
     </message>
     <message>
-        <source>Settings are busy with a download or import. Try again when it finishes.</source>
-        <translation>Nustatymai užimti atsisiuntimo arba importo. Bandykite dar kartą, kai jis baigsis.</translation>
-    </message>
-    <message>
         <source>The desktop shortcut could not be created.</source>
         <translation>Nepavyko sukurti darbalaukio nuorodos.</translation>
     </message>
@@ -7418,8 +7632,20 @@ Pridedamų žodžių: %3. Tęsti?</translation>
         <translation>Nė vienas jūsų žodynas neskelbia naujinių.</translation>
     </message>
     <message>
-        <source>Dictionaries are up to date (%1 could not be checked).</source>
-        <translation>Žodynai naujausi (nepavyko patikrinti: %1).</translation>
+        <source>Could not check for dictionary updates. Check your internet connection.</source>
+        <translation>Nepavyko patikrinti žodynų naujinių. Patikrinkite interneto ryšį.</translation>
+    </message>
+    <message>
+        <source>Could not check for dictionary updates. Try again later.</source>
+        <translation>Nepavyko patikrinti žodynų naujinių. Bandykite vėliau.</translation>
+    </message>
+    <message>
+        <source>Could not check %1. The others are up to date.</source>
+        <translation>Nepavyko patikrinti: %1. Kiti naujausi.</translation>
+    </message>
+    <message>
+        <source>Could not check %1 dictionaries. The others are up to date.</source>
+        <translation>Žodynų, kurių nepavyko patikrinti: %1. Kiti naujausi.</translation>
     </message>
     <message>
         <source>Dictionaries are up to date.</source>
@@ -7510,6 +7736,10 @@ Pridedamų žodžių: %3. Tęsti?</translation>
         <translation>JMdict paruoštas (įrašų: %1)</translation>
     </message>
     <message>
+        <source>The JMdict dictionary could not be prepared.</source>
+        <translation>Nepavyko paruošti JMdict žodyno.</translation>
+    </message>
+    <message>
         <source>Version %1 is available.</source>
         <translation>Yra versija %1.</translation>
     </message>
@@ -7598,10 +7828,6 @@ Pridedamų žodžių: %3. Tęsti?</translation>
         <translation>Išskiriama medija: %1</translation>
     </message>
     <message>
-        <source>audio extraction failed</source>
-        <translation>nepavyko išskirti garso</translation>
-    </message>
-    <message>
         <source>No audio: %1</source>
         <translation>Nėra garso: %1</translation>
     </message>
@@ -7609,9 +7835,25 @@ Pridedamų žodžių: %3. Tęsti?</translation>
         <source>No screenshot: %1</source>
         <translation>Nėra ekrano kopijos: %1</translation>
     </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s): %1</source>
+        <translation>
+            <numerusform>Nepavyko išskirti garso arba paveikslėlio %n žodžiui: %1</numerusform>
+            <numerusform>Nepavyko išskirti garso arba paveikslėlio %n žodžiams: %1</numerusform>
+            <numerusform>Nepavyko išskirti garso arba paveikslėlio %n žodžių: %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s).</source>
+        <translation>
+            <numerusform>Nepavyko išskirti garso arba paveikslėlio %n žodžiui.</numerusform>
+            <numerusform>Nepavyko išskirti garso arba paveikslėlio %n žodžiams.</numerusform>
+            <numerusform>Nepavyko išskirti garso arba paveikslėlio %n žodžių.</numerusform>
+        </translation>
+    </message>
     <message>
-        <source>media extraction failed — see log</source>
-        <translation>nepavyko išskirti medijos — žr. žurnalą</translation>
+        <source>Cards without audio: %1</source>
+        <translation>Kortelės be garso: %1</translation>
     </message>
 </context><context>
     <name>MediaSettingsPanel</name>
@@ -7850,10 +8092,6 @@ Pridedamų žodžių: %3. Tęsti?</translation>
         <translation>Rinkimo kalba</translation>
     </message>
     <message>
-        <source>Language</source>
-        <translation>Kalba</translation>
-    </message>
-    <message>
         <source>Switching swaps dictionaries, filters, deck and card fields to that language's own settings. The interface language is separate (Settings → General).</source>
         <translation>Perjungus pakeičiami žodynai, filtrai, kaladė ir kortelių laukai į tos kalbos nustatymus. Sąsajos kalba nustatoma atskirai (Nustatymai → Bendra).</translation>
     </message>
@@ -7924,6 +8162,54 @@ Pridedamų žodžių: %3. Tęsti?</translation>
         <translation>Nepavyko prisijungti prie AnkiConnect. Ar Anki paleista?</translation>
     </message>
     <message>
+        <source>Anki is syncing. Wait for it to finish, then try again.</source>
+        <translation>Anki sinchronizuojasi. Palaukite, kol baigs, tada bandykite dar kartą.</translation>
+    </message>
+    <message>
+        <source>Anki is busy and did not answer. Wait for it to finish, then try again.</source>
+        <translation>Anki užimta ir neatsakė. Palaukite, kol baigs, tada bandykite dar kartą.</translation>
+    </message>
+    <message>
+        <source>Deck '%1' is not in Anki. Pick an existing deck in Settings → Cards &amp; Anki.</source>
+        <translation>Kaladės „%1“ Anki nėra. Pasirinkite esamą kaladę skiltyje Nustatymai → Kortelės ir Anki.</translation>
+    </message>
+    <message>
+        <source>No note type is chosen yet. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>Užrašo tipas dar nepasirinktas. Pasirinkite jį skiltyje Nustatymai → Kortelės ir Anki.</translation>
+    </message>
+    <message>
+        <source>Note type '%1' is not in Anki. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>Užrašo tipo „%1“ Anki nėra. Pasirinkite kitą skiltyje Nustatymai → Kortelės ir Anki.</translation>
+    </message>
+    <message>
+        <source>The card fields don't fit your note type. Fix them in Settings → Cards &amp; Anki.</source>
+        <translation>Kortelės laukai netinka jūsų užrašo tipui. Pataisykite juos skiltyje Nustatymai → Kortelės ir Anki.</translation>
+    </message>
+    <message>
+        <source>This file has no video picture.</source>
+        <translation>Šiame faile nėra vaizdo.</translation>
+    </message>
+    <message>
+        <source>This video file cannot be read.</source>
+        <translation>Šio vaizdo įrašo failo nuskaityti negalima.</translation>
+    </message>
+    <message>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>Rinkimui reikia žodyno. Pridėkite jį skiltyje Nustatymai → Žodynai.</translation>
+    </message>
+    <message>
+        <source>%1 must be reimported after the app update. In Settings, use More → Reimport All.</source>
+        <translation>Atnaujinus programą reikia importuoti iš naujo: %1. Nustatymuose pasirinkite Daugiau → Importuoti visus iš naujo.</translation>
+    </message>
+    <message>
+        <source>Failed: %1 — %2</source>
+        <translation>Nepavyko: %1 — %2</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Atverti nustatymus</translation>
+    </message>
+    <message>
         <source>Mining failed.</source>
         <translation>Rinkimas nepavyko.</translation>
     </message>
@@ -7946,10 +8232,6 @@ Pridedamų žodžių: %3. Tęsti?</translation>
     <message>
         <source>Waiting for your word review</source>
         <translation>Laukiama jūsų žodžių peržiūros</translation>
-    </message>
-    <message>
-        <source>Failed: %1 — %2</source>
-        <translation>Nepavyko: %1 — %2</translation>
     </message>
 </context><context>
     <name>ModernButton</name>
@@ -8059,17 +8341,29 @@ Pridedamų žodžių: %3. Tęsti?</translation>
         <source>This volume could not be processed.</source>
         <translation>Šio tomo apdoroti nepavyko.</translation>
     </message>
-    <message>
-        <source>Complete — %1 volume(s) processed</source>
-        <translation>Baigta — apdorota tomų: %1</translation>
+    <message numerus="yes">
+        <source>Complete — %n volume(s) processed</source>
+        <translation>
+            <numerusform>Baigta — apdorotas %n tomas</numerusform>
+            <numerusform>Baigta — apdoroti %n tomai</numerusform>
+            <numerusform>Baigta — apdorota %n tomų</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 already had a .mokuro file</source>
-        <translation>Baigta — apdorota: %1, jau turėjo .mokuro failą: %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 already had a .mokuro file</source>
+        <translation>
+            <numerusform>Baigta — apdorota: %n, jau turėjo .mokuro failą: %1</numerusform>
+            <numerusform>Baigta — apdorota: %n, jau turėjo .mokuro failą: %1</numerusform>
+            <numerusform>Baigta — apdorota: %n, jau turėjo .mokuro failą: %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing processed — all %1 already have a .mokuro file. Tick Redo to run OCR again.</source>
-        <translation>Niekas neapdorota — visi (%1) jau turi .mokuro failą. Pažymėkite „Perdaryti“, kad OCR būtų vykdomas dar kartą.</translation>
+    <message numerus="yes">
+        <source>Nothing processed — all %n already have a .mokuro file. Tick Redo to run OCR again.</source>
+        <translation>
+            <numerusform>Niekas neapdorota — %n tomas jau turi .mokuro failą. Pažymėkite „Perdaryti“, kad OCR būtų vykdomas dar kartą.</numerusform>
+            <numerusform>Niekas neapdorota — visi %n tomai jau turi .mokuro failą. Pažymėkite „Perdaryti“, kad OCR būtų vykdomas dar kartą.</numerusform>
+            <numerusform>Niekas neapdorota — visi (%n) jau turi .mokuro failą. Pažymėkite „Perdaryti“, kad OCR būtų vykdomas dar kartą.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Manga OCR</source>
@@ -8078,6 +8372,14 @@ Pridedamų žodžių: %3. Tęsti?</translation>
     <message>
         <source>mokuro is not installed. Install it in the Manga OCR setup section.</source>
         <translation>mokuro neįdiegtas. Įdiekite jį skyriuje „Mangos OCR sąranka“.</translation>
+    </message>
+    <message>
+        <source>The graphics card ran out of memory. Untick Use GPU when available and run again.</source>
+        <translation>Vaizdo plokštei pritrūko atminties. Nuimkite žymėjimą nuo „Naudoti GPU, kai įmanoma“ ir vykdykite dar kartą.</translation>
+    </message>
+    <message>
+        <source>The OCR models could not be downloaded. Check your connection.</source>
+        <translation>Nepavyko atsisiųsti OCR modelių. Patikrinkite ryšį.</translation>
     </message>
     <message>
         <source>Manga</source>
@@ -8209,20 +8511,20 @@ Pridedamų žodžių: %3. Tęsti?</translation>
         <translation>Šio aplanko nebėra.</translation>
     </message>
     <message>
-        <source>Manga folder is not writable.</source>
-        <translation>Į mangos aplanką negalima rašyti.</translation>
-    </message>
-    <message>
-        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
-        <translation>mokuro rašo .mokuro failus šalia tomų; patikrinkite teises: %1.</translation>
-    </message>
-    <message>
         <source>No manga volumes found in that folder.</source>
         <translation>Tame aplanke mangos tomų nerasta.</translation>
     </message>
     <message>
         <source>A volume is a folder of page images (.jpg, .png, .webp, .avif) or a .cbz/.zip archive. A series folder holds one of those per volume.</source>
         <translation>Tomas yra puslapių vaizdų aplankas (.jpg, .png, .webp, .avif) arba .cbz/.zip archyvas. Serijos aplanke yra po vieną tokį kiekvienam tomui.</translation>
+    </message>
+    <message>
+        <source>Manga folder is not writable.</source>
+        <translation>Į mangos aplanką negalima rašyti.</translation>
+    </message>
+    <message>
+        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
+        <translation>mokuro rašo .mokuro failus šalia tomų; patikrinkite teises: %1.</translation>
     </message>
     <message>
         <source>That folder could not be scanned.</source>
@@ -8385,6 +8687,10 @@ Pridedamų žodžių: %3. Tęsti?</translation>
     <message>
         <source>The pitch source could not be imported.</source>
         <translation>Nepavyko importuoti priegaidžių šaltinio.</translation>
+    </message>
+    <message>
+        <source>This pitch source is already installed.</source>
+        <translation>Šis priegaidžių šaltinis jau įdiegtas.</translation>
     </message>
     <message>
         <source>Pitch Source Added</source>
@@ -8707,6 +9013,14 @@ Indekso failai neištrinami.</translation>
     <message>
         <source>Added %1 videos from playlist '%2'.</source>
         <translation>Iš grojaraščio „%2“ pridėta vaizdo įrašų: %1.</translation>
+    </message>
+    <message>
+        <source>%1 is private or deleted.</source>
+        <translation>Vaizdo įrašas %1 yra privatus arba ištrintas.</translation>
+    </message>
+    <message>
+        <source>%1 are private or deleted.</source>
+        <translation>Privatūs arba ištrinti vaizdo įrašai: %1.</translation>
     </message>
 </context><context>
     <name>PlaylistPickerDialog</name>
@@ -9270,13 +9584,21 @@ Indekso failai neištrinami.</translation>
         <source>This file could not be read.</source>
         <translation>Šio failo nuskaityti nepavyko.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) checked</source>
-        <translation>Baigta — patikrinta failų: %1</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) checked</source>
+        <translation>
+            <numerusform>Baigta — patikrintas %n failas</numerusform>
+            <numerusform>Baigta — patikrinti %n failai</numerusform>
+            <numerusform>Baigta — patikrinta %n failų</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 checked, %2 skipped (no words in the mining language)</source>
-        <translation>Baigta — patikrinta: %1, praleista: %2 (nėra žodžių rinkimo kalba)</translation>
+    <message numerus="yes">
+        <source>Complete — %n checked, %1 skipped (no words in the mining language)</source>
+        <translation>
+            <numerusform>Baigta — patikrinta: %n, praleista: %1 (nėra žodžių rinkimo kalba)</numerusform>
+            <numerusform>Baigta — patikrinta: %n, praleista: %1 (nėra žodžių rinkimo kalba)</numerusform>
+            <numerusform>Baigta — patikrinta: %n, praleista: %1 (nėra žodžių rinkimo kalba)</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing to report — no file had words in the mining language.</source>
@@ -9541,6 +9863,10 @@ Indekso failai neištrinami.</translation>
     <message>
         <source>No Picture field is mapped in Settings → Cards &amp; Anki, so the deck's pictures won't be copied.</source>
         <translation>Skiltyje Nustatymai → Kortelės ir Anki nesusietas laukas Picture, todėl kaladės paveikslėliai nebus nukopijuoti.</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Atverti nustatymus</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -10074,6 +10400,10 @@ Indekso failai neištrinami.</translation>
         <translation>Nepavyko parsisiųsti nė vieno puslapio.</translation>
     </message>
     <message>
+        <source>%1 of %2 pages could not be fetched.</source>
+        <translation>Nepavyko parsisiųsti puslapių: %1 iš %2.</translation>
+    </message>
+    <message>
         <source>Fetched %1.</source>
         <translation>Parsisiųsta: %1.</translation>
     </message>
@@ -10086,8 +10416,16 @@ Indekso failai neištrinami.</translation>
         <translation>Puslapis nepasiekiamas. Patikrinkite adresą ir ryšį.</translation>
     </message>
     <message>
-        <source>The site did not send the page.</source>
-        <translation>Svetainė neatsiuntė puslapio.</translation>
+        <source>This page does not exist. Check the address.</source>
+        <translation>Tokio puslapio nėra. Patikrinkite adresą.</translation>
+    </message>
+    <message>
+        <source>The site is not answering right now. Try again later.</source>
+        <translation>Svetainė šiuo metu neatsako. Bandykite vėliau.</translation>
+    </message>
+    <message>
+        <source>The site did not send the page. Copy the text from your browser and paste it here.</source>
+        <translation>Svetainė neatsiuntė puslapio. Nukopijuokite tekstą iš naršyklės ir įklijuokite jį čia.</translation>
     </message>
     <message>
         <source>This address is not a web page.</source>
@@ -10102,8 +10440,8 @@ Indekso failai neištrinami.</translation>
         <translation>Tai nėra interneto adresas.</translation>
     </message>
     <message>
-        <source>No article text found on this page. Pages that draw their text with JavaScript cannot be read.</source>
-        <translation>Šiame puslapyje straipsnio teksto nerasta. Puslapių, kurie tekstą piešia su JavaScript, perskaityti negalima.</translation>
+        <source>No article text found on this page. Copy the text from your browser and paste it here.</source>
+        <translation>Šiame puslapyje straipsnio teksto nerasta. Nukopijuokite tekstą iš naršyklės ir įklijuokite jį čia.</translation>
     </message>
     <message>
         <source>Paste some text first.</source>
@@ -10512,6 +10850,10 @@ Indekso failai neištrinami.</translation>
         <translation>Atšaukti</translation>
     </message>
     <message>
+        <source>Try again</source>
+        <translation>Bandyti dar kartą</translation>
+    </message>
+    <message>
         <source>Retry setup</source>
         <translation>Kartoti sąranką</translation>
     </message>
@@ -10530,6 +10872,10 @@ Indekso failai neištrinami.</translation>
     <message>
         <source>Resource settings are busy or could not be saved. Wait for the active task and try again.</source>
         <translation>Išteklių nustatymai užimti arba jų nepavyko įrašyti. Palaukite, kol baigsis vykdoma užduotis, ir bandykite dar kartą.</translation>
+    </message>
+    <message>
+        <source>The mining language or a resource folder has changed. Start the download again.</source>
+        <translation>Pasikeitė rinkimo kalba arba išteklių aplankas. Pradėkite atsisiuntimą iš naujo.</translation>
     </message>
     <message>
         <source>Another task is using the indexed resources — try again when it finishes.</source>
@@ -10615,11 +10961,11 @@ Indekso failai neištrinami.</translation>
     </message>
     <message>
         <source>Waiting for the language pack to finish downloading…</source>
-        <translation type="unfinished" />
+        <translation>Laukiama, kol bus atsisiųstas kalbos paketas…</translation>
     </message>
     <message>
         <source>The language pack download failed, so nothing was downloaded.</source>
-        <translation type="unfinished" />
+        <translation>Nepavyko atsisiųsti kalbos paketo, todėl niekas neatsisiųsta.</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -10650,16 +10996,20 @@ Indekso failai neištrinami.</translation>
         <translation>Importuota, bet neįjungta. Spustelėkite „Atsisiųsti“, kad bandytumėte dar kartą.</translation>
     </message>
     <message>
-        <source>%1 installed, %2 failed.</source>
-        <translation>Įdiegta: %1, nepavyko: %2.</translation>
-    </message>
-    <message>
-        <source>No resources were installed.</source>
-        <translation>Neįdiegtas nė vienas išteklius.</translation>
-    </message>
-    <message>
         <source>Resources installed.</source>
         <translation>Ištekliai įdiegti.</translation>
+    </message>
+    <message>
+        <source>Dictionary installed. Could not install %1.</source>
+        <translation>Žodynas įdiegtas. Nepavyko įdiegti: %1.</translation>
+    </message>
+    <message>
+        <source>The dictionary was not installed. %1 Press Download to try again.</source>
+        <translation>Žodynas neįdiegtas. %1 Spustelėkite „Atsisiųsti“, kad bandytumėte dar kartą.</translation>
+    </message>
+    <message>
+        <source>Could not install %1. %2 Press Download to try again.</source>
+        <translation>Nepavyko įdiegti: %1. %2 Spustelėkite „Atsisiųsti“, kad bandytumėte dar kartą.</translation>
     </message>
     <message>
         <source>Dictionary: none installed. Add one in Settings → Dictionaries after setup.</source>
@@ -10706,6 +11056,22 @@ Indekso failai neištrinami.</translation>
     <message>
         <source>No cards created. Every word is already known.</source>
         <translation>Kortelių nesukurta. Visi žodžiai jau žinomi.</translation>
+    </message>
+    <message>
+        <source>No cards created. No words were found.</source>
+        <translation>Kortelių nesukurta. Žodžių nerasta.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your dictionaries have no entry for any new word.</source>
+        <translation>Kortelių nesukurta. Jūsų žodynuose nėra įrašo nė vienam naujam žodžiui.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your filters removed every new word.</source>
+        <translation>Kortelių nesukurta. Jūsų filtrai pašalino visus naujus žodžius.</translation>
+    </message>
+    <message>
+        <source>No cards created. Anki did not accept them.</source>
+        <translation>Kortelių nesukurta. Anki jų nepriėmė.</translation>
     </message>
     <message>
         <source>Copied</source>
@@ -10836,8 +11202,8 @@ Indekso failai neištrinami.</translation>
         <translation>Kortelę gavo kitas to paties sakinio žodis — Nustatymai → Sakiniai</translation>
     </message>
     <message>
-        <source>No sentence where it is the only unknown word — Settings → Sentences</source>
-        <translation>Nėra sakinio, kuriame jis būtų vienintelis nežinomas žodis — Nustatymai → Sakiniai</translation>
+        <source>No sentence with few enough unknown words — Settings → Sentences</source>
+        <translation>Nėra sakinio su pakankamai mažai nežinomų žodžių — Nustatymai → Sakiniai</translation>
     </message>
     <message>
         <source>Sentence too long — Settings → Sentences</source>
@@ -10862,6 +11228,10 @@ Indekso failai neištrinami.</translation>
     <message>
         <source>%1 (%2): %3</source>
         <translation>%1 (%2): %3</translation>
+    </message>
+    <message>
+        <source>%1 (%2): %3 — %4</source>
+        <translation>%1 (%2): %3 — %4</translation>
     </message>
 </context><context>
     <name>ResultsDialog</name>
@@ -10912,6 +11282,10 @@ Indekso failai neištrinami.</translation>
     <message>
         <source>Export words…</source>
         <translation>Eksportuoti žodžius…</translation>
+    </message>
+    <message>
+        <source>Undo is available when mining finishes.</source>
+        <translation>Anuliuoti galėsite, kai rinkimas baigsis.</translation>
     </message>
     <message>
         <source>Close</source>
@@ -11176,6 +11550,22 @@ Indekso failai neištrinami.</translation>
         <translation>Rinkti žodžius tik iš sakinių su lygiai vienu nežinomu žodžiu (i+1); nustelbia sakinių dublikatų šalinimą. Baltojo sąrašo žodžiai vis tiek renkami.</translation>
     </message>
     <message>
+        <source>Up to i+2 sentences (at most two unknown words)</source>
+        <translation>Sakiniai iki i+2 (daugiausia du nežinomi žodžiai)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most two unknown words (i+1 or i+2). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>Rinkti žodžius tik iš sakinių su daugiausia dviem nežinomais žodžiais (i+1 arba i+2). Kiekvienas tokio sakinio nežinomas žodis gali gauti savo kortelę. Baltojo sąrašo žodžiai vis tiek renkami.</translation>
+    </message>
+    <message>
+        <source>Up to i+3 sentences (at most three unknown words)</source>
+        <translation>Sakiniai iki i+3 (daugiausia trys nežinomi žodžiai)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most three unknown words (i+1 to i+3). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>Rinkti žodžius tik iš sakinių su daugiausia trimis nežinomais žodžiais (nuo i+1 iki i+3). Kiekvienas tokio sakinio nežinomas žodis gali gauti savo kortelę. Baltojo sąrašo žodžiai vis tiek renkami.</translation>
+    </message>
+    <message>
         <source>Sentence Rule</source>
         <translation>Sakinių taisyklė</translation>
     </message>
@@ -11242,40 +11632,40 @@ Indekso failai neištrinami.</translation>
         <translation>Nepavyko nuskenuoti žodynų aplanko: %1</translation>
     </message>
     <message>
-        <source>Couldn't load dictionary chain: %1</source>
-        <translation>Nepavyko įkelti žodynų grandinės: %1</translation>
+        <source>Your dictionaries could not be loaded. Reimport them in Settings → Dictionaries.</source>
+        <translation>Nepavyko įkelti jūsų žodynų. Importuokite juos iš naujo skiltyje Nustatymai → Žodynai.</translation>
     </message>
     <message>
         <source>Dictionary chain loaded: %1</source>
         <translation>Žodynų grandinė įkelta: %1</translation>
     </message>
     <message>
-        <source>Skipping unavailable provider(s): %1</source>
-        <translation>Praleidžiami neprieinami teikėjai: %1</translation>
+        <source>Dictionary '%1' could not be loaded. Reimport it in Settings → Dictionaries.</source>
+        <translation>Nepavyko įkelti žodyno „%1“. Importuokite jį iš naujo skiltyje Nustatymai → Žodynai.</translation>
     </message>
     <message>
-        <source>Cards will have no definitions until you add a dictionary in Settings → Dictionaries.</source>
-        <translation>Kortelės neturės apibrėžčių, kol nepridėsite žodyno skiltyje Nustatymai → Žodynai.</translation>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>Rinkimui reikia žodyno. Pridėkite jį skiltyje Nustatymai → Žodynai.</translation>
     </message>
     <message>
-        <source>Pitch accent source '%1' unavailable; skipped</source>
-        <translation>Priegaidžių šaltinis „%1“ neprieinamas; praleistas</translation>
+        <source>Pitch accent source '%1' could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>Nepavyko įkelti priegaidžių šaltinio „%1“. Importuokite jį iš naujo skiltyje Nustatymai → Priegaidės.</translation>
     </message>
     <message>
         <source>Pitch accent data loaded: %1 source(s), %2 entries</source>
         <translation>Priegaidžių duomenys įkelti: šaltinių %1, įrašų %2</translation>
     </message>
     <message>
-        <source>Couldn't load pitch accent data: %1</source>
-        <translation>Nepavyko įkelti priegaidžių duomenų: %1</translation>
+        <source>Pitch accent data could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>Nepavyko įkelti priegaidžių duomenų. Importuokite juos iš naujo skiltyje Nustatymai → Priegaidės.</translation>
     </message>
     <message>
         <source>Frequency data loaded: %1 source(s), %2 entries</source>
         <translation>Dažnio duomenys įkelti: šaltinių %1, įrašų %2</translation>
     </message>
     <message>
-        <source>Couldn't load frequency data: %1</source>
-        <translation>Nepavyko įkelti dažnio duomenų: %1</translation>
+        <source>Frequency data could not be loaded. Reimport it in Settings → Frequency.</source>
+        <translation>Nepavyko įkelti dažnio duomenų. Importuokite juos iš naujo skiltyje Nustatymai → Dažnis.</translation>
     </message>
     <message>
         <source>Skipping %1 audio entry with no URL</source>
@@ -11286,8 +11676,8 @@ Indekso failai neištrinami.</translation>
         <translation>Praleidžiamas garso paketo įrašas be paketo ID</translation>
     </message>
     <message>
-        <source>Audio pack '%1' unavailable; skipped</source>
-        <translation>Garso paketas „%1“ neprieinamas; praleistas</translation>
+        <source>Audio pack '%1' could not be loaded. Reimport it in Settings → Word Audio.</source>
+        <translation>Nepavyko įkelti garso paketo „%1“. Importuokite jį iš naujo skiltyje Nustatymai → Žodžių garsas.</translation>
     </message>
     <message>
         <source>Name wordsets loaded: %1 set(s) enabled</source>
@@ -11470,12 +11860,32 @@ Po programos atnaujinimo nebeveikiantis šaltinis taisomas mygtuku „Importuoti
         <translation>Atsisiunčiama…</translation>
     </message>
     <message>
-        <source>yt-dlp could not be updated. Check your connection and try again.</source>
-        <translation>Nepavyko atnaujinti yt-dlp. Patikrinkite ryšį ir bandykite dar kartą.</translation>
+        <source>No internet connection.</source>
+        <translation>Nėra interneto ryšio.</translation>
+    </message>
+    <message>
+        <source>GitHub is limiting requests. Try again in an hour.</source>
+        <translation>GitHub riboja užklausas. Bandykite dar kartą po valandos.</translation>
+    </message>
+    <message>
+        <source>The new version is still being published. Try again later.</source>
+        <translation>Naujoji versija dar skelbiama. Bandykite vėliau.</translation>
+    </message>
+    <message>
+        <source>There is no yt-dlp build for this system. Install yt-dlp and put it on your PATH.</source>
+        <translation>Šiai sistemai yt-dlp versijos nėra. Įdiekite yt-dlp ir įtraukite jį į PATH.</translation>
+    </message>
+    <message>
+        <source>GitHub did not give a usable answer. Try again later.</source>
+        <translation>GitHub nepateikė tinkamo atsakymo. Bandykite vėliau.</translation>
+    </message>
+    <message>
+        <source>yt-dlp could not be updated.</source>
+        <translation>Nepavyko atnaujinti yt-dlp.</translation>
     </message>
     <message>
         <source>Settings could not be saved. Anki Miner keeps retrying; closing it now loses your latest changes.</source>
-        <translation type="unfinished" />
+        <translation>Nepavyko įrašyti nustatymų. Anki Miner vis dar bando; jei dabar jį užversite, prarasite naujausius pakeitimus.</translation>
     </message>
     <message>
         <source>dictionary folder (Dictionaries)</source>
@@ -11576,6 +11986,10 @@ Your installed resources and your theme are kept.</source>
         <translation>Atstatyti visus nustatymus į numatytuosius?
 
 Įdiegti ištekliai ir tema bus palikti.</translation>
+    </message>
+    <message>
+        <source>Settings could not be reset.</source>
+        <translation>Nepavyko atstatyti nustatymų.</translation>
     </message>
     <message>
         <source>✓ Reset to defaults</source>
@@ -11684,6 +12098,14 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Cancel processing</source>
         <translation>Atšaukti apdorojimą</translation>
+    </message>
+    <message>
+        <source>Review words before mining</source>
+        <translation>Peržiūrėti žodžius prieš renkant</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards before they are made.</source>
+        <translation>Pasirinkite, kuriems žodžiams kurti korteles, prieš jas sukuriant.</translation>
     </message>
     <message>
         <source>Episode Mining Tab</source>
@@ -11925,17 +12347,29 @@ Your installed resources and your theme are kept.</source>
         <source>This file could not be transcribed.</source>
         <translation>Šio failo transkribuoti nepavyko.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Baigta — apdorota failų: %1</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Baigta — apdorotas %n failas</numerusform>
+            <numerusform>Baigta — apdoroti %n failai</numerusform>
+            <numerusform>Baigta — apdorota %n failų</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Baigta — apdorota: %1, praleista: %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Baigta — apdorota: %n, praleista: %1</numerusform>
+            <numerusform>Baigta — apdorota: %n, praleista: %1</numerusform>
+            <numerusform>Baigta — apdorota: %n, praleista: %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles generated — all %1 skipped; see log.</source>
-        <translation>Subtitrų nesugeneruota — praleisti visi (%1); žr. žurnalą.</translation>
+    <message numerus="yes">
+        <source>No subtitles generated — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Subtitrų nesugeneruota — praleistas %n failas; žr. žurnalą.</numerusform>
+            <numerusform>Subtitrų nesugeneruota — praleisti visi %n failai; žr. žurnalą.</numerusform>
+            <numerusform>Subtitrų nesugeneruota — praleisti visi (%n); žr. žurnalą.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -11950,6 +12384,18 @@ Your installed resources and your theme are kept.</source>
         <translation>Subtitrų generavimas</translation>
     </message>
     <message>
+        <source>No subtitles generated — %1: %2.</source>
+        <translation>Subtitrų nesugeneruota — %1: %2.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>Nepavyko nuskaityti šio failo garso.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>Šiame faile nėra garso takelio.</translation>
+    </message>
+    <message>
         <source>Input</source>
         <translation>Įvestis</translation>
     </message>
@@ -11958,12 +12404,20 @@ Your installed resources and your theme are kept.</source>
         <translation>Kalba:</translation>
     </message>
     <message>
-        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
-        <translation>Transkripcija neparengta. Atverkite skiltį Nustatymai → Transkripcija ir lygiavimas ir užbaikite sąranką.</translation>
-    </message>
-    <message>
         <source>Mode:</source>
         <translation>Režimas:</translation>
+    </message>
+    <message>
+        <source>Video or Audio File:</source>
+        <translation>Vaizdo ar garso failas:</translation>
+    </message>
+    <message>
+        <source>Video or Audio Folder:</source>
+        <translation>Vaizdo ar garso aplankas:</translation>
+    </message>
+    <message>
+        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
+        <translation>Transkripcija neparengta. Atverkite skiltį Nustatymai → Transkripcija ir lygiavimas ir užbaikite sąranką.</translation>
     </message>
     <message>
         <source>Single File</source>
@@ -11982,16 +12436,8 @@ Your installed resources and your theme are kept.</source>
         <translation>Transkribuoti kiekvieną pasirinkto aplanko vaizdo ar garso failą.</translation>
     </message>
     <message>
-        <source>Video or Audio File:</source>
-        <translation>Vaizdo ar garso failas:</translation>
-    </message>
-    <message>
         <source>This field takes a video or audio file.</source>
         <translation>Šiam laukui reikia vaizdo ar garso failo.</translation>
-    </message>
-    <message>
-        <source>Video or Audio Folder:</source>
-        <translation>Vaizdo ar garso aplankas:</translation>
     </message>
     <message>
         <source>Output</source>
@@ -12030,12 +12476,20 @@ Your installed resources and your theme are kept.</source>
         <translation>Į išvesties aplanką negalima rašyti.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Šio išvesties aplanko nebėra.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>Transkripcijos modelis %1 neparengtas.</translation>
     </message>
     <message>
         <source>Open Transcription Settings</source>
         <translation>Atverti transkripcijos nustatymus</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>Nepavyko panaudoti vaizdo plokštės. Transkribuojama procesoriumi, o tai lėčiau.</translation>
     </message>
     <message>
         <source>Choose a video or audio file before generating subtitles.</source>
@@ -12068,8 +12522,8 @@ Your installed resources and your theme are kept.</source>
 </context><context>
     <name>SubtitleGenWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Praleista, jau yra</translation>
+        <source>already exists</source>
+        <translation>jau yra</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -12084,8 +12538,12 @@ Your installed resources and your theme are kept.</source>
         <translation>Atlikta</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>Kalbos neaptikta</translation>
+        <source>no speech detected</source>
+        <translation>kalbos neaptikta</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>Faile %1 nėra garso takelio.</translation>
     </message>
     <message>
         <source>Audio extraction failed for %1</source>
@@ -12187,17 +12645,29 @@ Your installed resources and your theme are kept.</source>
         <source>This file could not be retimed.</source>
         <translation>Šio failo laiko sutapdinti nepavyko.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Baigta — apdorota failų: %1</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Baigta — apdorotas %n failas</numerusform>
+            <numerusform>Baigta — apdoroti %n failai</numerusform>
+            <numerusform>Baigta — apdorota %n failų</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Baigta — apdorota: %1, praleista: %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Baigta — apdorota: %n, praleista: %1</numerusform>
+            <numerusform>Baigta — apdorota: %n, praleista: %1</numerusform>
+            <numerusform>Baigta — apdorota: %n, praleista: %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No files retimed — all %1 skipped because their output already exists. Enable Overwrite to replace it.</source>
-        <translation>Nesutapdintas nė vienas failas — praleisti visi (%1), nes jų išvestis jau yra. Įjunkite „Perrašyti“, kad ją pakeistumėte.</translation>
+    <message numerus="yes">
+        <source>No files retimed — all %n skipped because their output already exists. Enable Overwrite to replace it.</source>
+        <translation>
+            <numerusform>Nesutapdintas nė vienas failas — praleistas %n failas, nes jo išvestis jau yra. Įjunkite „Perrašyti“, kad ją pakeistumėte.</numerusform>
+            <numerusform>Nesutapdintas nė vienas failas — praleisti visi %n failai, nes jų išvestis jau yra. Įjunkite „Perrašyti“, kad ją pakeistumėte.</numerusform>
+            <numerusform>Nesutapdintas nė vienas failas — praleisti visi (%n), nes jų išvestis jau yra. Įjunkite „Perrašyti“, kad ją pakeistumėte.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -12244,6 +12714,10 @@ Your installed resources and your theme are kept.</source>
         <translation>Subtitrų aplankas:</translation>
     </message>
     <message>
+        <source>Align against:</source>
+        <translation>Lygiuoti pagal:</translation>
+    </message>
+    <message>
         <source>Mode:</source>
         <translation>Režimas:</translation>
     </message>
@@ -12270,10 +12744,6 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>This field takes a subtitle file.</source>
         <translation>Šiam laukui reikia subtitrų failo.</translation>
-    </message>
-    <message>
-        <source>Align against:</source>
-        <translation>Lygiuoti pagal:</translation>
     </message>
     <message>
         <source>Change…</source>
@@ -12360,6 +12830,10 @@ Your installed resources and your theme are kept.</source>
         <translation>Į išvesties aplanką negalima rašyti.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Šio išvesties aplanko nebėra.</translation>
+    </message>
+    <message>
         <source>Choose a video file before retiming subtitles.</source>
         <translation>Prieš sutapdindami subtitrus, pasirinkite vaizdo įrašo failą.</translation>
     </message>
@@ -12388,12 +12862,20 @@ Your installed resources and your theme are kept.</source>
         <translation>Šio subtitrų aplanko nebėra.</translation>
     </message>
     <message>
+        <source>No videos were found in that folder.</source>
+        <translation>Tame aplanke vaizdo įrašų nerasta.</translation>
+    </message>
+    <message>
         <source>Matched %1 of %2 video files.</source>
         <translation>Suporuota vaizdo įrašų failų: %1 iš %2.</translation>
     </message>
     <message>
-        <source>Unmatched video files: %1.</source>
-        <translation>Nesuporuoti vaizdo įrašų failai: %1.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>Subtitrų nerasta: %1 ir dar %2.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>Subtitrų nerasta: %1.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any video file in those folders.</source>
@@ -12410,8 +12892,8 @@ Your installed resources and your theme are kept.</source>
 </context><context>
     <name>SubtitleRetimeWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Praleista, jau yra</translation>
+        <source>already exists</source>
+        <translation>jau yra</translation>
     </message>
     <message>
         <source>Done</source>
@@ -12422,15 +12904,23 @@ Your installed resources and your theme are kept.</source>
         <translation>Sutapdinta naudojant %1</translation>
     </message>
     <message>
-        <source>no trustworthy alignment</source>
-        <translation>nėra patikimo lygiavimo</translation>
-    </message>
-    <message>
         <source>Retiming failed for %1: %2</source>
         <translation>Nepavyko sutapdinti %1: %2</translation>
     </message>
 </context><context>
     <name>SubtitleRetimer</name>
+    <message>
+        <source>This subtitle could not be matched to the video. It may be for another episode or cut.</source>
+        <translation>Šių subtitrų nepavyko suderinti su vaizdo įrašu. Galbūt jie skirti kitai serijai arba kitai vaizdo įrašo versijai.</translation>
+    </message>
+    <message>
+        <source>This video has no audio track.</source>
+        <translation>Šiame vaizdo įraše nėra garso takelio.</translation>
+    </message>
+    <message>
+        <source>The subtitle file has no lines.</source>
+        <translation>Subtitrų faile nėra nė vienos eilutės.</translation>
+    </message>
     <message>
         <source>the reference subtitle has no dialogue lines</source>
         <translation>atskaitos subtitruose nėra dialogo eilučių</translation>
@@ -12446,10 +12936,6 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>%1 result rejected: %2</source>
         <translation>%1 rezultatas atmestas: %2</translation>
-    </message>
-    <message>
-        <source>no trustworthy alignment</source>
-        <translation>nėra patikimo lygiavimo</translation>
     </message>
     <message>
         <source>Retimed with %1 (offset %2).</source>
@@ -12614,10 +13100,6 @@ Your installed resources and your theme are kept.</source>
         <translation>Vulkan modelis</translation>
     </message>
     <message>
-        <source>Download model</source>
-        <translation>Atsisiųsti modelį</translation>
-    </message>
-    <message>
         <source>Download the selected Whisper model weights into Anki Miner's ASR models folder. Required before subtitle generation can run.</source>
         <translation>Atsisiųsti pasirinkto Whisper modelio svorius į Anki Miner ASR modelių aplanką. Reikia prieš generuojant subtitrus.</translation>
     </message>
@@ -12708,6 +13190,14 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Set up speech-to-text (about %1 MB)</source>
         <translation>Nustatyti kalbos atpažinimą (apie %1 MB)</translation>
+    </message>
+    <message>
+        <source>Download model</source>
+        <translation>Atsisiųsti modelį</translation>
+    </message>
+    <message>
+        <source>Download model (about %1 MB)</source>
+        <translation>Atsisiųsti modelį (apie %1 MB)</translation>
     </message>
     <message>
         <source>Silence removal is available.</source>
@@ -12979,13 +13469,21 @@ Your installed resources and your theme are kept.</source>
         <source>Some tracks of this video could not be saved.</source>
         <translation>Kai kurių šio vaizdo įrašo takelių įrašyti nepavyko.</translation>
     </message>
-    <message>
-        <source>Complete — tracks saved from %1 video(s)</source>
-        <translation>Baigta — takeliai įrašyti iš vaizdo įrašų: %1</translation>
+    <message numerus="yes">
+        <source>Complete — tracks saved from %n video(s)</source>
+        <translation>
+            <numerusform>Baigta — takeliai įrašyti iš %n vaizdo įrašo</numerusform>
+            <numerusform>Baigta — takeliai įrašyti iš %n vaizdo įrašų</numerusform>
+            <numerusform>Baigta — takeliai įrašyti iš %n vaizdo įrašų</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 video(s) done, %2 skipped</source>
-        <translation>Baigta — vaizdo įrašų apdorota: %1, praleista: %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n video(s) done, %1 skipped</source>
+        <translation>
+            <numerusform>Baigta — apdorotas %n vaizdo įrašas, praleista: %1</numerusform>
+            <numerusform>Baigta — apdoroti %n vaizdo įrašai, praleista: %1</numerusform>
+            <numerusform>Baigta — apdorota %n vaizdo įrašų, praleista: %1</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing saved — every video was skipped. The log says why.</source>
@@ -13002,6 +13500,10 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Track extraction</source>
         <translation>Takelių išskyrimas</translation>
+    </message>
+    <message>
+        <source>Nothing saved. %1.</source>
+        <translation>Niekas neįrašyta. %1.</translation>
     </message>
     <message>
         <source>Video</source>
@@ -13200,6 +13702,10 @@ Your installed resources and your theme are kept.</source>
         <translation>Į išvesties aplanką negalima rašyti.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Šio išvesties aplanko nebėra.</translation>
+    </message>
+    <message>
         <source>Saving tracks from video %1 of %2</source>
         <translation>Įrašomi takeliai iš vaizdo įrašo %1 iš %2</translation>
     </message>
@@ -13278,16 +13784,16 @@ Your installed resources and your theme are kept.</source>
         <translation>Spustelėkite temos peržiūrą, kad ji būtų pritaikyta iškart; &lt;b&gt;Grąžinti&lt;/b&gt; tai atšaukia. Pažymėkite temas žvaigždute, kad jos būtų įtrauktos į parinkiklį viršuje dešinėje.</translation>
     </message>
     <message>
-        <source>Open themes folder</source>
-        <translation>Atverti temų aplanką</translation>
-    </message>
-    <message>
         <source>Revert</source>
         <translation>Grąžinti</translation>
     </message>
     <message>
         <source>Restore the theme that was active when this tab was opened.</source>
         <translation>Atkurti temą, kuri buvo aktyvi atvėrus šią skiltį.</translation>
+    </message>
+    <message>
+        <source>Open themes folder</source>
+        <translation>Atverti temų aplanką</translation>
     </message>
     <message>
         <source>Open %1; drop theme JSON files here to install on next launch.</source>
@@ -13370,6 +13876,10 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Update now</source>
         <translation>Atnaujinti dabar</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Bandyti dar kartą</translation>
     </message>
     <message>
         <source>View release</source>
@@ -13469,17 +13979,29 @@ Your installed resources and your theme are kept.</source>
         <source>This video could not be read.</source>
         <translation>Šio vaizdo įrašo nuskaityti nepavyko.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Baigta — apdorota failų: %1</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Baigta — apdorotas %n failas</numerusform>
+            <numerusform>Baigta — apdoroti %n failai</numerusform>
+            <numerusform>Baigta — apdorota %n failų</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Baigta — apdorota: %1, praleista: %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Baigta — apdorota: %n, praleista: %1</numerusform>
+            <numerusform>Baigta — apdorota: %n, praleista: %1</numerusform>
+            <numerusform>Baigta — apdorota: %n, praleista: %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles saved — all %1 skipped; see log.</source>
-        <translation>Subtitrų neįrašyta — praleisti visi (%1); žr. žurnalą.</translation>
+    <message numerus="yes">
+        <source>No subtitles saved — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Subtitrų neįrašyta — praleistas %n failas; žr. žurnalą.</numerusform>
+            <numerusform>Subtitrų neįrašyta — praleisti visi %n failai; žr. žurnalą.</numerusform>
+            <numerusform>Subtitrų neįrašyta — praleisti visi (%n); žr. žurnalą.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -13492,6 +14014,10 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Video OCR</source>
         <translation>Video OCR</translation>
+    </message>
+    <message>
+        <source>No subtitles saved — %1: %2.</source>
+        <translation>Subtitrai neišsaugoti — %1: %2.</translation>
     </message>
     <message>
         <source>Reading subtitles in file %1 of %2</source>
@@ -13522,6 +14048,18 @@ Your installed resources and your theme are kept.</source>
         <translation>Režimas:</translation>
     </message>
     <message>
+        <source>Video File:</source>
+        <translation>Vaizdo įrašo failas:</translation>
+    </message>
+    <message>
+        <source>Read from:</source>
+        <translation>Skaityti iš:</translation>
+    </message>
+    <message>
+        <source>Video Folder:</source>
+        <translation>Vaizdo įrašų aplankas:</translation>
+    </message>
+    <message>
         <source>Single File</source>
         <translation>Vienas failas</translation>
     </message>
@@ -13538,36 +14076,24 @@ Your installed resources and your theme are kept.</source>
         <translation>Skaityti kiekvieną aplanko vaizdo įrašą su ta pačia sritimi.</translation>
     </message>
     <message>
-        <source>Video File:</source>
-        <translation>Vaizdo įrašo failas:</translation>
-    </message>
-    <message>
         <source>This field takes a video or an image subtitle file (.sup, .idx, .sub).</source>
         <translation>Šiame lauke nurodomas vaizdo įrašas arba vaizdinių subtitrų failas (.sup, .idx, .sub).</translation>
-    </message>
-    <message>
-        <source>Read from:</source>
-        <translation>Skaityti iš:</translation>
     </message>
     <message>
         <source>Read text drawn into the picture, or one of the video's image subtitle tracks.</source>
         <translation>Skaityti į vaizdą įpieštą tekstą arba vieną iš vaizdo įrašo vaizdinių subtitrų takelių.</translation>
     </message>
     <message>
-        <source>Video Folder:</source>
-        <translation>Vaizdo įrašų aplankas:</translation>
-    </message>
-    <message>
         <source>Subtitle region</source>
         <translation>Subtitrų sritis</translation>
     </message>
     <message>
-        <source>Set region…</source>
-        <translation>Nustatyti sritį…</translation>
-    </message>
-    <message>
         <source>Draw a box around where the dialogue appears. One region is used for every video in a folder.</source>
         <translation>Apveskite stačiakampiu vietą, kur rodomas dialogas. Viena sritis naudojama visiems aplanko vaizdo įrašams.</translation>
+    </message>
+    <message>
+        <source>Set region…</source>
+        <translation>Nustatyti sritį…</translation>
     </message>
     <message>
         <source>OCR engine</source>
@@ -13638,6 +14164,10 @@ Your installed resources and your theme are kept.</source>
         <translation>Vaizdiniai subtitrai skaitomi visame kadre, todėl jiems sritis nereikalinga.</translation>
     </message>
     <message>
+        <source>Installed</source>
+        <translation>Įdiegta</translation>
+    </message>
+    <message>
         <source>Download OCR models</source>
         <translation>Atsisiųsti OCR modelius</translation>
     </message>
@@ -13670,6 +14200,10 @@ Your installed resources and your theme are kept.</source>
         <translation>Į išvesties aplanką negalima rašyti.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Šio išvesties aplanko nebėra.</translation>
+    </message>
+    <message>
         <source>Choose a video before reading subtitles.</source>
         <translation>Prieš skaitydami subtitrus, pasirinkite vaizdo įrašą.</translation>
     </message>
@@ -13692,8 +14226,8 @@ Your installed resources and your theme are kept.</source>
 </context><context>
     <name>VideoOcrWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Praleista, jau yra</translation>
+        <source>already exists</source>
+        <translation>jau yra</translation>
     </message>
     <message>
         <source>Reading subtitles: %1 / %2</source>
@@ -13708,12 +14242,194 @@ Your installed resources and your theme are kept.</source>
         <translation>Atlikta</translation>
     </message>
     <message>
-        <source>No subtitles found in the region</source>
-        <translation>Srityje subtitrų nerasta</translation>
+        <source>no subtitles found in this track</source>
+        <translation>šiame takelyje subtitrų nerasta</translation>
+    </message>
+    <message>
+        <source>no subtitles found in the region; set it again on a frame that shows a subtitle</source>
+        <translation>srityje subtitrų nerasta; nustatykite ją iš naujo kadre, kuriame matomi subtitrai</translation>
     </message>
     <message>
         <source>Could not read the video %1</source>
         <translation>Nepavyko nuskaityti vaizdo įrašo %1</translation>
+    </message>
+</context><context>
+    <name>VolumeTab</name>
+    <message>
+        <source>Applying…</source>
+        <translation>Taikoma…</translation>
+    </message>
+    <message>
+        <source>Cancelling…</source>
+        <translation>Atšaukiama…</translation>
+    </message>
+    <message>
+        <source>Cancelled.</source>
+        <translation>Atšaukta.</translation>
+    </message>
+    <message>
+        <source>Settings changed since this scan; re-scan before applying.</source>
+        <translation>Po šio nuskaitymo nustatymai pasikeitė; prieš taikydami nuskaitykite iš naujo.</translation>
+    </message>
+    <message>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>Nepavyko gauti kaladžių pavadinimų iš Anki — ar Anki veikia?</translation>
+    </message>
+    <message>
+        <source>Volume could not finish.</source>
+        <translation>Įrankiui „Garsumas“ nepavyko užbaigti darbo.</translation>
+    </message>
+    <message>
+        <source>Deck</source>
+        <translation>Kaladė</translation>
+    </message>
+    <message>
+        <source>Even out the volume of the sentence audio on cards already in Anki. Each clip is replaced under the same file name, and there is no undo.</source>
+        <translation>Suvienodina jau Anki esančių kortelių sakinių garso garsumą. Kiekvienas įrašas pakeičiamas tuo pačiu failo pavadinimu, ir to negalima atšaukti.</translation>
+    </message>
+    <message>
+        <source>All decks</source>
+        <translation>Visos kaladės</translation>
+    </message>
+    <message>
+        <source>Scan Anki (read-only)</source>
+        <translation>Nuskaityti Anki (tik skaityti)</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Atšaukti</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Peržiūra</translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation>Įrašas</translation>
+    </message>
+    <message>
+        <source>Loudness (LUFS)</source>
+        <translation>Garsumas (LUFS)</translation>
+    </message>
+    <message>
+        <source>Change (dB)</source>
+        <translation>Pokytis (dB)</translation>
+    </message>
+    <message>
+        <source>Replace Clips in Anki</source>
+        <translation>Pakeisti įrašus Anki</translation>
+    </message>
+    <message>
+        <source>Volume works on the selected Anki deck.</source>
+        <translation>Įrankis „Garsumas“ veikia pasirinktoje Anki kaladėje.</translation>
+    </message>
+    <message>
+        <source>Map the Audio Field in Settings → Cards &amp; Anki first.</source>
+        <translation>Pirmiausia susiekite „Garso laukas“ skiltyje Nustatymai → Kortelės ir Anki.</translation>
+    </message>
+    <message>
+        <source>Volume scan</source>
+        <translation>Garsumo nuskaitymas</translation>
+    </message>
+    <message>
+        <source>Scanning…</source>
+        <translation>Nuskaitoma…</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1" in deck "%2". Check Settings → Cards &amp; Anki.</source>
+        <translation>Nėra atitinkančių užrašų — užrašo tipas „%1“ kaladėje „%2“. Patikrinkite skiltį Nustatymai → Kortelės ir Anki.</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1". Check Settings → Cards &amp; Anki.</source>
+        <translation>Nėra atitinkančių užrašų — užrašo tipas „%1“. Patikrinkite skiltį Nustatymai → Kortelės ir Anki.</translation>
+    </message>
+    <message>
+        <source>These notes have no sentence audio.</source>
+        <translation>Šie užrašai neturi sakinių garso.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) will change, out of %1 checked.</source>
+        <translation>
+            <numerusform>Bus pakeistas %n įrašas; iš viso patikrinta: %1.</numerusform>
+            <numerusform>Bus pakeisti %n įrašai; iš viso patikrinta: %1.</numerusform>
+            <numerusform>Bus pakeista %n įrašų; iš viso patikrinta: %1.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Showing first %n row(s).</source>
+        <translation>
+            <numerusform>Rodoma pirmoji %n eilutė.</numerusform>
+            <numerusform>Rodomos pirmosios %n eilutės.</numerusform>
+            <numerusform>Rodoma pirmųjų %n eilučių.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No clip needs a change.</source>
+        <translation>Nė vieno įrašo keisti nereikia.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — too short or silent.</source>
+        <translation>
+            <numerusform>Praleistas %n įrašas — per trumpas arba be garso.</numerusform>
+            <numerusform>Praleisti %n įrašai — per trumpi arba be garso.</numerusform>
+            <numerusform>Praleista %n įrašų — per trumpi arba be garso.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not MP3 or Opus.</source>
+        <translation>
+            <numerusform>Praleistas %n įrašas — ne MP3 ir ne Opus.</numerusform>
+            <numerusform>Praleisti %n įrašai — ne MP3 ir ne Opus.</numerusform>
+            <numerusform>Praleista %n įrašų — ne MP3 ir ne Opus.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not in Anki's media.</source>
+        <translation>
+            <numerusform>Praleistas %n įrašas — nėra Anki medijoje.</numerusform>
+            <numerusform>Praleisti %n įrašai — nėra Anki medijoje.</numerusform>
+            <numerusform>Praleista %n įrašų — nėra Anki medijoje.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — could not be read.</source>
+        <translation>
+            <numerusform>Praleistas %n įrašas — nepavyko nuskaityti.</numerusform>
+            <numerusform>Praleisti %n įrašai — nepavyko nuskaityti.</numerusform>
+            <numerusform>Praleista %n įrašų — nepavyko nuskaityti.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>Garsumas</translation>
+    </message>
+    <message>
+        <source>Finished with errors.</source>
+        <translation>Baigta su klaidomis.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) could not be replaced; scan again to retry.</source>
+        <translation>
+            <numerusform>Nepavyko pakeisti %n įrašo; nuskaitykite dar kartą, kad bandytumėte vėl.</numerusform>
+            <numerusform>Nepavyko pakeisti %n įrašų; nuskaitykite dar kartą, kad bandytumėte vėl.</numerusform>
+            <numerusform>Nepavyko pakeisti %n įrašų; nuskaitykite dar kartą, kad bandytumėte vėl.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Evened out %n clip(s).</source>
+        <translation>
+            <numerusform>Suvienodintas %n įrašo garsumas.</numerusform>
+            <numerusform>Suvienodintas %n įrašų garsumas.</numerusform>
+            <numerusform>Suvienodintas %n įrašų garsumas.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n skipped — changed or deleted since the scan.</source>
+        <translation>
+            <numerusform>Praleistas %n — pakeistas arba ištrintas po nuskaitymo.</numerusform>
+            <numerusform>Praleisti %n — pakeisti arba ištrinti po nuskaitymo.</numerusform>
+            <numerusform>Praleista %n — pakeista arba ištrinta po nuskaitymo.</numerusform>
+        </translation>
     </message>
 </context><context>
     <name>VulkanModelDownloadWorker</name>
@@ -13734,10 +14450,6 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Word Curation</source>
         <translation>Žodžių atranka</translation>
-    </message>
-    <message>
-        <source>Select words for card creation</source>
-        <translation>Pasirinkite žodžius kortelėms kurti</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -14112,8 +14824,8 @@ Rikiuokite pagal tai, kad ilgą įrašą peržiūrėtumėte iš eilės — tada 
 </context><context>
     <name>YouTubeQueueWorker</name>
     <message>
-        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings -&gt; Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
-        <translation>Šiam vykdymui reikia vietinės transkripcijos, bet modelis %1 neįdiegtas. Įdiekite jį skiltyje Nustatymai -&gt; Transkripcija ir lygiavimas arba nustatykite „Subtitrai“ į „Tik esami subtitrai“.</translation>
+        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings → Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
+        <translation>Šiam vykdymui reikia vietinės transkripcijos, bet modelis %1 neįdiegtas. Įdiekite jį skiltyje Nustatymai → Transkripcija ir lygiavimas arba parinktį „Subtitrai“ nustatykite į „Tik esami subtitrai“.</translation>
     </message>
     <message>
         <source>%1 · %2%</source>
@@ -14340,16 +15052,16 @@ Rikiuokite pagal tai, kad ilgą įrašą peržiūrėtumėte iš eilės — tada 
         <translation>Atsisiunčiamas yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>Nepavyko atsisiųsti yt-dlp.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Bandyti dar kartą</translation>
+    </message>
+    <message>
         <source>Paste video or playlist links from YouTube, Bilibili or another site, one per line, then click Mine</source>
         <translation>Įklijuokite vaizdo įrašų ar grojaraščių nuorodas iš YouTube, Bilibili ar kitos svetainės, po vieną eilutėje, tada spustelėkite „Rinkti“</translation>
-    </message>
-    <message>
-        <source>Review words before mining</source>
-        <translation>Peržiūrėti žodžius prieš renkant</translation>
-    </message>
-    <message>
-        <source>Pick which words get cards, once per video.</source>
-        <translation>Pasirinkite, kurie žodžiai gaus korteles, kartą kiekvienam vaizdo įrašui.</translation>
     </message>
     <message>
         <source>Subtitles:</source>
@@ -14372,6 +15084,14 @@ Rikiuokite pagal tai, kad ilgą įrašą peržiūrėtumėte iš eilės — tada 
         <translation>„Automatiškai“ naudoja paties vaizdo įrašo subtitrus, kai jie yra, o kai jų nėra, vaizdo įrašą transkribuoja. „Visada transkribuoti“ subtitrų nepaiso. „Tik esami subtitrai“ praleidžia vaizdo įrašą, kuris jų neturi.</translation>
     </message>
     <message>
+        <source>Review words before mining</source>
+        <translation>Peržiūrėti žodžius prieš renkant</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards, once per video.</source>
+        <translation>Pasirinkite, kurie žodžiai gaus korteles, kartą kiekvienam vaizdo įrašui.</translation>
+    </message>
+    <message>
         <source>Some lines are not valid URLs.</source>
         <translation>Kai kurios eilutės nėra tinkami URL.</translation>
     </message>
@@ -14382,6 +15102,10 @@ Rikiuokite pagal tai, kad ilgą įrašą peržiūrėtumėte iš eilės — tada 
     <message>
         <source>None of the videos can be mined. The Activity Log says why.</source>
         <translation>Nė iš vieno vaizdo įrašo rinkti negalima. Priežastis nurodyta veiklos žurnale.</translation>
+    </message>
+    <message>
+        <source>Already in the queue. Clear the queue to mine it again.</source>
+        <translation>Jau yra eilėje. Išvalykite eilę, kad rinktumėte iš jo dar kartą.</translation>
     </message>
     <message>
         <source>Interrupted when Anki Miner closed</source>

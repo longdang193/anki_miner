@@ -20,12 +20,12 @@ from pathlib import Path
 
 from anki_miner.gui import app as app_module
 from anki_miner.services.language_pack_installer import load_pack
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
 
 ROOT = Path(__file__).resolve().parents[3]
 HU_WHEEL_URL = "https://huggingface.co/huspacy/hu_core_news_md/resolve/v3.8.0/hu_core_news_md-any-py3-none-any.whl"
 HU_WHEEL_SHA256 = "0fd89c6ccf0efe1d7591910065c3bec4eadb1e25313d6ceea551150832b0f861"
 HU_WHEEL_BYTES = 127_018_056
-SEED_ANCHOR = 'fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds"'
 CC_BY_SA_4_SHA256 = "3b2890eacd851373001c4a14623458e3adaf1b1967939aa9c38a318e28d61c00"
 CC_BY_NC_SA_3_SHA256 = "8812f83442fd0eca14eb0208988e190fdcbfebec58fa5459d3218edfdfdc5a32"
 PIPELINE = ["tok2vec", "tagger", "morphologizer", "lookup_lemmatizer", "trainable_lemmatizer", "parser"]
@@ -59,12 +59,12 @@ def test_the_model_import_name_resolves_here():
 
 def test_the_release_workflow_seeds_and_smokes_hungarian():
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    seed_lines = [line for line in workflow.splitlines() if SEED_ANCHOR in line]
+    seed_lines = stable_release_seed_commands(workflow)
     assert seed_lines
     for line in seed_lines:
         codes = line.split('"$RUNNER_TEMP/lang_pack_seeds"', 1)[1].split()
         assert "hu" in codes and codes.index("hu") < codes.index("asr")
-    requested = [line.split(":", 1)[1].split() for line in workflow.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    requested = stable_release_smoke_languages(workflow)
     assert requested and all("hu" in group for group in requested)
 
 

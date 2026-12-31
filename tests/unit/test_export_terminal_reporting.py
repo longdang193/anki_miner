@@ -15,6 +15,7 @@ from anki_miner.cli import discover, entry
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.gui.capabilities import CapabilityTarget
 from anki_miner.gui.controllers.task_registry import TaskRegistry
+from anki_miner.gui.utils.config_manager import GUIConfigManager
 from anki_miner.gui.widgets._mining_tab_base import MiningTabBase
 from anki_miner.gui.widgets.log_widget import LogWidget
 from anki_miner.models.curation import PostCurationHandoffContext, PostCurationHandoffDecision
@@ -84,7 +85,7 @@ def _sample_ai_candidate(expression: str = "keine Ahnung haben") -> LearningCand
     )
 
 
-def test_ai_activity_details_show_safe_sentence_item_and_reason_without_secrets(qtbot, tmp_path: Path) -> None:
+def test_ai_activity_details_summarize_affected_units_without_secrets(qtbot, tmp_path: Path) -> None:
     sub = tmp_path / "ep01.srt"
     sub.write_text("", encoding="utf-8")
     tab = _ActivityTab(AnkiMinerConfig(ai_enabled=True))
@@ -133,17 +134,19 @@ def test_ai_activity_details_show_safe_sentence_item_and_reason_without_secrets(
         qtbot.waitUntil(lambda: tab.log_widget.ai_activity_state() == "partial", timeout=3000)
 
         err_text = tab.log_widget.ai_error_label.text()
-        assert "ep01:abc:0" in err_text
-        assert "item 1" in err_text
-        assert "Category is not allowed" in err_text
-        assert "invalid_item" in err_text
+        assert "Source units with diagnostics: 1 (other response issues: 1)" in err_text
+        assert "ep01:abc:0" not in err_text
+        assert "Category is not allowed" not in err_text
+        assert "invalid_item" not in err_text
         assert "sk-secret-99999999" not in err_text
         assert "Geheimer Dialog" not in err_text
     finally:
         tab.registry.shutdown()
 
 
-@pytest.mark.parametrize("fmt,ext,label", [("markdown", "md", "Markdown"), ("csv", "csv", "CSV"), ("json", "json", "JSON")])
+@pytest.mark.parametrize(
+    "fmt,ext,label", [("markdown", "md", "Markdown"), ("csv", "csv", "CSV"), ("json", "json", "JSON")]
+)
 def test_export_terminal_outcomes_and_retry_across_formats_independent_of_ai_and_anki(
     processor, mock_services, tmp_path: Path, qtbot, monkeypatch, fmt: str, ext: str, label: str
 ) -> None:
@@ -175,7 +178,9 @@ def test_export_terminal_outcomes_and_retry_across_formats_independent_of_ai_and
             sentences=(
                 SentenceEnrichment(
                     "ep01:abc:0",
-                    SentenceResult("ep01:abc:0", "partial", (), (ValidationFlag("invalid_item", "Category is not allowed", 1),)),
+                    SentenceResult(
+                        "ep01:abc:0", "partial", (), (ValidationFlag("invalid_item", "Category is not allowed", 1),)
+                    ),
                     "partial",
                     warning_codes=("invalid_item",),
                     diagnostics=(diag,),
@@ -225,7 +230,11 @@ def test_export_terminal_outcomes_and_retry_across_formats_independent_of_ai_and
         )
         assert res.export_outcome is not None
         assert res.export_outcome.status == "failed"
-        assert (res.export_outcome.expected_count, res.export_outcome.published_count, res.export_outcome.failed_count) == (
+        assert (
+            res.export_outcome.expected_count,
+            res.export_outcome.published_count,
+            res.export_outcome.failed_count,
+        ) == (
             2,
             0,
             2,
@@ -267,13 +276,18 @@ def test_export_terminal_outcomes_and_retry_across_formats_independent_of_ai_and
         assert dest.is_file()
         assert "Retry #2" in tab.log_widget.export_task_label.text()
         assert "2 published" in tab.log_widget.export_progress_label.text()
-        assert f"[Export] {label} retry #2 succeeded: 2 record(s) written to {dest}" in tab.log_widget.text_edit.toPlainText()
+        assert (
+            f"[Export] {label} retry #2 succeeded: 2 record(s) written to {dest}"
+            in tab.log_widget.text_edit.toPlainText()
+        )
         assert tab.log_widget.ai_activity_state() == "partial"
     finally:
         tab.registry.shutdown()
 
 
-@pytest.mark.parametrize("fmt,ext,label", [("markdown", "md", "Markdown"), ("csv", "csv", "CSV"), ("json", "json", "JSON")])
+@pytest.mark.parametrize(
+    "fmt,ext,label", [("markdown", "md", "Markdown"), ("csv", "csv", "CSV"), ("json", "json", "JSON")]
+)
 def test_cancelled_export_reports_cancelled_not_success_and_writes_no_file(
     processor, mock_services, tmp_path: Path, qtbot, monkeypatch, fmt: str, ext: str, label: str
 ) -> None:
@@ -339,7 +353,7 @@ def test_cli_discover_reports_reconciled_export_counts_when_export_fails_and_ank
     monkeypatch.setattr(entry, "_prepare_process", lambda: None)
     monkeypatch.setattr(entry, "_start_log", lambda _log_path: None)
     monkeypatch.setattr(entry, "_settings_exist", lambda: True)
-    monkeypatch.setattr(entry.GUIConfigManager, "load_config", classmethod(lambda cls: cfg))
+    monkeypatch.setattr(GUIConfigManager, "load_config", classmethod(lambda cls: cfg))
     monkeypatch.setattr(discover, "stale_resource_reimport_error", lambda _cfg: None, raising=False)
     monkeypatch.setattr("anki_miner.cli.runner.stale_resource_reimport_error", lambda _cfg: None)
 
@@ -429,7 +443,12 @@ def test_cli_discover_reports_reconciled_export_counts_when_export_fails_and_ank
 
 @pytest.mark.parametrize("available", [False, True])
 def test_retry_discovery_media_retains_source_fields_and_acceptance_metadata(
-    processor, mock_services, tmp_path, qtbot, monkeypatch, available,
+    processor,
+    mock_services,
+    tmp_path,
+    qtbot,
+    monkeypatch,
+    available,
 ):
     sub = tmp_path / "ep01.srt"
     video = tmp_path / "ep01.mp4"

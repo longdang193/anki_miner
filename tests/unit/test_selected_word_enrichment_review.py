@@ -27,15 +27,25 @@ from tests.unit._curation_harness import choose_study, current_study, drain_unti
 
 def _word(term: str) -> TokenizedWord:
     return TokenizedWord(
-        surface=term, lemma=term, reading="", sentence=f"Source {term}.",
-        start_time=1.0, end_time=2.0, duration=1.0,
+        surface=term,
+        lemma=term,
+        reading="",
+        sentence=f"Source {term}.",
+        start_time=1.0,
+        end_time=2.0,
+        duration=1.0,
     )
 
 
 def _discovery(term: str) -> LearningCandidate:
     return LearningCandidate(
-        kind="phrase", canonical_expression=term, surface=term, category="collocation", definition="Brief meaning",
-        source_sentence="A suitable example is present.", extraction_method="ai",
+        kind="phrase",
+        canonical_expression=term,
+        surface=term,
+        category="collocation",
+        definition="Brief meaning",
+        source_sentence="A suitable example is present.",
+        extraction_method="ai",
     )
 
 
@@ -68,16 +78,23 @@ def test_shared_review_gate_keeps_all_selected_and_distinguishes_discoveries(qtb
     qtbot.addWidget(tab)
     tab._init_curation_bridge()
     confirmed = replace(
-        _word("repair"), study_sentence="They repair the clock.", study_sentence_source="ai",
-        sentence_translation="Translation of Original", clip_override=(1.1, 1.9),
+        _word("repair"),
+        study_sentence="They repair the clock.",
+        study_sentence_source="ai",
+        sentence_translation="Translation of Original",
+        clip_override=(1.1, 1.9),
     )
     words = [confirmed, _word("needs example"), _word("no finding"), _word("matched")]
     review = tab.enrichment_curation_callback
     if use_memo:
         review = _MemoizedCuration(tab._curation_bridge).enrichment_curation_callback
     worker = _Worker(
-        review, words, candidates=[_discovery("new collocation")], needing_example={1},
-        no_discovery={2}, enriched={3: _discovery("matched")},
+        review,
+        words,
+        candidates=[_discovery("new collocation")],
+        needing_example={1},
+        no_discovery={2},
+        enriched={3: _discovery("matched")},
     )
     worker.start()
     try:
@@ -176,11 +193,14 @@ def test_mixed_review_memo_never_reuses_previous_word_or_batch_answer():
     assert memo([])[0].mined_form == "picked"
     words = [_word("pick")]
     assert memo.enrichment_curation_callback(words, candidates=[_discovery("first")])[0].canonical_expression == "first"
-    assert memo.enrichment_curation_callback(words, candidates=[_discovery("second")])[0].canonical_expression == "second"
+    assert (
+        memo.enrichment_curation_callback(words, candidates=[_discovery("second")])[0].canonical_expression == "second"
+    )
     assert memo.enrichment_curation_callback(words, candidates=[_discovery("third")]) is None
     assert memo.is_terminal
     assert memo.enrichment_curation_callback(words, candidates=[_discovery("fourth")]) is None
     assert post.call_count == 3
+
 
 @pytest.mark.parametrize("lineage", ["exact", "other occurrence", "other window", "broader citation"])
 def test_mixed_review_links_finding_to_selected_token_in_wider_cue(qtbot, tmp_path, monkeypatch, lineage):
@@ -197,13 +217,24 @@ def test_mixed_review_links_finding_to_selected_token_in_wider_cue(qtbot, tmp_pa
     token = "keine Ahnung"
     left = cues[1][2].index(token)
     native = TokenizedWord(
-        token, token, "", cues[1][2], 2.1, 4.0, 1.9,
-        mined_form_override=token, surface_start=left, surface_end=left + len(token), clip_override=(2.2, 3.9),
+        token,
+        token,
+        "",
+        cues[1][2],
+        2.1,
+        4.0,
+        1.9,
+        mined_form_override=token,
+        surface_start=left,
+        surface_end=left + len(token),
+        clip_override=(2.2, 3.9),
     )
     bindings = pipeline.selected_media_cue_bindings(cues, source_language="de", audio_padding=0.0)
     plan = build_selected_word_plan([native], cues, "de", bindings=bindings)
     [example] = plan.pattern_examples
-    assert example.source[:2] == (1.0, 4.0) and example.text == "Wir hatten keine Ahnung und haben bis heute keine Ahnung."
+    assert (
+        example.source[:2] == (1.0, 4.0) and example.text == "Wir hatten keine Ahnung und haben bis heute keine Ahnung."
+    )
 
     class Client:
         def __init__(self, **_kwargs):
@@ -211,18 +242,36 @@ def test_mixed_review_links_finding_to_selected_token_in_wider_cue(qtbot, tmp_pa
 
         def complete(self, _conn, messages, **_kwargs):
             [record] = json.loads(messages[-1]["content"])["sentences"]
-            return SimpleNamespace(text=json.dumps({"sentences": [{
-                "sentence_id": record["sentence_id"], "items": [
-                    {"expression": expr, "category": "collocation",
-                     "evidence_ranges": [{"start": first, "end": 3}], "meaning": "Learning detail."}
-                    for expr, first in [(token, 2), ("hatten keine Ahnung", 1)]
-                ],
-            }]}))
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "sentences": [
+                            {
+                                "sentence_id": record["sentence_id"],
+                                "items": [
+                                    {
+                                        "expression": expr,
+                                        "category": "collocation",
+                                        "evidence_ranges": [{"start": first, "end": 3}],
+                                        "meaning": "Learning detail.",
+                                    }
+                                    for expr, first in [(token, 2), ("hatten keine Ahnung", 1)]
+                                ],
+                            }
+                        ]
+                    }
+                )
+            )
 
     monkeypatch.setattr(service, "AIClient", Client)
     result = pipeline.enrich_subtitle_entries(
-        configured(tmp_path), source_key="source", episode="Media", source_language="de",
-        entries=cues, selected_word_plan=plan, credential_backend=CredentialBackend(),
+        configured(tmp_path),
+        source_key="source",
+        episode="Media",
+        source_language="de",
+        entries=cues,
+        selected_word_plan=plan,
+        credential_backend=CredentialBackend(),
     )
     assert {candidate.canonical_expression for candidate in result.candidates} == {token, "hatten keine Ahnung"}
     exact = next(candidate for candidate in result.candidates if candidate.canonical_expression == token)
@@ -276,8 +325,12 @@ def test_study_choices_round_trip_in_review_draft(qtbot):
     from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
 
     words = [
-        replace(_word(term), study_sentence=f"Use {term}.", study_sentence_source="ai",
-                sentence_translation=f"Original translation: {term}")
+        replace(
+            _word(term),
+            study_sentence=f"Use {term}.",
+            study_sentence_source="ai",
+            sentence_translation=f"Original translation: {term}",
+        )
         for term in ("default", "explicit", "original")
     ]
     review = EnrichmentReview(frozenset(), frozenset(), {})
@@ -321,7 +374,9 @@ def test_study_choices_round_trip_in_review_draft(qtbot):
 
     reopened.prefer_study_examples_checkbox.setChecked(True)
     assert [w.study_sentence for w in reopened.get_selected_words()] == [
-        words[0].study_sentence, words[1].study_sentence, None,
+        words[0].study_sentence,
+        words[1].study_sentence,
+        None,
     ]
 
     older = curator()
@@ -339,8 +394,12 @@ def test_review_does_not_offer_locked_source_occurrences(qtbot, with_draft):
     second = replace(word, sentence="Voll ausgestattete Wohnungen", start_time=4.0, end_time=5.0)
     word = replace(first, sentence_candidates=[first, second], occurrence_count=2)
     if with_draft:
-        word = replace(word, study_sentence="Die Wohnung hat eine voll ausgestattete Küche.",
-                       study_sentence_source="ai", study_sentence_needs_review=True)
+        word = replace(
+            word,
+            study_sentence="Die Wohnung hat eine voll ausgestattete Küche.",
+            study_sentence_source="ai",
+            study_sentence_needs_review=True,
+        )
     dialog = WordCurationDialog([word], enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}))
     qtbot.addWidget(dialog)
     row = _row(dialog, 0)
@@ -373,11 +432,19 @@ def test_double_click_selected_native_sentence_prefills_and_preserves_source(qtb
     from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
     from anki_miner.models.learning_candidate import from_tokenized_word
 
-    base = replace(_word("Kleinwagen"), sentence="Preiswerte Kleinwagen, geräumige Kleinbusse",
-                   sentence_translation="Inexpensive compact cars, spacious minibuses", clip_override=(1.1, 1.8))
+    base = replace(
+        _word("Kleinwagen"),
+        sentence="Preiswerte Kleinwagen, geräumige Kleinbusse",
+        sentence_translation="Inexpensive compact cars, spacious minibuses",
+        clip_override=(1.1, 1.8),
+    )
     proposal = "Wir vermiten preiswerte Kleinwagen." if with_draft else None
-    word = replace(base, study_sentence=proposal, study_sentence_source="ai" if with_draft else None,
-                   study_sentence_needs_review=with_draft)
+    word = replace(
+        base,
+        study_sentence=proposal,
+        study_sentence_source="ai" if with_draft else None,
+        study_sentence_needs_review=with_draft,
+    )
     review = EnrichmentReview(frozenset() if with_draft else frozenset({0}), frozenset(), {})
     dialog = WordCurationDialog([word], enrichment_review=review)
     qtbot.addWidget(dialog)
@@ -422,8 +489,9 @@ def test_double_click_selected_native_sentence_prefills_and_preserves_source(qtb
 def test_enrichment_search_clears_hidden_row_actions_and_preview(qtbot):
     from anki_miner.gui.widgets.dialogs.word_curation_dialog import EnrichmentReview
 
-    row = replace(_discovery("etwas umfassen"), study_sentence="Das Paket umfasst eine Schulung.",
-                  study_sentence_source="ai")
+    row = replace(
+        _discovery("etwas umfassen"), study_sentence="Das Paket umfasst eine Schulung.", study_sentence_source="ai"
+    )
     dialog = WordCurationDialog([row], enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}))
     qtbot.addWidget(dialog)
     dialog.show()
@@ -480,9 +548,14 @@ def test_enrichment_search_moves_focus_to_a_matching_row_without_changing_inclus
     assert "klarer Treffer" in dialog.definition_view.toPlainText()
 
 
-@pytest.mark.parametrize(("reading", "enabled", "allows_suggestions"), [
-    (False, True, False), (True, False, False), (True, True, True),
-])
+@pytest.mark.parametrize(
+    ("reading", "enabled", "allows_suggestions"),
+    [
+        (False, True, False),
+        (True, False, False),
+        (True, True, True),
+    ],
+)
 def test_review_controls_follow_reading_policy_even_with_saved_suggestions(qtbot, reading, enabled, allows_suggestions):
     tab = _MiningTab()
     tab.READING_STUDY_SUGGESTIONS = reading
@@ -490,11 +563,16 @@ def test_review_controls_follow_reading_policy_even_with_saved_suggestions(qtbot
     qtbot.addWidget(tab)
     tab._init_curation_bridge()
     original = replace(
-        _word("repair"), study_sentence="They repair the clock.", study_sentence_source="ai",
-        sentence_translation="Translation of Original", clip_override=(1.1, 1.9),
+        _word("repair"),
+        study_sentence="They repair the clock.",
+        study_sentence_source="ai",
+        sentence_translation="Translation of Original",
+        clip_override=(1.1, 1.9),
     )
     candidate = replace(
-        _discovery("test discovery"), study_sentence="Automatically proposed example.", study_sentence_source="ai",
+        _discovery("test discovery"),
+        study_sentence="Automatically proposed example.",
+        study_sentence_source="ai",
     )
     worker = _Worker(tab.enrichment_curation_callback, [original], candidates=[candidate], needing_example={0})
     worker.start()
@@ -502,9 +580,13 @@ def test_review_controls_follow_reading_policy_even_with_saved_suggestions(qtbot
         assert drain_until(lambda: tab._active_curation_dialog is not None)
         dialog = tab._active_curation_dialog
         assert isinstance(dialog, WordCurationDialog)
-        dialog.restore_enrichment_session_draft({
-            "prefer_study": True, "native_study": {"0": "suggested"}, "candidate_study": {"1": "suggested"},
-        })
+        dialog.restore_enrichment_session_draft(
+            {
+                "prefer_study": True,
+                "native_study": {"0": "suggested"},
+                "candidate_study": {"1": "suggested"},
+            }
+        )
 
         for index in (0, 1):
             dialog.table.setCurrentCell(_row(dialog, index), 1)
@@ -522,9 +604,12 @@ def test_review_controls_follow_reading_policy_even_with_saved_suggestions(qtbot
 
         # The policy affects automatic proposals, not the user's own edit.
         if not allows_suggestions:
-            dialog.restore_enrichment_session_draft({
-                "native_study_edits": {"0": "Manual study edit."}, "native_study": {"0": "manual"},
-            })
+            dialog.restore_enrichment_session_draft(
+                {
+                    "native_study_edits": {"0": "Manual study edit."},
+                    "native_study": {"0": "manual"},
+                }
+            )
             assert dialog.get_selected_words()[0].study_sentence == "Manual study edit."
     finally:
         if (opened := tab._active_curation_dialog) is not None:

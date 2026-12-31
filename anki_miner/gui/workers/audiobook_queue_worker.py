@@ -126,7 +126,11 @@ class AudiobookQueueWorker(SequentialQueueWorker[AudiobookQueueItem]):
         assert self._processor is not None  # built at run() start
         if self.saved_session is not None:
             self.saved_session.configure_curator(
-                self, item.audio_file, item.subtitle_file, kind="audiobook", offset=self._curation_offset,
+                self,
+                item.audio_file,
+                item.subtitle_file,
+                kind="audiobook",
+                offset=self._curation_offset,
             )
         return self._processor.process_episode(
             item.audio_file,
