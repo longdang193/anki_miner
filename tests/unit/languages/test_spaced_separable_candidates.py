@@ -65,6 +65,16 @@ def test_an_empty_candidate_list_keeps_the_lemma_and_makes_no_probe():
     assert tokens[1].feature.lemma == "zet" and not tokens[1].feature.particle
 
 
+def test_unattested_callback_may_narrow_candidates_without_disabling_attested_joins():
+    join = SeparableVerbPass(candidates=lambda token: ["afmaken"], unattested_candidates=lambda token: [])
+    head = _head("maak", "maak", "af")
+    join([head], None, None)
+    assert head.feature.lemma == "maak" and not head.feature.particle
+    head = _head("maak", "maak", "af")
+    join([head], lambda words: set(words) & {"afmaken"}, None)
+    assert head.feature.lemma == "afmaken"
+
+
 def test_every_head_shares_one_probe():
     calls: list[list[str]] = []
 

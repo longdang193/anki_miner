@@ -5,8 +5,11 @@ from __future__ import annotations
 import pytest
 
 from anki_miner.languages._spaced.tokenizer import build_spacy_tagger
+from anki_miner.languages._spaced.tokens import to_duck_tokens
 from anki_miner.languages.de import tokenizer
+from anki_miner.languages.de.morphology import SEPARABLE_VERB_DEPS
 from anki_miner.services.tagger import LockedTagger
+from tests.unit.languages.test_spaced_tokens import fake_doc
 
 
 @pytest.fixture(scope="module")
@@ -20,7 +23,14 @@ def _by_surface(tagger, line):
 
 def test_a_locked_tagger_over_the_parser_pipeline(german):
     assert isinstance(german, LockedTagger)
-    assert german.nlp.pipe_names == ["tok2vec", "tagger", "morphologizer", "parser", "lemmatizer", "attribute_ruler"]
+    assert german.nlp.pipe_names == [
+        "transformer",
+        "tagger",
+        "morphologizer",
+        "parser",
+        "lemmatizer",
+        "attribute_ruler",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -44,9 +54,24 @@ def test_the_particle_is_stashed_on_its_verb(german):
     assert "Gender=Masc" in tokens["Film"].morph  # morph is a LanguageToken slot, not a feature field
 
 
-def test_a_misparsed_head_stashes_nothing(german):
+def test_a_misparsed_head_stashes_nothing():
+    # The transformer now correctly recognises Mach as VERB; reproduce the
+    # old non-verb error explicitly instead of demanding that model mistake.
+    text = "Mach zu."
+    rows = [
+        ("Mach", "PROPN", "NE", "Mach", "ROOT", 0),
+        ("zu", "ADV", "PTKVZ", "zu", "svp", 0),
+        (".", "PUNCT", "PUNCT", ".", "punct", 0),
+    ]
+    head, particle, _dot = to_duck_tokens(fake_doc(text, rows), text, particle_deps=SEPARABLE_VERB_DEPS)
+    assert not getattr(head.feature, "particle", "") and particle.feature.pos1 == "ADV"
+
+
+def test_the_transformer_stashes_the_imperative_particle(german):
     tokens = _by_surface(german, "Mach bitte die Tür zu.")
-    assert not getattr(tokens["Mach"].feature, "particle", "")  # the model reads Mach as PROPN
+    assert (tokens["Mach"].feature.pos1, tokens["Mach"].feature.pos2) == ("VERB", "VVIMP")
+    assert tokens["Mach"].feature.particle == "zu"
+    assert tokens["Mach"].feature.particles[0].token is tokens["zu"]
     assert tokens["zu"].feature.pos2 == "PTKVZ"
 
 

@@ -13,13 +13,22 @@ import logging
 import pytest
 
 from anki_miner.config import AnkiMinerConfig
+from anki_miner.languages import tagger_provider
+from anki_miner.languages.de.tokenizer import build_tagger
 from anki_miner.languages.registry import get_profile
 from anki_miner.languages.switching import switch_language
 from anki_miner.models.reading import ReadingUnit
+from tests.unit.languages.test_spaced_form_of import Forms, form, lemma
+
+
+@pytest.fixture(scope="module")
+def german_tagger():
+    return build_tagger()
 
 
 @pytest.fixture
-def config():
+def config(monkeypatch, german_tagger):
+    monkeypatch.setitem(tagger_provider._TAGGERS, "de", german_tagger)
     return switch_language(AnkiMinerConfig(), "de")
 
 
@@ -69,9 +78,26 @@ def test_the_lemmatiser_builds_one_token_forms_without_the_gate(config):
     assert "ansehen" in mined
 
 
-def test_a_misparsed_head_never_reattaches(config):
+def test_an_unattested_imperative_stem_never_becomes_a_malformed_separable_verb(config):
     mined = _mined(_parser(config, None), "Mach bitte die Tür zu.")
-    assert "Tür" in mined and not {"zu", "zumach", "zumachen"} & mined
+    assert {"Tür", "mach"} <= mined and not {"zu", "zumach", "zumachen"} & mined
+
+
+def test_an_attested_regular_imperative_uses_the_canonical_separable_verb(config):
+    calls = []
+    mined = _mined(_parser(config, {"zumachen"}, calls), "Mach bitte die Tür zu.")
+    assert {"Tür", "zumachen"} <= mined and not {"zu", "zumach", "mach"} & mined
+    assert any("zumachen" in batch for batch in calls)
+    assert not any("zumach" in batch for batch in calls)
+
+
+def test_an_irregular_imperative_uses_its_dictionary_form_of_before_joining(config):
+    forms = Forms({"nimm": [form("nehmen")], "nehmen": [lemma("v")]})
+    parser = get_profile("de").create_parser(
+        config, term_lookup=lambda terms: set(terms) & {"abnehmen"}, form_lookup=forms
+    )
+    mined = _mined(parser, "Nimm bitte den Mantel ab.")
+    assert {"Mantel", "abnehmen"} <= mined and not {"abnimm", "abnimmen", "nimm", "ab"} & mined
 
 
 def test_a_missing_particle_verb_falls_back_to_the_base_verb():

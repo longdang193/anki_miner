@@ -21,7 +21,7 @@ RECORDS = [json.loads(line) for line in CORPUS.read_text(encoding="utf-8").split
 #: Every STTS tag de_dep_news_trf put under ADJ/ADV/NOUN/VERB over this corpus once the abbreviation rule ran (a
 #: stashed separable particle keeps its PTKVZ ADV until the parser's join demotes it). A new one fails here and is
 #: judged against DE_EXCLUDED_SUBTYPES.
-DE_OBSERVED_FINE_TAGS = {"ADJA", "ADJD", "NN", "PTKVZ", "PWAV", "VAFIN", "VVFIN", "VVINF", "VVIZU", "VVPP"}
+DE_OBSERVED_FINE_TAGS = {"ADJA", "ADJD", "NN", "PTKVZ", "PWAV", "VAFIN", "VVFIN", "VVIMP", "VVINF", "VVIZU", "VVPP"}
 
 
 @pytest.fixture(scope="module")
