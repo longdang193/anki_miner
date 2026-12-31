@@ -46,6 +46,7 @@ from anki_miner.models.curation import (
     curation_callback_owner,
     resolve_curation_handoff,
 )
+from anki_miner.models.learning_candidate import LearningCandidate
 from anki_miner.models.mining_queue import ReadyItemStatus
 from tests.unit._queue_worker_harness import connect_all, make_mock_processor
 
@@ -371,6 +372,7 @@ def test_audio_queue_exposes_handoff_without_anki_preflight_and_does_not_repeat_
             return PostCurationHandoffDecision(output_mode="export_only")
 
     owner = Owner()
+    ai_candidate = LearningCandidate("phrase", "AI candidate", "AI candidate", "collocation", extraction_method="ai")
     worker = make_worker(curation_callback=owner.curate if review_native else None)
     worker.configure_post_curation(owner.curate)
     processor._preflight_card_target.side_effect = AssertionError("defer Anki until destination is chosen")
@@ -386,7 +388,7 @@ def test_audio_queue_exposes_handoff_without_anki_preflight_and_does_not_repeat_
         handoff = resolve_curation_handoff(post)
         assert handoff is not None
         assert handoff(PostCurationHandoffContext(1, 1, "book", subtitle)).output_mode == "export_only"
-        assert post([], candidates=["ai candidate"]) == ["ai candidate"]
+        assert post([], candidates=[ai_candidate]) == [ai_candidate]
         return _failed_result(transient=True, state=AnkiWriteState.NO_NOTE_WRITE)
 
     processor.process_episode.side_effect = mine
@@ -395,7 +397,7 @@ def test_audio_queue_exposes_handoff_without_anki_preflight_and_does_not_repeat_
     processor._preflight_card_target.assert_not_called()
     assert owner.events == (
         ([("review", ("native",), ())] if review_native else [])
-        + [("handoff", "post_native"), ("review", (), ("ai candidate",))]
+        + [("handoff", "post_native"), ("review", (), (ai_candidate,))]
     )
 
 
