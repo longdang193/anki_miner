@@ -1,0 +1,32 @@
+name: Sync upstream
+
+# Fork-only: run against the trusted main workflow and never publish releases.
+# GitHub disables fork schedules initially; enable this workflow after review.
+on:
+  schedule:
+    - cron: "43 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upstream-sync-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'longdang193/anki_miner' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: write # publish candidate and fast-forward main, never force
+      actions: write # dispatch existing CI for the exact candidate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0 # preserve merge ancestry, including diverged fork commits
+      - name: Merge upstream only after CI passes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -I scripts/sync_upstream.py --upstream-url https://github.com/0xzerolight/anki_miner.git
