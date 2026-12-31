@@ -51,6 +51,7 @@ def build_tagger() -> LockedTagger:
         post_passes=(normalize_de_pos,),
         abbreviations=DE_ABBREVIATIONS,
         reuse_exact_prefetch=True,
+        capture_dependencies=True,
     )
     _split_es_clitic(tagger.nlp)  # LockedTagger delegates attribute access to the SpacyTagger
     return tagger

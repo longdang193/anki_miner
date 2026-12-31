@@ -60,6 +60,7 @@ def to_duck_tokens(
     *,
     title_case_pos: frozenset[str] = frozenset(),
     particle_deps: frozenset[str] = frozenset(),
+    capture_dependencies: bool = False,
 ) -> list[LanguageToken]:
     """Convert one parsed line.
 
@@ -95,6 +96,8 @@ def to_duck_tokens(
             kana="",
             morph=str(tok.morph),
         )
+        if capture_dependencies:
+            token.feature.dependency = (tok.i, tok.head.i, tok.dep_, tok.idx, tok.idx + len(tok.text))
         by_index[tok.i] = token
         out.append(token)
     if particle_deps:

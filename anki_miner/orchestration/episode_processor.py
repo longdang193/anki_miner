@@ -103,6 +103,7 @@ from anki_miner.services.frequency.multi_frequency_service import harmonic_rank,
 from anki_miner.services.frequency.render import render_frequency_html
 from anki_miner.services.known_word_db import collect_knowledge_forms, collect_known_forms
 from anki_miner.services.media_mining_sessions import MediaMiningSession, MediaParseCheckpoint, saved_session_kwargs
+from anki_miner.services.offline_phrases import OFFLINE_PHRASE_FLAG, collect_offline_phrases
 from anki_miner.services.pitch_accent.render import (
     render_pitch_graph_field,
     render_pitch_text_field,
@@ -3474,7 +3475,10 @@ class EpisodeProcessor:
             if (
                 ctx.kind == "reading"
                 or not isinstance(candidate, LearningCandidate)
-                or candidate.extraction_method not in {"ai", "both"}
+                or (
+                    candidate.extraction_method not in {"ai", "both"}
+                    and OFFLINE_PHRASE_FLAG not in candidate.review_flags
+                )
             ):
                 continue
             checked = candidate_with_current_audio(
@@ -4002,6 +4006,43 @@ class EpisodeProcessor:
                 else:
                     shutil.rmtree(run_temp_folder, ignore_errors=True)
 
+    def _offline_phrase_suggestions(
+        self,
+        ctx: _EpisodeContext,
+        line_index: Sequence[LineLemmas] | None,
+        callback: Callable[[list], list | None] | None,
+        *,
+        video_file: Path | None = None,
+        subtitle_file: Path | None = None,
+    ) -> list[LearningCandidate]:
+        """Only a genuine candidate-aware interactive review may offer phrases."""
+        if (
+            not self.config.german_offline_phrase_suggestions
+            or config_language(self.config) != "de"
+            or callback is None
+            or not line_index
+            or getattr(callback, "fixed_subset", None) is not None
+            or getattr(callback, "suppress_curation_messages", False)
+        ):
+            return []
+        owner = curation_callback_owner(callback)
+        if not (
+            getattr(callback, "curates_learning_candidates", False)
+            or getattr(owner, "curates_learning_candidates", False)
+        ):
+            return []
+        return collect_offline_phrases(
+            line_index,
+            terms_exist=self.definition_service.offline_terms_exist,
+            term_rows=self.definition_service.offline_term_rows,
+            source_label=ctx.source_label,
+            episode=ctx.episode_name,
+            video_file=video_file,
+            subtitle_file=subtitle_file,
+            unit_labels=ctx.unit_labels,
+            cancelled=lambda: self.cancelled,
+        )
+
     def _run_curation(
         self,
         ctx: _EpisodeContext,
@@ -4121,7 +4162,11 @@ class EpisodeProcessor:
         selected_words = [item for item in curated if isinstance(item, TokenizedWord)]
         if candidates and supports_candidates:
             ctx.learning_candidates = [
-                item for item in curated if isinstance(item, LearningCandidate) and item.curation_state != "rejected"
+                item
+                for item in curated
+                if isinstance(item, LearningCandidate)
+                and item.curation_state != "rejected"
+                and (OFFLINE_PHRASE_FLAG not in item.review_flags or item.curation_state == "accepted")
             ]
         elif candidates:
             ctx.learning_candidates = self._accept_pending_candidates(candidates)
@@ -4271,6 +4316,7 @@ class EpisodeProcessor:
             replace(candidate, curation_state="accepted") if candidate.curation_state == "pending" else candidate
             for candidate in candidates
             if candidate.curation_state != "rejected"
+            and (OFFLINE_PHRASE_FLAG not in candidate.review_flags or candidate.curation_state == "accepted")
         ]
 
     def _auto_stamp_line_expansions(
@@ -4895,6 +4941,18 @@ class EpisodeProcessor:
                 )
                 if self.cancelled:
                     return self._cancelled_result_from_ctx(ctx)
+            offline_phrases = self._offline_phrase_suggestions(
+                ctx, line_index, curation_callback, video_file=video_file, subtitle_file=subtitle_file
+            )
+            if offline_phrases:
+                # A separately discovered AI duplicate is already a review
+                # candidate; prefer the dictionary-attested native suggestion.
+                offline_ids = {candidate.candidate_id for candidate in offline_phrases}
+                ctx.learning_candidates = offline_phrases + [
+                    candidate for candidate in ctx.learning_candidates if candidate.candidate_id not in offline_ids
+                ]
+            if self.cancelled:
+                return self._cancelled_result_from_ctx(ctx)
             if curation_callback is None and fixed_subset is None and ctx.learning_candidates:
                 ctx.learning_candidates = self._accept_pending_candidates(ctx.learning_candidates)
             if fixed_subset is not None:
@@ -4979,7 +5037,7 @@ class EpisodeProcessor:
                     self._check_picture(video_file)
                 self._warn_if_other_audio(video_file, audio_track_override)
 
-            native_offered_count = len(unknown_words)
+            native_offered_count = len(unknown_words) + len(offline_phrases)
             # A matching saved episode should open the native review even if
             # the optional review toggle is now off. The queue's post-curation
             # callback supplies that same review and the explicit output gate.
@@ -5000,13 +5058,18 @@ class EpisodeProcessor:
                         else self.subtitle_parser.count_fronts(subtitle_file)
                     ),
                     native_review,
-                    candidates=() if active_handoff is not None else ctx.learning_candidates,
+                    candidates=offline_phrases if active_handoff is not None else ctx.learning_candidates,
                     allow_empty_selection=active_handoff is not None,
                 )
                 if isinstance(outcome, ProcessingResult):
                     return outcome
                 unknown_words = outcome
 
+            selected_offline = [
+                candidate
+                for candidate in ctx.learning_candidates
+                if OFFLINE_PHRASE_FLAG in candidate.review_flags and candidate.curation_state == "accepted"
+            ]
             curation_decisions: CurationDecisions | None = None
             load_sentence_audio = self._sentence_audio_timing_loader(
                 subtitle_file,
@@ -5046,7 +5109,7 @@ class EpisodeProcessor:
                     QCoreApplication.translate("EpisodeProcessor", initial_handoff_stage),
                 )
                 handoff_context = PostCurationHandoffContext(
-                    native_selected_count=len(confirmed_native_words),
+                    native_selected_count=len(confirmed_native_words) + len(selected_offline),
                     native_total_count=native_offered_count,
                     episode_name=ctx.episode_name,
                     subtitle_file=subtitle_file,
@@ -5063,6 +5126,12 @@ class EpisodeProcessor:
                 output_decision: PostCurationHandoffDecision | None = None
                 first_pass: EpisodeEnrichment | None = None
                 if handoff_decision.run_ai_enrichment and self.config.ai_enabled:
+                    if selected_offline:
+                        ctx.learning_candidates = [
+                            candidate
+                            for candidate in ctx.learning_candidates
+                            if OFFLINE_PHRASE_FLAG not in candidate.review_flags
+                        ]
                     handoff_scope = resolve_handoff_ai_sentence_scope(
                         handoff_decision.ai_sentence_scope,
                         has_selected_native_words=bool(confirmed_native_words),
@@ -5147,6 +5216,13 @@ class EpisodeProcessor:
                     if self.cancelled:
                         return self._cancelled_result_from_ctx(ctx)
 
+                    if selected_offline:
+                        selected_ids = {candidate.candidate_id for candidate in selected_offline}
+                        ctx.learning_candidates = [
+                            candidate
+                            for candidate in ctx.learning_candidates
+                            if candidate.candidate_id not in selected_ids
+                        ]
                     mixed_outcome = (
                         self._review_enrichment_selection(
                             ctx,
@@ -5201,6 +5277,12 @@ class EpisodeProcessor:
                         else:
                             ctx.learning_candidates = self._accept_pending_candidates(ctx.learning_candidates)
 
+                if selected_offline:
+                    selected_ids = {candidate.candidate_id for candidate in selected_offline}
+                    ctx.learning_candidates = selected_offline + [
+                        candidate for candidate in ctx.learning_candidates if candidate.candidate_id not in selected_ids
+                    ]
+
                 # Confirmed native words remain retained separately and combine with accepted AI candidates.
                 unknown_words = list(confirmed_native_words)
                 ctx.new_words_found = len(unknown_words)
@@ -5219,12 +5301,15 @@ class EpisodeProcessor:
                     output_decision = active_handoff(
                         replace(
                             handoff_context,
-                            native_selected_count=len(unknown_words),
+                            native_selected_count=len(unknown_words) + len(selected_offline),
                             anki_available=(
                                 False if ctx.anki_destination_error is not None else handoff_context.anki_available
                             ),
                             stage="output",
-                            ai_selected_count=len(accepted_ai_candidates),
+                            ai_selected_count=sum(
+                                OFFLINE_PHRASE_FLAG not in candidate.review_flags
+                                for candidate in accepted_ai_candidates
+                            ),
                         )
                     )
                     if output_decision is None or self.cancelled:
@@ -5346,8 +5431,12 @@ class EpisodeProcessor:
                     anki_words = self._materialize_sentence_edits(prepare_sentence_audio(anki_words))
                     if secondary_entries is not None:
                         attach_translations(anki_words, secondary_entries, offset=translation_offset, preserve_ai=True)
-                anki_candidates = [
+                decision_candidates = [
                     item for item in curation_decisions.items_for_anki if isinstance(item, LearningCandidate)
+                ]
+                selected_ids = {item.candidate_id for item in selected_offline}
+                anki_candidates = selected_offline + [
+                    item for item in decision_candidates if item.candidate_id not in selected_ids
                 ]
                 anki_candidates = self._prepare_candidate_sentence_audio(
                     anki_candidates,
@@ -6992,7 +7081,7 @@ class EpisodeProcessor:
             selected_entries = [entry for entry in entries if entry[0] in selected_positions]
 
         context = PostCurationHandoffContext(
-            native_selected_count=len(words),
+            native_selected_count=len(words) + len(ctx.learning_candidates),
             native_total_count=native_total,
             episode_name=ctx.episode_name,
             subtitle_file=None,
@@ -7114,7 +7203,9 @@ class EpisodeProcessor:
                     replace(
                         context,
                         stage="output",
-                        ai_selected_count=len(ctx.learning_candidates),
+                        ai_selected_count=sum(
+                            OFFLINE_PHRASE_FLAG not in candidate.review_flags for candidate in ctx.learning_candidates
+                        ),
                         native_study_examples=tuple(studies.values()),
                         unresolved_native_study_units=sum(unresolved_by_chunk),
                         retryable_native_study_units=len(retries[0][2].retry_keys(retries[0][3])) if retries else 0,
@@ -7609,6 +7700,7 @@ class EpisodeProcessor:
                 QCoreApplication.translate("EpisodeProcessor", "Found %n unique word(s)", "", len(all_words))
             )
             ctx.total_words_found = len(all_words)
+            ctx.learning_candidates = self._offline_phrase_suggestions(ctx, line_index, curation_callback)
             if self.cancelled:
                 return self._cancelled_result_from_ctx(ctx)
             # The --api callback (cli/api/lines.py WordSelection) can make a named
@@ -7620,7 +7712,12 @@ class EpisodeProcessor:
                     self._no_words_message((unit.text for unit in document.units), reading=True)
                 )
                 ctx.zero_cards_reason = ZeroCardsReason.NO_WORDS
-                if not makes_words and handoff_callback is None and self.config.output_mode == "anki_only":
+                if (
+                    not makes_words
+                    and not ctx.learning_candidates
+                    and handoff_callback is None
+                    and self.config.output_mode == "anki_only"
+                ):
                     return ctx.build_result()
                 unknown_words: list[TokenizedWord] = []
             else:
@@ -7639,17 +7736,25 @@ class EpisodeProcessor:
                     return self._cancelled_result_from_ctx(ctx)
                 if not unknown_words:
                     self._report_no_mineable_words(ctx)
-                    if not makes_words and handoff_callback is None and self.config.output_mode == "anki_only":
+                    if (
+                        not makes_words
+                        and not ctx.learning_candidates
+                        and handoff_callback is None
+                        and self.config.output_mode == "anki_only"
+                    ):
                         return ctx.build_result(new_words_found=0)
 
-            native_total = len(unknown_words)
-            if curation_callback is not None and (unknown_words or makes_words or handoff_callback is None):
+            native_total = len(unknown_words) + len(ctx.learning_candidates)
+            if curation_callback is not None and (
+                unknown_words or ctx.learning_candidates or makes_words or handoff_callback is None
+            ):
                 outcome = self._run_curation(
                     ctx,
                     unknown_words,
                     line_index,
                     counts,
                     curation_callback,
+                    candidates=ctx.learning_candidates,
                     allow_empty_selection=handoff_callback is not None,
                 )
                 if isinstance(outcome, ProcessingResult):

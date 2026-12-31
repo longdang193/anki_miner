@@ -426,3 +426,5 @@ class LineLemmas:
     # keep the lemma path.
     front_spans: tuple[tuple[str, str, int, int, int], ...] = field(default_factory=tuple)
     fronts: frozenset[str] = frozenset()
+    # Unattested dependency-derived proposals; dictionary verification happens once per review.
+    phrase_proposals: tuple[tuple[str, tuple[tuple[int, int], ...]], ...] = ()

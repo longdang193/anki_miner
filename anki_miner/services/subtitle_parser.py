@@ -155,6 +155,7 @@ PARSE_RELEVANT_CONFIG_FIELDS = (
     "mine_number_counters",
     # A grammar point joins into one cached token (行く|んだ).
     "mine_grammar_points",
+    "german_offline_phrase_suggestions",
     # An interjection row joins into one cached token (あの|ね).
     "mine_interjections",
     # A person's name is a card or not (佐藤, 山田|太郎).
@@ -2540,7 +2541,15 @@ class SubtitleParserService:
         if self._skip_line is not None and self._skip_line(text):
             return (stored_text, [], [], start, end, end - start)
         tokenize_start = time.perf_counter()
-        raw_tokens = list(self._tagger()(text))
+        tagger = self._tagger()
+        if (
+            self._tagger_language == "de"
+            and self.config.german_offline_phrase_suggestions
+            and self._term_lookup is not None
+        ):
+            raw_tokens = list(tagger(text, capture_dependencies=True))
+        else:
+            raw_tokens = list(tagger(text))
         self._tokenize_time_s += time.perf_counter() - tokenize_start
         if self._token_post_pass is not None:
             raw_tokens = list(self._token_post_pass(raw_tokens, self._attest, self._form_lookup))
@@ -3492,6 +3501,15 @@ class SubtitleParserService:
                 if front_counts is not None:
                     front_counts[front] += 1
                 front_first_span.setdefault(front, (sentence[tok_start:tok_end], tok_start, tok_end, highlight_end))
+            phrase_proposals: tuple[tuple[str, tuple[tuple[int, int], ...]], ...] = ()
+            if (
+                self._tagger_language == "de"
+                and self.config.german_offline_phrase_suggestions
+                and self._term_lookup is not None
+            ):
+                from anki_miner.languages.de.phrase_suggestions import propose_phrases
+
+                phrase_proposals = propose_phrases(sentence, raw_tokens)
             line_lemmas_entry = LineLemmas(
                 line_text=sentence,
                 lemmas=frozenset(line_lemmas),
@@ -3506,6 +3524,7 @@ class SubtitleParserService:
                 ),
                 front_spans=tuple((front, *span) for front, span in front_first_span.items()),
                 fronts=frozenset(front_first_span),
+                phrase_proposals=phrase_proposals,
             )
 
         # Second pass: emit deduped TokenizedWord entries (mined_form-keyed).

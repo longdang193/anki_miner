@@ -84,6 +84,7 @@ from anki_miner.models import AnkiWriteState, MiningOutcome, classify_result
 from anki_miner.models.curation import curation_callback_owner, resolve_curation_handoff
 from anki_miner.models.processing import result_error_text
 from anki_miner.services.anki_service import is_transient_anki_transport_error
+from anki_miner.services.offline_phrases import OFFLINE_PHRASE_FLAG
 from anki_miner.utils.logging_ext import capped, log_summary
 
 if TYPE_CHECKING:
@@ -353,7 +354,7 @@ class _MemoizedCuration:
         self.curates_learning_candidates = getattr(self._post_callback, "curates_learning_candidates", False)
         self._handoff = resolve_curation_handoff(self._post_callback)
         self.handoff_started = False
-        self._selections: dict[bool, list | None] = {}
+        self._selections: dict[str, list | None] = {}
         self._enrichment_cancelled = False
 
     @property
@@ -364,14 +365,19 @@ class _MemoizedCuration:
     def __call__(self, words: list, *, candidates: Sequence[LearningCandidate] = ()) -> list | None:
         """Ask once per kind of review; a native answer cannot stand in for AI candidates."""
         candidate_review = bool(candidates)
-        if candidate_review not in self._selections:
+        stage = (
+            "offline_phrases"
+            if candidates and all(OFFLINE_PHRASE_FLAG in candidate.review_flags for candidate in candidates)
+            else "candidates" if candidate_review else "native"
+        )
+        if stage not in self._selections:
             answer = (
                 cast(Callable[..., list | None], self._post_callback)(words, candidates=candidates)
                 if candidate_review
                 else self._callback(words)
             )
-            self._selections[candidate_review] = answer
-        return self._selections[candidate_review]
+            self._selections[stage] = answer
+        return self._selections[stage]
 
     def enrichment_curation_callback(
         self,

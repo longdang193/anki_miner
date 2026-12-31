@@ -139,6 +139,7 @@ from anki_miner.services.cue_merge import auto_line_expansion, merge_budget_seco
 from anki_miner.services.dictionary.preview_html import PREVIEW_CSS, to_preview_html
 from anki_miner.services.media_extractor import resolve_screenshot_time
 from anki_miner.services.mining_sessions import decode_draft_word, encode_draft_word
+from anki_miner.services.offline_phrases import OFFLINE_PHRASE_FLAG
 from anki_miner.services.reading.source_quality import (
     has_detached_german_complement,
     has_impossible_case_share,
@@ -394,6 +395,8 @@ def with_auto_translation(
 def _format_candidate_provenance(candidate: LearningCandidate) -> str:
     """Build a compact read-only provenance summary for a candidate."""
     parts = [f"method: {candidate.extraction_method}"]
+    if OFFLINE_PHRASE_FLAG in candidate.review_flags:
+        parts.append("offline dictionary + dependency parse")
     if candidate.episode:
         parts.append(f"episode: {candidate.episode}")
     elif candidate.source:
@@ -3505,6 +3508,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         """Only show diagnostics that call for a reviewer decision."""
         flags = candidate.review_flags
         notices = []
+        if OFFLINE_PHRASE_FLAG in flags:
+            notices.append(self.tr("Offline dictionary phrase suggestion. Check its meaning in the original context."))
         if STUDY_INFERRED_SPELLING_FLAG in flags:
             notices.append(self.tr("Check the inferred spelling against the original."))
         if STUDY_NEEDS_REVIEW_FLAG in flags:
@@ -3904,7 +3909,11 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         check_item.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
         initial_state = (
             Qt.CheckState.Unchecked
-            if isinstance(item, LearningCandidate) and item.curation_state == "rejected"
+            if isinstance(item, LearningCandidate)
+            and (
+                item.curation_state == "rejected"
+                or (item.curation_state == "pending" and OFFLINE_PHRASE_FLAG in item.review_flags)
+            )
             else Qt.CheckState.Checked
         )
         check_item.setCheckState(initial_state)
@@ -4122,7 +4131,10 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             meaning_display = "-"
 
         flags = sorted(candidate.review_flags)
-        if self._enrichment_review is not None:
+        if OFFLINE_PHRASE_FLAG in candidate.review_flags:
+            method_display = self.tr("Offline phrase")
+            method_tip_lines = [method_display, *self._candidate_review_notices(candidate)]
+        elif self._enrichment_review is not None:
             label = self.tr("AI discovery")
             notices = self._candidate_review_notices(candidate)
             method_display = f"{label} · {self.tr('Needs review')}" if notices else label

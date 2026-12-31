@@ -45,6 +45,7 @@ _PARSE_SETTINGS = (
     "excluded_wordsets",
     "mine_number_counters",
     "mine_grammar_points",
+    "german_offline_phrase_suggestions",
     "mine_interjections",
     "mine_person_names",
     "mine_te_auxiliaries",
