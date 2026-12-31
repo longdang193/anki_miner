@@ -104,11 +104,17 @@ def _patch_pipeline(monkeypatch, *, segments=None, transcribe_exc=None, cancel_o
         "anki_miner.services.asr.long_audio.get_media_duration_seconds", lambda path, ffprobe_cmd="ffprobe": None
     )
 
-    def _fake_transcribe(audio, *, progress_cb=None, cancel_event=None, **kwargs):
+    # Exercise the stricter valid-masked cache path regardless of whether
+    # the local test environment happens to have onnxruntime installed.
+    monkeypatch.setattr(t, "vad_available", lambda _root=None: True)
+
+    def _fake_transcribe(audio, *, progress_cb=None, cancel_event=None, mask_outcome=None, **kwargs):
         if transcribe_exc is not None:
             raise transcribe_exc
         if cancel_on_transcribe is not None and cancel_event is not None:
             cancel_event.set()
+        if mask_outcome is not None and not (cancel_event is not None and cancel_event.is_set()):
+            mask_outcome.applied = True
         if progress_cb is not None:
             progress_cb(1.0)
         return _FAKE_SEGMENTS if segments is None else segments
@@ -390,8 +396,9 @@ def test_word_timing_sidecar_survives_whisper_cache_reuse(tmp_path, monkeypatch)
     monkeypatch.setattr(transcript_cache, "cache_root", lambda: tmp_path / "cache")
     calls = []
 
-    def transcribe(_samples, *, on_word, **_kwargs):
+    def transcribe(_samples, *, on_word, mask_outcome, **_kwargs):
         calls.append(True)
+        mask_outcome.applied = True
         on_word(("Guten", 0.1, 0.4))
         on_word(("Morgen", 0.4, 0.9))
         return [(0.0, 1.0, "Guten Morgen.")]
@@ -420,13 +427,16 @@ def test_generate_refreshes_legacy_cache_once(tmp_path, monkeypatch, cache_dir, 
     video.write_bytes(b"fixture")
     key = transcript_cache.cache_key(video, model=cfg.asr_model, language="ja")
     assert key is not None
-    transcript_cache.store_transcript(key, [(0.0, 1.0, "Previous transcript.")])
-    assert transcript_cache.load_transcript(key) == [(0.0, 1.0, "Previous transcript.")]
+    # A legacy segment-only record is already mask-valid so word timing,
+    # rather than failed speech-mask provenance, is the reason for refresh.
+    transcript_cache.store_transcript(key, [(0.0, 1.0, "Previous transcript.")], speech_mask=True)
+    assert transcript_cache.load_transcript(key, speech_mask=True) == [(0.0, 1.0, "Previous transcript.")]
 
     calls = []
 
-    def transcribe(_samples, *, on_word, **_kwargs):
+    def transcribe(_samples, *, on_word, mask_outcome, **_kwargs):
         calls.append(True)
+        mask_outcome.applied = True
         if engine_has_word_times:
             on_word(("Guten", 0.1, 0.4))
             on_word(("Morgen", 0.4, 0.9))

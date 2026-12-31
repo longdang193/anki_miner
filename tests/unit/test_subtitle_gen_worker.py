@@ -145,9 +145,12 @@ def _patch_transcribe(monkeypatch, *, segments=None, raise_exc=None):
         ct2_model_session=None,
         sentence_rules=None,
         on_word=None,
+        mask_outcome=None,
     ):
         if raise_exc is not None:
             raise raise_exc
+        if mask_outcome is not None:
+            mask_outcome.applied = True
         if progress_cb is not None:
             progress_cb(1.0)
         return segments if segments is not None else _FAKE_SEGMENTS
@@ -423,6 +426,7 @@ def test_cancel_during_transcribe_emits_no_per_item_outcome(qapp, tmp_path, monk
         ct2_model_session=None,
         sentence_rules=None,
         on_word=None,
+        mask_outcome=None,
     ):
         if cancel_event is not None:
             cancel_event.set()  # user cancels mid-transcription
@@ -588,8 +592,11 @@ def test_overwrite_re_transcribes_existing(qapp, tmp_path, monkeypatch):
         ct2_model_session=None,
         sentence_rules=None,
         on_word=None,
+        mask_outcome=None,
     ):
         transcribe_calls.append(1)
+        if mask_outcome is not None:
+            mask_outcome.applied = True
         if progress_cb is not None:
             progress_cb(1.0)
         return _FAKE_SEGMENTS
@@ -899,8 +906,11 @@ def test_final_progress_is_100_on_success(qapp, tmp_path, monkeypatch):
         ct2_model_session=None,
         sentence_rules=None,
         on_word=None,
+        mask_outcome=None,
     ):
         # Only emit 50%, not 100% — worker must force 100%.
+        if mask_outcome is not None:
+            mask_outcome.applied = True
         if progress_cb is not None:
             progress_cb(0.5)
         return _FAKE_SEGMENTS
@@ -957,7 +967,10 @@ def test_transcribe_receives_device_and_cuda_libs_root_from_config(qapp, tmp_pat
         ct2_model_session=None,
         sentence_rules=None,
         on_word=None,
+        mask_outcome=None,
     ):
+        if mask_outcome is not None:
+            mask_outcome.applied = True
         captured["device"] = device
         captured["cuda_libs_root"] = cuda_libs_root
         captured["onnx_pack_root"] = onnx_pack_root
