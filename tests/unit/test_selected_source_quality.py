@@ -1,5 +1,5 @@
 from dataclasses import replace
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 
 import pytest
 
@@ -128,6 +128,9 @@ def test_media_enrichment_uses_only_exact_complete_sidecar_boundaries(
         ),
         cancelled=False, anki_service=None, _effective_output_mode=lambda *_: "export_only",
     )
+    processor._run_selected_ai_with_checkpoint = MethodType(
+        episode_processor.EpisodeProcessor._run_selected_ai_with_checkpoint, processor,
+    )
     ctx = SimpleNamespace(episode_name="source", ai_warning_codes=[])
     observed = []
 
@@ -147,10 +150,16 @@ def test_media_enrichment_uses_only_exact_complete_sidecar_boundaries(
     )
     [plan] = observed
     assert outcome is not None
-    assert plan.rows[0].state == ("source" if full_cue else "repair")
+    assert outcome.state == "completed"
+    # Media enrichment is verbatim-only. A partially verified timing must
+    # preserve the original cue and must not trigger a study repair or pattern.
+    assert plan.rows[0].state == ("source" if full_cue else "preserved")
     if full_cue:
         assert plan.pattern_examples[0].text == text
-        assert not plan.repair_inputs
+    else:
+        assert not plan.pattern_examples
+        assert plan.rows[0].reason == "unusable_source"
+    assert not plan.repair_inputs
     assert word.sentence_audio_window is None  # Planning does not retime media.
 
 

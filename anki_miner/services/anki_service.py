@@ -51,7 +51,12 @@ from anki_miner.services.anki_note_builder import (
     REQUIRED_FIELD_KEYS as _REQUIRED_FIELD_KEYS,
 )
 from anki_miner.services.anki_note_cache import NOTE_CACHE_FILENAME, AnkiNoteCache, CachedNote, fields_digest
-from anki_miner.services.candidate_matching import DuplicateCheck, DuplicateCheckStatus, match_existing_expression
+from anki_miner.services.candidate_matching import (
+    CandidateExpressionIndex,
+    DuplicateCheck,
+    DuplicateCheckStatus,
+    match_existing_expression,
+)
 from anki_miner.services.expression_field import ExpressionFieldResolver, scan_field_names
 from anki_miner.services.stats_service import StatsService
 from anki_miner.utils.i18n import tr_format
@@ -299,7 +304,11 @@ class AnkiService:
             ]
         try:
             available_fields = self.note_type_field_names(self.config.anki_note_type)
-            expressions_by_field: dict[str, list[str]] = {field: [] for field in field_names & available_fields}
+            expressions_by_field = {field: CandidateExpressionIndex() for field in field_names & available_fields}
+            for candidate in candidates:
+                mapped_field = mapped.get(candidate.kind)
+                if isinstance(mapped_field, str) and mapped_field in expressions_by_field:
+                    expressions_by_field[mapped_field].request(candidate)
             note_ids = self._find_note_ids(self._candidate_note_query())
             for model, fields in self._notes_fields(note_ids):
                 if model != self.config.anki_note_type:
@@ -307,7 +316,7 @@ class AnkiService:
                 for field_name in expressions_by_field:
                     info = fields.get(field_name)
                     if isinstance(info, Mapping) and isinstance(info.get("value"), str):
-                        expressions_by_field[field_name].append(_strip_for_dedup(info["value"]))
+                        expressions_by_field[field_name].add(_strip_for_dedup(info["value"]))
             results = []
             for candidate in candidates:
                 mapped_field = mapped.get(candidate.kind)
@@ -322,7 +331,7 @@ class AnkiService:
                         )
                     )
                 else:
-                    results.append(match_existing_expression(candidate, expressions_by_field[mapped_field]))
+                    results.append(expressions_by_field[mapped_field].match(candidate))
             return results
         except (AnkiConnectionError, AnkiActionError):
             return [match_existing_expression(candidate, None) for candidate in candidates]
