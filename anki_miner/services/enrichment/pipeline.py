@@ -11,7 +11,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
-from functools import partial
+from functools import lru_cache, partial
 from itertools import accumulate
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -189,6 +189,22 @@ def _media_citation_ranges(candidate: LearningCandidate, text: str) -> tuple[tup
     )
 
 
+def _maximal_windows(windows: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Remove strictly contained windows without comparing every cue pair.
+
+    Sorting by left edge then descending right edge lets the furthest end
+    identify containment. Return the original order, including overlapping
+    but non-contained windows, because AI sentence IDs depend on it.
+    """
+    maximal: set[tuple[int, int]] = set()
+    furthest_end: int | None = None
+    for lo, hi in sorted(set(windows), key=lambda window: (window[0], -window[1])):
+        if furthest_end is None or hi > furthest_end:
+            maximal.add((lo, hi))
+            furthest_end = hi
+    return [window for window in windows if window in maximal]
+
+
 def _build_dialogue_units(
     entries: Sequence[SubtitleEntry | SourceSubtitleEntry],
     *,
@@ -219,14 +235,7 @@ def _build_dialogue_units(
             seen_windows.add(window)
             windows.append(window)
 
-    maximal_windows = [
-        (lo, hi)
-        for lo, hi in windows
-        if not any(
-            other_lo <= lo and hi <= other_hi and (other_lo, other_hi) != (lo, hi)
-            for other_lo, other_hi in windows
-        )
-    ]
+    maximal_windows = _maximal_windows(windows)
 
     units: list[tuple[SubtitleEntry | SourceSubtitleEntry, tuple[_CueCharRange, ...] | None]] = []
     for lo, hi in maximal_windows:
@@ -871,6 +880,11 @@ def enrich_subtitle_entries(
                     )
                     for occ in candidate.occurrences
                 ]
+        # Inputs already hold exact whitespace tokens. Candidates arrive in
+        # sentence order; retain only the last alignment and source tokenization.
+        analysis_tokens_by_id = {sentence.sentence_id: sentence.tokens for sentence in sentences}
+        source_alignment = lru_cache(maxsize=1)(_source_character_mapping)
+        source_tokenization = lru_cache(maxsize=1)(tokenize_whitespace)
         candidate_cue_evidence: dict[int, tuple[_CueEvidenceSpan, ...] | None] = {}
         for candidate in additions:
             candidate_sentence_id = candidate.sentence_id
@@ -879,7 +893,7 @@ def enrich_subtitle_entries(
             analysis_text = analysis_texts[candidate_sentence_id]
             if media_verbatim and (example := result.selected_pattern_examples.get(candidate_sentence_id)) is not None:
                 candidate.review_flags.update(_media_finding_review_flags(candidate, example, source_language))
-            analysis_tokens = tokenize_whitespace(analysis_text)
+            analysis_tokens = analysis_tokens_by_id[candidate_sentence_id]
             analysis_char_spans = tuple(
                 (analysis_tokens[start].start, analysis_tokens[end].end)
                 for start, end in candidate.source_spans
@@ -916,13 +930,13 @@ def enrich_subtitle_entries(
             else:
                 mapped_char_spans = _map_source_character_spans(
                     analysis_text,
-                    source_text,
+                    source_alignment(analysis_text, source_text),
                     analysis_char_spans,
                 )
             if mapped_char_spans is None:
                 result.warning_codes.append("source_mapping_unavailable")
                 continue
-            source_tokens = tokenize_whitespace(source_text)
+            source_tokens = source_tokenization(source_text)
             mapped_spans = []
             for start, end in mapped_char_spans:
                 token_indexes = [
@@ -1008,15 +1022,20 @@ def select_sentence_entries(
     return selected
 
 
-def _map_source_character_spans(
-    cleaned: str,
-    source: str,
-    spans: Sequence[tuple[int, int]],
-) -> tuple[tuple[int, int], ...] | None:
-    """Project validated inclusive character spans through equal text runs."""
+def _source_character_mapping(cleaned: str, source: str) -> dict[int, int]:
+    """Find equal character runs once for all candidates from this source."""
     mapping: dict[int, int] = {}
     for block in SequenceMatcher(None, cleaned, source, autojunk=False).get_matching_blocks():
         mapping.update((block.a + offset, block.b + offset) for offset in range(block.size))
+    return mapping
+
+
+def _map_source_character_spans(
+    cleaned: str,
+    mapping: Mapping[int, int],
+    spans: Sequence[tuple[int, int]],
+) -> tuple[tuple[int, int], ...] | None:
+    """Project validated inclusive character spans through equal text runs."""
     projected = []
     for start, end in spans:
         positions = [mapping.get(index) for index in range(start, end + 1) if not cleaned[index].isspace()]

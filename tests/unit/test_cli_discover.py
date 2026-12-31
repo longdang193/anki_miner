@@ -563,7 +563,7 @@ def test_explicit_subset_acceptance_writes_only_accepted_to_anki_and_keeps_pendi
     monkeypatch.setattr(
         ep_module,
         "enrich_subtitle_entries",
-        lambda *_a, **_k: SimpleNamespace(candidates=[ai_cand], warning_codes=[], sentence_counts={"succeeded": 1}),
+        lambda *_a, **_k: enrichment_pipeline.EpisodeEnrichment(candidates=[ai_cand], sentence_counts={"succeeded": 1}),
     )
 
     from anki_miner.models.learning_candidate import candidate_identity
@@ -814,7 +814,7 @@ def test_accept_all_with_ai_and_native_keeps_ai_out_of_known_words_db(
     monkeypatch.setattr(
         ep_module,
         "enrich_subtitle_entries",
-        lambda *_a, **_k: SimpleNamespace(candidates=[ai_cand], warning_codes=[], sentence_counts={"succeeded": 1}),
+        lambda *_a, **_k: enrichment_pipeline.EpisodeEnrichment(candidates=[ai_cand], sentence_counts={"succeeded": 1}),
     )
 
     def _create_cards(payloads, *_a, **_k):

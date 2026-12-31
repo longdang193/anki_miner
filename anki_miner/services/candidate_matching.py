@@ -43,6 +43,10 @@ def match_existing_expression(candidate: LearningCandidate, anki_expressions: It
     if not expression:
         return DuplicateCheck(DuplicateCheckStatus.AMBIGUOUS, review_flags=frozenset({"empty_expression"}))
     matches = tuple(raw for raw in anki_expressions if normalize_expression(raw) == expression)
+    return _match_result(matches)
+
+
+def _match_result(matches: tuple[str, ...]) -> DuplicateCheck:
     if len(matches) > 1:
         return DuplicateCheck(
             DuplicateCheckStatus.AMBIGUOUS,
@@ -52,6 +56,31 @@ def match_existing_expression(candidate: LearningCandidate, anki_expressions: It
     if matches:
         return DuplicateCheck(DuplicateCheckStatus.MATCH, matches)
     return DuplicateCheck(DuplicateCheckStatus.NO_MATCH)
+
+
+class CandidateExpressionIndex:
+    """One read's matches, retaining only requested expressions and note order.
+
+    This is deliberately not a cross-run cache: the collection can change between
+    reads. Multiple equal note fields still count as distinct (ambiguous) matches.
+    """
+
+    def __init__(self) -> None:
+        self._matches: dict[str, list[str]] = {}
+
+    def request(self, candidate: LearningCandidate) -> None:
+        if expression := normalize_expression(candidate.canonical_expression):
+            self._matches.setdefault(expression, [])
+
+    def add(self, raw: str) -> None:
+        if (matches := self._matches.get(normalize_expression(raw))) is not None:
+            matches.append(raw)
+
+    def match(self, candidate: LearningCandidate) -> DuplicateCheck:
+        expression = normalize_expression(candidate.canonical_expression)
+        if not expression:
+            return DuplicateCheck(DuplicateCheckStatus.AMBIGUOUS, review_flags=frozenset({"empty_expression"}))
+        return _match_result(tuple(self._matches[expression]))
 
 
 def _merge_occurrence_pair(
