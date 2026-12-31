@@ -98,9 +98,7 @@ def test_running_ai_owns_stall_warning_instead_of_waiting_queue(qtbot, monkeypat
     clock = 2.0
     tab.on_ai_enrichment_started(None, "Novel")
     clock = 45.0
-    tab.on_ai_enrichment_progress(
-        EnrichmentProgress("in_progress", 2703, 17, 17, 0, 0, 0, 2686, 100, 1)
-    )
+    tab.on_ai_enrichment_progress(EnrichmentProgress("in_progress", 2703, 17, 17, 0, 0, 0, 2686, 100, 1))
 
     registry.tick(now=63.0)
     parent_snapshot = registry.snapshot(tab.TASK_ID)
@@ -158,11 +156,16 @@ def _sample_candidate(expression: str = "Wie bitte") -> LearningCandidate:
 class TestPostCurationHandoffDialog:
     def test_selected_json_and_available_media_are_explicit_output_choices(self, qtbot, tmp_path) -> None:
         context = PostCurationHandoffContext(
-            native_selected_count=1, native_total_count=1, episode_name="Sample",
-            subtitle_file=tmp_path / "source.srt", stage="output",
+            native_selected_count=1,
+            native_total_count=1,
+            episode_name="Sample",
+            subtitle_file=tmp_path / "source.srt",
+            stage="output",
         )
         config = AnkiMinerConfig(
-            output_mode="export_only", rich_export_format="json", rich_export_path=tmp_path / "sample.json",
+            output_mode="export_only",
+            rich_export_format="json",
+            rich_export_path=tmp_path / "sample.json",
         )
         dialog = PostCurationHandoffDialog(context, config)
         qtbot.addWidget(dialog)
@@ -606,7 +609,14 @@ class TestHandoffOrchestrationWorkflow:
     @pytest.mark.parametrize("action", ["cancel", "finish", "enrich"])
     @pytest.mark.parametrize("target_error", [SetupError, AnkiConnectionError])
     def test_paid_enrichment_requires_export_only_confirmation_if_anki_check_fails(
-        self, processor, mock_services, tmp_path, monkeypatch, qtbot, action, target_error,
+        self,
+        processor,
+        mock_services,
+        tmp_path,
+        monkeypatch,
+        qtbot,
+        action,
+        target_error,
     ):
         sub = tmp_path / "episode.srt"
         vid = tmp_path / "episode.mkv"
@@ -752,7 +762,12 @@ class TestHandoffOrchestrationWorkflow:
 
     @pytest.mark.parametrize("review_native", [False, True])
     def test_zero_native_words_still_opens_handoff_and_can_run_ai_into_ai_only_curation(
-        self, processor, mock_services, tmp_path: Path, monkeypatch, review_native,
+        self,
+        processor,
+        mock_services,
+        tmp_path: Path,
+        monkeypatch,
+        review_native,
     ) -> None:
         sub = tmp_path / "ep01.srt"
         vid = tmp_path / "ep01.mkv"
@@ -858,7 +873,9 @@ class TestHandoffOrchestrationWorkflow:
         assert result.exported_count == 0
         assert not out_json.exists()
 
-    def test_rejecting_all_native_candidates_still_reaches_ai_handoff(self, processor, mock_services, tmp_path, monkeypatch):
+    def test_rejecting_all_native_candidates_still_reaches_ai_handoff(
+        self, processor, mock_services, tmp_path, monkeypatch
+    ):
         sub = tmp_path / "ep01.srt"
         vid = tmp_path / "ep01.mkv"
         sub.write_text("", encoding="utf-8")
@@ -1563,9 +1580,7 @@ class TestProgressStageTransitions:
             (5, 5),
         ]
 
-    def test_gui_curation_confirm_handoff_and_task_end_never_leave_stage2(
-        self, tmp_path: Path, qtbot, caplog
-    ) -> None:
+    def test_gui_curation_confirm_handoff_and_task_end_never_leave_stage2(self, tmp_path: Path, qtbot, caplog) -> None:
         import logging
 
         class _StageTab(MiningTabBase):
@@ -1976,9 +1991,10 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
         assert combo_res.cards_created == 2
         assert combo_res.exported_count == 2
         assert combined_path.is_file()
-        assert {
-            r["expression"] for r in json.loads(combined_path.read_text(encoding="utf-8"))["records"]
-        } == {"食べる", "Wie bitte"}
+        assert {r["expression"] for r in json.loads(combined_path.read_text(encoding="utf-8"))["records"]} == {
+            "食べる",
+            "Wie bitte",
+        }
 
         # (c) Cancelling the post-AI output prompt writes neither Anki nor export file.
         mock_services["anki_service"].create_cards_batch.reset_mock()
@@ -2083,7 +2099,10 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
 
     @pytest.mark.parametrize("start_fresh", [False, True])
     def test_resume_ai_cancelled_before_dispatch_keeps_recovery_unless_run_superseded(
-        self, tmp_path: Path, qtbot, start_fresh: bool,
+        self,
+        tmp_path: Path,
+        qtbot,
+        start_fresh: bool,
     ) -> None:
         from anki_miner.gui.workers.base_worker import SingleCallWorker
 
@@ -2092,7 +2111,10 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
         tab.show()
         finished = SentenceEnrichment("done", SentenceResult("done", "success", (), ()), "succeeded")
         pending = SentenceEnrichment(
-            "pending", SentenceResult("pending", "missing", (), ()), "failed", error_code="connection_error",
+            "pending",
+            SentenceResult("pending", "missing", (), ()),
+            "failed",
+            error_code="connection_error",
         )
         retained = RetainedAIEnrichmentRun(
             config=tab.config,
@@ -2113,7 +2135,9 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
             state="partial",
         )
         tab._retained_ai_run = retained
-        tab.log_widget.update_ai_activity("partial", completed=1, total=2, succeeded=1, pending_or_retryable=1, can_resume=True)
+        tab.log_widget.update_ai_activity(
+            "partial", completed=1, total=2, succeeded=1, pending_or_retryable=1, can_resume=True
+        )
 
         started = threading.Event()
         dispatch = threading.Event()
@@ -2161,7 +2185,9 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
                     state="completed",
                     run_id=retained.run_id,
                 )
-                with patch("anki_miner.gui.widgets._mining_tab_base.enrich_subtitle_entries", return_value=complete) as retry:
+                with patch(
+                    "anki_miner.gui.widgets._mining_tab_base.enrich_subtitle_entries", return_value=complete
+                ) as retry:
                     tab.log_widget.ai_resume_button.click()
                     qtbot.waitUntil(lambda: tab._ai_resume_worker is None, timeout=3000)
                 retry.assert_called_once()
@@ -2176,9 +2202,7 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
                 assert worker.wait(3000)
             tab.registry.shutdown()
 
-    def test_resume_ai_prompts_for_output_destination_when_output_not_yet_selected(
-        self, tmp_path: Path, qtbot
-    ) -> None:
+    def test_resume_ai_prompts_for_output_destination_when_output_not_yet_selected(self, tmp_path: Path, qtbot) -> None:
         sub = tmp_path / "ep01.srt"
         sub.write_text("", encoding="utf-8")
         export_path = tmp_path / "resumed_chosen_after_review.json"
@@ -2209,7 +2233,9 @@ class TestPostAIOutputAndAIOnlyReviewRegressions:
             run_id="run-resume-select-output",
             state="partial",
         )
-        tab.log_widget.update_ai_activity("partial", completed=1, total=2, succeeded=1, pending_or_retryable=1, can_resume=True)
+        tab.log_widget.update_ai_activity(
+            "partial", completed=1, total=2, succeeded=1, pending_or_retryable=1, can_resume=True
+        )
 
         resumed_candidate = _sample_candidate("Wie bitte")
         enrich_calls: list[dict[str, object]] = []
@@ -2382,8 +2408,13 @@ def test_output_reading_continuation_keeps_draft_without_confirming_output(qtbot
     from anki_miner.gui.widgets.enhanced import ModernButton
 
     context = PostCurationHandoffContext(
-        native_selected_count=1, native_total_count=1, episode_name="Novel", subtitle_file=None,
-        stage="output", ai_unit_limit=300, remaining_ai_units=1,
+        native_selected_count=1,
+        native_total_count=1,
+        episode_name="Novel",
+        subtitle_file=None,
+        stage="output",
+        ai_unit_limit=300,
+        remaining_ai_units=1,
     )
     dialog = PostCurationHandoffDialog(context, AnkiMinerConfig(ai_enabled=True))
     qtbot.addWidget(dialog)
@@ -2591,7 +2622,12 @@ def test_interrupted_ai_handoff_cannot_choose_output(qtbot, button_label, resume
     from anki_miner.gui.widgets.enhanced import ModernButton
 
     context = PostCurationHandoffContext(
-        12, 12, "book", None, stage="ai_interrupted", checkpointed_ai_units=6,
+        12,
+        12,
+        "book",
+        None,
+        stage="ai_interrupted",
+        checkpointed_ai_units=6,
     )
     dialog = PostCurationHandoffDialog(context, AnkiMinerConfig(ai_enabled=True))
     qtbot.addWidget(dialog)
@@ -2610,7 +2646,12 @@ def test_visible_ai_checkpoint_survives_font_change(qtbot):
     from anki_miner.gui.widgets.enhanced import ModernButton
 
     context = PostCurationHandoffContext(
-        12, 12, "book", None, stage="ai_interrupted", checkpointed_ai_units=6,
+        12,
+        12,
+        "book",
+        None,
+        stage="ai_interrupted",
+        checkpointed_ai_units=6,
     )
     dialog = PostCurationHandoffDialog(context, AnkiMinerConfig(ai_enabled=True))
     qtbot.addWidget(dialog)

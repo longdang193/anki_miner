@@ -21,7 +21,7 @@ RECORDS = [json.loads(line) for line in CORPUS.read_text(encoding="utf-8").split
 #: Every STTS tag de_dep_news_trf put under ADJ/ADV/NOUN/VERB over this corpus once the abbreviation rule ran (a
 #: stashed separable particle keeps its PTKVZ ADV until the parser's join demotes it). A new one fails here and is
 #: judged against DE_EXCLUDED_SUBTYPES.
-DE_OBSERVED_FINE_TAGS = {"ADJA", "ADJD", "NN", "PTKVZ", "PWAV", "VAFIN", "VVFIN", "VVINF", "VVIZU", "VVPP"}
+DE_OBSERVED_FINE_TAGS = {"ADJA", "ADJD", "NN", "PTKVZ", "PWAV", "VAFIN", "VVFIN", "VVIMP", "VVINF", "VVIZU", "VVPP"}
 
 
 @pytest.fixture(scope="module")
@@ -98,5 +98,7 @@ def test_the_reflexive_deck_front_meets_the_mined_verb(parser):
 
 
 def test_second_person_plural_of_wissen_is_lemmatised_as_a_verb(parser):
-    (word,) = [word for word in _words(parser, "Und? Nur, dass ihr wisst, wie ernst ich es meine") if word.surface == "wisst"]
+    (word,) = [
+        word for word in _words(parser, "Und? Nur, dass ihr wisst, wie ernst ich es meine") if word.surface == "wisst"
+    ]
     assert (word.mined_form, word.pos) == ("wissen", "VERB")

@@ -116,10 +116,17 @@ def test_rewritten_study_export_marks_actual_clip_as_source_audio(tmp_path):
 
     # Selected-fields mode still exports exactly what the caller chose.
     selected_path = tmp_path / "minimal.json"
-    assert export_with_selected_media(
-        selected_path, [candidate], format="json", fields=("audio",), extractor=extractor,
-        policy=RichExportPolicy(json_scope="selected_fields"),
-    ).status == "succeeded"
+    assert (
+        export_with_selected_media(
+            selected_path,
+            [candidate],
+            format="json",
+            fields=("audio",),
+            extractor=extractor,
+            policy=RichExportPolicy(json_scope="selected_fields"),
+        ).status
+        == "succeeded"
+    )
     selected = json.loads(selected_path.read_text(encoding="utf-8"))["records"][0]
     assert set(selected) == {"audio"}
 
@@ -177,7 +184,11 @@ def test_json_selected_fields_does_not_export_nested_occurrence_text(tmp_path):
     candidate = _candidate("example", None, None)
     target = tmp_path / "selected.json"
     result = export_with_selected_media(
-        target, [candidate], format="json", fields=("expression",), extractor=extractor,
+        target,
+        [candidate],
+        format="json",
+        fields=("expression",),
+        extractor=extractor,
         policy=RichExportPolicy(json_scope="selected_fields"),
     )
     assert result.status == "succeeded"
@@ -203,11 +214,16 @@ def test_available_media_marks_missing_assets_and_keeps_all_candidates(tmp_path,
         results[0][1].audio_source_range = (0.75, 4.25)
         return results
 
-    extractor = Mock(extract_media_batch=Mock(side_effect=extract), probe_exported_audio_duration=Mock(return_value=2.0))
+    extractor = Mock(
+        extract_media_batch=Mock(side_effect=extract), probe_exported_audio_duration=Mock(return_value=2.0)
+    )
     result = export_with_selected_media(
-        path, candidates, format={".md": "markdown", ".csv": "csv", ".json": "json"}[path.suffix],
+        path,
+        candidates,
+        format={".md": "markdown", ".csv": "csv", ".json": "json"}[path.suffix],
         fields=("expression", "start_time", "end_time", "audio", "screenshot", "audio_clip_start", "audio_clip_end"),
-        extractor=extractor, policy=RichExportPolicy(json_scope="selected_fields", media_policy="available"),
+        extractor=extractor,
+        policy=RichExportPolicy(json_scope="selected_fields", media_policy="available"),
     )
     assert result.status == "succeeded"
     assert result.published_count == result.missing_media_count == 2
@@ -237,8 +253,12 @@ def test_available_media_report_can_be_all_missing_without_empty_sidecar_folder(
     target = tmp_path / "available.json"
     extractor = Mock()
     result = export_with_selected_media(
-        target, [_candidate("no source", None)], format="json", fields=("expression", "audio"),
-        extractor=extractor, policy=RichExportPolicy(media_policy="available"),
+        target,
+        [_candidate("no source", None)],
+        format="json",
+        fields=("expression", "audio"),
+        extractor=extractor,
+        policy=RichExportPolicy(media_policy="available"),
     )
     assert result.status == "succeeded" and result.missing_media_count == 1
     assert json.loads(target.read_text())["records"][0]["audio_status"] == "missing"

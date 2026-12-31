@@ -106,6 +106,16 @@ def test_subtitle_offset_left_out_or_null_is_zero(tmp_path: Path) -> None:
         assert files.parse_run_file(data).episodes[0].subtitle_offset == 0.0
 
 
+def test_sentence_only_is_an_optional_boolean(tmp_path):
+    job = _run_file(tmp_path)
+    assert not files.parse_run_file(job).sentence_only
+    assert not files.parse_run_file({**job, "sentence_only": None}).sentence_only
+    assert files.parse_run_file({**job, "sentence_only": True}).sentence_only
+    for invalid in (1, "true", []):
+        with pytest.raises(ApiError, match="sentence_only"):
+            files.parse_run_file({**job, "sentence_only": invalid})
+
+
 def test_dry_run_is_a_top_level_true_or_false(tmp_path: Path) -> None:
     assert files.parse_run_file({**_run_file(tmp_path), "dry_run": True}).dry_run is True
     assert files.parse_run_file(_run_file(tmp_path)).dry_run is False
@@ -547,3 +557,15 @@ def test_a_video_media_line_takes_no_unit_index() -> None:
     data["episodes"][0]["lines"] = [{"line_start": 1.0, "unit_index": 0}]
     with pytest.raises(ApiError, match="unit_index"):
         files.parse_media_file(data)
+
+
+def test_optional_prepared_pairs_limit(tmp_path: Path) -> None:
+    data = _run_file(tmp_path)
+    assert files.parse_run_file(data).prepared_media is None
+    data["prepared_media"] = {"key": {}}
+    assert files.parse_run_file(data).prepared_media == data["prepared_media"]
+    with pytest.raises(ApiError):
+        files.parse_run_file(dict(data, dry_run=True))
+    for bad in ([], {str(i): {} for i in range(65)}):
+        with pytest.raises(ApiError):
+            files.parse_run_file(dict(data, prepared_media=bad))

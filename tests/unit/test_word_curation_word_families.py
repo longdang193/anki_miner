@@ -29,10 +29,24 @@ def _row_indices(dialog: WordCurationDialog) -> list[int | None]:
 
 
 def _write_index(path, relative, base):
-    path.write_text(json.dumps({"version": 1, "entries": [
-        {"lemma": relative, "pos": "NOUN", "base": base, "base_pos": "VERB",
-         "kind": "relative", "sources": ["german_dictionary"]},
-    ]}), encoding="utf-8")
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "entries": [
+                    {
+                        "lemma": relative,
+                        "pos": "NOUN",
+                        "base": base,
+                        "base_pos": "VERB",
+                        "kind": "relative",
+                        "sources": ["german_dictionary"],
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
 
 
 def test_families_are_opt_in_and_keep_focus_picks_checks_and_export_order(qtbot, tmp_path):

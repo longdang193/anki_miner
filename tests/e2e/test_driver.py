@@ -165,6 +165,8 @@ def test_build_app_config_basic_field_mapping(tmp_path: Path) -> None:
     assert cfg.include_known_words is False
     assert cfg.deduplicate_sentences is True
     assert cfg.allow_duplicate_cards is False
+    # Single opens the Word Curator only with the shared Review setting on.
+    assert cfg.review_words_before_mining is True
     # Frequency/pitch off by default (empty chain, no pitch file).
     assert cfg.frequency_active is False
     assert cfg.pitch_active is False
@@ -257,9 +259,9 @@ def test_process_drives_real_tab_fake_anki(tmp_path: Path, qtbot, fake_anki) -> 
         log = driver.log_text()
         assert log.strip(), "activity log is empty after process run"
         assert "Parsing subtitles" in log, f"'Parsing subtitles' not found in log: {log[:500]}"
-        assert "Filtering against known vocabulary" in log, (
-            f"'Filtering against known vocabulary' not found in log: {log[:500]}"
-        )
+        assert (
+            "Filtering against known vocabulary" in log
+        ), f"'Filtering against known vocabulary' not found in log: {log[:500]}"
         assert "Creating Anki cards" in log, f"'Creating Anki cards' not found in log: {log[:500]}"
     finally:
         driver.teardown()

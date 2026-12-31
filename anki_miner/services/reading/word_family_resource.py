@@ -43,9 +43,7 @@ class CachedWordFamilyIndex:
     index: WordFamilyIndex
 
 
-def load_local_word_family_index(
-    path: Path, cached: CachedWordFamilyIndex | None = None
-) -> CachedWordFamilyIndex:
+def load_local_word_family_index(path: Path, cached: CachedWordFamilyIndex | None = None) -> CachedWordFamilyIndex:
     """Reuse an unchanged file, but never cache a pack altered while parsing."""
     for _ in range(2):
         stamp = _file_stamp(path)

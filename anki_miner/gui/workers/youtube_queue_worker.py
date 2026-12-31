@@ -171,7 +171,7 @@ class YouTubeQueueWorker(SequentialQueueWorker[YouTubeQueueItem]):
             QCoreApplication.translate(
                 "YouTubeQueueWorker",
                 "This run needs local transcription, but the model %1 is not installed. "
-                "Install it in Settings -> Transcription & Alignment, or set Subtitles to Captions only.",
+                "Install it in Settings → Transcription & Alignment, or set Subtitles to Captions only.",
             ),
             self._config.asr_model,
         )
@@ -254,11 +254,15 @@ class YouTubeQueueWorker(SequentialQueueWorker[YouTubeQueueItem]):
         online_identity = f"{item.video_info.site}:{item.video_id}"
 
         assert self._processor is not None  # built at run() start
+
         def on_fetched(fetched: FetchedMedia) -> None:
             self._capture_curation_media(fetched)
             if self.saved_session is not None and fetched.subtitle_file is not None:
                 self.saved_session.configure_curator(
-                    self, fetched.video_file, fetched.subtitle_file, kind="video-online",
+                    self,
+                    fetched.video_file,
+                    fetched.subtitle_file,
+                    kind="video-online",
                     offset=self._config.subtitle_offset,
                     online_identity=online_identity,
                 )

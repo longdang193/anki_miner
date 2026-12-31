@@ -550,6 +550,10 @@ Delete them from Anki? Their review history is deleted with them. This cannot be
 </context><context>
     <name>AnkiSettingsPanel</name>
     <message>
+        <source>Select a note type…</source>
+        <translation>اختر نوع ملاحظة…</translation>
+    </message>
+    <message>
         <source>Measure Word Field</source>
         <translation>حقل كلمة القياس</translation>
     </message>
@@ -750,10 +754,6 @@ Delete them from Anki? Their review history is deleted with them. This cannot be
         <translation>الرزمة المستهدفة للبطاقات الجديدة.</translation>
     </message>
     <message>
-        <source>Select a note type…</source>
-        <translation>اختر نوع ملاحظة…</translation>
-    </message>
-    <message>
         <source>Note Type</source>
         <translation>نوع الملاحظة</translation>
     </message>
@@ -878,8 +878,8 @@ Delete them from Anki? Their review history is deleted with them. This cannot be
         <translation>حقل صوت التعبير</translation>
     </message>
     <message>
-        <source>Word pronunciation audio; blank disables. Configure sources under Audio settings.</source>
-        <translation>صوت نطق الكلمة؛ الفارغ يعطّله. اضبط المصادر في إعدادات الصوت.</translation>
+        <source>Word pronunciation audio; blank disables. Sources are in Settings → Word Audio.</source>
+        <translation>صوت نطق الكلمة؛ تركه فارغًا يعطّله. المصادر في إعدادات ← صوت الكلمات.</translation>
     </message>
     <message>
         <source>Expression Furigana Field</source>
@@ -990,8 +990,8 @@ Delete them from Anki? Their review history is deleted with them. This cannot be
         <translation>حقل ترجمة المعنى</translation>
     </message>
     <message>
-        <source>Stores the secondary-language subtitle line for the sentence (Video -&gt; Single, with secondary subtitles enabled under Sentences). Blank = skip.</source>
-        <translation>يخزّن سطر الترجمة باللغة الثانوية للجملة (فيديو ← فردي، مع تفعيل الترجمات الثانوية في الجمل). فارغ = تخطٍّ.</translation>
+        <source>Stores the translation line from the second subtitle. Turn it on in Settings → Sentences. Blank = skip.</source>
+        <translation>يخزّن سطر ترجمة المعنى من ملف الترجمة الثاني. فعّله من إعدادات ← الجمل. فارغ = تخطٍّ.</translation>
     </message>
     <message>
         <source>Language Field</source>
@@ -1150,6 +1150,14 @@ Continue anyway?</source>
         <translation>جارٍ تنزيل Anki Miner ⁨v%1⁩</translation>
     </message>
     <message>
+        <source>The update could not be downloaded. %1</source>
+        <translation>تعذّر تنزيل التحديث. ⁨%1⁩</translation>
+    </message>
+    <message>
+        <source>The update could not be installed: %1</source>
+        <translation>تعذّر تثبيت التحديث: ⁨%1⁩</translation>
+    </message>
+    <message>
         <source>Finish or cancel the running task, then restart to update.</source>
         <translation>أنهِ المهمة الجارية أو ألغِها، ثم أعد التشغيل للتحديث.</translation>
     </message>
@@ -1242,8 +1250,20 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
 التنسيقات المدعومة: AJT (index.json + media/)، وNHK16 (entries.json + audio/)، وForvo (مجلدات فرعية للمتحدثين)، وJPod القديم (أسماء ملفات {reading} - {expression}).</translation>
     </message>
     <message>
+        <source>This audio pack is already installed.</source>
+        <translation>حزمة الصوت هذه مثبّتة بالفعل.</translation>
+    </message>
+    <message>
         <source>Pack %1 of %2: %3</source>
         <translation>الحزمة %1 من %2: ⁨%3⁩</translation>
+    </message>
+    <message>
+        <source>The audio pack could not be imported.</source>
+        <translation>تعذّر استيراد حزمة الصوت.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>لم يُستورد أي شيء.</translation>
     </message>
     <message>
         <source>Imported %1 audio pack(s):</source>
@@ -1258,10 +1278,6 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
         <translation>أُلغي قبل الحزم المتبقية.</translation>
     </message>
     <message>
-        <source>Nothing was imported.</source>
-        <translation>لم يُستورد أي شيء.</translation>
-    </message>
-    <message>
         <source>Audio Packs Added</source>
         <translation>أُضيفت حزم الصوت</translation>
     </message>
@@ -1272,10 +1288,6 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
     <message>
         <source>Cancelling…</source>
         <translation>جارٍ الإلغاء…</translation>
-    </message>
-    <message>
-        <source>The audio pack could not be imported.</source>
-        <translation>تعذّر استيراد حزمة الصوت.</translation>
     </message>
     <message>
         <source>The import stopped before it finished. Try again.</source>
@@ -1304,6 +1316,10 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
     <message>
         <source>The Android audio database could not be added.</source>
         <translation>تعذّرت إضافة قاعدة بيانات صوت Android.</translation>
+    </message>
+    <message>
+        <source>This Android audio database is already installed.</source>
+        <translation>قاعدة بيانات صوت Android هذه مثبّتة بالفعل.</translation>
     </message>
     <message>
         <source>Another import is still finishing. Wait for it to finish and try again.</source>
@@ -1451,7 +1467,7 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
     </message>
     <message>
         <source>Re-try words an online source had no audio for on the next run</source>
-        <translation type="unfinished" />
+        <translation>إعادة محاولة الكلمات التي لم يتوفر لها صوت في مصدر على الإنترنت في التشغيل التالي</translation>
     </message>
     <message>
         <source>Restore from Disk</source>
@@ -1976,6 +1992,10 @@ No index files are deleted.</source>
         <translation>جارٍ استخراج المسلسل %1 من %2: ⁨%3⁩</translation>
     </message>
     <message>
+        <source>Some episodes could not be mined.</source>
+        <translation>تعذّر استخراج بعض الحلقات.</translation>
+    </message>
+    <message>
         <source>Folder not found: %1</source>
         <translation>المجلد غير موجود: ⁨%1⁩</translation>
     </message>
@@ -2054,17 +2074,38 @@ No index files are deleted.</source>
         <source>This audio file could not be synced.</source>
         <translation>تعذّرت مزامنة هذا الملف الصوتي.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) synced</source>
-        <translation>اكتمل — زُومن %1 ملف</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) synced</source>
+        <translation>
+            <numerusform>اكتمل — زُومن %n ملف</numerusform>
+            <numerusform>اكتمل — زُومن ملف واحد (%n)</numerusform>
+            <numerusform>اكتمل — زُومن ملفان (%n)</numerusform>
+            <numerusform>اكتمل — زُومنت %n ملفات</numerusform>
+            <numerusform>اكتمل — زُومن %n ملفًا</numerusform>
+            <numerusform>اكتمل — زُومن %n ملف</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 synced, %2 skipped</source>
-        <translation>اكتمل — زُومن %1، وتُخطّي %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n synced, %1 skipped</source>
+        <translation>
+            <numerusform>اكتمل — زُومن %n ملف، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — زُومن ملف واحد (%n)، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — زُومن ملفان (%n)، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — زُومنت %n ملفات، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — زُومن %n ملفًا، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — زُومن %n ملف، وتُخطّي %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles written — all %1 skipped; see log.</source>
-        <translation>لم تُكتب أي ترجمات — تُخطّيت كلها (%1)؛ راجع السجل.</translation>
+    <message numerus="yes">
+        <source>No subtitles written — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>لم تُكتب أي ترجمات — تُخطّيت كلها (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُكتب أي ترجمات — تُخطّي الملف الوحيد (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُكتب أي ترجمات — تُخطّي الملفان كلاهما (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُكتب أي ترجمات — تُخطّيت كلها (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُكتب أي ترجمات — تُخطّيت كلها (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُكتب أي ترجمات — تُخطّيت كلها (%n)؛ راجع السجل.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -2079,6 +2120,22 @@ No index files are deleted.</source>
         <translation>مزامنة الكتاب الصوتي</translation>
     </message>
     <message>
+        <source>No subtitles written — %1: %2.</source>
+        <translation>لم تُكتب أي ترجمات — ⁨%1⁩: ⁨%2⁩.</translation>
+    </message>
+    <message>
+        <source>Nothing in this audio matched the book.</source>
+        <translation>لم يتطابق أي جزء من هذا الصوت مع الكتاب.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>تعذّرت قراءة الصوت في هذا الملف.</translation>
+    </message>
+    <message>
+        <source>The book could not be opened.</source>
+        <translation>تعذّر فتح الكتاب.</translation>
+    </message>
+    <message>
         <source>Audiobook</source>
         <translation>الكتاب الصوتي</translation>
     </message>
@@ -2089,6 +2146,10 @@ No index files are deleted.</source>
     <message>
         <source>Transcribes the audiobook and times the book's own sentences to it, writing an .srt beside each audio file. A folder is read as one book in file-name order.</source>
         <translation>ينسخ الكتاب الصوتي ويوقّت جمل الكتاب نفسه عليه، فيكتب ملف .srt بجوار كل ملف صوتي. يُقرأ المجلد ككتاب واحد بترتيب أسماء الملفات.</translation>
+    </message>
+    <message>
+        <source>EPUB or Text File:</source>
+        <translation>ملف EPUB أو نص:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -2109,10 +2170,6 @@ No index files are deleted.</source>
     <message>
         <source>Every audio file in the folder, in file-name order, one .srt each. A folder of book folders (each with its EPUB and audio) syncs every book in turn.</source>
         <translation>كل ملف صوتي في المجلد، بترتيب أسماء الملفات، مع ملف .srt لكل منها. ومجلد يضم مجلدات كتب (في كل منها ملف EPUB والصوت) يزامن كل كتاب بدوره.</translation>
-    </message>
-    <message>
-        <source>EPUB or Text File:</source>
-        <translation>ملف EPUB أو نص:</translation>
     </message>
     <message>
         <source>Audio File:</source>
@@ -2223,6 +2280,10 @@ No index files are deleted.</source>
         <translation>لا يمكن الكتابة في مجلد الإخراج.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>مجلد الإخراج هذا لم يعد موجودًا.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>نموذج النسخ ⁨%1⁩ غير جاهز.</translation>
     </message>
@@ -2237,6 +2298,10 @@ No index files are deleted.</source>
     <message>
         <source>Books: %1 — %2</source>
         <translation>الكتب: %1 — %2</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>تعذّر استخدام بطاقة الرسومات. يجري النسخ على المعالج، وهو أبطأ.</translation>
     </message>
     <message>
         <source>%1: sentences %2%, audio %3% — grade %4</source>
@@ -2257,12 +2322,12 @@ No index files are deleted.</source>
         <translation>تعذّر تحميل %1: %2</translation>
     </message>
     <message>
-        <source>Its book could not be loaded</source>
-        <translation>تعذّر تحميل كتابه</translation>
+        <source>its book could not be loaded</source>
+        <translation>تعذّر تحميل الكتاب الخاص به</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>تم التخطي، موجود مسبقًا</translation>
+        <source>already exists</source>
+        <translation>موجود بالفعل</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -2289,8 +2354,8 @@ No index files are deleted.</source>
         <translation>وُقّتت %1 جملة، و%2 بينها بلا صوت</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>لم يُكتشف كلام</translation>
+        <source>no speech detected</source>
+        <translation>لم يُكتشف أي كلام</translation>
     </message>
     <message>
         <source>Nothing in %1 matched the book</source>
@@ -2611,8 +2676,8 @@ No index files are deleted.</source>
         <translation>استخراج جمل i+1</translation>
     </message>
     <message>
-        <source>Mine only sentences that contain exactly one unknown word.</source>
-        <translation>استخرج فقط الجمل التي تحتوي على كلمة واحدة غير معروفة بالضبط.</translation>
+        <source>Mine only sentences that contain exactly one unknown word, or up to two or three (i+2, i+3).</source>
+        <translation>استخرج فقط الجمل التي تحتوي على كلمة واحدة غير معروفة بالضبط، أو على كلمتين أو ثلاث كحدّ أقصى (i+2، i+3).</translation>
     </message>
     <message>
         <source>Keep words inside a frequency band</source>
@@ -2704,35 +2769,35 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>استخراج التراكيب النحوية</translation>
     </message>
     <message>
         <source>Card sentence grammar such as んだ, でしょう and ください. Turn it off to mine words only.</source>
-        <translation type="unfinished" />
+        <translation>إنشاء بطاقات للتراكيب النحوية في الجمل مثل んだ و でしょう و ください. عطّله لاستخراج الكلمات فقط.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>استخراج أدوات التعجب</translation>
     </message>
     <message>
         <source>Card the interjections the dictionary lists, such as えっと, ねえ, あっ and ははは. Off by default.</source>
-        <translation type="unfinished" />
+        <translation>إنشاء بطاقات لأدوات التعجب المدرجة في القاموس، مثل えっと و ねえ و あっ و ははは. معطّل افتراضيًا.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>استخراج أسماء الأشخاص</translation>
     </message>
     <message>
         <source>Card people's names, such as 佐藤, 美咲 and 山田太郎. Off by default: a name is no card even when proper nouns are mined.</source>
-        <translation type="unfinished" />
+        <translation>إنشاء بطاقات لأسماء الأشخاص، مثل 佐藤 و 美咲 و 山田太郎. معطّل افتراضيًا: لا يصبح الاسم بطاقة حتى عند استخراج أسماء العلم.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>استخراج الكلمات بعد صيغة て</translation>
     </message>
     <message>
         <source>Card やる, いただく, くださる and いい after a て-form, such as 見ていただく and 渡ってもいい. On by default.</source>
-        <translation type="unfinished" />
+        <translation>إنشاء بطاقات لـ やる و いただく و くださる و いい بعد صيغة て، مثل 見ていただく و 渡ってもいい. مفعّل افتراضيًا.</translation>
     </message>
     <message>
         <source>Blacklist / whitelist words</source>
@@ -2887,12 +2952,12 @@ No index files are deleted.</source>
         <translation>ولّد ترجمات من الصوت باستخدام نموذج Whisper محلي عند عدم وجود أي منها.</translation>
     </message>
     <message>
-        <source>Move the resource storage folder</source>
-        <translation>نقل مجلد تخزين الموارد</translation>
+        <source>Change the dictionary storage folder</source>
+        <translation>تغيير مجلد تخزين القواميس</translation>
     </message>
     <message>
-        <source>Relocate where dictionaries and other indexed resources are stored, restore them from disk, or reimport everything.</source>
-        <translation>غيّر موضع تخزين القواميس والموارد المفهرسة الأخرى، أو استعدها من القرص، أو أعد استيراد كل شيء.</translation>
+        <source>Choose where dictionaries are stored. Dictionaries already installed are not moved. Restore from Disk and Reimport All are on the same page.</source>
+        <translation>اختر مكان تخزين القواميس. لا تُنقل القواميس المثبّتة بالفعل. تجد «استعادة من القرص» و«إعادة استيراد الكل» في الصفحة نفسها.</translation>
     </message>
     <message>
         <source>Speed up subtitle generation (GPU)</source>
@@ -2959,8 +3024,8 @@ No index files are deleted.</source>
         <translation>التقط إطارًا ثابتًا من المشهد لوضعه على البطاقة. يعرض خيار قص صور المانغا إلى فقاعة الكلام الفقاعةَ والرسم المحيط بها بدلًا من الصفحة كاملة.</translation>
     </message>
     <message>
-        <source>Animated clips (GIF/WebP)</source>
-        <translation>مقاطع متحركة (GIF/WebP)</translation>
+        <source>Animated clips (AVIF/WebP)</source>
+        <translation>مقاطع متحركة (AVIF/WebP)</translation>
     </message>
     <message>
         <source>Use a short animated clip instead of a still screenshot.</source>
@@ -2995,8 +3060,8 @@ No index files are deleted.</source>
         <translation>تنسيق البطاقات / CSS</translation>
     </message>
     <message>
-        <source>Apply a built-in card style or your own CSS.</source>
-        <translation>طبّق نمط بطاقة مدمجًا أو CSS خاصًا بك.</translation>
+        <source>Definitions are styled automatically, including each dictionary's own style. To refresh the styling on older cards, use Styling in Utilities → Card Backfill.</source>
+        <translation>تُنسَّق التعريفات تلقائيًا، بما في ذلك التنسيق الخاص بكل قاموس. لتحديث تنسيق البطاقات الأقدم، استخدم «التنسيق» في مرافق ← إكمال البطاقات.</translation>
     </message>
     <message>
         <source>Furigana / readings</source>
@@ -3047,6 +3112,14 @@ No index files are deleted.</source>
         <translation>اضبط عنوان AnkiConnect؛ ويعيد تحديث فحص الاتصال بـ Anki قيد التشغيل. إذا كان AnkiConnect مُعدًّا بمفتاح API، فأضفه إلى العنوان: http://127.0.0.1:8765/?key=YOUR_KEY. يرسله Anki Miner مع كل طلب ولا يكتبه في السجل أبدًا.</translation>
     </message>
     <message>
+        <source>Open Anki with Anki Miner</source>
+        <translation>فتح Anki مع Anki Miner</translation>
+    </message>
+    <message>
+        <source>Start Anki when Anki Miner opens, if it isn't already running.</source>
+        <translation>تشغيل Anki عند فتح Anki Miner، إذا لم يكن قيد التشغيل بالفعل.</translation>
+    </message>
+    <message>
         <source>Sync Anki after mining</source>
         <translation>مزامنة Anki بعد الاستخراج</translation>
     </message>
@@ -3063,12 +3136,36 @@ No index files are deleted.</source>
         <translation>يقرأ زر تعبئة تلقائية حقول نوع ملاحظتك ويملأ كل الروابط. يُتعرّف على Lapis وKiku وSenren (لليابانية فقط) وAnki Miner Note وتُملأ بالكامل.</translation>
     </message>
     <message>
+        <source>Choose the card type</source>
+        <translation>اختيار نوع البطاقة</translation>
+    </message>
+    <message>
+        <source>For note types with marker fields, such as JP Mining Note, choose which card each word becomes: word and sentence, click, sentence or audio.</source>
+        <translation>لأنواع الملاحظات التي تحتوي على حقول العلامة، مثل JP Mining Note، اختر البطاقة التي تصبح عليها كل كلمة: كلمة وجملة، أو نقر، أو جملة، أو صوت.</translation>
+    </message>
+    <message>
+        <source>Create cards in order of appearance</source>
+        <translation>إنشاء البطاقات بترتيب الظهور</translation>
+    </message>
+    <message>
+        <source>Add cards to Anki in the order their words appear in the media.</source>
+        <translation>إضافة البطاقات إلى Anki بالترتيب الذي تظهر به كلماتها في الوسائط.</translation>
+    </message>
+    <message>
         <source>Bold the mined word in the sentence</source>
         <translation>إبراز الكلمة المستخرجة في الجملة بخط عريض</translation>
     </message>
     <message>
         <source>Wrap the mined word in bold inside the sentence fields on your cards.</source>
         <translation>اجعل الكلمة المستخرجة بخط عريض داخل حقول الجملة في بطاقاتك.</translation>
+    </message>
+    <message>
+        <source>Mine full sentences across subtitle lines</source>
+        <translation>استخراج الجمل الكاملة عبر أسطر الترجمة</translation>
+    </message>
+    <message>
+        <source>Join neighbouring subtitle lines, so the card has the whole sentence instead of a fragment.</source>
+        <translation>ضم أسطر الترجمة المتجاورة، لتحتوي البطاقة على الجملة كاملة بدلًا من جزء منها.</translation>
     </message>
     <message>
         <source>Themes, dark mode &amp; zoom</source>
@@ -3147,8 +3244,8 @@ No index files are deleted.</source>
         <translation>مزامنة كتاب صوتي مع ملف EPUB الخاص به</translation>
     </message>
     <message>
-        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobook tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
-        <translation>انسخ كتابًا صوتيًا ووقّت جمل الكتاب نفسه عليه، لكتابة ملف .srt يمكن لتبويب كتب صوتية أو قراءة ← ملفات الترجمة أو قارئ استخدامه. يعيد التشغيل الثاني على الصوت نفسه استخدام النص المنسوخ المحفوظ بدلًا من النسخ مجددًا.</translation>
+        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobooks tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
+        <translation>نسخ كتاب صوتي ومزامنة جمل الكتاب نفسه معه، مع كتابة ملف ‎.srt‎ يمكن استخدامه في علامة التبويب «كتب صوتية» أو في قراءة ← ملفات الترجمة أو في قارئ كتب. التشغيل الثاني على الصوت نفسه يعيد استخدام النص المنسوخ المحفوظ بدلًا من النسخ مجددًا.</translation>
     </message>
     <message>
         <source>Sync a shelf of audiobooks in one run</source>
@@ -3181,6 +3278,14 @@ No index files are deleted.</source>
     <message>
         <source>Pick an .mkv or another video, or a folder of them, tick its subtitle or audio tracks and save each as its own file, copied without re-encoding. A single subtitle is named after its video, so Video mining finds it. The video is never changed.</source>
         <translation>اختر ملف .mkv أو فيديو آخر، أو مجلدًا منها، وحدّد مسارات الترجمة أو الصوت واحفظ كلًّا منها في ملف مستقل، منسوخًا دون إعادة ترميز. تُسمّى الترجمة المفردة باسم الفيديو، فيجدها استخراج الفيديو. لا يتغيّر الفيديو أبدًا.</translation>
+    </message>
+    <message>
+        <source>Even out the volume of existing cards</source>
+        <translation>موازنة مستوى صوت البطاقات الموجودة</translation>
+    </message>
+    <message>
+        <source>Measure the sentence audio on cards already in Anki, then bring the clips that are too quiet or too loud to one loudness. Only the audio files change, never the notes. There is no undo.</source>
+        <translation>قِس صوت الجملة في البطاقات الموجودة بالفعل في Anki، ثم وحّد مستوى صوت المقاطع الهادئة جدًا أو الصاخبة جدًا. تتغيّر ملفات الصوت فقط، ولا تتغيّر الملاحظات أبدًا. لا يمكن التراجع عن ذلك.</translation>
     </message>
     <message>
         <source>System health check</source>
@@ -3341,8 +3446,8 @@ No index files are deleted.</source>
         <translation>تغيّرت الإعدادات منذ هذا الفحص؛ أعد الفحص قبل التطبيق.</translation>
     </message>
     <message>
-        <source>Couldn't fetch deck names from Anki — scanning all decks.</source>
-        <translation>تعذّر جلب أسماء الرزم من Anki — جارٍ فحص كل الرزم.</translation>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>تعذّر جلب أسماء الرزم من Anki — هل Anki قيد التشغيل؟</translation>
     </message>
     <message>
         <source>Card Backfill could not finish.</source>
@@ -3567,8 +3672,8 @@ No index files are deleted.</source>
         <translation>هذه الحقول غير موجودة في نوع الملاحظة: ⁨{fields}⁩. أصلحها في إعدادات ← البطاقات وAnki.</translation>
     </message>
     <message>
-        <source>Skipped (resource not loaded): {fields}.</source>
-        <translation>تم التخطي (المورد غير محمّل): ⁨{fields}⁩.</translation>
+        <source>Skipped, no source set up in Settings: {fields}.</source>
+        <translation>تم التخطي، لم يُعَدّ أي مصدر في الإعدادات: {fields}.</translation>
     </message>
     <message numerus="yes">
         <source>%n note(s) skipped — empty Expression field.</source>
@@ -3652,8 +3757,8 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         </translation>
     </message>
     <message>
-        <source>Tagging failed for some notes (see log).</source>
-        <translation>فشل وسم بعض الملاحظات (راجع السجل).</translation>
+        <source>Tagging failed for some notes.</source>
+        <translation>فشل وسم بعض الملاحظات.</translation>
     </message>
     <message numerus="yes">
         <source>%n note update(s) were not confirmed by Anki; scan again to retry.</source>
@@ -3675,6 +3780,17 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
             <numerusform>تعذّرت إضافة %n ملفات وسائط إلى Anki؛ افحص مرة أخرى لإعادة المحاولة.</numerusform>
             <numerusform>تعذّرت إضافة %n ملف وسائط إلى Anki؛ افحص مرة أخرى لإعادة المحاولة.</numerusform>
             <numerusform>تعذّرت إضافة %n ملف وسائط إلى Anki؛ افحص مرة أخرى لإعادة المحاولة.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Card Backfill could not finish. %n note(s) were already updated.</source>
+        <translation>
+            <numerusform>تعذّر على إكمال البطاقات الانتهاء. تم بالفعل تحديث %n ملاحظة.</numerusform>
+            <numerusform>تعذّر على إكمال البطاقات الانتهاء. تم بالفعل تحديث ملاحظة واحدة (%n).</numerusform>
+            <numerusform>تعذّر على إكمال البطاقات الانتهاء. تم بالفعل تحديث ملاحظتين (%n).</numerusform>
+            <numerusform>تعذّر على إكمال البطاقات الانتهاء. تم بالفعل تحديث %n ملاحظات.</numerusform>
+            <numerusform>تعذّر على إكمال البطاقات الانتهاء. تم بالفعل تحديث %n ملاحظةً.</numerusform>
+            <numerusform>تعذّر على إكمال البطاقات الانتهاء. تم بالفعل تحديث %n ملاحظة.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -3773,17 +3889,38 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <source>This file could not be condensed.</source>
         <translation>تعذّر تكثيف هذا الملف.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>اكتمل — عولج %1 ملف</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>اكتمل — عولج %n ملف</numerusform>
+            <numerusform>اكتمل — عولج ملف واحد (%n)</numerusform>
+            <numerusform>اكتمل — عولج ملفان (%n)</numerusform>
+            <numerusform>اكتمل — عولجت %n ملفات</numerusform>
+            <numerusform>اكتمل — عولج %n ملفًا</numerusform>
+            <numerusform>اكتمل — عولج %n ملف</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>اكتمل — عولج %1، وتُخطّي %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>اكتمل — عولج %n ملف، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج ملف واحد (%n)، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج ملفان (%n)، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولجت %n ملفات، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج %n ملفًا، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج %n ملف، وتُخطّي %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing condensed — all %1 skipped because their output already exists. Enable Overwrite to condense again.</source>
-        <translation>لم يُكثَّف شيء — تُخطّيت كلها (%1) لأن مخرجاتها موجودة بالفعل. فعّل الكتابة فوق الملفات للتكثيف مرة أخرى.</translation>
+    <message numerus="yes">
+        <source>Nothing condensed — all %n skipped because their output already exists. Enable Overwrite to condense again.</source>
+        <translation>
+            <numerusform>لم يُكثَّف شيء — تُخطّيت كلها (%n) لأن مخرجاتها موجودة بالفعل. فعّل الكتابة فوق الملفات للتكثيف مرة أخرى.</numerusform>
+            <numerusform>لم يُكثَّف شيء — تُخطّي الملف الوحيد (%n) لأن مخرجه موجود بالفعل. فعّل الكتابة فوق الملفات للتكثيف مرة أخرى.</numerusform>
+            <numerusform>لم يُكثَّف شيء — تُخطّي الملفان كلاهما (%n) لأن مخرجاتهما موجودة بالفعل. فعّل الكتابة فوق الملفات للتكثيف مرة أخرى.</numerusform>
+            <numerusform>لم يُكثَّف شيء — تُخطّيت كلها (%n) لأن مخرجاتها موجودة بالفعل. فعّل الكتابة فوق الملفات للتكثيف مرة أخرى.</numerusform>
+            <numerusform>لم يُكثَّف شيء — تُخطّيت كلها (%n) لأن مخرجاتها موجودة بالفعل. فعّل الكتابة فوق الملفات للتكثيف مرة أخرى.</numerusform>
+            <numerusform>لم يُكثَّف شيء — تُخطّيت كلها (%n) لأن مخرجاتها موجودة بالفعل. فعّل الكتابة فوق الملفات للتكثيف مرة أخرى.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -3798,12 +3935,32 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>تكثيف الصوت</translation>
     </message>
     <message>
-        <source>This ffmpeg build cannot condense audio. Install a different ffmpeg build.</source>
-        <translation>إصدار ffmpeg هذا لا يستطيع تكثيف الصوت. ثبّت إصدارًا مختلفًا من ffmpeg.</translation>
-    </message>
-    <message>
         <source>This ffmpeg build cannot write the chosen format. Pick another format, or install a different ffmpeg build.</source>
         <translation>إصدار ffmpeg هذا لا يستطيع الكتابة بالتنسيق المختار. اختر تنسيقًا آخر، أو ثبّت إصدارًا مختلفًا من ffmpeg.</translation>
+    </message>
+    <message>
+        <source>No subtitles found for this file. Choose a subtitle file.</source>
+        <translation>لم يُعثر على ترجمات لهذا الملف. اختر ملف ترجمة.</translation>
+    </message>
+    <message>
+        <source>The chosen subtitle track is not in this file.</source>
+        <translation>مسار الترجمة المختار غير موجود في هذا الملف.</translation>
+    </message>
+    <message>
+        <source>This file only has image subtitles, which can't be condensed.</source>
+        <translation>يحتوي هذا الملف على ترجمات مصوّرة فقط، ولا يمكن تكثيفها.</translation>
+    </message>
+    <message>
+        <source>The subtitles inside this file could not be read. Choose a subtitle file.</source>
+        <translation>تعذّرت قراءة الترجمات الموجودة داخل هذا الملف. اختر ملف ترجمة.</translation>
+    </message>
+    <message>
+        <source>No dialogue found in the subtitles for this file.</source>
+        <translation>لم يُعثر على حوار في ترجمات هذا الملف.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>لا يحتوي هذا الملف على مسار صوت.</translation>
     </message>
     <message>
         <source>Input</source>
@@ -3816,22 +3973,6 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
     <message>
         <source>Condense a video or audio file down to just its spoken dialogue.</source>
         <translation>كثّف ملف فيديو أو صوت إلى حواره المنطوق فقط.</translation>
-    </message>
-    <message>
-        <source>Media File:</source>
-        <translation>ملف الوسائط:</translation>
-    </message>
-    <message>
-        <source>Subtitle File:</source>
-        <translation>ملف الترجمة:</translation>
-    </message>
-    <message>
-        <source>Media Folder:</source>
-        <translation>مجلد الوسائط:</translation>
-    </message>
-    <message>
-        <source>Subtitle Folder:</source>
-        <translation>مجلد الترجمات:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -3854,6 +3995,10 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>تكثيف كل ملفات الوسائط في مجلد محدد.</translation>
     </message>
     <message>
+        <source>Media File:</source>
+        <translation>ملف الوسائط:</translation>
+    </message>
+    <message>
         <source>This field takes a video or audio file.</source>
         <translation>يقبل هذا الحقل ملف فيديو أو صوت.</translation>
     </message>
@@ -3874,6 +4019,10 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>اختر مسار الصوت أو الترجمة المضمّنة الذي تريد تكثيفه.</translation>
     </message>
     <message>
+        <source>Subtitle File:</source>
+        <translation>ملف الترجمة:</translation>
+    </message>
+    <message>
         <source>Optional — found automatically</source>
         <translation>اختياري — يُعثر عليه تلقائيًا</translation>
     </message>
@@ -3882,16 +4031,32 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>يقبل هذا الحقل ملف ترجمة.</translation>
     </message>
     <message>
+        <source>Media Folder:</source>
+        <translation>مجلد الوسائط:</translation>
+    </message>
+    <message>
+        <source>Subtitle Folder:</source>
+        <translation>مجلد الترجمات:</translation>
+    </message>
+    <message>
         <source>Optional. When set, media is paired to subtitles by episode number; otherwise each file auto-detects.</source>
         <translation>اختياري. عند ضبطه، تُقرن الوسائط بالترجمات حسب رقم الحلقة؛ وإلا يُكتشف لكل ملف تلقائيًا.</translation>
     </message>
     <message>
-        <source>Options</source>
-        <translation>خيارات</translation>
-    </message>
-    <message>
         <source>Padding:</source>
         <translation>الحشو:</translation>
+    </message>
+    <message>
+        <source>Subtitle offset:</source>
+        <translation>إزاحة الترجمة:</translation>
+    </message>
+    <message>
+        <source>Format:</source>
+        <translation>التنسيق:</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>خيارات</translation>
     </message>
     <message>
         <source> ms</source>
@@ -3902,20 +4067,12 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>الصمت المُبقى عليه على جانبي كل سطر حوار قبل الدمج.</translation>
     </message>
     <message>
-        <source>Subtitle offset:</source>
-        <translation>إزاحة الترجمة:</translation>
-    </message>
-    <message>
         <source> seconds</source>
         <translation> ثانية</translation>
     </message>
     <message>
         <source>Adjust subtitle timing (positive = later, negative = earlier)</source>
         <translation>ضبط توقيت الترجمة (موجب = لاحقًا، سالب = مبكرًا)</translation>
-    </message>
-    <message>
-        <source>Format:</source>
-        <translation>التنسيق:</translation>
     </message>
     <message>
         <source>Also write condensed subtitles (SRT + LRC)</source>
@@ -4018,12 +4175,20 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>الملف المدمج موجود بالفعل. أعد تسميته، أو حدّد الكتابة فوق الملفات.</translation>
     </message>
     <message>
+        <source>No media files were found in that folder.</source>
+        <translation>لم يُعثر على ملفات وسائط في هذا المجلد.</translation>
+    </message>
+    <message>
         <source>Multiple media files would write to the same output file.</source>
         <translation>عدة ملفات وسائط ستكتب إلى ملف الإخراج نفسه.</translation>
     </message>
     <message>
         <source>Output folder is not writable.</source>
         <translation>لا يمكن الكتابة في مجلد الإخراج.</translation>
+    </message>
+    <message>
+        <source>That output folder no longer exists.</source>
+        <translation>مجلد الإخراج هذا لم يعد موجودًا.</translation>
     </message>
     <message>
         <source>Choose a media file before condensing.</source>
@@ -4046,10 +4211,6 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>مجلد الترجمات هذا لم يعد موجودًا.</translation>
     </message>
     <message>
-        <source>No media files were found in that folder.</source>
-        <translation>لم يُعثر على ملفات وسائط في هذا المجلد.</translation>
-    </message>
-    <message>
         <source>That media folder could not be scanned.</source>
         <translation>تعذّر فحص مجلد الوسائط هذا.</translation>
     </message>
@@ -4058,8 +4219,12 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>طوبق %1 من %2 ملف وسائط.</translation>
     </message>
     <message>
-        <source>Unmatched media files: %1.</source>
-        <translation>ملفات وسائط غير مطابقة: ⁨%1⁩.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>لم يُعثر على ترجمة لـ: ⁨%1⁩ و%2 غيرها.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>لم يُعثر على ترجمة لـ: ⁨%1⁩.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any media file in those folders.</source>
@@ -4088,8 +4253,8 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>جارٍ الدمج: %1٪</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>تم التخطي، موجود مسبقًا</translation>
+        <source>already exists</source>
+        <translation>موجود بالفعل</translation>
     </message>
     <message>
         <source>Condensing: %1%</source>
@@ -4130,6 +4295,10 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
     <message>
         <source>No dialogue lines found in %1</source>
         <translation>لم يُعثر على سطور حوار في ⁨%1⁩</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>لا يوجد مسار صوت في ⁨%1⁩.</translation>
     </message>
     <message>
         <source>Condensing failed for %1</source>
@@ -4214,10 +4383,6 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>إلغاء</translation>
     </message>
     <message>
-        <source>Season folders</source>
-        <translation>مجلدات الموسم</translation>
-    </message>
-    <message>
         <source>Video Folder:</source>
         <translation>مجلد الفيديو:</translation>
     </message>
@@ -4238,6 +4403,18 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>إزاحة ترجمة المعنى:</translation>
     </message>
     <message>
+        <source>Deck Name:</source>
+        <translation>اسم الرزمة:</translation>
+    </message>
+    <message>
+        <source>Word Selection:</source>
+        <translation>اختيار الكلمات:</translation>
+    </message>
+    <message>
+        <source>Season folders</source>
+        <translation>مجلدات الموسم</translation>
+    </message>
+    <message>
         <source> seconds</source>
         <translation> ثانية</translation>
     </message>
@@ -4252,14 +4429,6 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
     <message>
         <source>Deck Settings</source>
         <translation>إعدادات الرزمة</translation>
-    </message>
-    <message>
-        <source>Deck Name:</source>
-        <translation>اسم الرزمة:</translation>
-    </message>
-    <message>
-        <source>Word Selection:</source>
-        <translation>اختيار الكلمات:</translation>
     </message>
     <message>
         <source>Enter deck name…</source>
@@ -4433,12 +4602,16 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>الرزمة المصدر:</translation>
     </message>
     <message>
-        <source>Select a deck…</source>
-        <translation>اختر رزمة…</translation>
-    </message>
-    <message>
         <source>Word field:</source>
         <translation>حقل الكلمة:</translation>
+    </message>
+    <message>
+        <source>New deck:</source>
+        <translation>الرزمة الجديدة:</translation>
+    </message>
+    <message>
+        <source>Select a deck…</source>
+        <translation>اختر رزمة…</translation>
     </message>
     <message>
         <source>(first field)</source>
@@ -4451,10 +4624,6 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
     <message>
         <source>(none — generate)</source>
         <translation>(بلا — توليد)</translation>
-    </message>
-    <message>
-        <source>New deck:</source>
-        <translation>الرزمة الجديدة:</translation>
     </message>
     <message>
         <source>Name for the filtered deck</source>
@@ -4565,7 +4734,7 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
     </message>
     <message>
         <source>The new deck can't be inside the source deck.</source>
-        <translation type="unfinished" />
+        <translation>لا يمكن أن تكون الرزمة الجديدة داخل الرزمة المصدر.</translation>
     </message>
     <message>
         <source>Deck filter scan</source>
@@ -4679,14 +4848,25 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         </translation>
     </message>
     <message numerus="yes">
-        <source>%n note(s) were not accepted by Anki (see log).</source>
+        <source>%n note(s) were not accepted by Anki.</source>
         <translation>
-            <numerusform>لم يقبل Anki %n ملاحظة (راجع السجل).</numerusform>
-            <numerusform>لم يقبل Anki ملاحظة واحدة (%n) (راجع السجل).</numerusform>
-            <numerusform>لم يقبل Anki ملاحظتين (%n) (راجع السجل).</numerusform>
-            <numerusform>لم يقبل Anki %n ملاحظات (راجع السجل).</numerusform>
-            <numerusform>لم يقبل Anki %n ملاحظةً (راجع السجل).</numerusform>
-            <numerusform>لم يقبل Anki %n ملاحظة (راجع السجل).</numerusform>
+            <numerusform>لم يقبل Anki %n ملاحظة.</numerusform>
+            <numerusform>لم يقبل Anki ملاحظة واحدة (%n).</numerusform>
+            <numerusform>لم يقبل Anki ملاحظتين (%n).</numerusform>
+            <numerusform>لم يقبل Anki %n ملاحظات.</numerusform>
+            <numerusform>لم يقبل Anki %n ملاحظةً.</numerusform>
+            <numerusform>لم يقبل Anki %n ملاحظة.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Deck Filter could not finish. %n note(s) were already copied.</source>
+        <translation>
+            <numerusform>تعذّر على تصفية الرزم الانتهاء. تم بالفعل نسخ %n ملاحظة.</numerusform>
+            <numerusform>تعذّر على تصفية الرزم الانتهاء. تم بالفعل نسخ ملاحظة واحدة (%n).</numerusform>
+            <numerusform>تعذّر على تصفية الرزم الانتهاء. تم بالفعل نسخ ملاحظتين (%n).</numerusform>
+            <numerusform>تعذّر على تصفية الرزم الانتهاء. تم بالفعل نسخ %n ملاحظات.</numerusform>
+            <numerusform>تعذّر على تصفية الرزم الانتهاء. تم بالفعل نسخ %n ملاحظةً.</numerusform>
+            <numerusform>تعذّر على تصفية الرزم الانتهاء. تم بالفعل نسخ %n ملاحظة.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -4764,12 +4944,20 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>القواميس (*.zip *.ifo *.tar.gz *.tgz *.tar.bz2 *.tar.xz *.csv *.tsv)</translation>
     </message>
     <message>
+        <source>This dictionary is already installed.</source>
+        <translation>هذا القاموس مثبّت بالفعل.</translation>
+    </message>
+    <message>
         <source>Dictionary %1 of %2: %3</source>
         <translation>القاموس %1 من %2: ⁨%3⁩</translation>
     </message>
     <message>
         <source>The dictionary could not be imported.</source>
         <translation>تعذّر استيراد القاموس.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>لم يُستورد أي شيء.</translation>
     </message>
     <message>
         <source>Dictionary added</source>
@@ -4790,10 +4978,6 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
     <message>
         <source>Cancelled before remaining dictionaries.</source>
         <translation>أُلغي قبل القواميس المتبقية.</translation>
-    </message>
-    <message>
-        <source>Nothing was imported.</source>
-        <translation>لم يُستورد أي شيء.</translation>
     </message>
     <message>
         <source>Dictionaries added</source>
@@ -5164,6 +5348,14 @@ No files on disk are deleted.</source>
         <translation>جارٍ تنزيل yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>تعذّر تنزيل yt-dlp.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>المحاولة مرة أخرى</translation>
+    </message>
+    <message>
         <source>Progress</source>
         <translation>التقدّم</translation>
     </message>
@@ -5211,17 +5403,38 @@ No files on disk are deleted.</source>
         <source>This URL could not be downloaded.</source>
         <translation>تعذّر تنزيل عنوان URL هذا.</translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded</source>
-        <translation>اكتمل — نُزّل %1</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded</source>
+        <translation>
+            <numerusform>اكتمل — نُزّل %n عنصر</numerusform>
+            <numerusform>اكتمل — نُزّل عنصر واحد (%n)</numerusform>
+            <numerusform>اكتمل — نُزّل عنصران (%n)</numerusform>
+            <numerusform>اكتمل — نُزّلت %n عناصر</numerusform>
+            <numerusform>اكتمل — نُزّل %n عنصرًا</numerusform>
+            <numerusform>اكتمل — نُزّل %n عنصر</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded, %2 already present</source>
-        <translation>اكتمل — نُزّل %1، و%2 موجود مسبقًا</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded, %1 already present</source>
+        <translation>
+            <numerusform>اكتمل — نُزّل %n عنصر، و%1 موجود مسبقًا</numerusform>
+            <numerusform>اكتمل — نُزّل عنصر واحد (%n)، و%1 موجود مسبقًا</numerusform>
+            <numerusform>اكتمل — نُزّل عنصران (%n)، و%1 موجود مسبقًا</numerusform>
+            <numerusform>اكتمل — نُزّلت %n عناصر، و%1 موجود مسبقًا</numerusform>
+            <numerusform>اكتمل — نُزّل %n عنصرًا، و%1 موجود مسبقًا</numerusform>
+            <numerusform>اكتمل — نُزّل %n عنصر، و%1 موجود مسبقًا</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing downloaded — all %1 already present in the download folder.</source>
-        <translation>لم يُنزَّل شيء — كلها (%1) موجودة مسبقًا في مجلد التنزيل.</translation>
+    <message numerus="yes">
+        <source>Nothing downloaded — all %n already present in the download folder.</source>
+        <translation>
+            <numerusform>لم يُنزَّل شيء — كلها (%n) موجودة مسبقًا في مجلد التنزيل.</numerusform>
+            <numerusform>لم يُنزَّل شيء — العنصر الوحيد (%n) موجود مسبقًا في مجلد التنزيل.</numerusform>
+            <numerusform>لم يُنزَّل شيء — العنصران كلاهما (%n) موجودان مسبقًا في مجلد التنزيل.</numerusform>
+            <numerusform>لم يُنزَّل شيء — كلها (%n) موجودة مسبقًا في مجلد التنزيل.</numerusform>
+            <numerusform>لم يُنزَّل شيء — كلها (%n) موجودة مسبقًا في مجلد التنزيل.</numerusform>
+            <numerusform>لم يُنزَّل شيء — كلها (%n) موجودة مسبقًا في مجلد التنزيل.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Download Folder</source>
@@ -5272,6 +5485,14 @@ No files on disk are deleted.</source>
         <translation>الجودة:</translation>
     </message>
     <message>
+        <source>Custom format:</source>
+        <translation>تنسيق مخصّص:</translation>
+    </message>
+    <message>
+        <source>Audio language:</source>
+        <translation>لغة الصوت:</translation>
+    </message>
+    <message>
         <source>Best available</source>
         <translation>أفضل المتاح</translation>
     </message>
@@ -5304,10 +5525,6 @@ No files on disk are deleted.</source>
         <translation>تنسيق مخصّص…</translation>
     </message>
     <message>
-        <source>Custom format:</source>
-        <translation>تنسيق مخصّص:</translation>
-    </message>
-    <message>
         <source>yt-dlp format string, e.g. bv*[height&lt;=480]+ba</source>
         <translation>سلسلة تنسيق yt-dlp، مثل bv*[height&lt;=480]+ba</translation>
     </message>
@@ -5330,10 +5547,6 @@ No files on disk are deleted.</source>
     <message>
         <source>Pick subtitle languages by name.</source>
         <translation>اختر لغات الترجمة بالاسم.</translation>
-    </message>
-    <message>
-        <source>Audio language:</source>
-        <translation>لغة الصوت:</translation>
     </message>
     <message>
         <source>Preferred audio track on videos that carry several. A video without this language still downloads, with its default audio.</source>
@@ -5461,10 +5674,6 @@ No files on disk are deleted.</source>
         <source>Already downloaded</source>
         <translation>نُزّل مسبقًا</translation>
     </message>
-    <message>
-        <source>Cancelled</source>
-        <translation>أُلغي</translation>
-    </message>
 </context><context>
     <name>EnhancedDialog</name>
     <message>
@@ -5506,6 +5715,10 @@ No files on disk are deleted.</source>
         <translation>أعاد TTS لصوت الجمل استجابات ليست صوتًا (غالبًا بسبب تحديد المعدّل) — تم تخطي صوت الجمل في هذا التشغيل، وستُعاد المحاولة في التشغيل التالي</translation>
     </message>
     <message>
+        <source>%1 is not answering. It is skipped for the rest of this run; the next run tries it again.</source>
+        <translation>لا يستجيب ⁨%1⁩. سيُتخطى حتى نهاية هذا التشغيل؛ وسيجرّبه التشغيل التالي مرة أخرى.</translation>
+    </message>
+    <message>
         <source>Fetching expression audio</source>
         <translation>جارٍ جلب صوت التعبير</translation>
     </message>
@@ -5544,6 +5757,14 @@ No files on disk are deleted.</source>
     <message>
         <source>hanja-containing</source>
         <translation>تحتوي على هانجا</translation>
+    </message>
+    <message>
+        <source>Waiting for Anki to finish syncing…</source>
+        <translation>في انتظار انتهاء Anki من المزامنة…</translation>
+    </message>
+    <message>
+        <source>Anki is not running. Open Anki to continue.</source>
+        <translation>‏Anki ليس قيد التشغيل. افتح Anki للمتابعة.</translation>
     </message>
     <message>
         <source>This document contains no %1 text</source>
@@ -5638,17 +5859,6 @@ No files on disk are deleted.</source>
         <translation>الفهم: %1٪ من الكلمات معروفة بالفعل</translation>
     </message>
     <message numerus="yes">
-        <source>All %n word(s) from this run are already known — no new cards created</source>
-        <translation>
-            <numerusform>كل الكلمات (%n) في هذا التشغيل معروفة بالفعل — لم تُنشأ بطاقات جديدة</numerusform>
-            <numerusform>الكلمة الوحيدة (%n) في هذا التشغيل معروفة بالفعل — لم تُنشأ بطاقات جديدة</numerusform>
-            <numerusform>الكلمتان (%n) في هذا التشغيل معروفتان بالفعل — لم تُنشأ بطاقات جديدة</numerusform>
-            <numerusform>كل الكلمات الـ %n في هذا التشغيل معروفة بالفعل — لم تُنشأ بطاقات جديدة</numerusform>
-            <numerusform>كل الكلمات الـ %n في هذا التشغيل معروفة بالفعل — لم تُنشأ بطاقات جديدة</numerusform>
-            <numerusform>كل الكلمات الـ %n في هذا التشغيل معروفة بالفعل — لم تُنشأ بطاقات جديدة</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
         <source>Whitelist: force-included %n word(s)</source>
         <translation>
             <numerusform>القائمة البيضاء: أُدرجت %n كلمة إجباريًا</numerusform>
@@ -5664,6 +5874,10 @@ No files on disk are deleted.</source>
         <translation>مع تضمين الكلمات المعروفة بالفعل</translation>
     </message>
     <message>
+        <source>Your known-words list could not be read. Words you marked as known may appear in this run.</source>
+        <translation>تعذّرت قراءة قائمة كلماتك المعروفة. قد تظهر في هذا التشغيل كلمات علّمتها كمعروفة.</translation>
+    </message>
+    <message>
         <source>Known word DB synced: %1 new words (%2 total)</source>
         <translation>زُومنت قاعدة بيانات الكلمات المعروفة: %1 كلمة جديدة (الإجمالي %2)</translation>
     </message>
@@ -5674,6 +5888,14 @@ No files on disk are deleted.</source>
     <message>
         <source>Only %1% of the first %2 words have an entry in your dictionaries. Is this file in the language you are mining?</source>
         <translation>لـ %1% فقط من أول %2 كلمة مدخل في قواميسك. هل هذا الملف بلغة الاستخراج التي تستخدمها؟</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2.</source>
+        <translation>لم يُعثر على مسار صوت بلغة ⁨%1⁩. سيُستخدم المسار %2.</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2 (%3).</source>
+        <translation>لم يُعثر على مسار صوت بلغة ⁨%1⁩. سيُستخدم المسار %2 (⁨%3⁩).</translation>
     </message>
     <message>
         <source>Frequency cutoff ignored — no ranked frequency source is loaded (Settings → Frequency).</source>
@@ -5692,8 +5914,8 @@ No files on disk are deleted.</source>
         <translation>مرشّح مجموعات الأسماء: أُزيلت %1 كلمة</translation>
     </message>
     <message>
-        <source>i+1 filter: kept %1/%2 words (%3%)</source>
-        <translation>مرشّح i+1: أُبقي على %1/%2 كلمة (%3٪)</translation>
+        <source>i+%1 filter: kept %2/%3 words (%4%)</source>
+        <translation>مرشّح i+%1: أُبقي على %2/%3 كلمة (%4٪)</translation>
     </message>
     <message>
         <source>Sentence deduplication: removed %1 duplicate-sentence words</source>
@@ -5781,14 +6003,14 @@ No files on disk are deleted.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <source>Skipped %n word(s) Anki flagged as duplicates (same Expression)</source>
+        <source>Skipped %n word(s) already in Anki</source>
         <translation>
-            <numerusform>تم تخطي %n كلمة علّمها Anki كمكرّرة (التعبير نفسه)</numerusform>
-            <numerusform>تم تخطي كلمة واحدة (%n) علّمها Anki كمكرّرة (التعبير نفسه)</numerusform>
-            <numerusform>تم تخطي كلمتين (%n) علّمهما Anki كمكرّرتين (التعبير نفسه)</numerusform>
-            <numerusform>تم تخطي %n كلمات علّمها Anki كمكرّرة (التعبير نفسه)</numerusform>
-            <numerusform>تم تخطي %n كلمةً علّمها Anki كمكرّرة (التعبير نفسه)</numerusform>
-            <numerusform>تم تخطي %n كلمة علّمها Anki كمكرّرة (التعبير نفسه)</numerusform>
+            <numerusform>تم تخطي %n كلمة موجودة بالفعل في Anki</numerusform>
+            <numerusform>تم تخطي كلمة واحدة (%n) موجودة بالفعل في Anki</numerusform>
+            <numerusform>تم تخطي كلمتين (%n) موجودتين بالفعل في Anki</numerusform>
+            <numerusform>تم تخطي %n كلمات موجودة بالفعل في Anki</numerusform>
+            <numerusform>تم تخطي %n كلمةً موجودة بالفعل في Anki</numerusform>
+            <numerusform>تم تخطي %n كلمة موجودة بالفعل في Anki</numerusform>
         </translation>
     </message>
     <message>
@@ -6098,20 +6320,20 @@ No files on disk are deleted.</source>
         <translation>تبقى الكلمات معروفة بعد حذف بطاقاتها في Anki أو تعليقها أو نقلها إلى رزمة مستثناة. تنساها إعادة بناء قاعدة بيانات الكلمات المعروفة (في إدارة الكلمات المعروفة).</translation>
     </message>
     <message>
-        <source>Manage Known Words…</source>
-        <translation>إدارة الكلمات المعروفة…</translation>
-    </message>
-    <message>
-        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
-        <translation>اعرض الكلمات التي أضفتها إلى قائمة الكلمات المعروفة المحلية من منقّح الكلمات، أو أزلها، أو صدّرها، أو أعد تعيينها.</translation>
-    </message>
-    <message>
         <source>Treat Kana Spellings of Known Words as Known</source>
         <translation>اعتبار تهجئات الكانا للكلمات المعروفة معروفة</translation>
     </message>
     <message>
         <source>When a subtitle spells a word in kana (e.g. うなずく) and the kanji dictionary form (頷く) is already in your collection or known list, skip it instead of creating a second card. Kanji spellings are never merged this way.</source>
         <translation>عندما تكتب الترجمة كلمة بالكانا (مثل うなずく) وتكون صيغتها المعجمية بالكانجي (頷く) موجودة بالفعل في مجموعتك أو قائمتك المعروفة، تُتخطّى بدلًا من إنشاء بطاقة ثانية. لا تُدمج تهجئات الكانجي بهذه الطريقة أبدًا.</translation>
+    </message>
+    <message>
+        <source>Manage Known Words…</source>
+        <translation>إدارة الكلمات المعروفة…</translation>
+    </message>
+    <message>
+        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
+        <translation>اعرض الكلمات التي أضفتها إلى قائمة الكلمات المعروفة المحلية من منقّح الكلمات، أو أزلها، أو صدّرها، أو أعد تعيينها.</translation>
     </message>
     <message>
         <source>Excluded Decks</source>
@@ -6231,39 +6453,39 @@ No files on disk are deleted.</source>
     </message>
     <message>
         <source>Grammar</source>
-        <translation type="unfinished" />
+        <translation>القواعد</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>استخراج التراكيب النحوية</translation>
     </message>
     <message>
         <source>Sentence grammar such as んだ, でしょう and ください becomes cards.</source>
-        <translation type="unfinished" />
+        <translation>تصبح التراكيب النحوية في الجمل مثل んだ و でしょう و ください بطاقات.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>استخراج أدوات التعجب</translation>
     </message>
     <message>
         <source>Interjections the dictionary lists become cards: えっと, ねえ, あっ, ははは. Stammers and sounds with no dictionary entry never do.</source>
-        <translation type="unfinished" />
+        <translation>تصبح أدوات التعجب المدرجة في القاموس بطاقات: えっと، ねえ، あっ، ははは. أما التأتأة والأصوات التي ليس لها مُدخل في القاموس فلا تصبح بطاقات أبدًا.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>استخراج أسماء الأشخاص</translation>
     </message>
     <message>
         <source>People's names become cards: 佐藤, 美咲, 山田太郎. Off, a name is never a card, even when proper nouns are mined. Whitelisted names are mined either way.</source>
-        <translation type="unfinished" />
+        <translation>تصبح أسماء الأشخاص بطاقات: 佐藤، 美咲، 山田太郎. عند التعطيل لا يصبح الاسم بطاقة أبدًا، حتى عند استخراج أسماء العلم. الأسماء في القائمة البيضاء تُستخرج في الحالتين.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>استخراج الكلمات بعد صيغة て</translation>
     </message>
     <message>
         <source>やる, いただく and くださる after て, and いい after て or ても, become cards: 見ていただく, 渡ってもいい. ている and てしまう never do.</source>
-        <translation type="unfinished" />
+        <translation>تصبح やる و いただく و くださる بعد て، و いい بعد て أو ても، بطاقات: 見ていただく، 渡ってもいい. أما ている و てしまう فلا تصبحان بطاقات أبدًا.</translation>
     </message>
     <message>
         <source>Reading</source>
@@ -6338,6 +6560,10 @@ No files on disk are deleted.</source>
     <message>
         <source>The frequency source could not be imported.</source>
         <translation>تعذّر استيراد مصدر التكرار.</translation>
+    </message>
+    <message>
+        <source>This frequency source is already installed.</source>
+        <translation>مصدر التكرار هذا مثبّت بالفعل.</translation>
     </message>
     <message>
         <source>Frequency Source Added</source>
@@ -6876,6 +7102,14 @@ No index files are deleted.</source>
         <translation>إدارة الكلمات المعروفة</translation>
     </message>
     <message>
+        <source>Loading…</source>
+        <translation>جارٍ التحميل…</translation>
+    </message>
+    <message>
+        <source>The known words list could not be opened.</source>
+        <translation>تعذّر فتح قائمة الكلمات المعروفة.</translation>
+    </message>
+    <message>
         <source>Local Known Words</source>
         <translation>الكلمات المعروفة المحلية</translation>
     </message>
@@ -6944,6 +7178,10 @@ No index files are deleted.</source>
         <translation>أضفتها أنت: %1 · استخرجها Anki Miner: %2 · من Anki: %3</translation>
     </message>
     <message>
+        <source>The known words list could not be changed.</source>
+        <translation>تعذّر تغيير قائمة الكلمات المعروفة.</translation>
+    </message>
+    <message>
         <source>jpdb review export</source>
         <translation>تصدير مراجعات jpdb</translation>
     </message>
@@ -6973,7 +7211,7 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>Anki Miner known words export</source>
-        <translation type="unfinished" />
+        <translation>تصدير الكلمات المعروفة من Anki Miner</translation>
     </message>
     <message>
         <source>plain word list</source>
@@ -6990,18 +7228,18 @@ No index files are deleted.</source>
     <message>
         <source>Detected: %1 — every entry is imported.
 
-Words to add: %2. Continue?</source>
-        <translation>تم اكتشاف: %1 — يُستورد كل مُدخل.
+Words found: %2. Continue?</source>
+        <translation>تم اكتشاف: ⁨%1⁩ — تُستورد كل المُدخلات.
 
-الكلمات المراد إضافتها: %2. هل تريد المتابعة؟</translation>
+الكلمات التي عُثر عليها: %2. هل تريد المتابعة؟</translation>
     </message>
     <message>
         <source>Detected: %1 — %2 entries, %3 qualify as known.
 
-Words to add: %3. Continue?</source>
-        <translation>تم اكتشاف: %1 — %2 مُدخل، يُعدّ %3 منها معروفًا.
+Words found: %3. Continue?</source>
+        <translation>تم اكتشاف: ⁨%1⁩ — عدد المُدخلات %2، يُعدّ منها معروفًا %3.
 
-الكلمات المراد إضافتها: %3. هل تريد المتابعة؟</translation>
+الكلمات التي عُثر عليها: %3. هل تريد المتابعة؟</translation>
     </message>
     <message>
         <source>Import Complete</source>
@@ -7369,6 +7607,14 @@ Words to add: %3. Continue?</source>
         <translation>‏OCR الفيديو</translation>
     </message>
     <message>
+        <source>Volume</source>
+        <translation>مستوى الصوت</translation>
+    </message>
+    <message>
+        <source>Settings are busy with a download or import. Try again when it finishes.</source>
+        <translation>الإعدادات مشغولة بعملية تنزيل أو استيراد. حاول مرة أخرى عند انتهائها.</translation>
+    </message>
+    <message>
         <source>Anki Miner updated</source>
         <translation>تم تحديث Anki Miner</translation>
     </message>
@@ -7477,10 +7723,6 @@ Words to add: %3. Continue?</source>
         <translation>الانضمام إلى Discord</translation>
     </message>
     <message>
-        <source>Settings are busy with a download or import. Try again when it finishes.</source>
-        <translation>الإعدادات مشغولة بعملية تنزيل أو استيراد. حاول مرة أخرى عند انتهائها.</translation>
-    </message>
-    <message>
         <source>The desktop shortcut could not be created.</source>
         <translation>تعذّر إنشاء اختصار سطح المكتب.</translation>
     </message>
@@ -7537,8 +7779,20 @@ Words to add: %3. Continue?</source>
         <translation>لا يوفّر أيٌّ من قواميسك تحديثات.</translation>
     </message>
     <message>
-        <source>Dictionaries are up to date (%1 could not be checked).</source>
-        <translation>القواميس محدّثة (تعذّر فحص %1).</translation>
+        <source>Could not check for dictionary updates. Check your internet connection.</source>
+        <translation>تعذّر التحقق من تحديثات القواميس. تحقق من اتصالك بالإنترنت.</translation>
+    </message>
+    <message>
+        <source>Could not check for dictionary updates. Try again later.</source>
+        <translation>تعذّر التحقق من تحديثات القواميس. حاول مرة أخرى لاحقًا.</translation>
+    </message>
+    <message>
+        <source>Could not check %1. The others are up to date.</source>
+        <translation>تعذّر التحقق من ⁨%1⁩. البقية محدّثة.</translation>
+    </message>
+    <message>
+        <source>Could not check %1 dictionaries. The others are up to date.</source>
+        <translation>تعذّر التحقق من بعض القواميس (%1). البقية محدّثة.</translation>
     </message>
     <message>
         <source>Dictionaries are up to date.</source>
@@ -7629,6 +7883,10 @@ Words to add: %3. Continue?</source>
         <translation>قاموس JMdict جاهز (%1 مُدخل)</translation>
     </message>
     <message>
+        <source>The JMdict dictionary could not be prepared.</source>
+        <translation>تعذّر تجهيز قاموس JMdict.</translation>
+    </message>
+    <message>
         <source>Version %1 is available.</source>
         <translation>الإصدار ⁨%1⁩ متاح.</translation>
     </message>
@@ -7717,10 +7975,6 @@ Words to add: %3. Continue?</source>
         <translation>جارٍ استخلاص الوسائط: ⁨%1⁩</translation>
     </message>
     <message>
-        <source>audio extraction failed</source>
-        <translation>فشل استخلاص الصوت</translation>
-    </message>
-    <message>
         <source>No audio: %1</source>
         <translation>لا يوجد صوت: ⁨%1⁩</translation>
     </message>
@@ -7728,9 +7982,31 @@ Words to add: %3. Continue?</source>
         <source>No screenshot: %1</source>
         <translation>لا توجد لقطة شاشة: ⁨%1⁩</translation>
     </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s): %1</source>
+        <translation>
+            <numerusform>فشل استخراج الصوت أو الصورة لـ %n كلمة: ⁨%1⁩</numerusform>
+            <numerusform>فشل استخراج الصوت أو الصورة لكلمة واحدة (%n): ⁨%1⁩</numerusform>
+            <numerusform>فشل استخراج الصوت أو الصورة لكلمتين (%n): ⁨%1⁩</numerusform>
+            <numerusform>فشل استخراج الصوت أو الصورة لـ %n كلمات: ⁨%1⁩</numerusform>
+            <numerusform>فشل استخراج الصوت أو الصورة لـ %n كلمةً: ⁨%1⁩</numerusform>
+            <numerusform>فشل استخراج الصوت أو الصورة لـ %n كلمة: ⁨%1⁩</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s).</source>
+        <translation>
+            <numerusform>فشل استخراج الصوت أو الصورة لـ %n كلمة.</numerusform>
+            <numerusform>فشل استخراج الصوت أو الصورة لكلمة واحدة (%n).</numerusform>
+            <numerusform>فشل استخراج الصوت أو الصورة لكلمتين (%n).</numerusform>
+            <numerusform>فشل استخراج الصوت أو الصورة لـ %n كلمات.</numerusform>
+            <numerusform>فشل استخراج الصوت أو الصورة لـ %n كلمةً.</numerusform>
+            <numerusform>فشل استخراج الصوت أو الصورة لـ %n كلمة.</numerusform>
+        </translation>
+    </message>
     <message>
-        <source>media extraction failed — see log</source>
-        <translation>فشل استخلاص الوسائط — راجع السجل</translation>
+        <source>Cards without audio: %1</source>
+        <translation>بطاقات بلا صوت: ⁨%1⁩</translation>
     </message>
 </context><context>
     <name>MediaSettingsPanel</name>
@@ -7969,10 +8245,6 @@ Words to add: %3. Continue?</source>
         <translation>لغة الاستخراج</translation>
     </message>
     <message>
-        <source>Language</source>
-        <translation>اللغة</translation>
-    </message>
-    <message>
         <source>Switching swaps dictionaries, filters, deck and card fields to that language's own settings. The interface language is separate (Settings → General).</source>
         <translation>عند التبديل تُستبدل القواميس والمرشّحات والرزمة وحقول البطاقة بإعدادات تلك اللغة الخاصة. لغة الواجهة منفصلة (إعدادات ← عام).</translation>
     </message>
@@ -8043,6 +8315,54 @@ Words to add: %3. Continue?</source>
         <translation>تعذّر الاتصال بـ AnkiConnect. هل Anki قيد التشغيل؟</translation>
     </message>
     <message>
+        <source>Anki is syncing. Wait for it to finish, then try again.</source>
+        <translation>يُجري Anki المزامنة الآن. انتظر حتى تنتهي، ثم حاول مرة أخرى.</translation>
+    </message>
+    <message>
+        <source>Anki is busy and did not answer. Wait for it to finish, then try again.</source>
+        <translation>‏Anki مشغول ولم يستجب. انتظر حتى ينتهي، ثم حاول مرة أخرى.</translation>
+    </message>
+    <message>
+        <source>Deck '%1' is not in Anki. Pick an existing deck in Settings → Cards &amp; Anki.</source>
+        <translation>الرزمة '⁨%1⁩' غير موجودة في Anki. اختر رزمة موجودة من إعدادات ← البطاقات وAnki.</translation>
+    </message>
+    <message>
+        <source>No note type is chosen yet. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>لم يُختر نوع ملاحظة بعد. اختر واحدًا من إعدادات ← البطاقات وAnki.</translation>
+    </message>
+    <message>
+        <source>Note type '%1' is not in Anki. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>نوع الملاحظة '⁨%1⁩' غير موجود في Anki. اختر واحدًا من إعدادات ← البطاقات وAnki.</translation>
+    </message>
+    <message>
+        <source>The card fields don't fit your note type. Fix them in Settings → Cards &amp; Anki.</source>
+        <translation>حقول البطاقة لا تناسب نوع ملاحظتك. صحّحها في إعدادات ← البطاقات وAnki.</translation>
+    </message>
+    <message>
+        <source>This file has no video picture.</source>
+        <translation>لا يحتوي هذا الملف على صورة فيديو.</translation>
+    </message>
+    <message>
+        <source>This video file cannot be read.</source>
+        <translation>لا يمكن قراءة ملف الفيديو هذا.</translation>
+    </message>
+    <message>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>يحتاج الاستخراج إلى قاموس. أضف واحدًا من إعدادات ← القواميس.</translation>
+    </message>
+    <message>
+        <source>%1 must be reimported after the app update. In Settings, use More → Reimport All.</source>
+        <translation>يجب إعادة استيراد ⁨%1⁩ بعد تحديث التطبيق. في الإعدادات، استخدم المزيد ← إعادة استيراد الكل.</translation>
+    </message>
+    <message>
+        <source>Failed: %1 — %2</source>
+        <translation>فشل: ⁨%1⁩ — %2</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>فتح الإعدادات</translation>
+    </message>
+    <message>
         <source>Mining failed.</source>
         <translation>فشل الاستخراج.</translation>
     </message>
@@ -8065,10 +8385,6 @@ Words to add: %3. Continue?</source>
     <message>
         <source>Waiting for your word review</source>
         <translation>في انتظار مراجعتك للكلمات</translation>
-    </message>
-    <message>
-        <source>Failed: %1 — %2</source>
-        <translation>فشل: ⁨%1⁩ — %2</translation>
     </message>
 </context><context>
     <name>ModernButton</name>
@@ -8178,17 +8494,38 @@ Words to add: %3. Continue?</source>
         <source>This volume could not be processed.</source>
         <translation>تعذّرت معالجة هذا الجزء.</translation>
     </message>
-    <message>
-        <source>Complete — %1 volume(s) processed</source>
-        <translation>اكتمل — عولج %1 جزء</translation>
+    <message numerus="yes">
+        <source>Complete — %n volume(s) processed</source>
+        <translation>
+            <numerusform>اكتمل — عولج %n جزء</numerusform>
+            <numerusform>اكتمل — عولج جزء واحد (%n)</numerusform>
+            <numerusform>اكتمل — عولج جزءان (%n)</numerusform>
+            <numerusform>اكتمل — عولجت %n أجزاء</numerusform>
+            <numerusform>اكتمل — عولج %n جزءًا</numerusform>
+            <numerusform>اكتمل — عولج %n جزء</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 already had a .mokuro file</source>
-        <translation>اكتمل — عولج %1، وكان لدى %2 ملف .mokuro مسبقًا</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 already had a .mokuro file</source>
+        <translation>
+            <numerusform>اكتمل — عولج %n جزء، وكان لدى %1 ملف .mokuro مسبقًا</numerusform>
+            <numerusform>اكتمل — عولج جزء واحد (%n)، وكان لدى %1 ملف .mokuro مسبقًا</numerusform>
+            <numerusform>اكتمل — عولج جزءان (%n)، وكان لدى %1 ملف .mokuro مسبقًا</numerusform>
+            <numerusform>اكتمل — عولجت %n أجزاء، وكان لدى %1 ملف .mokuro مسبقًا</numerusform>
+            <numerusform>اكتمل — عولج %n جزءًا، وكان لدى %1 ملف .mokuro مسبقًا</numerusform>
+            <numerusform>اكتمل — عولج %n جزء، وكان لدى %1 ملف .mokuro مسبقًا</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing processed — all %1 already have a .mokuro file. Tick Redo to run OCR again.</source>
-        <translation>لم يُعالَج شيء — لدى كل الأجزاء (%1) ملف .mokuro مسبقًا. حدّد «إعادة المعالجة» لتشغيل OCR مرة أخرى.</translation>
+    <message numerus="yes">
+        <source>Nothing processed — all %n already have a .mokuro file. Tick Redo to run OCR again.</source>
+        <translation>
+            <numerusform>لم يُعالَج شيء — لدى كل الأجزاء (%n) ملف .mokuro مسبقًا. حدّد «إعادة المعالجة» لتشغيل OCR مرة أخرى.</numerusform>
+            <numerusform>لم يُعالَج شيء — لدى الجزء الوحيد (%n) ملف .mokuro مسبقًا. حدّد «إعادة المعالجة» لتشغيل OCR مرة أخرى.</numerusform>
+            <numerusform>لم يُعالَج شيء — لدى الجزأين كليهما (%n) ملف .mokuro مسبقًا. حدّد «إعادة المعالجة» لتشغيل OCR مرة أخرى.</numerusform>
+            <numerusform>لم يُعالَج شيء — لدى كل الأجزاء (%n) ملف .mokuro مسبقًا. حدّد «إعادة المعالجة» لتشغيل OCR مرة أخرى.</numerusform>
+            <numerusform>لم يُعالَج شيء — لدى كل الأجزاء (%n) ملف .mokuro مسبقًا. حدّد «إعادة المعالجة» لتشغيل OCR مرة أخرى.</numerusform>
+            <numerusform>لم يُعالَج شيء — لدى كل الأجزاء (%n) ملف .mokuro مسبقًا. حدّد «إعادة المعالجة» لتشغيل OCR مرة أخرى.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Manga OCR</source>
@@ -8197,6 +8534,14 @@ Words to add: %3. Continue?</source>
     <message>
         <source>mokuro is not installed. Install it in the Manga OCR setup section.</source>
         <translation>‏mokuro غير مثبّت. ثبّته في قسم إعداد OCR المانغا.</translation>
+    </message>
+    <message>
+        <source>The graphics card ran out of memory. Untick Use GPU when available and run again.</source>
+        <translation>نفدت ذاكرة بطاقة الرسومات. ألغِ تحديد «استخدام GPU عند توفره» ثم أعد التشغيل.</translation>
+    </message>
+    <message>
+        <source>The OCR models could not be downloaded. Check your connection.</source>
+        <translation>تعذّر تنزيل نماذج OCR. تحقق من اتصالك.</translation>
     </message>
     <message>
         <source>Manga</source>
@@ -8328,20 +8673,20 @@ Words to add: %3. Continue?</source>
         <translation>هذا المجلد لم يعد موجودًا.</translation>
     </message>
     <message>
-        <source>Manga folder is not writable.</source>
-        <translation>لا يمكن الكتابة في مجلد المانغا.</translation>
-    </message>
-    <message>
-        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
-        <translation>يكتب mokuro ملفات .mokuro بجانب الأجزاء؛ تحقّق من أذونات ⁨%1⁩.</translation>
-    </message>
-    <message>
         <source>No manga volumes found in that folder.</source>
         <translation>لم يُعثر على أجزاء مانغا في ذلك المجلد.</translation>
     </message>
     <message>
         <source>A volume is a folder of page images (.jpg, .png, .webp, .avif) or a .cbz/.zip archive. A series folder holds one of those per volume.</source>
         <translation>الجزء مجلد صور صفحات (.jpg، .png، .webp، .avif) أو أرشيف .cbz/.zip. ويضم مجلد السلسلة واحدًا منها لكل جزء.</translation>
+    </message>
+    <message>
+        <source>Manga folder is not writable.</source>
+        <translation>لا يمكن الكتابة في مجلد المانغا.</translation>
+    </message>
+    <message>
+        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
+        <translation>يكتب mokuro ملفات .mokuro بجانب الأجزاء؛ تحقّق من أذونات ⁨%1⁩.</translation>
     </message>
     <message>
         <source>That folder could not be scanned.</source>
@@ -8504,6 +8849,10 @@ Words to add: %3. Continue?</source>
     <message>
         <source>The pitch source could not be imported.</source>
         <translation>تعذّر استيراد مصدر النبر.</translation>
+    </message>
+    <message>
+        <source>This pitch source is already installed.</source>
+        <translation>مصدر النبر هذا مثبّت بالفعل.</translation>
     </message>
     <message>
         <source>Pitch Source Added</source>
@@ -8826,6 +9175,14 @@ No index files are deleted.</source>
     <message>
         <source>Added %1 videos from playlist '%2'.</source>
         <translation>أُضيف %1 فيديو من قائمة التشغيل «⁨%2⁩».</translation>
+    </message>
+    <message>
+        <source>%1 is private or deleted.</source>
+        <translation>الفيديو ⁨%1⁩ خاص أو محذوف.</translation>
+    </message>
+    <message>
+        <source>%1 are private or deleted.</source>
+        <translation>هذه الفيديوهات خاصة أو محذوفة: ⁨%1⁩.</translation>
     </message>
 </context><context>
     <name>PlaylistPickerDialog</name>
@@ -9401,13 +9758,27 @@ No index files are deleted.</source>
         <source>This file could not be read.</source>
         <translation>تعذّرت قراءة هذا الملف.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) checked</source>
-        <translation>اكتمل — فُحص %1 ملف</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) checked</source>
+        <translation>
+            <numerusform>اكتمل — فُحص %n ملف</numerusform>
+            <numerusform>اكتمل — فُحص ملف واحد (%n)</numerusform>
+            <numerusform>اكتمل — فُحص ملفان (%n)</numerusform>
+            <numerusform>اكتمل — فُحصت %n ملفات</numerusform>
+            <numerusform>اكتمل — فُحص %n ملفًا</numerusform>
+            <numerusform>اكتمل — فُحص %n ملف</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 checked, %2 skipped (no words in the mining language)</source>
-        <translation>اكتمل — فُحص %1، وتُخطّي %2 (لا كلمات بلغة الاستخراج)</translation>
+    <message numerus="yes">
+        <source>Complete — %n checked, %1 skipped (no words in the mining language)</source>
+        <translation>
+            <numerusform>اكتمل — فُحص %n ملف، وتُخطّي %1 (لا كلمات بلغة الاستخراج)</numerusform>
+            <numerusform>اكتمل — فُحص ملف واحد (%n)، وتُخطّي %1 (لا كلمات بلغة الاستخراج)</numerusform>
+            <numerusform>اكتمل — فُحص ملفان (%n)، وتُخطّي %1 (لا كلمات بلغة الاستخراج)</numerusform>
+            <numerusform>اكتمل — فُحصت %n ملفات، وتُخطّي %1 (لا كلمات بلغة الاستخراج)</numerusform>
+            <numerusform>اكتمل — فُحص %n ملفًا، وتُخطّي %1 (لا كلمات بلغة الاستخراج)</numerusform>
+            <numerusform>اكتمل — فُحص %n ملف، وتُخطّي %1 (لا كلمات بلغة الاستخراج)</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing to report — no file had words in the mining language.</source>
@@ -9675,6 +10046,10 @@ No index files are deleted.</source>
     <message>
         <source>No Picture field is mapped in Settings → Cards &amp; Anki, so the deck's pictures won't be copied.</source>
         <translation>لم يُربط حقل Picture في إعدادات ← البطاقات وAnki، لذا لن تُنسخ صور الرزمة.</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>فتح الإعدادات</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -10208,6 +10583,10 @@ No index files are deleted.</source>
         <translation>تعذّر جلب أي من الصفحات.</translation>
     </message>
     <message>
+        <source>%1 of %2 pages could not be fetched.</source>
+        <translation>تعذّر جلب %1 من أصل %2 من الصفحات.</translation>
+    </message>
+    <message>
         <source>Fetched %1.</source>
         <translation>جُلبت: %1.</translation>
     </message>
@@ -10220,8 +10599,16 @@ No index files are deleted.</source>
         <translation>تعذّر الوصول إلى الصفحة. تحقق من العنوان ومن اتصالك.</translation>
     </message>
     <message>
-        <source>The site did not send the page.</source>
-        <translation>لم يُرسل الموقع الصفحة.</translation>
+        <source>This page does not exist. Check the address.</source>
+        <translation>هذه الصفحة غير موجودة. تحقق من العنوان.</translation>
+    </message>
+    <message>
+        <source>The site is not answering right now. Try again later.</source>
+        <translation>الموقع لا يستجيب الآن. حاول مرة أخرى لاحقًا.</translation>
+    </message>
+    <message>
+        <source>The site did not send the page. Copy the text from your browser and paste it here.</source>
+        <translation>لم يرسل الموقع الصفحة. انسخ النص من متصفحك والصقه هنا.</translation>
     </message>
     <message>
         <source>This address is not a web page.</source>
@@ -10236,8 +10623,8 @@ No index files are deleted.</source>
         <translation>هذا ليس عنوان ويب.</translation>
     </message>
     <message>
-        <source>No article text found on this page. Pages that draw their text with JavaScript cannot be read.</source>
-        <translation>لم يُعثر على نص مقالة في هذه الصفحة. لا يمكن قراءة الصفحات التي ترسم نصها باستخدام JavaScript.</translation>
+        <source>No article text found on this page. Copy the text from your browser and paste it here.</source>
+        <translation>لم يُعثر على نص مقال في هذه الصفحة. انسخ النص من متصفحك والصقه هنا.</translation>
     </message>
     <message>
         <source>Paste some text first.</source>
@@ -10649,6 +11036,10 @@ No index files are deleted.</source>
         <translation>إلغاء</translation>
     </message>
     <message>
+        <source>Try again</source>
+        <translation>المحاولة مرة أخرى</translation>
+    </message>
+    <message>
         <source>Retry setup</source>
         <translation>إعادة محاولة الإعداد</translation>
     </message>
@@ -10667,6 +11058,10 @@ No index files are deleted.</source>
     <message>
         <source>Resource settings are busy or could not be saved. Wait for the active task and try again.</source>
         <translation>إعدادات الموارد مشغولة أو تعذّر حفظها. انتظر انتهاء المهمة النشطة وحاول مرة أخرى.</translation>
+    </message>
+    <message>
+        <source>The mining language or a resource folder has changed. Start the download again.</source>
+        <translation>تغيّرت لغة الاستخراج أو أحد مجلدات الموارد. ابدأ التنزيل من جديد.</translation>
     </message>
     <message>
         <source>Another task is using the indexed resources — try again when it finishes.</source>
@@ -10752,11 +11147,11 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>Waiting for the language pack to finish downloading…</source>
-        <translation type="unfinished" />
+        <translation>في انتظار انتهاء تنزيل حزمة اللغة…</translation>
     </message>
     <message>
         <source>The language pack download failed, so nothing was downloaded.</source>
-        <translation type="unfinished" />
+        <translation>فشل تنزيل حزمة اللغة، لذا لم يُنزَّل أي شيء.</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -10787,16 +11182,20 @@ No index files are deleted.</source>
         <translation>استُورد لكنه لم يُفعَّل. اضغط «تنزيل» للمحاولة مرة أخرى.</translation>
     </message>
     <message>
-        <source>%1 installed, %2 failed.</source>
-        <translation>ثُبّت %1، وفشل %2.</translation>
-    </message>
-    <message>
-        <source>No resources were installed.</source>
-        <translation>لم يُثبَّت أي مورد.</translation>
-    </message>
-    <message>
         <source>Resources installed.</source>
         <translation>ثُبّتت الموارد.</translation>
+    </message>
+    <message>
+        <source>Dictionary installed. Could not install %1.</source>
+        <translation>تم تثبيت القاموس. تعذّر تثبيت ⁨%1⁩.</translation>
+    </message>
+    <message>
+        <source>The dictionary was not installed. %1 Press Download to try again.</source>
+        <translation>لم يُثبَّت القاموس. ⁨%1⁩ اضغط على «تنزيل» للمحاولة مرة أخرى.</translation>
+    </message>
+    <message>
+        <source>Could not install %1. %2 Press Download to try again.</source>
+        <translation>تعذّر تثبيت ⁨%1⁩. ⁨%2⁩ اضغط على «تنزيل» للمحاولة مرة أخرى.</translation>
     </message>
     <message>
         <source>Dictionary: none installed. Add one in Settings → Dictionaries after setup.</source>
@@ -10843,6 +11242,22 @@ No index files are deleted.</source>
     <message>
         <source>No cards created. Every word is already known.</source>
         <translation>لم تُنشأ أي بطاقات. كل الكلمات معروفة بالفعل.</translation>
+    </message>
+    <message>
+        <source>No cards created. No words were found.</source>
+        <translation>لم تُنشأ أي بطاقات. لم يُعثر على أي كلمات.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your dictionaries have no entry for any new word.</source>
+        <translation>لم تُنشأ أي بطاقات. لا تحتوي قواميسك على مُدخل لأي كلمة جديدة.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your filters removed every new word.</source>
+        <translation>لم تُنشأ أي بطاقات. أزالت مرشّحاتك كل الكلمات الجديدة.</translation>
+    </message>
+    <message>
+        <source>No cards created. Anki did not accept them.</source>
+        <translation>لم تُنشأ أي بطاقات. لم يقبلها Anki.</translation>
     </message>
     <message>
         <source>Copied</source>
@@ -10973,8 +11388,8 @@ No index files are deleted.</source>
         <translation>حصلت كلمة أخرى من جملتها على البطاقة — إعدادات ← الجمل</translation>
     </message>
     <message>
-        <source>No sentence where it is the only unknown word — Settings → Sentences</source>
-        <translation>لا توجد جملة تكون فيها الكلمة المجهولة الوحيدة — إعدادات ← الجمل</translation>
+        <source>No sentence with few enough unknown words — Settings → Sentences</source>
+        <translation>لا توجد جملة تقلّ فيها الكلمات المجهولة بما يكفي — إعدادات ← الجمل</translation>
     </message>
     <message>
         <source>Sentence too long — Settings → Sentences</source>
@@ -10999,6 +11414,10 @@ No index files are deleted.</source>
     <message>
         <source>%1 (%2): %3</source>
         <translation>%1 (%2): %3</translation>
+    </message>
+    <message>
+        <source>%1 (%2): %3 — %4</source>
+        <translation>‏%1 (%2): ⁨%3⁩ — ⁨%4⁩</translation>
     </message>
 </context><context>
     <name>ResultsDialog</name>
@@ -11049,6 +11468,10 @@ No index files are deleted.</source>
     <message>
         <source>Export words…</source>
         <translation>تصدير الكلمات…</translation>
+    </message>
+    <message>
+        <source>Undo is available when mining finishes.</source>
+        <translation>يتاح التراجع عند انتهاء الاستخراج.</translation>
     </message>
     <message>
         <source>Close</source>
@@ -11319,6 +11742,22 @@ No index files are deleted.</source>
         <translation>لا تُستخرج إلا الكلمات في جملة تحتوي على كلمة مجهولة واحدة بالضبط (i+1)؛ ويتجاوز ذلك إزالة تكرار الجمل. تُستخرج كلمات القائمة البيضاء رغم ذلك.</translation>
     </message>
     <message>
+        <source>Up to i+2 sentences (at most two unknown words)</source>
+        <translation>جمل حتى i+2 (كلمتان مجهولتان على الأكثر)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most two unknown words (i+1 or i+2). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>لا تُستخرج إلا الكلمات في جملة تحتوي على كلمتين مجهولتين على الأكثر (i+1 أو i+2). يمكن أن تحصل كل كلمة مجهولة في هذه الجملة على بطاقتها الخاصة. تُستخرج كلمات القائمة البيضاء رغم ذلك.</translation>
+    </message>
+    <message>
+        <source>Up to i+3 sentences (at most three unknown words)</source>
+        <translation>جمل حتى i+3 (ثلاث كلمات مجهولة على الأكثر)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most three unknown words (i+1 to i+3). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>لا تُستخرج إلا الكلمات في جملة تحتوي على ثلاث كلمات مجهولة على الأكثر (من i+1 إلى i+3). يمكن أن تحصل كل كلمة مجهولة في هذه الجملة على بطاقتها الخاصة. تُستخرج كلمات القائمة البيضاء رغم ذلك.</translation>
+    </message>
+    <message>
         <source>Sentence Rule</source>
         <translation>قاعدة الجمل</translation>
     </message>
@@ -11385,40 +11824,40 @@ No index files are deleted.</source>
         <translation>تعذّر فحص مجلد القواميس: ⁨%1⁩</translation>
     </message>
     <message>
-        <source>Couldn't load dictionary chain: %1</source>
-        <translation>تعذّر تحميل سلسلة القواميس: ⁨%1⁩</translation>
+        <source>Your dictionaries could not be loaded. Reimport them in Settings → Dictionaries.</source>
+        <translation>تعذّر تحميل قواميسك. أعد استيرادها من إعدادات ← القواميس.</translation>
     </message>
     <message>
         <source>Dictionary chain loaded: %1</source>
         <translation>حُمّلت سلسلة القواميس: ⁨%1⁩</translation>
     </message>
     <message>
-        <source>Skipping unavailable provider(s): %1</source>
-        <translation>تخطي المزوّدات غير المتاحة: ⁨%1⁩</translation>
+        <source>Dictionary '%1' could not be loaded. Reimport it in Settings → Dictionaries.</source>
+        <translation>تعذّر تحميل القاموس «⁨%1⁩». أعد استيراده من إعدادات ← القواميس.</translation>
     </message>
     <message>
-        <source>Cards will have no definitions until you add a dictionary in Settings → Dictionaries.</source>
-        <translation>لن تحتوي البطاقات على تعريفات حتى تضيف قاموسًا من إعدادات ← القواميس.</translation>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>يحتاج الاستخراج إلى قاموس. أضف واحدًا من إعدادات ← القواميس.</translation>
     </message>
     <message>
-        <source>Pitch accent source '%1' unavailable; skipped</source>
-        <translation>مصدر النبر النغمي «⁨%1⁩» غير متاح؛ تم تخطيه</translation>
+        <source>Pitch accent source '%1' could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>تعذّر تحميل مصدر النبر «⁨%1⁩». أعد استيراده من إعدادات ← النبر النغمي.</translation>
     </message>
     <message>
         <source>Pitch accent data loaded: %1 source(s), %2 entries</source>
         <translation>حُمّلت بيانات النبر النغمي: %1 مصدر، %2 مُدخل</translation>
     </message>
     <message>
-        <source>Couldn't load pitch accent data: %1</source>
-        <translation>تعذّر تحميل بيانات النبر النغمي: ⁨%1⁩</translation>
+        <source>Pitch accent data could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>تعذّر تحميل بيانات النبر النغمي. أعد استيرادها من إعدادات ← النبر النغمي.</translation>
     </message>
     <message>
         <source>Frequency data loaded: %1 source(s), %2 entries</source>
         <translation>حُمّلت بيانات التكرار: %1 مصدر، %2 مُدخل</translation>
     </message>
     <message>
-        <source>Couldn't load frequency data: %1</source>
-        <translation>تعذّر تحميل بيانات التكرار: ⁨%1⁩</translation>
+        <source>Frequency data could not be loaded. Reimport it in Settings → Frequency.</source>
+        <translation>تعذّر تحميل بيانات التكرار. أعد استيرادها من إعدادات ← التكرار.</translation>
     </message>
     <message>
         <source>Skipping %1 audio entry with no URL</source>
@@ -11429,8 +11868,8 @@ No index files are deleted.</source>
         <translation>تخطي مُدخل حزمة صوت بلا معرّف حزمة</translation>
     </message>
     <message>
-        <source>Audio pack '%1' unavailable; skipped</source>
-        <translation>حزمة الصوت «⁨%1⁩» غير متاحة؛ تم تخطيها</translation>
+        <source>Audio pack '%1' could not be loaded. Reimport it in Settings → Word Audio.</source>
+        <translation>تعذّر تحميل حزمة الصوت «⁨%1⁩». أعد استيرادها من إعدادات ← صوت الكلمات.</translation>
     </message>
     <message>
         <source>Name wordsets loaded: %1 set(s) enabled</source>
@@ -11613,12 +12052,32 @@ A source that stopped working after an app upgrade is repaired by Reimport All, 
         <translation>جارٍ التنزيل…</translation>
     </message>
     <message>
-        <source>yt-dlp could not be updated. Check your connection and try again.</source>
-        <translation>تعذّر تحديث yt-dlp. تحقّق من اتصالك وحاول مرة أخرى.</translation>
+        <source>No internet connection.</source>
+        <translation>لا يوجد اتصال بالإنترنت.</translation>
+    </message>
+    <message>
+        <source>GitHub is limiting requests. Try again in an hour.</source>
+        <translation>يحدّ GitHub من عدد الطلبات. حاول مرة أخرى بعد ساعة.</translation>
+    </message>
+    <message>
+        <source>The new version is still being published. Try again later.</source>
+        <translation>لا يزال نشر الإصدار الجديد جاريًا. حاول مرة أخرى لاحقًا.</translation>
+    </message>
+    <message>
+        <source>There is no yt-dlp build for this system. Install yt-dlp and put it on your PATH.</source>
+        <translation>لا يوجد إصدار من yt-dlp لهذا النظام. ثبّت yt-dlp وأضفه إلى PATH.</translation>
+    </message>
+    <message>
+        <source>GitHub did not give a usable answer. Try again later.</source>
+        <translation>لم يُرجع GitHub ردًا قابلًا للاستخدام. حاول مرة أخرى لاحقًا.</translation>
+    </message>
+    <message>
+        <source>yt-dlp could not be updated.</source>
+        <translation>تعذّر تحديث yt-dlp.</translation>
     </message>
     <message>
         <source>Settings could not be saved. Anki Miner keeps retrying; closing it now loses your latest changes.</source>
-        <translation type="unfinished" />
+        <translation>تعذّر حفظ الإعدادات. يواصل Anki Miner إعادة المحاولة؛ وإغلاقه الآن يُفقدك أحدث تغييراتك.</translation>
     </message>
     <message>
         <source>dictionary folder (Dictionaries)</source>
@@ -11719,6 +12178,10 @@ Your installed resources and your theme are kept.</source>
         <translation>هل تريد إعادة تعيين كل الإعدادات إلى قيمها الافتراضية؟
 
 يُحتفظ بالموارد المثبّتة وبالسمة.</translation>
+    </message>
+    <message>
+        <source>Settings could not be reset.</source>
+        <translation>تعذّرت إعادة تعيين الإعدادات.</translation>
     </message>
     <message>
         <source>✓ Reset to defaults</source>
@@ -11827,6 +12290,14 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Cancel processing</source>
         <translation>إلغاء المعالجة</translation>
+    </message>
+    <message>
+        <source>Review words before mining</source>
+        <translation>مراجعة الكلمات قبل الاستخراج</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards before they are made.</source>
+        <translation>اختر الكلمات التي تحصل على بطاقات قبل إنشائها.</translation>
     </message>
     <message>
         <source>Episode Mining Tab</source>
@@ -12074,17 +12545,38 @@ Your installed resources and your theme are kept.</source>
         <source>This file could not be transcribed.</source>
         <translation>تعذّر نسخ هذا الملف.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>اكتمل — عولج %1 ملف</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>اكتمل — عولج %n ملف</numerusform>
+            <numerusform>اكتمل — عولج ملف واحد (%n)</numerusform>
+            <numerusform>اكتمل — عولج ملفان (%n)</numerusform>
+            <numerusform>اكتمل — عولجت %n ملفات</numerusform>
+            <numerusform>اكتمل — عولج %n ملفًا</numerusform>
+            <numerusform>اكتمل — عولج %n ملف</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>اكتمل — عولج %1، وتُخطّي %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>اكتمل — عولج %n ملف، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج ملف واحد (%n)، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج ملفان (%n)، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولجت %n ملفات، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج %n ملفًا، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج %n ملف، وتُخطّي %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles generated — all %1 skipped; see log.</source>
-        <translation>لم تُولَّد أي ترجمة — تُخطّيت كلها (%1)؛ راجع السجل.</translation>
+    <message numerus="yes">
+        <source>No subtitles generated — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>لم تُولَّد أي ترجمة — تُخطّيت كلها (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُولَّد أي ترجمة — تُخطّي الملف الوحيد (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُولَّد أي ترجمة — تُخطّي الملفان كلاهما (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُولَّد أي ترجمة — تُخطّيت كلها (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُولَّد أي ترجمة — تُخطّيت كلها (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُولَّد أي ترجمة — تُخطّيت كلها (%n)؛ راجع السجل.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -12099,6 +12591,18 @@ Your installed resources and your theme are kept.</source>
         <translation>توليد الترجمة</translation>
     </message>
     <message>
+        <source>No subtitles generated — %1: %2.</source>
+        <translation>لم تُنشأ أي ترجمات — ⁨%1⁩: ⁨%2⁩.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>تعذّرت قراءة الصوت في هذا الملف.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>لا يحتوي هذا الملف على مسار صوت.</translation>
+    </message>
+    <message>
         <source>Input</source>
         <translation>الإدخال</translation>
     </message>
@@ -12107,12 +12611,20 @@ Your installed resources and your theme are kept.</source>
         <translation>اللغة:</translation>
     </message>
     <message>
-        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
-        <translation>النسخ غير جاهز. افتح إعدادات ← النسخ والمحاذاة لإكمال الإعداد.</translation>
-    </message>
-    <message>
         <source>Mode:</source>
         <translation>الوضع:</translation>
+    </message>
+    <message>
+        <source>Video or Audio File:</source>
+        <translation>ملف فيديو أو صوت:</translation>
+    </message>
+    <message>
+        <source>Video or Audio Folder:</source>
+        <translation>مجلد فيديو أو صوت:</translation>
+    </message>
+    <message>
+        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
+        <translation>النسخ غير جاهز. افتح إعدادات ← النسخ والمحاذاة لإكمال الإعداد.</translation>
     </message>
     <message>
         <source>Single File</source>
@@ -12131,16 +12643,8 @@ Your installed resources and your theme are kept.</source>
         <translation>نسخ كل ملف فيديو أو صوت في مجلد محدد.</translation>
     </message>
     <message>
-        <source>Video or Audio File:</source>
-        <translation>ملف فيديو أو صوت:</translation>
-    </message>
-    <message>
         <source>This field takes a video or audio file.</source>
         <translation>يقبل هذا الحقل ملف فيديو أو صوت.</translation>
-    </message>
-    <message>
-        <source>Video or Audio Folder:</source>
-        <translation>مجلد فيديو أو صوت:</translation>
     </message>
     <message>
         <source>Output</source>
@@ -12179,12 +12683,20 @@ Your installed resources and your theme are kept.</source>
         <translation>لا يمكن الكتابة في مجلد الإخراج.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>مجلد الإخراج هذا لم يعد موجودًا.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>نموذج النسخ ⁨%1⁩ غير جاهز.</translation>
     </message>
     <message>
         <source>Open Transcription Settings</source>
         <translation>فتح إعدادات النسخ</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>تعذّر استخدام بطاقة الرسومات. يجري النسخ على المعالج، وهو أبطأ.</translation>
     </message>
     <message>
         <source>Choose a video or audio file before generating subtitles.</source>
@@ -12217,8 +12729,8 @@ Your installed resources and your theme are kept.</source>
 </context><context>
     <name>SubtitleGenWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>تم التخطي، موجود مسبقًا</translation>
+        <source>already exists</source>
+        <translation>موجود بالفعل</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -12233,8 +12745,12 @@ Your installed resources and your theme are kept.</source>
         <translation>تم</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>لم يُكتشف كلام</translation>
+        <source>no speech detected</source>
+        <translation>لم يُكتشف أي كلام</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>لا يوجد مسار صوت في ⁨%1⁩.</translation>
     </message>
     <message>
         <source>Audio extraction failed for %1</source>
@@ -12336,17 +12852,38 @@ Your installed resources and your theme are kept.</source>
         <source>This file could not be retimed.</source>
         <translation>تعذّرت إعادة توقيت هذا الملف.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>اكتمل — عولج %1 ملف</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>اكتمل — عولج %n ملف</numerusform>
+            <numerusform>اكتمل — عولج ملف واحد (%n)</numerusform>
+            <numerusform>اكتمل — عولج ملفان (%n)</numerusform>
+            <numerusform>اكتمل — عولجت %n ملفات</numerusform>
+            <numerusform>اكتمل — عولج %n ملفًا</numerusform>
+            <numerusform>اكتمل — عولج %n ملف</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>اكتمل — عولج %1، وتُخطّي %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>اكتمل — عولج %n ملف، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج ملف واحد (%n)، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج ملفان (%n)، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولجت %n ملفات، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج %n ملفًا، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج %n ملف، وتُخطّي %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No files retimed — all %1 skipped because their output already exists. Enable Overwrite to replace it.</source>
-        <translation>لم يُعَد توقيت أي ملف — تُخطّيت كلها (%1) لأن مخرجاتها موجودة مسبقًا. فعّل الكتابة فوق الملفات لاستبدالها.</translation>
+    <message numerus="yes">
+        <source>No files retimed — all %n skipped because their output already exists. Enable Overwrite to replace it.</source>
+        <translation>
+            <numerusform>لم يُعَد توقيت أي ملف — تُخطّيت كلها (%n) لأن مخرجاتها موجودة مسبقًا. فعّل الكتابة فوق الملفات لاستبدالها.</numerusform>
+            <numerusform>لم يُعَد توقيت أي ملف — تُخطّي الملف الوحيد (%n) لأن مخرجه موجود مسبقًا. فعّل الكتابة فوق الملفات لاستبداله.</numerusform>
+            <numerusform>لم يُعَد توقيت أي ملف — تُخطّي الملفان كلاهما (%n) لأن مخرجاتهما موجودة مسبقًا. فعّل الكتابة فوق الملفات لاستبدالها.</numerusform>
+            <numerusform>لم يُعَد توقيت أي ملف — تُخطّيت كلها (%n) لأن مخرجاتها موجودة مسبقًا. فعّل الكتابة فوق الملفات لاستبدالها.</numerusform>
+            <numerusform>لم يُعَد توقيت أي ملف — تُخطّيت كلها (%n) لأن مخرجاتها موجودة مسبقًا. فعّل الكتابة فوق الملفات لاستبدالها.</numerusform>
+            <numerusform>لم يُعَد توقيت أي ملف — تُخطّيت كلها (%n) لأن مخرجاتها موجودة مسبقًا. فعّل الكتابة فوق الملفات لاستبدالها.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -12393,6 +12930,10 @@ Your installed resources and your theme are kept.</source>
         <translation>مجلد الترجمات:</translation>
     </message>
     <message>
+        <source>Align against:</source>
+        <translation>المحاذاة على:</translation>
+    </message>
+    <message>
         <source>Mode:</source>
         <translation>الوضع:</translation>
     </message>
@@ -12419,10 +12960,6 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>This field takes a subtitle file.</source>
         <translation>يقبل هذا الحقل ملف ترجمة.</translation>
-    </message>
-    <message>
-        <source>Align against:</source>
-        <translation>المحاذاة على:</translation>
     </message>
     <message>
         <source>Change…</source>
@@ -12509,6 +13046,10 @@ Your installed resources and your theme are kept.</source>
         <translation>لا يمكن الكتابة في مجلد الإخراج.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>مجلد الإخراج هذا لم يعد موجودًا.</translation>
+    </message>
+    <message>
         <source>Choose a video file before retiming subtitles.</source>
         <translation>اختر ملف فيديو قبل إعادة توقيت الترجمة.</translation>
     </message>
@@ -12537,12 +13078,20 @@ Your installed resources and your theme are kept.</source>
         <translation>مجلد الترجمات هذا لم يعد موجودًا.</translation>
     </message>
     <message>
+        <source>No videos were found in that folder.</source>
+        <translation>لم يُعثر على فيديوهات في ذلك المجلد.</translation>
+    </message>
+    <message>
         <source>Matched %1 of %2 video files.</source>
         <translation>طوبق %1 من %2 ملف فيديو.</translation>
     </message>
     <message>
-        <source>Unmatched video files: %1.</source>
-        <translation>ملفات الفيديو غير المطابقة: ⁨%1⁩.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>لم يُعثر على ترجمة لـ: ⁨%1⁩ و%2 غيرها.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>لم يُعثر على ترجمة لـ: ⁨%1⁩.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any video file in those folders.</source>
@@ -12559,8 +13108,8 @@ Your installed resources and your theme are kept.</source>
 </context><context>
     <name>SubtitleRetimeWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>تم التخطي، موجود مسبقًا</translation>
+        <source>already exists</source>
+        <translation>موجود بالفعل</translation>
     </message>
     <message>
         <source>Done</source>
@@ -12571,15 +13120,23 @@ Your installed resources and your theme are kept.</source>
         <translation>أُعيد التوقيت باستخدام ⁨%1⁩</translation>
     </message>
     <message>
-        <source>no trustworthy alignment</source>
-        <translation>لا توجد محاذاة موثوقة</translation>
-    </message>
-    <message>
         <source>Retiming failed for %1: %2</source>
         <translation>فشلت إعادة توقيت ⁨%1⁩: %2</translation>
     </message>
 </context><context>
     <name>SubtitleRetimer</name>
+    <message>
+        <source>This subtitle could not be matched to the video. It may be for another episode or cut.</source>
+        <translation>تعذّرت مطابقة هذه الترجمة مع الفيديو. قد تكون لحلقة أخرى أو لنسخة مونتاج مختلفة.</translation>
+    </message>
+    <message>
+        <source>This video has no audio track.</source>
+        <translation>لا يحتوي هذا الفيديو على مسار صوت.</translation>
+    </message>
+    <message>
+        <source>The subtitle file has no lines.</source>
+        <translation>لا يحتوي ملف الترجمة على أي أسطر.</translation>
+    </message>
     <message>
         <source>the reference subtitle has no dialogue lines</source>
         <translation>الترجمة المرجعية لا تحتوي على سطور حوار</translation>
@@ -12595,10 +13152,6 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>%1 result rejected: %2</source>
         <translation>رُفضت نتيجة ⁨%1⁩: %2</translation>
-    </message>
-    <message>
-        <source>no trustworthy alignment</source>
-        <translation>لا توجد محاذاة موثوقة</translation>
     </message>
     <message>
         <source>Retimed with %1 (offset %2).</source>
@@ -12763,10 +13316,6 @@ Your installed resources and your theme are kept.</source>
         <translation>نموذج Vulkan</translation>
     </message>
     <message>
-        <source>Download model</source>
-        <translation>تنزيل النموذج</translation>
-    </message>
-    <message>
         <source>Download the selected Whisper model weights into Anki Miner's ASR models folder. Required before subtitle generation can run.</source>
         <translation>تنزيل أوزان نموذج Whisper المحدد إلى مجلد نماذج ASR في Anki Miner. مطلوب قبل أن يعمل توليد الترجمة.</translation>
     </message>
@@ -12857,6 +13406,14 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Set up speech-to-text (about %1 MB)</source>
         <translation>إعداد تحويل الكلام إلى نص (نحو %1 ميغابايت)</translation>
+    </message>
+    <message>
+        <source>Download model</source>
+        <translation>تنزيل النموذج</translation>
+    </message>
+    <message>
+        <source>Download model (about %1 MB)</source>
+        <translation>تنزيل النموذج (نحو %1 MB)</translation>
     </message>
     <message>
         <source>Silence removal is available.</source>
@@ -13128,13 +13685,27 @@ Your installed resources and your theme are kept.</source>
         <source>Some tracks of this video could not be saved.</source>
         <translation>تعذّر حفظ بعض مسارات هذا الفيديو.</translation>
     </message>
-    <message>
-        <source>Complete — tracks saved from %1 video(s)</source>
-        <translation>اكتمل — حُفظت المسارات من %1 فيديو</translation>
+    <message numerus="yes">
+        <source>Complete — tracks saved from %n video(s)</source>
+        <translation>
+            <numerusform>اكتمل — حُفظت المسارات من %n فيديو</numerusform>
+            <numerusform>اكتمل — حُفظت المسارات من فيديو واحد (%n)</numerusform>
+            <numerusform>اكتمل — حُفظت المسارات من مقطعَي فيديو (%n)</numerusform>
+            <numerusform>اكتمل — حُفظت المسارات من %n فيديوهات</numerusform>
+            <numerusform>اكتمل — حُفظت المسارات من %n فيديو</numerusform>
+            <numerusform>اكتمل — حُفظت المسارات من %n فيديو</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 video(s) done, %2 skipped</source>
-        <translation>اكتمل — انتهى %1 فيديو، وتُخطّي %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n video(s) done, %1 skipped</source>
+        <translation>
+            <numerusform>اكتمل — انتهى %n فيديو، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — انتهى فيديو واحد (%n)، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — انتهى مقطعا فيديو (%n)، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — انتهت %n فيديوهات، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — انتهى %n فيديو، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — انتهى %n فيديو، وتُخطّي %1</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing saved — every video was skipped. The log says why.</source>
@@ -13151,6 +13722,10 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Track extraction</source>
         <translation>استخراج المسارات</translation>
+    </message>
+    <message>
+        <source>Nothing saved. %1.</source>
+        <translation>لم يُحفظ أي شيء. ⁨%1⁩.</translation>
     </message>
     <message>
         <source>Video</source>
@@ -13352,6 +13927,10 @@ Your installed resources and your theme are kept.</source>
         <translation>لا يمكن الكتابة في مجلد الإخراج.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>مجلد الإخراج هذا لم يعد موجودًا.</translation>
+    </message>
+    <message>
         <source>Saving tracks from video %1 of %2</source>
         <translation>جارٍ حفظ المسارات من الفيديو %1 من %2</translation>
     </message>
@@ -13430,16 +14009,16 @@ Your installed resources and your theme are kept.</source>
         <translation>انقر على معاينة سمة لتطبيقها مباشرة؛ ويتراجع &lt;b&gt;تراجع&lt;/b&gt; عنها. ضع نجمة على السمات لإضافتها إلى المحدِّد في أعلى اليسار.</translation>
     </message>
     <message>
-        <source>Open themes folder</source>
-        <translation>فتح مجلد السمات</translation>
-    </message>
-    <message>
         <source>Revert</source>
         <translation>تراجع</translation>
     </message>
     <message>
         <source>Restore the theme that was active when this tab was opened.</source>
         <translation>استعادة السمة التي كانت نشطة عند فتح هذا التبويب.</translation>
+    </message>
+    <message>
+        <source>Open themes folder</source>
+        <translation>فتح مجلد السمات</translation>
     </message>
     <message>
         <source>Open %1; drop theme JSON files here to install on next launch.</source>
@@ -13522,6 +14101,10 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Update now</source>
         <translation>التحديث الآن</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>المحاولة مرة أخرى</translation>
     </message>
     <message>
         <source>View release</source>
@@ -13621,17 +14204,38 @@ Your installed resources and your theme are kept.</source>
         <source>This video could not be read.</source>
         <translation>تعذّرت قراءة هذا الفيديو.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>اكتمل — عولج %1 ملف</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>اكتمل — عولج %n ملف</numerusform>
+            <numerusform>اكتمل — عولج ملف واحد (%n)</numerusform>
+            <numerusform>اكتمل — عولج ملفان (%n)</numerusform>
+            <numerusform>اكتمل — عولجت %n ملفات</numerusform>
+            <numerusform>اكتمل — عولج %n ملفًا</numerusform>
+            <numerusform>اكتمل — عولج %n ملف</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>اكتمل — عولج %1، وتُخطّي %2</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>اكتمل — عولج %n ملف، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج ملف واحد (%n)، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج ملفان (%n)، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولجت %n ملفات، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج %n ملفًا، وتُخطّي %1</numerusform>
+            <numerusform>اكتمل — عولج %n ملف، وتُخطّي %1</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles saved — all %1 skipped; see log.</source>
-        <translation>لم تُحفظ أي ترجمة — تُخطّيت كلها (%1)؛ راجع السجل.</translation>
+    <message numerus="yes">
+        <source>No subtitles saved — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>لم تُحفظ أي ترجمة — تُخطّيت كلها (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُحفظ أي ترجمة — تُخطّي الملف الوحيد (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُحفظ أي ترجمة — تُخطّي الملفان كلاهما (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُحفظ أي ترجمة — تُخطّيت كلها (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُحفظ أي ترجمة — تُخطّيت كلها (%n)؛ راجع السجل.</numerusform>
+            <numerusform>لم تُحفظ أي ترجمة — تُخطّيت كلها (%n)؛ راجع السجل.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -13644,6 +14248,10 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Video OCR</source>
         <translation>‏OCR الفيديو</translation>
+    </message>
+    <message>
+        <source>No subtitles saved — %1: %2.</source>
+        <translation>لم تُحفظ أي ترجمة — ⁨%1⁩: ⁨%2⁩.</translation>
     </message>
     <message>
         <source>Reading subtitles in file %1 of %2</source>
@@ -13674,6 +14282,18 @@ Your installed resources and your theme are kept.</source>
         <translation>الوضع:</translation>
     </message>
     <message>
+        <source>Video File:</source>
+        <translation>ملف الفيديو:</translation>
+    </message>
+    <message>
+        <source>Read from:</source>
+        <translation>القراءة من:</translation>
+    </message>
+    <message>
+        <source>Video Folder:</source>
+        <translation>مجلد الفيديو:</translation>
+    </message>
+    <message>
         <source>Single File</source>
         <translation>ملف واحد</translation>
     </message>
@@ -13690,36 +14310,24 @@ Your installed resources and your theme are kept.</source>
         <translation>قراءة كل فيديو في مجلد باستخدام المنطقة نفسها.</translation>
     </message>
     <message>
-        <source>Video File:</source>
-        <translation>ملف الفيديو:</translation>
-    </message>
-    <message>
         <source>This field takes a video or an image subtitle file (.sup, .idx, .sub).</source>
         <translation>يقبل هذا الحقل فيديو أو ملف ترجمة مصوّرة (.sup، .idx، .sub).</translation>
-    </message>
-    <message>
-        <source>Read from:</source>
-        <translation>القراءة من:</translation>
     </message>
     <message>
         <source>Read text drawn into the picture, or one of the video's image subtitle tracks.</source>
         <translation>اقرأ النص المرسوم داخل الصورة، أو أحد مسارات الترجمة المصوّرة في الفيديو.</translation>
     </message>
     <message>
-        <source>Video Folder:</source>
-        <translation>مجلد الفيديو:</translation>
-    </message>
-    <message>
         <source>Subtitle region</source>
         <translation>منطقة الترجمة</translation>
     </message>
     <message>
-        <source>Set region…</source>
-        <translation>تحديد المنطقة…</translation>
-    </message>
-    <message>
         <source>Draw a box around where the dialogue appears. One region is used for every video in a folder.</source>
         <translation>ارسم مربعًا حول موضع ظهور الحوار. تُستخدم منطقة واحدة لكل فيديو في المجلد.</translation>
+    </message>
+    <message>
+        <source>Set region…</source>
+        <translation>تحديد المنطقة…</translation>
     </message>
     <message>
         <source>OCR engine</source>
@@ -13790,6 +14398,10 @@ Your installed resources and your theme are kept.</source>
         <translation>تُقرأ الترجمات المصوّرة على الإطار كاملًا، لذا لا تحتاج إلى منطقة.</translation>
     </message>
     <message>
+        <source>Installed</source>
+        <translation>مثبّت</translation>
+    </message>
+    <message>
         <source>Download OCR models</source>
         <translation>تنزيل نماذج OCR</translation>
     </message>
@@ -13822,6 +14434,10 @@ Your installed resources and your theme are kept.</source>
         <translation>لا يمكن الكتابة في مجلد الإخراج.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>مجلد الإخراج هذا لم يعد موجودًا.</translation>
+    </message>
+    <message>
         <source>Choose a video before reading subtitles.</source>
         <translation>اختر فيديو قبل قراءة الترجمة.</translation>
     </message>
@@ -13844,8 +14460,8 @@ Your installed resources and your theme are kept.</source>
 </context><context>
     <name>VideoOcrWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>تم التخطي، موجود مسبقًا</translation>
+        <source>already exists</source>
+        <translation>موجود بالفعل</translation>
     </message>
     <message>
         <source>Reading subtitles: %1 / %2</source>
@@ -13860,12 +14476,221 @@ Your installed resources and your theme are kept.</source>
         <translation>تم</translation>
     </message>
     <message>
-        <source>No subtitles found in the region</source>
-        <translation>لم يُعثر على ترجمة في المنطقة</translation>
+        <source>no subtitles found in this track</source>
+        <translation>لم يُعثر على ترجمات في هذا المسار</translation>
+    </message>
+    <message>
+        <source>no subtitles found in the region; set it again on a frame that shows a subtitle</source>
+        <translation>لم يُعثر على ترجمات في المنطقة؛ حدّدها مرة أخرى على إطار تظهر فيه ترجمة</translation>
     </message>
     <message>
         <source>Could not read the video %1</source>
         <translation>تعذّرت قراءة الفيديو ⁨%1⁩</translation>
+    </message>
+</context><context>
+    <name>VolumeTab</name>
+    <message>
+        <source>Applying…</source>
+        <translation>جارٍ التطبيق…</translation>
+    </message>
+    <message>
+        <source>Cancelling…</source>
+        <translation>جارٍ الإلغاء…</translation>
+    </message>
+    <message>
+        <source>Cancelled.</source>
+        <translation>أُلغي.</translation>
+    </message>
+    <message>
+        <source>Settings changed since this scan; re-scan before applying.</source>
+        <translation>تغيّرت الإعدادات منذ هذا الفحص؛ أعد الفحص قبل التطبيق.</translation>
+    </message>
+    <message>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>تعذّر جلب أسماء الرزم من Anki — هل Anki قيد التشغيل؟</translation>
+    </message>
+    <message>
+        <source>Volume could not finish.</source>
+        <translation>تعذّر على أداة مستوى الصوت الانتهاء.</translation>
+    </message>
+    <message>
+        <source>Deck</source>
+        <translation>الرزمة</translation>
+    </message>
+    <message>
+        <source>Even out the volume of the sentence audio on cards already in Anki. Each clip is replaced under the same file name, and there is no undo.</source>
+        <translation>وازن مستوى صوت الجمل في البطاقات الموجودة بالفعل في Anki. يُستبدل كل مقطع باسم الملف نفسه، ولا يمكن التراجع عن ذلك.</translation>
+    </message>
+    <message>
+        <source>All decks</source>
+        <translation>كل الرزم</translation>
+    </message>
+    <message>
+        <source>Scan Anki (read-only)</source>
+        <translation>فحص Anki (للقراءة فقط)</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>إلغاء</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>معاينة</translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation>المقطع</translation>
+    </message>
+    <message>
+        <source>Loudness (LUFS)</source>
+        <translation>مستوى الصوت (LUFS)</translation>
+    </message>
+    <message>
+        <source>Change (dB)</source>
+        <translation>التغيير (dB)</translation>
+    </message>
+    <message>
+        <source>Replace Clips in Anki</source>
+        <translation>استبدال المقاطع في Anki</translation>
+    </message>
+    <message>
+        <source>Volume works on the selected Anki deck.</source>
+        <translation>تعمل أداة مستوى الصوت على رزمة Anki المحددة.</translation>
+    </message>
+    <message>
+        <source>Map the Audio Field in Settings → Cards &amp; Anki first.</source>
+        <translation>اربط حقل الصوت في إعدادات ← البطاقات وAnki أولًا.</translation>
+    </message>
+    <message>
+        <source>Volume scan</source>
+        <translation>فحص مستوى الصوت</translation>
+    </message>
+    <message>
+        <source>Scanning…</source>
+        <translation>جارٍ الفحص…</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1" in deck "%2". Check Settings → Cards &amp; Anki.</source>
+        <translation>لا توجد ملاحظات مطابقة — نوع الملاحظة "⁨%1⁩" في الرزمة "⁨%2⁩". تحقّق من إعدادات ← البطاقات وAnki.</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1". Check Settings → Cards &amp; Anki.</source>
+        <translation>لا توجد ملاحظات مطابقة — نوع الملاحظة "⁨%1⁩". تحقّق من إعدادات ← البطاقات وAnki.</translation>
+    </message>
+    <message>
+        <source>These notes have no sentence audio.</source>
+        <translation>لا تحتوي هذه الملاحظات على صوت جملة.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) will change, out of %1 checked.</source>
+        <translation>
+            <numerusform>سيتغيّر %n مقطع من أصل %1 جرى فحصها.</numerusform>
+            <numerusform>سيتغيّر مقطع واحد (%n) من أصل %1 جرى فحصها.</numerusform>
+            <numerusform>سيتغيّر مقطعان (%n) من أصل %1 جرى فحصها.</numerusform>
+            <numerusform>ستتغيّر %n مقاطع من أصل %1 جرى فحصها.</numerusform>
+            <numerusform>سيتغيّر %n مقطعًا من أصل %1 جرى فحصها.</numerusform>
+            <numerusform>سيتغيّر %n مقطع من أصل %1 جرى فحصها.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Showing first %n row(s).</source>
+        <translation>
+            <numerusform>عرض أول %n صف.</numerusform>
+            <numerusform>عرض أول صف (%n).</numerusform>
+            <numerusform>عرض أول صفّين (%n).</numerusform>
+            <numerusform>عرض أول %n صفوف.</numerusform>
+            <numerusform>عرض أول %n صفًّا.</numerusform>
+            <numerusform>عرض أول %n صف.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No clip needs a change.</source>
+        <translation>لا يحتاج أي مقطع إلى تغيير.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — too short or silent.</source>
+        <translation>
+            <numerusform>تُخطّي %n مقطع — قصير جدًا أو صامت.</numerusform>
+            <numerusform>تُخطّي مقطع واحد (%n) — قصير جدًا أو صامت.</numerusform>
+            <numerusform>تُخطّي مقطعان (%n) — قصيران جدًا أو صامتان.</numerusform>
+            <numerusform>تُخطّيت %n مقاطع — قصيرة جدًا أو صامتة.</numerusform>
+            <numerusform>تُخطّي %n مقطعًا — قصيرة جدًا أو صامتة.</numerusform>
+            <numerusform>تُخطّي %n مقطع — قصيرة جدًا أو صامتة.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not MP3 or Opus.</source>
+        <translation>
+            <numerusform>تُخطّي %n مقطع — ليس بصيغة MP3 أو Opus.</numerusform>
+            <numerusform>تُخطّي مقطع واحد (%n) — ليس بصيغة MP3 أو Opus.</numerusform>
+            <numerusform>تُخطّي مقطعان (%n) — ليسا بصيغة MP3 أو Opus.</numerusform>
+            <numerusform>تُخطّيت %n مقاطع — ليست بصيغة MP3 أو Opus.</numerusform>
+            <numerusform>تُخطّي %n مقطعًا — ليست بصيغة MP3 أو Opus.</numerusform>
+            <numerusform>تُخطّي %n مقطع — ليست بصيغة MP3 أو Opus.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not in Anki's media.</source>
+        <translation>
+            <numerusform>تُخطّي %n مقطع — غير موجود في وسائط Anki.</numerusform>
+            <numerusform>تُخطّي مقطع واحد (%n) — غير موجود في وسائط Anki.</numerusform>
+            <numerusform>تُخطّي مقطعان (%n) — غير موجودين في وسائط Anki.</numerusform>
+            <numerusform>تُخطّيت %n مقاطع — غير موجودة في وسائط Anki.</numerusform>
+            <numerusform>تُخطّي %n مقطعًا — غير موجودة في وسائط Anki.</numerusform>
+            <numerusform>تُخطّي %n مقطع — غير موجودة في وسائط Anki.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — could not be read.</source>
+        <translation>
+            <numerusform>تم تخطي %n مقطع — تعذّرت القراءة.</numerusform>
+            <numerusform>تم تخطي مقطع واحد (%n) — تعذّرت قراءته.</numerusform>
+            <numerusform>تم تخطي مقطعين (%n) — تعذّرت قراءتهما.</numerusform>
+            <numerusform>تم تخطي %n مقاطع — تعذّرت قراءتها.</numerusform>
+            <numerusform>تم تخطي %n مقطعًا — تعذّرت قراءتها.</numerusform>
+            <numerusform>تم تخطي %n مقطع — تعذّرت قراءتها.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>مستوى الصوت</translation>
+    </message>
+    <message>
+        <source>Finished with errors.</source>
+        <translation>اكتمل مع وجود أخطاء.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) could not be replaced; scan again to retry.</source>
+        <translation>
+            <numerusform>تعذّر استبدال %n مقطع؛ أعد الفحص للمحاولة مجددًا.</numerusform>
+            <numerusform>تعذّر استبدال مقطع واحد (%n)؛ أعد الفحص للمحاولة مجددًا.</numerusform>
+            <numerusform>تعذّر استبدال مقطعين (%n)؛ أعد الفحص للمحاولة مجددًا.</numerusform>
+            <numerusform>تعذّر استبدال %n مقاطع؛ أعد الفحص للمحاولة مجددًا.</numerusform>
+            <numerusform>تعذّر استبدال %n مقطعًا؛ أعد الفحص للمحاولة مجددًا.</numerusform>
+            <numerusform>تعذّر استبدال %n مقطع؛ أعد الفحص للمحاولة مجددًا.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Evened out %n clip(s).</source>
+        <translation>
+            <numerusform>تمت موازنة مستوى صوت %n مقطع.</numerusform>
+            <numerusform>تمت موازنة مستوى صوت مقطع واحد (%n).</numerusform>
+            <numerusform>تمت موازنة مستوى صوت مقطعين (%n).</numerusform>
+            <numerusform>تمت موازنة مستوى صوت %n مقاطع.</numerusform>
+            <numerusform>تمت موازنة مستوى صوت %n مقطعًا.</numerusform>
+            <numerusform>تمت موازنة مستوى صوت %n مقطع.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n skipped — changed or deleted since the scan.</source>
+        <translation>
+            <numerusform>تُخطّي %n مقطع — تغيّر أو حُذف منذ الفحص.</numerusform>
+            <numerusform>تُخطّي مقطع واحد (%n) — تغيّر أو حُذف منذ الفحص.</numerusform>
+            <numerusform>تُخطّي مقطعان (%n) — تغيّرا أو حُذفا منذ الفحص.</numerusform>
+            <numerusform>تُخطّيت %n مقاطع — تغيّرت أو حُذفت منذ الفحص.</numerusform>
+            <numerusform>تُخطّي %n مقطعًا — تغيّرت أو حُذفت منذ الفحص.</numerusform>
+            <numerusform>تُخطّي %n مقطع — تغيّرت أو حُذفت منذ الفحص.</numerusform>
+        </translation>
     </message>
 </context><context>
     <name>VulkanModelDownloadWorker</name>
@@ -13886,10 +14711,6 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Word Curation</source>
         <translation>تنقيح الكلمات</translation>
-    </message>
-    <message>
-        <source>Select words for card creation</source>
-        <translation>اختر الكلمات لإنشاء البطاقات</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -14264,8 +15085,8 @@ Sort by it to work through a long recording in order — then highlight the rows
 </context><context>
     <name>YouTubeQueueWorker</name>
     <message>
-        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings -&gt; Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
-        <translation>يحتاج هذا التشغيل إلى نسخ محلي، لكن النموذج ⁨%1⁩ غير مثبّت. ثبّته من إعدادات ← النسخ والمحاذاة، أو اضبط الترجمات على «الترجمات المرفقة فقط».</translation>
+        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings → Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
+        <translation>يحتاج هذا التشغيل إلى نسخ محلي، لكن النموذج ⁨%1⁩ غير مثبّت. ثبّته من إعدادات ← النسخ والمحاذاة، أو اضبط «الترجمات» على «الترجمات المرفقة فقط».</translation>
     </message>
     <message>
         <source>%1 · %2%</source>
@@ -14492,16 +15313,16 @@ Sort by it to work through a long recording in order — then highlight the rows
         <translation>جارٍ تنزيل yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>تعذّر تنزيل yt-dlp.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>المحاولة مرة أخرى</translation>
+    </message>
+    <message>
         <source>Paste video or playlist links from YouTube, Bilibili or another site, one per line, then click Mine</source>
         <translation>الصق روابط فيديوهات أو قوائم تشغيل من YouTube أو Bilibili أو موقع آخر، رابطًا في كل سطر، ثم انقر «استخراج»</translation>
-    </message>
-    <message>
-        <source>Review words before mining</source>
-        <translation>مراجعة الكلمات قبل الاستخراج</translation>
-    </message>
-    <message>
-        <source>Pick which words get cards, once per video.</source>
-        <translation>اختيار الكلمات التي تحصل على بطاقات، مرة لكل فيديو.</translation>
     </message>
     <message>
         <source>Subtitles:</source>
@@ -14524,6 +15345,14 @@ Sort by it to work through a long recording in order — then highlight the rows
         <translation>يستخدم «تلقائي» الترجمات المرفقة بالفيديو عند وجودها وينسخ الفيديو عند غيابها. يتجاهل «النسخ دائمًا» الترجمات المرفقة. ويتخطى «الترجمات المرفقة فقط» الفيديو الذي لا يحتوي عليها.</translation>
     </message>
     <message>
+        <source>Review words before mining</source>
+        <translation>مراجعة الكلمات قبل الاستخراج</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards, once per video.</source>
+        <translation>اختيار الكلمات التي تحصل على بطاقات، مرة لكل فيديو.</translation>
+    </message>
+    <message>
         <source>Some lines are not valid URLs.</source>
         <translation>بعض السطور ليست عناوين URL صالحة.</translation>
     </message>
@@ -14534,6 +15363,10 @@ Sort by it to work through a long recording in order — then highlight the rows
     <message>
         <source>None of the videos can be mined. The Activity Log says why.</source>
         <translation>لا يمكن الاستخراج من أي من الفيديوهات. يذكر سجل النشاط السبب.</translation>
+    </message>
+    <message>
+        <source>Already in the queue. Clear the queue to mine it again.</source>
+        <translation>موجود بالفعل في قائمة الانتظار. امسح قائمة الانتظار لاستخراجه مرة أخرى.</translation>
     </message>
     <message>
         <source>Interrupted when Anki Miner closed</source>

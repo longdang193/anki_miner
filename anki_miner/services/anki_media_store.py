@@ -22,9 +22,11 @@ import hashlib
 import html
 import logging
 import re
-from collections.abc import Iterable, Iterator, Mapping
+import unicodedata
+from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from anki_miner.config import AnkiMinerConfig
 from anki_miner.exceptions import AnkiConnectionError
@@ -321,7 +323,11 @@ def _build_store_media_action(
             )
             return None
         with open(src_path, "rb") as f:
-            raw = f.read(_MAX_MEDIA_FILE_BYTES + 1)
+            # BufferedReader can allocate the full requested size for every tiny clip.
+            # One extra byte detects growth since stat. Keep the same hard limit on a retry.
+            raw = f.read(raw_size + 1)
+            if len(raw) > raw_size:
+                raw += f.read(_MAX_MEDIA_FILE_BYTES + 1 - len(raw))
     except OSError as e:
         logger.warning("Failed to read media file %s: %s", filename, e)
         return None
@@ -358,6 +364,48 @@ class AnkiMediaStore:
         # sanitize a name or choose a collision-safe suffix; later payloads must
         # reuse that exact answer instead of the logical src.
         self._dict_media_names: dict[str, str] = {}
+        # Anki's media folder, once asked; None when it is not one we can read.
+        self._local_media_dir: Path | None = None
+        self._media_dir_asked = False
+
+    def forget_sent_dict_media(self) -> None:
+        """Forget which dict-media files were shipped, so the next run ships its own."""
+        self._dict_media_uploaded.clear()
+        self._dict_media_names.clear()
+        self._local_media_dir = None
+        self._media_dir_asked = False
+
+    def _ask_local_media_dir(self) -> Path | None:
+        """Anki's ``collection.media`` when this machine can read it, asked once per run; else ``None``.
+
+        Only for an Anki on a loopback address: another computer's answer can
+        name a path that exists here too, holding this computer's collection.
+        """
+        if not self._media_dir_asked:
+            self._media_dir_asked = True
+            try:
+                if urlsplit(self.config.ankiconnect_url).hostname not in ("127.0.0.1", "localhost", "::1"):
+                    return None
+                answer = post_action(self.config.ankiconnect_url, "getMediaDirPath", timeout=15)
+                if isinstance(answer, str) and answer and Path(answer).is_dir():
+                    self._local_media_dir = Path(answer)
+            except (AnkiConnectionError, OSError, ValueError) as e:
+                logger.debug("Anki media folder unknown, sending every dictionary image: %s", e)
+        return self._local_media_dir
+
+    @staticmethod
+    def _already_in_anki(media_dir: Path | None, filename: str, action: dict) -> bool:
+        """Whether ``media_dir`` holds the action's exact bytes under ``filename``.
+
+        ``storeMediaFile`` with ``deleteExisting: false`` would then write nothing
+        and answer ``filename``. Anki turns a name into NFC, so any other one is sent.
+        """
+        if media_dir is None or not unicodedata.is_normalized("NFC", filename):
+            return False
+        try:
+            return (media_dir / filename).read_bytes() == base64.b64decode(action["params"]["data"])
+        except (OSError, ValueError):
+            return False
 
     def store_files(self, paths_by_filename: dict[str, Path]) -> dict[str, str]:
         """Upload files to Anki's media collection; return the confirmed names.
@@ -432,12 +480,59 @@ class AnkiMediaStore:
         ``{pre-hash name: name Anki confirmed}``: a file left out was not
         stored, because Anki could not read its path (Flatpak's private /tmp,
         WSL, a remote Anki) or it failed validation. The caller learns from it
-        whether Anki reads our paths at all.
+        which folders Anki reads.
         """
         by_path, orig_by_sent = self._by_path_actions(paths_by_filename)
         if not by_path:
             return {}
         return {orig_by_sent[sent]: stored for sent, stored in self._store_media_chunk(by_path).items()}
+
+    def replace_files(self, paths_by_filename: Mapping[str, Path]) -> set[str]:
+        """Store files under their exact names, over whatever Anki holds there; return the replaced names.
+
+        For media that notes already reference (the Volume tool), so no
+        content-addressed rename: ``storeMediaFile`` with its default
+        ``deleteExisting``. A name counts only when Anki answers with that same
+        name; under any other one the notes would keep playing the old file.
+        By path first, then inline, as :meth:`store_files` sends.
+        """
+        stored: dict[str, str] = {}
+        pending = dict(paths_by_filename)
+        for by_path in (True, False):
+            # An unreadable or over-cap file is warned about here and dropped.
+            actions = [
+                (name, action)
+                for name, path in pending.items()
+                if (action := _build_store_media_action(name, path, by_path=by_path)) is not None
+            ]
+            for chunk in _chunk_media_actions(actions):
+                stored.update(self._store_media_chunk(chunk))
+            pending = {name: pending[name] for name, _action in actions if name not in stored}
+        for name, actual in stored.items():
+            if actual != name:
+                logger.warning("Anki stored a replacement under another name: sent=%s stored=%s", name, actual)
+        return {name for name, actual in stored.items() if actual == name}
+
+    def retrieve_files(self, filenames: Sequence[str]) -> dict[str, bytes]:
+        """Read media files back in one ``multi``; a file Anki does not have is absent from the answer.
+
+        Through AnkiConnect rather than the media folder, so a remote Anki works.
+        """
+        actions = [
+            {"action": "retrieveMediaFile", "version": 6, "params": {"filename": filename}} for filename in filenames
+        ]
+        found: dict[str, bytes] = {}
+        sub_results = post_multi(self.config.ankiconnect_url, actions, timeout=_MEDIA_TIMEOUT_S)
+        for filename, sub_result in zip(filenames, sub_results, strict=True):
+            data = sub_result.get("result") if isinstance(sub_result, dict) else sub_result
+            if isinstance(sub_result, dict) and sub_result.get("error"):
+                logger.warning("Failed to read media file %s from Anki: %s", filename, sub_result["error"])
+            elif isinstance(data, str) and data:  # false: no such file
+                try:
+                    found[filename] = base64.b64decode(data)
+                except ValueError as e:
+                    logger.warning("Media file %s came back from Anki unreadable: %s", filename, e)
+        return found
 
     def collect_card_media(
         self, word_data_list: list[CardPayload]
@@ -484,15 +579,22 @@ class AnkiMediaStore:
                 paths_by_filename[filename] = src_path
         return paths_by_filename, refs, vanished
 
-    def first_card_media(self, word_data_list: list[CardPayload]) -> tuple[str, Path] | None:
-        """The first mapped card media file on disk, as ``(pre-hash name, path)``; ``None`` when there is none."""
+    def sample_card_media(self, word_data_list: list[CardPayload], known: Container[Path]) -> dict[str, Path]:
+        """One mapped card media file on disk per folder not in ``known``, as ``{pre-hash name: path}``."""
+        samples: dict[str, Path] = {}
+        sampled: set[Path] = set()
         for item in word_data_list:
             for field_key, fn_attr, path_attr in _MEDIA_FIELD_ATTRS:
                 filename = getattr(item.media, fn_attr)
                 src_path = getattr(item.media, path_attr)
-                if self.config.anki_fields.get(field_key) and filename and src_path and src_path.exists():
-                    return filename, src_path
-        return None
+                if not self.config.anki_fields.get(field_key) or not filename or not src_path:
+                    continue
+                if src_path.parent in known or src_path.parent in sampled or filename in samples:
+                    continue
+                if src_path.exists():
+                    samples[filename] = src_path
+                    sampled.add(src_path.parent)
+        return samples
 
     def store_batch(self, word_data_list: list[CardPayload]) -> set[str]:
         """Store all media files in Anki collection via batched ``multi`` POSTs.
@@ -597,7 +699,9 @@ class AnkiMediaStore:
         """Upload the dict-media files the HTML references; return the confirmed names.
 
         The engine behind :meth:`upload_dict_media`, for callers that hold field
-        HTML rather than ``CardPayload`` objects (Card Backfill). Returns
+        HTML rather than ``CardPayload`` objects (Card Backfill). A file Anki's
+        media folder already holds is not sent again: AnkiConnect lists that
+        whole folder for every file it stores. Returns
         ``{logical src: name Anki confirmed}`` for every src stored this store's
         lifetime; a referenced src absent from it was not stored (missing on
         disk or rejected) and must not be written as-is.
@@ -634,6 +738,10 @@ class AnkiMediaStore:
                 # Anki's default is destructive. Preserve an existing
                 # different-bytes collection file and adopt the returned name.
                 action["params"]["deleteExisting"] = False
+                if self._already_in_anki(self._ask_local_media_dir(), src, action):
+                    self._dict_media_uploaded.add(src)
+                    self._dict_media_names[src] = src
+                    continue
                 items.append((src, action))
 
         # Shared with the screenshot/audio path: chunks bounded by action count

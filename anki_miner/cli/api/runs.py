@@ -3,8 +3,9 @@
 A call resolves its settings once, runs the run-level checks once, and shares
 one lookup stack across its runs. Every run's media and temp folder live under
 ``<run_dir>/<run_id>/media`` and are removed before the run ends; the
-processor gets no known-words DB and no stats service, so known_words.db and
-stats.db are never touched (the caller keeps that record). A dry run
+processor gets no known-words DB, so known_words.db is never touched (the
+caller keeps that record). A mine run is counted in Analytics (stats.db) as a
+run started in the app is, with no difficulty row (``MinePassStats``). A dry run
 (``Kind.DRY_RUN``) ends at the curation step: nothing is cut and nothing
 reaches Anki. A render (``Kind.RENDER``) runs to the notes and writes them,
 with their media, to ``<run_id>/render-<n>/`` and ``render-<n>.json``
@@ -29,6 +30,7 @@ from typing import TYPE_CHECKING
 
 from anki_miner.cli.api import settings
 from anki_miner.cli.api.contract import (
+    BAD_RUN_FILE,
     CANCELLED,
     INTERNAL,
     MINING_FAILED,
@@ -77,8 +79,14 @@ from anki_miner.presenters.null_presenter import NullPresenter
 from anki_miner.services.anki_service import AnkiService
 from anki_miner.services.cue_merge import merge_budget_seconds
 from anki_miner.services.reading.sentence_splitter import split_sentences
+from anki_miner.services.stats_service import StatsService
 from anki_miner.services.validation_service import ValidationService
-from anki_miner.utils.audio_track_detector import get_media_duration_seconds, get_primary_video_codec
+from anki_miner.services.word_pool import MinePassStats
+from anki_miner.utils.audio_track_detector import (
+    get_media_duration_seconds,
+    get_primary_video_codec,
+    has_video_stream,
+)
 from anki_miner.utils.ffmpeg_resolver import binary_available, resolve_ffmpeg, resolve_ffprobe
 
 if TYPE_CHECKING:
@@ -114,6 +122,18 @@ class Kind(Enum):
 
 class _OfflineAnki(AnkiService):
     """A dry run's Anki: no card-target check, and never reached for cards (the selection hands on nothing)."""
+
+    def verify_card_target(self) -> None:
+        return None
+
+
+class _ExampleRender(RenderService):
+    """A ``sentence_only`` render's Anki: no card-target check per episode.
+
+    The run checked the full profile (``_services``). Checked again under the example-only
+    mapping, a note type whose first field holds the word fails the first-field rule, which
+    guards adding a note; the caller's partial update adds none.
+    """
 
     def verify_card_target(self) -> None:
         return None
@@ -188,6 +208,7 @@ class _Mined:
     media_store_failures: int
     #: a render's notes by mined_form; empty for the other kinds
     rendered: dict[str, Rendered]
+    prepared_hits: int = 0
 
 
 def _mine(
@@ -198,6 +219,9 @@ def _mine(
     cancel_all: threading.Event,
     kind: Kind,
     out: Path,
+    prepared: Mapping[str, object] | None = None,
+    *,
+    sentence_only: bool = False,
 ) -> _Mined:
     """One process_episode (or process_reading) call, media inside the run folder, cleaned up whatever happens.
 
@@ -206,19 +230,30 @@ def _mine(
     """
     run_config = _episode_config(config, episode, folder)
     dry = kind is Kind.DRY_RUN
-    render = RenderService(run_config, out) if kind is Kind.RENDER else None
+    render_class = _ExampleRender if sentence_only else RenderService
+    render = render_class(run_config, out) if kind is Kind.RENDER else None
     anki_service = _OfflineAnki(run_config) if dry else render if render is not None else AnkiService(run_config)
+    # Only a mine reaches Anki, so only a mine is counted in Analytics. No difficulty row:
+    # include_known_words counts every word unknown, so its score would always read 1.0.
+    stats = (
+        MinePassStats(StatsService(run_config.stats_db_path, language=run_config.language))
+        if kind is Kind.MINE
+        else None
+    )
     processor = create_episode_processor(
         run_config,
         _LogPresenter(),
-        None,
+        stats,
         anki_service=anki_service,
         shared_lookup=shared,
         with_known_words_db=False,
         run_temp_root=folder / MEDIA,
         extra_whitelist=frozenset(request.word for request in episode.words),
     )
+    processor.preflight_ffmpeg = False  # _services checked it, unless this kind needs none
     try:
+        if prepared and episode.video_file is not None and not dry:
+            processor.media_extractor.prepared_media = prepared
         parser = processor.subtitle_parser
         fold = get_profile(config_language(config)).dedup_fold
         line_words = LineWords(
@@ -304,6 +339,7 @@ def _mine(
             ),
             media_store_failures=failures if isinstance(failures, int) else 0,
             rendered=rendered,
+            prepared_hits=processor.media_extractor.prepared_hits if prepared and episode.video_file else 0,
         )
     finally:
         processor.close()
@@ -483,7 +519,7 @@ def _duplicates_in_anki(config: AnkiMinerConfig, words: list[TokenizedWord], can
     anki.set_cancelled_check(cancelled)
     try:
         return anki.duplicate_fronts([CardPayload(word=w, media=MediaData(), definition="") for w in words])
-    except AnkiConnectionError as exc:  # also a refusal that is not a duplicate (a missing deck or note type)
+    except AnkiConnectionError as exc:
         logger.warning("Dry run: Anki's duplicate check failed, so no word is reported duplicate: %s", exc)
         return set()
 
@@ -515,12 +551,40 @@ def mine_runs(run_file: RunFile, cancel_all: threading.Event, kind: Kind = Kind.
 
     Each run that got as far as mining writes its result-<n>.json (a render, its render-<n>.json).
     """
+    if run_file.sentence_only and kind is not Kind.RENDER:
+        raise ApiError(BAD_RUN_FILE, "sentence_only is only available for render.")
     clear_leftovers(run_file.run_dir, (episode.run_id for episode in run_file.episodes))
     config = settings.resolve_run_config(run_file.profile, run_file.language, run_file.overlay)
     cuts = any(episode.media_file is not None for episode in run_file.episodes)
     with _services(config, kind, cuts=cuts) as shared:
+        if run_file.sentence_only:
+            # Validate the full profile first. Change only this render's field mapping.
+            keep = {
+                "sentence",
+                "sentence_reading",
+                "sentence_furigana",
+                "sentence_translation",
+                "picture",
+                "audio",
+                "source",
+            }
+            fields = {role: name if role in keep else "" for role, name in config.anki_fields.items()}
+            config = replace(config, anki_fields=fields, card_type="")
         return [
-            guarded(episode.run_id, partial(_mine_one, run_file.run_dir, episode, config, shared, cancel_all, kind))
+            guarded(
+                episode.run_id,
+                partial(
+                    _mine_one,
+                    run_file.run_dir,
+                    episode,
+                    config,
+                    shared,
+                    cancel_all,
+                    kind,
+                    run_file.prepared_media,
+                    sentence_only=run_file.sentence_only,
+                ),
+            )
             for episode in run_file.episodes
         ]
 
@@ -532,6 +596,9 @@ def _mine_one(
     shared: SharedLookupServices,
     cancel_all: threading.Event,
     kind: Kind,
+    prepared: Mapping[str, object] | None = None,
+    *,
+    sentence_only: bool = False,
 ) -> dict[str, object]:
     folder = run_dir / episode.run_id
     folder.mkdir(exist_ok=True)
@@ -540,6 +607,11 @@ def _mine_one(
     if kind is not Kind.DRY_RUN:  # a dry run cuts nothing from the video or audio
         if episode.video_file is not None:
             check_video(config, episode.video_file)
+            if (
+                config.anki_fields.get("picture")
+                and has_video_stream(episode.video_file, resolve_ffprobe(config)) is False
+            ):
+                raise ApiError(VIDEO_UNREADABLE, f"The video has no picture: {episode.video_file}")
         elif episode.audio_file is not None:
             check_audio(config, episode.audio_file)
     if isinstance(episode.reading_file, Path) and not episode.reading_file.exists():
@@ -547,7 +619,7 @@ def _mine_one(
     # Numbered first: a render's files folder carries the number of its json.
     path = next_numbered(folder, "render" if kind is Kind.RENDER else "result")
     out = folder / path.stem
-    mined = _mine(config, episode, folder, shared, cancel_all, kind, out)
+    mined = _mine(config, episode, folder, shared, cancel_all, kind, out, prepared, sentence_only=sentence_only)
     error = _outcome_error(mined.result)
     words = mined.selection.report(mined.fates)
     report: dict[str, object] = {
@@ -562,6 +634,8 @@ def _mine_one(
         "media_store_failures": mined.media_store_failures,
         "words": words,
     }
+    if prepared is not None:
+        report["prepared_hits"] = mined.prepared_hits
     if kind is Kind.RENDER:  # nothing reaches Anki, and a render is never a dry run
         del report["dry_run"], report["anki_write_state"]
         report["words"] = _render_rows(words, mined.rendered, out)

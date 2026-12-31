@@ -198,6 +198,9 @@ def test_the_reading_worker_hands_the_loader_its_parser_normalize(test_config, m
         _processor=processor,
         item_progress=MagicMock(),
         _active_curation_callback=None,
+        _active_post_curation_callback=None,
+        _novel_sessions_enabled=False,
+        _open_novel_session=lambda _item: None,
         _cancel_event=None,
         curation_document=None,
     )

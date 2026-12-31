@@ -21,6 +21,7 @@ from .sizing import (
     configure_card_layout,
     configure_expanding_container,
     configure_scrolled_page,
+    field_label,
     field_label_width,
     form_row_cap,
     make_label_fit_text,
@@ -31,6 +32,7 @@ from .sizing import (
 )
 from .status_badge import StatusBadge
 from .task_publisher import TaskPublisherMixin
+from .vertical_scroll_area import VerticalScrollArea
 from .workflow_action_bar import (
     ACTION_BAR_OBJECT_NAME,
     ACTIVITY_DRAWER_OBJECT_NAME,
@@ -58,6 +60,7 @@ __all__ = [
     "SettingTextProvider",
     "StatusBadge",
     "TaskPublisherMixin",
+    "VerticalScrollArea",
     "ElidingLabel",
     "EnhancedDialog",
     "PAGE_FILLER_OBJECT_NAME",
@@ -73,6 +76,7 @@ __all__ = [
     "make_widget_shrink_to_fit",
     "configure_expanding_container",
     "cap_row_field",
+    "field_label",
     "field_label_width",
     "form_row_cap",
 ]

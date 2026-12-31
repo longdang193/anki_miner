@@ -542,6 +542,10 @@ Vil du slette dem fra Anki? Repetisjonshistorikken deres slettes sammen med dem.
 </context><context>
     <name>AnkiSettingsPanel</name>
     <message>
+        <source>Select a note type…</source>
+        <translation>Velg en notattype…</translation>
+    </message>
+    <message>
         <source>Measure Word Field</source>
         <translation>Felt for måleord</translation>
     </message>
@@ -742,10 +746,6 @@ Vil du slette dem fra Anki? Repetisjonshistorikken deres slettes sammen med dem.
         <translation>Målkortstokk for nye kort.</translation>
     </message>
     <message>
-        <source>Select a note type…</source>
-        <translation>Velg en notattype…</translation>
-    </message>
-    <message>
         <source>Note Type</source>
         <translation>Notattype</translation>
     </message>
@@ -870,8 +870,8 @@ Vil du slette dem fra Anki? Repetisjonshistorikken deres slettes sammen med dem.
         <translation>Felt for uttrykkslyd</translation>
     </message>
     <message>
-        <source>Word pronunciation audio; blank disables. Configure sources under Audio settings.</source>
-        <translation>Lyd med uttalen av ordet; tomt slår det av. Konfigurer kilder under lydinnstillingene.</translation>
+        <source>Word pronunciation audio; blank disables. Sources are in Settings → Word Audio.</source>
+        <translation>Lyd med uttalen av ordet; tomt felt slår det av. Kildene finnes i Innstillinger → Ordlyd.</translation>
     </message>
     <message>
         <source>Expression Furigana Field</source>
@@ -982,8 +982,8 @@ Vil du slette dem fra Anki? Repetisjonshistorikken deres slettes sammen med dem.
         <translation>Felt for oversettelse</translation>
     </message>
     <message>
-        <source>Stores the secondary-language subtitle line for the sentence (Video -&gt; Single, with secondary subtitles enabled under Sentences). Blank = skip.</source>
-        <translation>Lagrer undertekstlinjen på sekundærspråket for setningen (Video -&gt; Enkeltvis, med sekundære undertekster aktivert under Setninger). Tomt = hopp over.</translation>
+        <source>Stores the translation line from the second subtitle. Turn it on in Settings → Sentences. Blank = skip.</source>
+        <translation>Lagrer oversettelseslinjen fra den andre underteksten. Slå det på i Innstillinger → Setninger. Tomt = hopp over.</translation>
     </message>
     <message>
         <source>Language Field</source>
@@ -1142,6 +1142,14 @@ Vil du fortsette likevel?</translation>
         <translation>Laster ned Anki Miner v%1</translation>
     </message>
     <message>
+        <source>The update could not be downloaded. %1</source>
+        <translation>Oppdateringen kunne ikke lastes ned. %1</translation>
+    </message>
+    <message>
+        <source>The update could not be installed: %1</source>
+        <translation>Oppdateringen kunne ikke installeres: %1</translation>
+    </message>
+    <message>
         <source>Finish or cancel the running task, then restart to update.</source>
         <translation>Fullfør eller avbryt oppgaven som kjører, og start på nytt for å oppdatere.</translation>
     </message>
@@ -1234,8 +1242,20 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
 Støttede formater: AJT (index.json + media/), NHK16 (entries.json + audio/), Forvo (undermapper per taler), eldre JPod ({reading} - {expression}-stammer).</translation>
     </message>
     <message>
+        <source>This audio pack is already installed.</source>
+        <translation>Denne lydpakken er allerede installert.</translation>
+    </message>
+    <message>
         <source>Pack %1 of %2: %3</source>
         <translation>Pakke %1 av %2: %3</translation>
+    </message>
+    <message>
+        <source>The audio pack could not be imported.</source>
+        <translation>Lydpakken kunne ikke importeres.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>Ingenting ble importert.</translation>
     </message>
     <message>
         <source>Imported %1 audio pack(s):</source>
@@ -1250,10 +1270,6 @@ Støttede formater: AJT (index.json + media/), NHK16 (entries.json + audio/), Fo
         <translation>Avbrutt før de gjenværende pakkene.</translation>
     </message>
     <message>
-        <source>Nothing was imported.</source>
-        <translation>Ingenting ble importert.</translation>
-    </message>
-    <message>
         <source>Audio Packs Added</source>
         <translation>Lydpakker lagt til</translation>
     </message>
@@ -1264,10 +1280,6 @@ Støttede formater: AJT (index.json + media/), NHK16 (entries.json + audio/), Fo
     <message>
         <source>Cancelling…</source>
         <translation>Avbryter…</translation>
-    </message>
-    <message>
-        <source>The audio pack could not be imported.</source>
-        <translation>Lydpakken kunne ikke importeres.</translation>
     </message>
     <message>
         <source>The import stopped before it finished. Try again.</source>
@@ -1296,6 +1308,10 @@ Støttede formater: AJT (index.json + media/), NHK16 (entries.json + audio/), Fo
     <message>
         <source>The Android audio database could not be added.</source>
         <translation>Android-lyddatabasen kunne ikke legges til.</translation>
+    </message>
+    <message>
+        <source>This Android audio database is already installed.</source>
+        <translation>Denne Android-lyddatabasen er allerede installert.</translation>
     </message>
     <message>
         <source>Another import is still finishing. Wait for it to finish and try again.</source>
@@ -1443,7 +1459,7 @@ Støttede formater: AJT (index.json + media/), NHK16 (entries.json + audio/), Fo
     </message>
     <message>
         <source>Re-try words an online source had no audio for on the next run</source>
-        <translation type="unfinished" />
+        <translation>Prøv ord som en nettkilde ikke hadde lyd til, på nytt ved neste kjøring</translation>
     </message>
     <message>
         <source>Restore from Disk</source>
@@ -1968,6 +1984,10 @@ Ingen indeksfiler slettes.</translation>
         <translation>Utvinner serie %1 av %2: %3</translation>
     </message>
     <message>
+        <source>Some episodes could not be mined.</source>
+        <translation>Noen episoder kunne ikke utvinnes.</translation>
+    </message>
+    <message>
         <source>Folder not found: %1</source>
         <translation>Fant ikke mappen: %1</translation>
     </message>
@@ -2042,17 +2062,26 @@ Ingen indeksfiler slettes.</translation>
         <source>This audio file could not be synced.</source>
         <translation>Denne lydfilen kunne ikke synkroniseres.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) synced</source>
-        <translation>Fullført – %1 fil(er) synkronisert</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) synced</source>
+        <translation>
+            <numerusform>Fullført – %n fil synkronisert</numerusform>
+            <numerusform>Fullført – %n filer synkronisert</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 synced, %2 skipped</source>
-        <translation>Fullført – %1 synkronisert, %2 hoppet over</translation>
+    <message numerus="yes">
+        <source>Complete — %n synced, %1 skipped</source>
+        <translation>
+            <numerusform>Fullført – %n synkronisert, %1 hoppet over</numerusform>
+            <numerusform>Fullført – %n synkronisert, %1 hoppet over</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles written — all %1 skipped; see log.</source>
-        <translation>Ingen undertekster skrevet – alle %1 hoppet over; se loggen.</translation>
+    <message numerus="yes">
+        <source>No subtitles written — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Ingen undertekster skrevet – %n hoppet over; se loggen.</numerusform>
+            <numerusform>Ingen undertekster skrevet – alle %n hoppet over; se loggen.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -2067,6 +2096,22 @@ Ingen indeksfiler slettes.</translation>
         <translation>Lydboksynkronisering</translation>
     </message>
     <message>
+        <source>No subtitles written — %1: %2.</source>
+        <translation>Ingen undertekster skrevet – %1: %2.</translation>
+    </message>
+    <message>
+        <source>Nothing in this audio matched the book.</source>
+        <translation>Ingenting i denne lyden stemte med boken.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>Lyden i denne filen kunne ikke leses.</translation>
+    </message>
+    <message>
+        <source>The book could not be opened.</source>
+        <translation>Boken kunne ikke åpnes.</translation>
+    </message>
+    <message>
         <source>Audiobook</source>
         <translation>Lydbok</translation>
     </message>
@@ -2077,6 +2122,10 @@ Ingen indeksfiler slettes.</translation>
     <message>
         <source>Transcribes the audiobook and times the book's own sentences to it, writing an .srt beside each audio file. A folder is read as one book in file-name order.</source>
         <translation>Transkriberer lydboken og tidfester bokens egne setninger mot den, og skriver en .srt ved siden av hver lydfil. En mappe leses som én bok i filnavnrekkefølge.</translation>
+    </message>
+    <message>
+        <source>EPUB or Text File:</source>
+        <translation>EPUB- eller tekstfil:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -2097,10 +2146,6 @@ Ingen indeksfiler slettes.</translation>
     <message>
         <source>Every audio file in the folder, in file-name order, one .srt each. A folder of book folders (each with its EPUB and audio) syncs every book in turn.</source>
         <translation>Alle lydfilene i mappen, i filnavnrekkefølge, én .srt per fil. En mappe med bokmapper (hver med sin EPUB og sin lyd) synkroniserer hver bok etter tur.</translation>
-    </message>
-    <message>
-        <source>EPUB or Text File:</source>
-        <translation>EPUB- eller tekstfil:</translation>
     </message>
     <message>
         <source>Audio File:</source>
@@ -2211,6 +2256,10 @@ Ingen indeksfiler slettes.</translation>
         <translation>Utdatamappen er ikke skrivbar.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Utdatamappen finnes ikke lenger.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>Transkripsjonsmodellen %1 er ikke klar.</translation>
     </message>
@@ -2225,6 +2274,10 @@ Ingen indeksfiler slettes.</translation>
     <message>
         <source>Books: %1 — %2</source>
         <translation>Bøker: %1 — %2</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>Grafikkortet kunne ikke brukes. Transkriberer på prosessoren, noe som går tregere.</translation>
     </message>
     <message>
         <source>%1: sentences %2%, audio %3% — grade %4</source>
@@ -2245,12 +2298,12 @@ Ingen indeksfiler slettes.</translation>
         <translation>%1 kunne ikke lastes inn: %2</translation>
     </message>
     <message>
-        <source>Its book could not be loaded</source>
-        <translation>Boken kunne ikke lastes inn</translation>
+        <source>its book could not be loaded</source>
+        <translation>den tilhørende boken kunne ikke lastes inn</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Hoppet over, finnes</translation>
+        <source>already exists</source>
+        <translation>finnes allerede</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -2277,8 +2330,8 @@ Ingen indeksfiler slettes.</translation>
         <translation>%1 setninger tidfestet, %2 mellom dem hadde ingen lyd</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>Fant ingen tale</translation>
+        <source>no speech detected</source>
+        <translation>ingen tale funnet</translation>
     </message>
     <message>
         <source>Nothing in %1 matched the book</source>
@@ -2599,8 +2652,8 @@ Ingen indeksfiler slettes.</translation>
         <translation>i+1-setningsutvinning</translation>
     </message>
     <message>
-        <source>Mine only sentences that contain exactly one unknown word.</source>
-        <translation>Utvinn bare setninger som inneholder nøyaktig ett ukjent ord.</translation>
+        <source>Mine only sentences that contain exactly one unknown word, or up to two or three (i+2, i+3).</source>
+        <translation>Utvinn bare setninger som inneholder nøyaktig ett ukjent ord, eller opptil to eller tre (i+2, i+3).</translation>
     </message>
     <message>
         <source>Keep words inside a frequency band</source>
@@ -2692,35 +2745,35 @@ Ingen indeksfiler slettes.</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>Utvinn grammatikkpunkter</translation>
     </message>
     <message>
         <source>Card sentence grammar such as んだ, でしょう and ください. Turn it off to mine words only.</source>
-        <translation type="unfinished" />
+        <translation>Lag kort av setningsgrammatikk som んだ, でしょう og ください. Slå det av for bare å utvinne ord.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>Utvinn interjeksjoner</translation>
     </message>
     <message>
         <source>Card the interjections the dictionary lists, such as えっと, ねえ, あっ and ははは. Off by default.</source>
-        <translation type="unfinished" />
+        <translation>Lag kort av interjeksjonene som står i ordboken, for eksempel えっと, ねえ, あっ og ははは. Av som standard.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>Utvinn personnavn</translation>
     </message>
     <message>
         <source>Card people's names, such as 佐藤, 美咲 and 山田太郎. Off by default: a name is no card even when proper nouns are mined.</source>
-        <translation type="unfinished" />
+        <translation>Lag kort av personnavn som 佐藤, 美咲 og 山田太郎. Av som standard: et navn blir ikke til et kort, selv når egennavn utvinnes.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>Utvinn ord etter en て-form</translation>
     </message>
     <message>
         <source>Card やる, いただく, くださる and いい after a て-form, such as 見ていただく and 渡ってもいい. On by default.</source>
-        <translation type="unfinished" />
+        <translation>Lag kort av やる, いただく, くださる og いい etter en て-form, for eksempel 見ていただく og 渡ってもいい. På som standard.</translation>
     </message>
     <message>
         <source>Blacklist / whitelist words</source>
@@ -2875,12 +2928,12 @@ Ingen indeksfiler slettes.</translation>
         <translation>Generer undertekster fra lyd med en lokal Whisper-modell når det ikke finnes noen.</translation>
     </message>
     <message>
-        <source>Move the resource storage folder</source>
-        <translation>Flytt lagringsmappen for ressurser</translation>
+        <source>Change the dictionary storage folder</source>
+        <translation>Bytt lagringsmappe for ordbøker</translation>
     </message>
     <message>
-        <source>Relocate where dictionaries and other indexed resources are stored, restore them from disk, or reimport everything.</source>
-        <translation>Flytt stedet der ordbøker og andre indekserte ressurser lagres, gjenopprett dem fra disk, eller importer alt på nytt.</translation>
+        <source>Choose where dictionaries are stored. Dictionaries already installed are not moved. Restore from Disk and Reimport All are on the same page.</source>
+        <translation>Velg hvor ordbøker lagres. Ordbøker som allerede er installert, flyttes ikke. Gjenopprett fra disk og Importer alle på nytt finnes på samme side.</translation>
     </message>
     <message>
         <source>Speed up subtitle generation (GPU)</source>
@@ -2947,8 +3000,8 @@ Ingen indeksfiler slettes.</translation>
         <translation>Ta et stillbilde fra scenen til kortet. Beskjær mangabilder til snakkeboblen viser boblen og tegningen rundt den i stedet for hele siden.</translation>
     </message>
     <message>
-        <source>Animated clips (GIF/WebP)</source>
-        <translation>Animerte klipp (GIF/WebP)</translation>
+        <source>Animated clips (AVIF/WebP)</source>
+        <translation>Animerte klipp (AVIF/WebP)</translation>
     </message>
     <message>
         <source>Use a short animated clip instead of a still screenshot.</source>
@@ -2983,8 +3036,8 @@ Ingen indeksfiler slettes.</translation>
         <translation>Kortstil / CSS</translation>
     </message>
     <message>
-        <source>Apply a built-in card style or your own CSS.</source>
-        <translation>Bruk en innebygd kortstil eller din egen CSS.</translation>
+        <source>Definitions are styled automatically, including each dictionary's own style. To refresh the styling on older cards, use Styling in Utilities → Card Backfill.</source>
+        <translation>Definisjoner får stil automatisk, også hver ordboks egen. Bruk Stil i Hjelpemidler → Etterfyll kort for å oppdatere stilen på eldre kort.</translation>
     </message>
     <message>
         <source>Furigana / readings</source>
@@ -3035,6 +3088,14 @@ Ingen indeksfiler slettes.</translation>
         <translation>Angi AnkiConnect-adressen; Oppdater sjekker tilkoblingen til Anki som kjører, på nytt. Hvis AnkiConnect er satt opp med en API-nøkkel, legger du den til i adressen: http://127.0.0.1:8765/?key=YOUR_KEY. Anki Miner sender den med hver forespørsel og skriver den aldri til loggen.</translation>
     </message>
     <message>
+        <source>Open Anki with Anki Miner</source>
+        <translation>Åpne Anki sammen med Anki Miner</translation>
+    </message>
+    <message>
+        <source>Start Anki when Anki Miner opens, if it isn't already running.</source>
+        <translation>Start Anki når Anki Miner åpnes, hvis det ikke allerede kjører.</translation>
+    </message>
+    <message>
         <source>Sync Anki after mining</source>
         <translation>Synkroniser Anki etter utvinning</translation>
     </message>
@@ -3051,12 +3112,36 @@ Ingen indeksfiler slettes.</translation>
         <translation>Fyll ut automatisk leser feltene i notattypen din og fyller ut alle tilordningene. Lapis, Kiku og Senren (bare japansk) og Anki Miner Note gjenkjennes og fylles ut fullstendig.</translation>
     </message>
     <message>
+        <source>Choose the card type</source>
+        <translation>Velg korttype</translation>
+    </message>
+    <message>
+        <source>For note types with marker fields, such as JP Mining Note, choose which card each word becomes: word and sentence, click, sentence or audio.</source>
+        <translation>For notattyper med markørfelt, for eksempel JP Mining Note, kan du velge hvilket kort hvert ord blir til: ord og setning, klikk, setning eller lyd.</translation>
+    </message>
+    <message>
+        <source>Create cards in order of appearance</source>
+        <translation>Opprett kort i rekkefølgen de forekommer</translation>
+    </message>
+    <message>
+        <source>Add cards to Anki in the order their words appear in the media.</source>
+        <translation>Legg til kort i Anki i den rekkefølgen ordene forekommer i mediet.</translation>
+    </message>
+    <message>
         <source>Bold the mined word in the sentence</source>
         <translation>Uthev det utvunnede ordet i setningen</translation>
     </message>
     <message>
         <source>Wrap the mined word in bold inside the sentence fields on your cards.</source>
         <translation>Sett det utvunnede ordet i fet skrift i setningsfeltene på kortene dine.</translation>
+    </message>
+    <message>
+        <source>Mine full sentences across subtitle lines</source>
+        <translation>Utvinn hele setninger på tvers av undertekstlinjer</translation>
+    </message>
+    <message>
+        <source>Join neighbouring subtitle lines, so the card has the whole sentence instead of a fragment.</source>
+        <translation>Slå sammen undertekstlinjer som følger hverandre, slik at kortet får hele setningen i stedet for et bruddstykke.</translation>
     </message>
     <message>
         <source>Themes, dark mode &amp; zoom</source>
@@ -3135,8 +3220,8 @@ Ingen indeksfiler slettes.</translation>
         <translation>Synkroniser en lydbok med EPUB-filen</translation>
     </message>
     <message>
-        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobook tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
-        <translation>Transkriber en lydbok og tidsett bokens egne setninger etter den, slik at det skrives en .srt som fanen Lydbøker, Lesing → Undertekstfiler eller en leser kan bruke. En ny kjøring på samme lyd gjenbruker den lagrede transkripsjonen i stedet for å transkribere på nytt.</translation>
+        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobooks tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
+        <translation>Transkriber en lydbok og tidfest bokens egne setninger etter den. Det gir en .srt som fanen Lydbøker, Lesing → Undertekstfiler eller en leser kan bruke. En ny kjøring på samme lyd bruker den lagrede transkripsjonen i stedet for å transkribere på nytt.</translation>
     </message>
     <message>
         <source>Sync a shelf of audiobooks in one run</source>
@@ -3169,6 +3254,14 @@ Ingen indeksfiler slettes.</translation>
     <message>
         <source>Pick an .mkv or another video, or a folder of them, tick its subtitle or audio tracks and save each as its own file, copied without re-encoding. A single subtitle is named after its video, so Video mining finds it. The video is never changed.</source>
         <translation>Velg en .mkv eller en annen video, eller en mappe med slike, merk av undertekst- eller lydsporene, og lagre hvert som en egen fil, kopiert uten omkoding. En enkelt undertekst får navn etter videoen, slik at videoutvinningen finner den. Videoen endres aldri.</translation>
+    </message>
+    <message>
+        <source>Even out the volume of existing cards</source>
+        <translation>Jevn ut lydvolumet på eksisterende kort</translation>
+    </message>
+    <message>
+        <source>Measure the sentence audio on cards already in Anki, then bring the clips that are too quiet or too loud to one loudness. Only the audio files change, never the notes. There is no undo.</source>
+        <translation>Mål setningslyden på kort som allerede er i Anki, og gi klippene som er for stille eller for høye, samme volum. Bare lydfilene endres, aldri notatene. Dette kan ikke angres.</translation>
     </message>
     <message>
         <source>System health check</source>
@@ -3329,8 +3422,8 @@ Ingen indeksfiler slettes.</translation>
         <translation>Innstillingene er endret siden denne skanningen; skann på nytt før du bruker endringene.</translation>
     </message>
     <message>
-        <source>Couldn't fetch deck names from Anki — scanning all decks.</source>
-        <translation>Kunne ikke hente navn på kortstokker fra Anki – skanner alle kortstokker.</translation>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>Kunne ikke hente navn på kortstokker fra Anki – kjører Anki?</translation>
     </message>
     <message>
         <source>Card Backfill could not finish.</source>
@@ -3531,8 +3624,8 @@ Ingen indeksfiler slettes.</translation>
         <translation>Disse feltene finnes ikke i notattypen: {fields}. Rett dem i Innstillinger → Kort og Anki.</translation>
     </message>
     <message>
-        <source>Skipped (resource not loaded): {fields}.</source>
-        <translation>Hoppet over (ressursen er ikke lastet inn): {fields}.</translation>
+        <source>Skipped, no source set up in Settings: {fields}.</source>
+        <translation>Hoppet over, ingen kilde er satt opp i Innstillinger: {fields}.</translation>
     </message>
     <message numerus="yes">
         <source>%n note(s) skipped — empty Expression field.</source>
@@ -3588,8 +3681,8 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         </translation>
     </message>
     <message>
-        <source>Tagging failed for some notes (see log).</source>
-        <translation>Merkingen mislyktes for noen notater (se loggen).</translation>
+        <source>Tagging failed for some notes.</source>
+        <translation>Merking mislyktes for noen notater.</translation>
     </message>
     <message numerus="yes">
         <source>%n note update(s) were not confirmed by Anki; scan again to retry.</source>
@@ -3600,8 +3693,16 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
     </message>
     <message numerus="yes">
         <source>%n media file(s) could not be added to Anki; scan again to retry.</source>
-        <translation type="unfinished">
-            <numerusform />
+        <translation>
+            <numerusform>%n mediefil kunne ikke legges til i Anki; skann på nytt for å prøve igjen.</numerusform>
+            <numerusform>%n mediefiler kunne ikke legges til i Anki; skann på nytt for å prøve igjen.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Card Backfill could not finish. %n note(s) were already updated.</source>
+        <translation>
+            <numerusform>Etterfylling av kort kunne ikke fullføres. %n notat var allerede oppdatert.</numerusform>
+            <numerusform>Etterfylling av kort kunne ikke fullføres. %n notater var allerede oppdatert.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -3700,17 +3801,26 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <source>This file could not be condensed.</source>
         <translation>Denne filen kunne ikke kondenseres.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Fullført – %1 filer behandlet</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Fullført – %n fil behandlet</numerusform>
+            <numerusform>Fullført – %n filer behandlet</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Fullført – %1 behandlet, %2 hoppet over</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Fullført – %n behandlet, %1 hoppet over</numerusform>
+            <numerusform>Fullført – %n behandlet, %1 hoppet over</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing condensed — all %1 skipped because their output already exists. Enable Overwrite to condense again.</source>
-        <translation>Ingenting kondensert – alle %1 ble hoppet over fordi utdataene allerede finnes. Aktiver Overskriv for å kondensere på nytt.</translation>
+    <message numerus="yes">
+        <source>Nothing condensed — all %n skipped because their output already exists. Enable Overwrite to condense again.</source>
+        <translation>
+            <numerusform>Ingenting kondensert – %n ble hoppet over fordi utdataene allerede finnes. Aktiver Overskriv for å kondensere på nytt.</numerusform>
+            <numerusform>Ingenting kondensert – alle %n ble hoppet over fordi utdataene allerede finnes. Aktiver Overskriv for å kondensere på nytt.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -3725,12 +3835,32 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <translation>Kondensering av lyd</translation>
     </message>
     <message>
-        <source>This ffmpeg build cannot condense audio. Install a different ffmpeg build.</source>
-        <translation>Denne ffmpeg-versjonen kan ikke kondensere lyd. Installer en annen ffmpeg-versjon.</translation>
-    </message>
-    <message>
         <source>This ffmpeg build cannot write the chosen format. Pick another format, or install a different ffmpeg build.</source>
         <translation>Denne ffmpeg-versjonen kan ikke skrive det valgte formatet. Velg et annet format, eller installer en annen ffmpeg-versjon.</translation>
+    </message>
+    <message>
+        <source>No subtitles found for this file. Choose a subtitle file.</source>
+        <translation>Fant ingen undertekster til denne filen. Velg en undertekstfil.</translation>
+    </message>
+    <message>
+        <source>The chosen subtitle track is not in this file.</source>
+        <translation>Det valgte undertekstsporet finnes ikke i denne filen.</translation>
+    </message>
+    <message>
+        <source>This file only has image subtitles, which can't be condensed.</source>
+        <translation>Denne filen har bare bildeundertekster, som ikke kan kondenseres.</translation>
+    </message>
+    <message>
+        <source>The subtitles inside this file could not be read. Choose a subtitle file.</source>
+        <translation>Undertekstene i denne filen kunne ikke leses. Velg en undertekstfil.</translation>
+    </message>
+    <message>
+        <source>No dialogue found in the subtitles for this file.</source>
+        <translation>Fant ingen dialog i undertekstene til denne filen.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>Denne filen har ikke noe lydspor.</translation>
     </message>
     <message>
         <source>Input</source>
@@ -3743,22 +3873,6 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
     <message>
         <source>Condense a video or audio file down to just its spoken dialogue.</source>
         <translation>Kondenser en video- eller lydfil ned til bare den talte dialogen.</translation>
-    </message>
-    <message>
-        <source>Media File:</source>
-        <translation>Mediefil:</translation>
-    </message>
-    <message>
-        <source>Subtitle File:</source>
-        <translation>Undertekstfil:</translation>
-    </message>
-    <message>
-        <source>Media Folder:</source>
-        <translation>Mediemappe:</translation>
-    </message>
-    <message>
-        <source>Subtitle Folder:</source>
-        <translation>Undertekstmappe:</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -3781,6 +3895,10 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <translation>Kondenser alle mediefiler i en valgt mappe.</translation>
     </message>
     <message>
+        <source>Media File:</source>
+        <translation>Mediefil:</translation>
+    </message>
+    <message>
         <source>This field takes a video or audio file.</source>
         <translation>Dette feltet tar en video- eller lydfil.</translation>
     </message>
@@ -3801,6 +3919,10 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <translation>Velg hvilket lydspor eller innebygd undertekstspor som skal kondenseres.</translation>
     </message>
     <message>
+        <source>Subtitle File:</source>
+        <translation>Undertekstfil:</translation>
+    </message>
+    <message>
         <source>Optional — found automatically</source>
         <translation>Valgfritt – finnes automatisk</translation>
     </message>
@@ -3809,16 +3931,32 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <translation>Dette feltet tar en undertekstfil.</translation>
     </message>
     <message>
+        <source>Media Folder:</source>
+        <translation>Mediemappe:</translation>
+    </message>
+    <message>
+        <source>Subtitle Folder:</source>
+        <translation>Undertekstmappe:</translation>
+    </message>
+    <message>
         <source>Optional. When set, media is paired to subtitles by episode number; otherwise each file auto-detects.</source>
         <translation>Valgfritt. Når dette er angitt, pares medier med undertekster etter episodenummer; ellers oppdages hver fil automatisk.</translation>
     </message>
     <message>
-        <source>Options</source>
-        <translation>Alternativer</translation>
-    </message>
-    <message>
         <source>Padding:</source>
         <translation>Utfylling:</translation>
+    </message>
+    <message>
+        <source>Subtitle offset:</source>
+        <translation>Undertekstforskyvning:</translation>
+    </message>
+    <message>
+        <source>Format:</source>
+        <translation>Format:</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Alternativer</translation>
     </message>
     <message>
         <source> ms</source>
@@ -3829,20 +3967,12 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <translation>Stillhet som beholdes på hver side av hver dialoglinje før sammenslåing.</translation>
     </message>
     <message>
-        <source>Subtitle offset:</source>
-        <translation>Undertekstforskyvning:</translation>
-    </message>
-    <message>
         <source> seconds</source>
         <translation> sekunder</translation>
     </message>
     <message>
         <source>Adjust subtitle timing (positive = later, negative = earlier)</source>
         <translation>Juster undertekstenes timing (positiv = senere, negativ = tidligere)</translation>
-    </message>
-    <message>
-        <source>Format:</source>
-        <translation>Format:</translation>
     </message>
     <message>
         <source>Also write condensed subtitles (SRT + LRC)</source>
@@ -3945,12 +4075,20 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <translation>Den sammenslåtte filen finnes allerede. Gi den nytt navn, eller merk av for Overskriv.</translation>
     </message>
     <message>
+        <source>No media files were found in that folder.</source>
+        <translation>Fant ingen mediefiler i mappen.</translation>
+    </message>
+    <message>
         <source>Multiple media files would write to the same output file.</source>
         <translation>Flere mediefiler ville skrevet til samme utdatafil.</translation>
     </message>
     <message>
         <source>Output folder is not writable.</source>
         <translation>Utdatamappen er ikke skrivbar.</translation>
+    </message>
+    <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Utdatamappen finnes ikke lenger.</translation>
     </message>
     <message>
         <source>Choose a media file before condensing.</source>
@@ -3973,10 +4111,6 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <translation>Undertekstmappen finnes ikke lenger.</translation>
     </message>
     <message>
-        <source>No media files were found in that folder.</source>
-        <translation>Fant ingen mediefiler i mappen.</translation>
-    </message>
-    <message>
         <source>That media folder could not be scanned.</source>
         <translation>Mediemappen kunne ikke skannes.</translation>
     </message>
@@ -3985,8 +4119,12 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <translation>Paret %1 av %2 mediefiler.</translation>
     </message>
     <message>
-        <source>Unmatched media files: %1.</source>
-        <translation>Mediefiler uten par: %1.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>Fant ingen undertekst til: %1 og %2 til.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>Fant ingen undertekst til: %1.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any media file in those folders.</source>
@@ -4015,8 +4153,8 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <translation>Slår sammen: %1%</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Hoppet over, finnes</translation>
+        <source>already exists</source>
+        <translation>finnes allerede</translation>
     </message>
     <message>
         <source>Condensing: %1%</source>
@@ -4057,6 +4195,10 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
     <message>
         <source>No dialogue lines found in %1</source>
         <translation>Fant ingen dialoglinjer i %1</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>%1 har ikke noe lydspor.</translation>
     </message>
     <message>
         <source>Condensing failed for %1</source>
@@ -4141,10 +4283,6 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <translation>Avbryt</translation>
     </message>
     <message>
-        <source>Season folders</source>
-        <translation>Sesongmapper</translation>
-    </message>
-    <message>
         <source>Video Folder:</source>
         <translation>Videomappe:</translation>
     </message>
@@ -4165,6 +4303,18 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <translation>Oversettelsesforskyvning:</translation>
     </message>
     <message>
+        <source>Deck Name:</source>
+        <translation>Navn på kortstokk:</translation>
+    </message>
+    <message>
+        <source>Word Selection:</source>
+        <translation>Ordvalg:</translation>
+    </message>
+    <message>
+        <source>Season folders</source>
+        <translation>Sesongmapper</translation>
+    </message>
+    <message>
         <source> seconds</source>
         <translation> sekunder</translation>
     </message>
@@ -4179,14 +4329,6 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
     <message>
         <source>Deck Settings</source>
         <translation>Innstillinger for kortstokk</translation>
-    </message>
-    <message>
-        <source>Deck Name:</source>
-        <translation>Navn på kortstokk:</translation>
-    </message>
-    <message>
-        <source>Word Selection:</source>
-        <translation>Ordvalg:</translation>
     </message>
     <message>
         <source>Enter deck name…</source>
@@ -4356,12 +4498,16 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <translation>Kildekortstokk:</translation>
     </message>
     <message>
-        <source>Select a deck…</source>
-        <translation>Velg en kortstokk…</translation>
-    </message>
-    <message>
         <source>Word field:</source>
         <translation>Ordfelt:</translation>
+    </message>
+    <message>
+        <source>New deck:</source>
+        <translation>Ny kortstokk:</translation>
+    </message>
+    <message>
+        <source>Select a deck…</source>
+        <translation>Velg en kortstokk…</translation>
     </message>
     <message>
         <source>(first field)</source>
@@ -4374,10 +4520,6 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
     <message>
         <source>(none — generate)</source>
         <translation>(ingen – generer)</translation>
-    </message>
-    <message>
-        <source>New deck:</source>
-        <translation>Ny kortstokk:</translation>
     </message>
     <message>
         <source>Name for the filtered deck</source>
@@ -4484,7 +4626,7 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
     </message>
     <message>
         <source>The new deck can't be inside the source deck.</source>
-        <translation type="unfinished" />
+        <translation>Den nye kortstokken kan ikke ligge i kildekortstokken.</translation>
     </message>
     <message>
         <source>Deck filter scan</source>
@@ -4578,10 +4720,17 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         </translation>
     </message>
     <message numerus="yes">
-        <source>%n note(s) were not accepted by Anki (see log).</source>
+        <source>%n note(s) were not accepted by Anki.</source>
         <translation>
-            <numerusform>%n notat ble ikke godtatt av Anki (se loggen).</numerusform>
-            <numerusform>%n notater ble ikke godtatt av Anki (se loggen).</numerusform>
+            <numerusform>%n notat ble ikke godtatt av Anki.</numerusform>
+            <numerusform>%n notater ble ikke godtatt av Anki.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Deck Filter could not finish. %n note(s) were already copied.</source>
+        <translation>
+            <numerusform>Stokkfilteret kunne ikke fullføres. %n notat var allerede kopiert.</numerusform>
+            <numerusform>Stokkfilteret kunne ikke fullføres. %n notater var allerede kopiert.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -4659,12 +4808,20 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
         <translation>Ordbøker (*.zip *.ifo *.tar.gz *.tgz *.tar.bz2 *.tar.xz *.csv *.tsv)</translation>
     </message>
     <message>
+        <source>This dictionary is already installed.</source>
+        <translation>Denne ordboken er allerede installert.</translation>
+    </message>
+    <message>
         <source>Dictionary %1 of %2: %3</source>
         <translation>Ordbok %1 av %2: %3</translation>
     </message>
     <message>
         <source>The dictionary could not be imported.</source>
         <translation>Ordboken kunne ikke importeres.</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>Ingenting ble importert.</translation>
     </message>
     <message>
         <source>Dictionary added</source>
@@ -4685,10 +4842,6 @@ Dette endrer %n notater (%1) og merker dem med %2. Vil du fortsette?</numerusfor
     <message>
         <source>Cancelled before remaining dictionaries.</source>
         <translation>Avbrutt før de gjenværende ordbøkene.</translation>
-    </message>
-    <message>
-        <source>Nothing was imported.</source>
-        <translation>Ingenting ble importert.</translation>
     </message>
     <message>
         <source>Dictionaries added</source>
@@ -5059,6 +5212,14 @@ Ingen filer på disken slettes.</translation>
         <translation>Laster ned yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>yt-dlp kunne ikke lastes ned.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Prøv igjen</translation>
+    </message>
+    <message>
         <source>Progress</source>
         <translation>Fremdrift</translation>
     </message>
@@ -5106,17 +5267,26 @@ Ingen filer på disken slettes.</translation>
         <source>This URL could not be downloaded.</source>
         <translation>Denne URL-en kunne ikke lastes ned.</translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded</source>
-        <translation>Fullført – %1 lastet ned</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded</source>
+        <translation>
+            <numerusform>Fullført – %n lastet ned</numerusform>
+            <numerusform>Fullført – %n lastet ned</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded, %2 already present</source>
-        <translation>Fullført – %1 lastet ned, %2 fantes allerede</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded, %1 already present</source>
+        <translation>
+            <numerusform>Fullført – %n lastet ned, %1 fantes allerede</numerusform>
+            <numerusform>Fullført – %n lastet ned, %1 fantes allerede</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing downloaded — all %1 already present in the download folder.</source>
-        <translation>Ingenting lastet ned – alle %1 finnes allerede i nedlastingsmappen.</translation>
+    <message numerus="yes">
+        <source>Nothing downloaded — all %n already present in the download folder.</source>
+        <translation>
+            <numerusform>Ingenting lastet ned – %n finnes allerede i nedlastingsmappen.</numerusform>
+            <numerusform>Ingenting lastet ned – alle %n finnes allerede i nedlastingsmappen.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Download Folder</source>
@@ -5167,6 +5337,14 @@ Ingen filer på disken slettes.</translation>
         <translation>Kvalitet:</translation>
     </message>
     <message>
+        <source>Custom format:</source>
+        <translation>Egendefinert format:</translation>
+    </message>
+    <message>
+        <source>Audio language:</source>
+        <translation>Lydspråk:</translation>
+    </message>
+    <message>
         <source>Best available</source>
         <translation>Beste tilgjengelige</translation>
     </message>
@@ -5199,10 +5377,6 @@ Ingen filer på disken slettes.</translation>
         <translation>Egendefinert format…</translation>
     </message>
     <message>
-        <source>Custom format:</source>
-        <translation>Egendefinert format:</translation>
-    </message>
-    <message>
         <source>yt-dlp format string, e.g. bv*[height&lt;=480]+ba</source>
         <translation>Formatstreng for yt-dlp, f.eks. bv*[height&lt;=480]+ba</translation>
     </message>
@@ -5225,10 +5399,6 @@ Ingen filer på disken slettes.</translation>
     <message>
         <source>Pick subtitle languages by name.</source>
         <translation>Velg språk for undertekster etter navn.</translation>
-    </message>
-    <message>
-        <source>Audio language:</source>
-        <translation>Lydspråk:</translation>
     </message>
     <message>
         <source>Preferred audio track on videos that carry several. A video without this language still downloads, with its default audio.</source>
@@ -5356,10 +5526,6 @@ Ingen filer på disken slettes.</translation>
         <source>Already downloaded</source>
         <translation>Allerede lastet ned</translation>
     </message>
-    <message>
-        <source>Cancelled</source>
-        <translation>Avbrutt</translation>
-    </message>
 </context><context>
     <name>EnhancedDialog</name>
     <message>
@@ -5401,6 +5567,10 @@ Ingen filer på disken slettes.</translation>
         <translation>TTS for setningslyd returnerte svar som ikke er lyd (trolig hastighetsbegrenset) – setningslyd hoppet over i denne kjøringen, prøves igjen neste gang</translation>
     </message>
     <message>
+        <source>%1 is not answering. It is skipped for the rest of this run; the next run tries it again.</source>
+        <translation>%1 svarer ikke. Kilden hoppes over i resten av denne kjøringen; neste kjøring prøver den igjen.</translation>
+    </message>
+    <message>
         <source>Fetching expression audio</source>
         <translation>Henter uttrykkslyd</translation>
     </message>
@@ -5439,6 +5609,14 @@ Ingen filer på disken slettes.</translation>
     <message>
         <source>hanja-containing</source>
         <translation>med hanja</translation>
+    </message>
+    <message>
+        <source>Waiting for Anki to finish syncing…</source>
+        <translation>Venter på at Anki skal bli ferdig med å synkronisere…</translation>
+    </message>
+    <message>
+        <source>Anki is not running. Open Anki to continue.</source>
+        <translation>Anki kjører ikke. Åpne Anki for å fortsette.</translation>
     </message>
     <message>
         <source>This document contains no %1 text</source>
@@ -5517,13 +5695,6 @@ Ingen filer på disken slettes.</translation>
         <translation>Forståelse: %1% av ordene er allerede kjent</translation>
     </message>
     <message numerus="yes">
-        <source>All %n word(s) from this run are already known — no new cards created</source>
-        <translation>
-            <numerusform>Ordet fra denne kjøringen (%n) er allerede kjent – ingen nye kort opprettet</numerusform>
-            <numerusform>Alle %n ordene fra denne kjøringen er allerede kjent – ingen nye kort opprettet</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
         <source>Whitelist: force-included %n word(s)</source>
         <translation>
             <numerusform>Hviteliste: tvangsinkluderte %n ord</numerusform>
@@ -5533,6 +5704,10 @@ Ingen filer på disken slettes.</translation>
     <message>
         <source>Including words already known</source>
         <translation>Tar med ord som allerede er kjent</translation>
+    </message>
+    <message>
+        <source>Your known-words list could not be read. Words you marked as known may appear in this run.</source>
+        <translation>Listen over kjente ord kunne ikke leses. Ord du har markert som kjente, kan dukke opp i denne kjøringen.</translation>
     </message>
     <message>
         <source>Known word DB synced: %1 new words (%2 total)</source>
@@ -5545,6 +5720,14 @@ Ingen filer på disken slettes.</translation>
     <message>
         <source>Only %1% of the first %2 words have an entry in your dictionaries. Is this file in the language you are mining?</source>
         <translation>Bare %1 % av de første %2 ordene har en oppføring i ordbøkene dine. Er denne filen på språket du utvinner?</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2.</source>
+        <translation>Fant ingen lydspor på %1. Bruker spor %2.</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2 (%3).</source>
+        <translation>Fant ingen lydspor på %1. Bruker spor %2 (%3).</translation>
     </message>
     <message>
         <source>Frequency cutoff ignored — no ranked frequency source is loaded (Settings → Frequency).</source>
@@ -5563,8 +5746,8 @@ Ingen filer på disken slettes.</translation>
         <translation>Navnesettfilter: fjernet %1 ord</translation>
     </message>
     <message>
-        <source>i+1 filter: kept %1/%2 words (%3%)</source>
-        <translation>i+1-filter: beholdt %1/%2 ord (%3 %)</translation>
+        <source>i+%1 filter: kept %2/%3 words (%4%)</source>
+        <translation>i+%1-filter: beholdt %2/%3 ord (%4 %)</translation>
     </message>
     <message>
         <source>Sentence deduplication: removed %1 duplicate-sentence words</source>
@@ -5640,10 +5823,10 @@ Ingen filer på disken slettes.</translation>
         </translation>
     </message>
     <message numerus="yes">
-        <source>Skipped %n word(s) Anki flagged as duplicates (same Expression)</source>
+        <source>Skipped %n word(s) already in Anki</source>
         <translation>
-            <numerusform>Hoppet over %n ord som Anki merket som duplikat (samme uttrykk)</numerusform>
-            <numerusform>Hoppet over %n ord som Anki merket som duplikater (samme uttrykk)</numerusform>
+            <numerusform>Hoppet over %n ord som allerede er i Anki</numerusform>
+            <numerusform>Hoppet over %n ord som allerede er i Anki</numerusform>
         </translation>
     </message>
     <message>
@@ -5945,20 +6128,20 @@ Ingen filer på disken slettes.</translation>
         <translation>Ord forblir kjente etter at Anki-kortene deres er slettet, suspendert eller flyttet til en utelatt kortstokk. Bygg om (i Administrer kjente ord) glemmer dem.</translation>
     </message>
     <message>
-        <source>Manage Known Words…</source>
-        <translation>Administrer kjente ord…</translation>
-    </message>
-    <message>
-        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
-        <translation>Se, fjern, eksporter eller tilbakestill ordene du har lagt til i den lokale listen over kjente ord fra ordkuratoren.</translation>
-    </message>
-    <message>
         <source>Treat Kana Spellings of Known Words as Known</source>
         <translation>Behandle kana-stavemåter av kjente ord som kjente</translation>
     </message>
     <message>
         <source>When a subtitle spells a word in kana (e.g. うなずく) and the kanji dictionary form (頷く) is already in your collection or known list, skip it instead of creating a second card. Kanji spellings are never merged this way.</source>
         <translation>Når en undertekst staver et ord med kana (f.eks. うなずく) og kanji-ordbokformen (頷く) allerede er i samlingen din eller listen over kjente ord, hoppes det over i stedet for at det opprettes et nytt kort. Kanji-stavemåter slås aldri sammen på denne måten.</translation>
+    </message>
+    <message>
+        <source>Manage Known Words…</source>
+        <translation>Administrer kjente ord…</translation>
+    </message>
+    <message>
+        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
+        <translation>Se, fjern, eksporter eller tilbakestill ordene du har lagt til i den lokale listen over kjente ord fra ordkuratoren.</translation>
     </message>
     <message>
         <source>Excluded Decks</source>
@@ -6078,39 +6261,39 @@ Ingen filer på disken slettes.</translation>
     </message>
     <message>
         <source>Grammar</source>
-        <translation type="unfinished" />
+        <translation>Grammatikk</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>Utvinn grammatikkpunkter</translation>
     </message>
     <message>
         <source>Sentence grammar such as んだ, でしょう and ください becomes cards.</source>
-        <translation type="unfinished" />
+        <translation>Setningsgrammatikk som んだ, でしょう og ください blir til kort.</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>Utvinn interjeksjoner</translation>
     </message>
     <message>
         <source>Interjections the dictionary lists become cards: えっと, ねえ, あっ, ははは. Stammers and sounds with no dictionary entry never do.</source>
-        <translation type="unfinished" />
+        <translation>Interjeksjoner som står i ordboken, blir til kort: えっと, ねえ, あっ, ははは. Stamming og lyder uten ordbokoppslag blir det aldri.</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>Utvinn personnavn</translation>
     </message>
     <message>
         <source>People's names become cards: 佐藤, 美咲, 山田太郎. Off, a name is never a card, even when proper nouns are mined. Whitelisted names are mined either way.</source>
-        <translation type="unfinished" />
+        <translation>Personnavn blir til kort: 佐藤, 美咲, 山田太郎. Når dette er av, blir et navn aldri til et kort, selv når egennavn utvinnes. Hvitelistede navn utvinnes uansett.</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>Utvinn ord etter en て-form</translation>
     </message>
     <message>
         <source>やる, いただく and くださる after て, and いい after て or ても, become cards: 見ていただく, 渡ってもいい. ている and てしまう never do.</source>
-        <translation type="unfinished" />
+        <translation>やる, いただく og くださる etter て, og いい etter て eller ても, blir til kort: 見ていただく, 渡ってもいい. ている og てしまう blir det aldri.</translation>
     </message>
     <message>
         <source>Reading</source>
@@ -6185,6 +6368,10 @@ Ingen filer på disken slettes.</translation>
     <message>
         <source>The frequency source could not be imported.</source>
         <translation>Frekvenskilden kunne ikke importeres.</translation>
+    </message>
+    <message>
+        <source>This frequency source is already installed.</source>
+        <translation>Denne frekvenskilden er allerede installert.</translation>
     </message>
     <message>
         <source>Frequency Source Added</source>
@@ -6723,6 +6910,14 @@ Ingen indeksfiler slettes.</translation>
         <translation>Administrer kjente ord</translation>
     </message>
     <message>
+        <source>Loading…</source>
+        <translation>Laster inn…</translation>
+    </message>
+    <message>
+        <source>The known words list could not be opened.</source>
+        <translation>Listen over kjente ord kunne ikke åpnes.</translation>
+    </message>
+    <message>
         <source>Local Known Words</source>
         <translation>Lokale kjente ord</translation>
     </message>
@@ -6791,6 +6986,10 @@ Ingen indeksfiler slettes.</translation>
         <translation>Lagt til av deg: %1 · Utvunnet av Anki Miner: %2 · Fra Anki: %3</translation>
     </message>
     <message>
+        <source>The known words list could not be changed.</source>
+        <translation>Listen over kjente ord kunne ikke endres.</translation>
+    </message>
+    <message>
         <source>jpdb review export</source>
         <translation>jpdb-repetisjonseksport</translation>
     </message>
@@ -6820,7 +7019,7 @@ Ingen indeksfiler slettes.</translation>
     </message>
     <message>
         <source>Anki Miner known words export</source>
-        <translation type="unfinished" />
+        <translation>Eksport av kjente ord fra Anki Miner</translation>
     </message>
     <message>
         <source>plain word list</source>
@@ -6837,18 +7036,18 @@ Ingen indeksfiler slettes.</translation>
     <message>
         <source>Detected: %1 — every entry is imported.
 
-Words to add: %2. Continue?</source>
+Words found: %2. Continue?</source>
         <translation>Gjenkjent: %1 – alle oppføringer importeres.
 
-Ord som legges til: %2. Vil du fortsette?</translation>
+Ord funnet: %2. Vil du fortsette?</translation>
     </message>
     <message>
         <source>Detected: %1 — %2 entries, %3 qualify as known.
 
-Words to add: %3. Continue?</source>
+Words found: %3. Continue?</source>
         <translation>Gjenkjent: %1 – %2 oppføringer, %3 regnes som kjente.
 
-Ord som legges til: %3. Vil du fortsette?</translation>
+Ord funnet: %3. Vil du fortsette?</translation>
     </message>
     <message>
         <source>Import Complete</source>
@@ -7212,6 +7411,14 @@ Ord som legges til: %3. Vil du fortsette?</translation>
         <translation>Video-OCR</translation>
     </message>
     <message>
+        <source>Volume</source>
+        <translation>Lydvolum</translation>
+    </message>
+    <message>
+        <source>Settings are busy with a download or import. Try again when it finishes.</source>
+        <translation>Innstillingene er opptatt med en nedlasting eller import. Prøv igjen når den er ferdig.</translation>
+    </message>
+    <message>
         <source>Anki Miner updated</source>
         <translation>Anki Miner er oppdatert</translation>
     </message>
@@ -7320,10 +7527,6 @@ Ord som legges til: %3. Vil du fortsette?</translation>
         <translation>Bli med på Discord</translation>
     </message>
     <message>
-        <source>Settings are busy with a download or import. Try again when it finishes.</source>
-        <translation>Innstillingene er opptatt med en nedlasting eller import. Prøv igjen når den er ferdig.</translation>
-    </message>
-    <message>
         <source>The desktop shortcut could not be created.</source>
         <translation>Skrivebordssnarveien kunne ikke opprettes.</translation>
     </message>
@@ -7380,8 +7583,20 @@ Ord som legges til: %3. Vil du fortsette?</translation>
         <translation>Ingen av ordbøkene dine publiserer oppdateringer.</translation>
     </message>
     <message>
-        <source>Dictionaries are up to date (%1 could not be checked).</source>
-        <translation>Ordbøkene er oppdatert (%1 kunne ikke kontrolleres).</translation>
+        <source>Could not check for dictionary updates. Check your internet connection.</source>
+        <translation>Kunne ikke se etter ordbokoppdateringer. Sjekk internettforbindelsen din.</translation>
+    </message>
+    <message>
+        <source>Could not check for dictionary updates. Try again later.</source>
+        <translation>Kunne ikke se etter ordbokoppdateringer. Prøv igjen senere.</translation>
+    </message>
+    <message>
+        <source>Could not check %1. The others are up to date.</source>
+        <translation>Kunne ikke sjekke %1. De andre er oppdatert.</translation>
+    </message>
+    <message>
+        <source>Could not check %1 dictionaries. The others are up to date.</source>
+        <translation>Kunne ikke sjekke %1 ordbøker. De andre er oppdatert.</translation>
     </message>
     <message>
         <source>Dictionaries are up to date.</source>
@@ -7472,6 +7687,10 @@ Ord som legges til: %3. Vil du fortsette?</translation>
         <translation>JMdict er klar (%1 oppføringer)</translation>
     </message>
     <message>
+        <source>The JMdict dictionary could not be prepared.</source>
+        <translation>JMdict-ordboken kunne ikke klargjøres.</translation>
+    </message>
+    <message>
         <source>Version %1 is available.</source>
         <translation>Versjon %1 er tilgjengelig.</translation>
     </message>
@@ -7560,10 +7779,6 @@ Ord som legges til: %3. Vil du fortsette?</translation>
         <translation>Henter ut medier: %1</translation>
     </message>
     <message>
-        <source>audio extraction failed</source>
-        <translation>uthenting av lyd mislyktes</translation>
-    </message>
-    <message>
         <source>No audio: %1</source>
         <translation>Ingen lyd: %1</translation>
     </message>
@@ -7571,9 +7786,23 @@ Ord som legges til: %3. Vil du fortsette?</translation>
         <source>No screenshot: %1</source>
         <translation>Ingen skjermbilde: %1</translation>
     </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s): %1</source>
+        <translation>
+            <numerusform>Lyd eller bilde mislyktes for %n ord: %1</numerusform>
+            <numerusform>Lyd eller bilde mislyktes for %n ord: %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s).</source>
+        <translation>
+            <numerusform>Lyd eller bilde mislyktes for %n ord.</numerusform>
+            <numerusform>Lyd eller bilde mislyktes for %n ord.</numerusform>
+        </translation>
+    </message>
     <message>
-        <source>media extraction failed — see log</source>
-        <translation>uthenting av medier mislyktes – se loggen</translation>
+        <source>Cards without audio: %1</source>
+        <translation>Kort uten lyd: %1</translation>
     </message>
 </context><context>
     <name>MediaSettingsPanel</name>
@@ -7812,10 +8041,6 @@ Ord som legges til: %3. Vil du fortsette?</translation>
         <translation>Utvinningsspråk</translation>
     </message>
     <message>
-        <source>Language</source>
-        <translation>Språk</translation>
-    </message>
-    <message>
         <source>Switching swaps dictionaries, filters, deck and card fields to that language's own settings. The interface language is separate (Settings → General).</source>
         <translation>Et bytte skifter ordbøker, filtre, kortstokk og kortfelt til språkets egne innstillinger. Grensesnittspråket er en egen innstilling (Innstillinger → Generelt).</translation>
     </message>
@@ -7886,6 +8111,54 @@ Ord som legges til: %3. Vil du fortsette?</translation>
         <translation>Kan ikke koble til AnkiConnect. Kjører Anki?</translation>
     </message>
     <message>
+        <source>Anki is syncing. Wait for it to finish, then try again.</source>
+        <translation>Anki synkroniserer. Vent til det er ferdig, og prøv igjen.</translation>
+    </message>
+    <message>
+        <source>Anki is busy and did not answer. Wait for it to finish, then try again.</source>
+        <translation>Anki er opptatt og svarte ikke. Vent til det er ferdig, og prøv igjen.</translation>
+    </message>
+    <message>
+        <source>Deck '%1' is not in Anki. Pick an existing deck in Settings → Cards &amp; Anki.</source>
+        <translation>Kortstokken «%1» finnes ikke i Anki. Velg en eksisterende kortstokk i Innstillinger → Kort og Anki.</translation>
+    </message>
+    <message>
+        <source>No note type is chosen yet. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>Ingen notattype er valgt ennå. Velg en i Innstillinger → Kort og Anki.</translation>
+    </message>
+    <message>
+        <source>Note type '%1' is not in Anki. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>Notattypen «%1» finnes ikke i Anki. Velg en i Innstillinger → Kort og Anki.</translation>
+    </message>
+    <message>
+        <source>The card fields don't fit your note type. Fix them in Settings → Cards &amp; Anki.</source>
+        <translation>Kortfeltene passer ikke til notattypen din. Rett dem i Innstillinger → Kort og Anki.</translation>
+    </message>
+    <message>
+        <source>This file has no video picture.</source>
+        <translation>Denne filen har ikke noe videobilde.</translation>
+    </message>
+    <message>
+        <source>This video file cannot be read.</source>
+        <translation>Denne videofilen kan ikke leses.</translation>
+    </message>
+    <message>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>Utvinning krever en ordbok. Legg til en i Innstillinger → Ordbøker.</translation>
+    </message>
+    <message>
+        <source>%1 must be reimported after the app update. In Settings, use More → Reimport All.</source>
+        <translation>%1 må importeres på nytt etter appoppdateringen. Bruk Mer → Importer alle på nytt i Innstillinger.</translation>
+    </message>
+    <message>
+        <source>Failed: %1 — %2</source>
+        <translation>Mislyktes: %1 – %2</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Åpne innstillinger</translation>
+    </message>
+    <message>
         <source>Mining failed.</source>
         <translation>Utvinningen mislyktes.</translation>
     </message>
@@ -7908,10 +8181,6 @@ Ord som legges til: %3. Vil du fortsette?</translation>
     <message>
         <source>Waiting for your word review</source>
         <translation>Venter på at du går gjennom ordene</translation>
-    </message>
-    <message>
-        <source>Failed: %1 — %2</source>
-        <translation>Mislyktes: %1 – %2</translation>
     </message>
 </context><context>
     <name>ModernButton</name>
@@ -8021,17 +8290,26 @@ Ord som legges til: %3. Vil du fortsette?</translation>
         <source>This volume could not be processed.</source>
         <translation>Dette bindet kunne ikke behandles.</translation>
     </message>
-    <message>
-        <source>Complete — %1 volume(s) processed</source>
-        <translation>Fullført – %1 bind behandlet</translation>
+    <message numerus="yes">
+        <source>Complete — %n volume(s) processed</source>
+        <translation>
+            <numerusform>Fullført – %n bind behandlet</numerusform>
+            <numerusform>Fullført – %n bind behandlet</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 already had a .mokuro file</source>
-        <translation>Fullført – %1 behandlet, %2 hadde allerede en .mokuro-fil</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 already had a .mokuro file</source>
+        <translation>
+            <numerusform>Fullført – %n behandlet, %1 hadde allerede en .mokuro-fil</numerusform>
+            <numerusform>Fullført – %n behandlet, %1 hadde allerede en .mokuro-fil</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing processed — all %1 already have a .mokuro file. Tick Redo to run OCR again.</source>
-        <translation>Ingenting ble behandlet – alle %1 har allerede en .mokuro-fil. Kryss av for Gjør om for å kjøre OCR på nytt.</translation>
+    <message numerus="yes">
+        <source>Nothing processed — all %n already have a .mokuro file. Tick Redo to run OCR again.</source>
+        <translation>
+            <numerusform>Ingenting ble behandlet – %n har allerede en .mokuro-fil. Kryss av for Gjør om for å kjøre OCR på nytt.</numerusform>
+            <numerusform>Ingenting ble behandlet – alle %n har allerede en .mokuro-fil. Kryss av for Gjør om for å kjøre OCR på nytt.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Manga OCR</source>
@@ -8040,6 +8318,14 @@ Ord som legges til: %3. Vil du fortsette?</translation>
     <message>
         <source>mokuro is not installed. Install it in the Manga OCR setup section.</source>
         <translation>mokuro er ikke installert. Installer det i oppsettsdelen for Manga-OCR.</translation>
+    </message>
+    <message>
+        <source>The graphics card ran out of memory. Untick Use GPU when available and run again.</source>
+        <translation>Grafikkortet gikk tom for minne. Fjern avkrysningen for «Bruk GPU når den er tilgjengelig», og kjør på nytt.</translation>
+    </message>
+    <message>
+        <source>The OCR models could not be downloaded. Check your connection.</source>
+        <translation>OCR-modellene kunne ikke lastes ned. Sjekk tilkoblingen din.</translation>
     </message>
     <message>
         <source>Manga</source>
@@ -8171,20 +8457,20 @@ Ord som legges til: %3. Vil du fortsette?</translation>
         <translation>Mappen finnes ikke lenger.</translation>
     </message>
     <message>
-        <source>Manga folder is not writable.</source>
-        <translation>Mangamappen er ikke skrivbar.</translation>
-    </message>
-    <message>
-        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
-        <translation>mokuro skriver .mokuro-filene ved siden av bindene; kontroller tillatelsene for %1.</translation>
-    </message>
-    <message>
         <source>No manga volumes found in that folder.</source>
         <translation>Fant ingen mangabind i den mappen.</translation>
     </message>
     <message>
         <source>A volume is a folder of page images (.jpg, .png, .webp, .avif) or a .cbz/.zip archive. A series folder holds one of those per volume.</source>
         <translation>Et bind er en mappe med sidebilder (.jpg, .png, .webp, .avif) eller et .cbz/.zip-arkiv. En seriemappe inneholder ett av disse per bind.</translation>
+    </message>
+    <message>
+        <source>Manga folder is not writable.</source>
+        <translation>Mangamappen er ikke skrivbar.</translation>
+    </message>
+    <message>
+        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
+        <translation>mokuro skriver .mokuro-filene ved siden av bindene; kontroller tillatelsene for %1.</translation>
     </message>
     <message>
         <source>That folder could not be scanned.</source>
@@ -8347,6 +8633,10 @@ Ord som legges til: %3. Vil du fortsette?</translation>
     <message>
         <source>The pitch source could not be imported.</source>
         <translation>Tonehøydekilden kunne ikke importeres.</translation>
+    </message>
+    <message>
+        <source>This pitch source is already installed.</source>
+        <translation>Denne tonehøydekilden er allerede installert.</translation>
     </message>
     <message>
         <source>Pitch Source Added</source>
@@ -8669,6 +8959,14 @@ Ingen indeksfiler slettes.</translation>
     <message>
         <source>Added %1 videos from playlist '%2'.</source>
         <translation>La til %1 videoer fra spillelisten «%2».</translation>
+    </message>
+    <message>
+        <source>%1 is private or deleted.</source>
+        <translation>%1 er privat eller slettet.</translation>
+    </message>
+    <message>
+        <source>%1 are private or deleted.</source>
+        <translation>%1 er private eller slettede.</translation>
     </message>
 </context><context>
     <name>PlaylistPickerDialog</name>
@@ -9228,13 +9526,19 @@ Ingen indeksfiler slettes.</translation>
         <source>This file could not be read.</source>
         <translation>Denne filen kunne ikke leses.</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) checked</source>
-        <translation>Fullført – %1 fil(er) kontrollert</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) checked</source>
+        <translation>
+            <numerusform>Fullført – %n fil kontrollert</numerusform>
+            <numerusform>Fullført – %n filer kontrollert</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 checked, %2 skipped (no words in the mining language)</source>
-        <translation>Fullført – %1 kontrollert, %2 hoppet over (ingen ord på utvinningsspråket)</translation>
+    <message numerus="yes">
+        <source>Complete — %n checked, %1 skipped (no words in the mining language)</source>
+        <translation>
+            <numerusform>Fullført – %n kontrollert, %1 hoppet over (ingen ord på utvinningsspråket)</numerusform>
+            <numerusform>Fullført – %n kontrollert, %1 hoppet over (ingen ord på utvinningsspråket)</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing to report — no file had words in the mining language.</source>
@@ -9498,6 +9802,10 @@ Ingen indeksfiler slettes.</translation>
     <message>
         <source>No Picture field is mapped in Settings → Cards &amp; Anki, so the deck's pictures won't be copied.</source>
         <translation>Ingen bildefelt er tilordnet i Innstillinger → Kort og Anki, så bildene fra kortstokken blir ikke kopiert.</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Åpne innstillinger</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -10031,6 +10339,10 @@ Ingen indeksfiler slettes.</translation>
         <translation>Ingen av sidene kunne hentes.</translation>
     </message>
     <message>
+        <source>%1 of %2 pages could not be fetched.</source>
+        <translation>%1 av %2 sider kunne ikke hentes.</translation>
+    </message>
+    <message>
         <source>Fetched %1.</source>
         <translation>Hentet %1.</translation>
     </message>
@@ -10043,8 +10355,16 @@ Ingen indeksfiler slettes.</translation>
         <translation>Siden kunne ikke nås. Sjekk adressen og tilkoblingen din.</translation>
     </message>
     <message>
-        <source>The site did not send the page.</source>
-        <translation>Nettstedet sendte ikke siden.</translation>
+        <source>This page does not exist. Check the address.</source>
+        <translation>Denne siden finnes ikke. Sjekk adressen.</translation>
+    </message>
+    <message>
+        <source>The site is not answering right now. Try again later.</source>
+        <translation>Nettstedet svarer ikke akkurat nå. Prøv igjen senere.</translation>
+    </message>
+    <message>
+        <source>The site did not send the page. Copy the text from your browser and paste it here.</source>
+        <translation>Nettstedet sendte ikke siden. Kopier teksten fra nettleseren og lim den inn her.</translation>
     </message>
     <message>
         <source>This address is not a web page.</source>
@@ -10059,8 +10379,8 @@ Ingen indeksfiler slettes.</translation>
         <translation>Dette er ikke en nettadresse.</translation>
     </message>
     <message>
-        <source>No article text found on this page. Pages that draw their text with JavaScript cannot be read.</source>
-        <translation>Fant ingen artikkeltekst på denne siden. Sider som tegner teksten sin med JavaScript, kan ikke leses.</translation>
+        <source>No article text found on this page. Copy the text from your browser and paste it here.</source>
+        <translation>Fant ingen artikkeltekst på denne siden. Kopier teksten fra nettleseren og lim den inn her.</translation>
     </message>
     <message>
         <source>Paste some text first.</source>
@@ -10468,6 +10788,10 @@ Ingen indeksfiler slettes.</translation>
         <translation>Avbryt</translation>
     </message>
     <message>
+        <source>Try again</source>
+        <translation>Prøv igjen</translation>
+    </message>
+    <message>
         <source>Retry setup</source>
         <translation>Prøv oppsettet igjen</translation>
     </message>
@@ -10486,6 +10810,10 @@ Ingen indeksfiler slettes.</translation>
     <message>
         <source>Resource settings are busy or could not be saved. Wait for the active task and try again.</source>
         <translation>Ressursinnstillingene er opptatt eller kunne ikke lagres. Vent på den aktive oppgaven, og prøv igjen.</translation>
+    </message>
+    <message>
+        <source>The mining language or a resource folder has changed. Start the download again.</source>
+        <translation>Utvinningsspråket eller en ressursmappe er endret. Start nedlastingen på nytt.</translation>
     </message>
     <message>
         <source>Another task is using the indexed resources — try again when it finishes.</source>
@@ -10571,11 +10899,11 @@ Ingen indeksfiler slettes.</translation>
     </message>
     <message>
         <source>Waiting for the language pack to finish downloading…</source>
-        <translation type="unfinished" />
+        <translation>Venter på at språkpakken skal lastes ned…</translation>
     </message>
     <message>
         <source>The language pack download failed, so nothing was downloaded.</source>
-        <translation type="unfinished" />
+        <translation>Nedlastingen av språkpakken mislyktes, så ingenting ble lastet ned.</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -10606,16 +10934,20 @@ Ingen indeksfiler slettes.</translation>
         <translation>Importert, men ikke slått på. Trykk Last ned for å prøve igjen.</translation>
     </message>
     <message>
-        <source>%1 installed, %2 failed.</source>
-        <translation>%1 installert, %2 mislyktes.</translation>
-    </message>
-    <message>
-        <source>No resources were installed.</source>
-        <translation>Ingen ressurser ble installert.</translation>
-    </message>
-    <message>
         <source>Resources installed.</source>
         <translation>Ressursene er installert.</translation>
+    </message>
+    <message>
+        <source>Dictionary installed. Could not install %1.</source>
+        <translation>Ordboken er installert. Kunne ikke installere %1.</translation>
+    </message>
+    <message>
+        <source>The dictionary was not installed. %1 Press Download to try again.</source>
+        <translation>Ordboken ble ikke installert. %1 Trykk Last ned for å prøve igjen.</translation>
+    </message>
+    <message>
+        <source>Could not install %1. %2 Press Download to try again.</source>
+        <translation>Kunne ikke installere %1. %2 Trykk Last ned for å prøve igjen.</translation>
     </message>
     <message>
         <source>Dictionary: none installed. Add one in Settings → Dictionaries after setup.</source>
@@ -10662,6 +10994,22 @@ Ingen indeksfiler slettes.</translation>
     <message>
         <source>No cards created. Every word is already known.</source>
         <translation>Ingen kort opprettet. Alle ordene er allerede kjent.</translation>
+    </message>
+    <message>
+        <source>No cards created. No words were found.</source>
+        <translation>Ingen kort opprettet. Fant ingen ord.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your dictionaries have no entry for any new word.</source>
+        <translation>Ingen kort opprettet. Ordbøkene dine har ikke oppføring for noen av de nye ordene.</translation>
+    </message>
+    <message>
+        <source>No cards created. Your filters removed every new word.</source>
+        <translation>Ingen kort opprettet. Filtrene dine fjernet alle nye ord.</translation>
+    </message>
+    <message>
+        <source>No cards created. Anki did not accept them.</source>
+        <translation>Ingen kort opprettet. Anki godtok dem ikke.</translation>
     </message>
     <message>
         <source>Copied</source>
@@ -10792,8 +11140,8 @@ Ingen indeksfiler slettes.</translation>
         <translation>Et annet ord fra setningen fikk kortet – Innstillinger → Setninger</translation>
     </message>
     <message>
-        <source>No sentence where it is the only unknown word — Settings → Sentences</source>
-        <translation>Ingen setning der det er det eneste ukjente ordet – Innstillinger → Setninger</translation>
+        <source>No sentence with few enough unknown words — Settings → Sentences</source>
+        <translation>Ingen setning med få nok ukjente ord – Innstillinger → Setninger</translation>
     </message>
     <message>
         <source>Sentence too long — Settings → Sentences</source>
@@ -10818,6 +11166,10 @@ Ingen indeksfiler slettes.</translation>
     <message>
         <source>%1 (%2): %3</source>
         <translation>%1 (%2): %3</translation>
+    </message>
+    <message>
+        <source>%1 (%2): %3 — %4</source>
+        <translation>%1 (%2): %3 – %4</translation>
     </message>
 </context><context>
     <name>ResultsDialog</name>
@@ -10868,6 +11220,10 @@ Ingen indeksfiler slettes.</translation>
     <message>
         <source>Export words…</source>
         <translation>Eksporter ord…</translation>
+    </message>
+    <message>
+        <source>Undo is available when mining finishes.</source>
+        <translation>Du kan angre når utvinningen er ferdig.</translation>
     </message>
     <message>
         <source>Close</source>
@@ -11130,6 +11486,22 @@ Ingen indeksfiler slettes.</translation>
         <translation>Utvinn bare ord i en setning med nøyaktig ett ukjent ord (i+1); overstyrer fjerning av dupliserte setninger. Ord på hvitelisten utvinnes likevel.</translation>
     </message>
     <message>
+        <source>Up to i+2 sentences (at most two unknown words)</source>
+        <translation>Opptil i+2-setninger (høyst to ukjente ord)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most two unknown words (i+1 or i+2). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>Utvinn bare ord i en setning med høyst to ukjente ord (i+1 eller i+2). Hvert ukjent ord i en slik setning kan få sitt eget kort. Ord på hvitelisten utvinnes likevel.</translation>
+    </message>
+    <message>
+        <source>Up to i+3 sentences (at most three unknown words)</source>
+        <translation>Opptil i+3-setninger (høyst tre ukjente ord)</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most three unknown words (i+1 to i+3). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>Utvinn bare ord i en setning med høyst tre ukjente ord (i+1 til i+3). Hvert ukjent ord i en slik setning kan få sitt eget kort. Ord på hvitelisten utvinnes likevel.</translation>
+    </message>
+    <message>
         <source>Sentence Rule</source>
         <translation>Setningsregel</translation>
     </message>
@@ -11196,40 +11568,40 @@ Ingen indeksfiler slettes.</translation>
         <translation>Kunne ikke skanne ordbokmappen: %1</translation>
     </message>
     <message>
-        <source>Couldn't load dictionary chain: %1</source>
-        <translation>Kunne ikke laste inn ordbokkjeden: %1</translation>
+        <source>Your dictionaries could not be loaded. Reimport them in Settings → Dictionaries.</source>
+        <translation>Ordbøkene dine kunne ikke lastes inn. Importer dem på nytt i Innstillinger → Ordbøker.</translation>
     </message>
     <message>
         <source>Dictionary chain loaded: %1</source>
         <translation>Ordbokkjeden er lastet inn: %1</translation>
     </message>
     <message>
-        <source>Skipping unavailable provider(s): %1</source>
-        <translation>Hopper over utilgjengelige leverandører: %1</translation>
+        <source>Dictionary '%1' could not be loaded. Reimport it in Settings → Dictionaries.</source>
+        <translation>Ordboken «%1» kunne ikke lastes inn. Importer den på nytt i Innstillinger → Ordbøker.</translation>
     </message>
     <message>
-        <source>Cards will have no definitions until you add a dictionary in Settings → Dictionaries.</source>
-        <translation>Kortene får ingen definisjoner før du legger til en ordbok i Innstillinger → Ordbøker.</translation>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>Utvinning krever en ordbok. Legg til en i Innstillinger → Ordbøker.</translation>
     </message>
     <message>
-        <source>Pitch accent source '%1' unavailable; skipped</source>
-        <translation>Kilden for tonehøydeaksent «%1» er utilgjengelig; hoppet over</translation>
+        <source>Pitch accent source '%1' could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>Kilden til tonehøydeaksent «%1» kunne ikke lastes inn. Importer den på nytt i Innstillinger → Tonehøydeaksent.</translation>
     </message>
     <message>
         <source>Pitch accent data loaded: %1 source(s), %2 entries</source>
         <translation>Data for tonehøydeaksent lastet inn: %1 kilde(r), %2 oppføringer</translation>
     </message>
     <message>
-        <source>Couldn't load pitch accent data: %1</source>
-        <translation>Kunne ikke laste inn data for tonehøydeaksent: %1</translation>
+        <source>Pitch accent data could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>Data for tonehøydeaksent kunne ikke lastes inn. Importer dem på nytt i Innstillinger → Tonehøydeaksent.</translation>
     </message>
     <message>
         <source>Frequency data loaded: %1 source(s), %2 entries</source>
         <translation>Frekvensdata lastet inn: %1 kilde(r), %2 oppføringer</translation>
     </message>
     <message>
-        <source>Couldn't load frequency data: %1</source>
-        <translation>Kunne ikke laste inn frekvensdata: %1</translation>
+        <source>Frequency data could not be loaded. Reimport it in Settings → Frequency.</source>
+        <translation>Frekvensdata kunne ikke lastes inn. Importer dem på nytt i Innstillinger → Frekvens.</translation>
     </message>
     <message>
         <source>Skipping %1 audio entry with no URL</source>
@@ -11240,8 +11612,8 @@ Ingen indeksfiler slettes.</translation>
         <translation>Hopper over lydpakkeoppføring uten pakke-ID</translation>
     </message>
     <message>
-        <source>Audio pack '%1' unavailable; skipped</source>
-        <translation>Lydpakken «%1» er utilgjengelig; hoppet over</translation>
+        <source>Audio pack '%1' could not be loaded. Reimport it in Settings → Word Audio.</source>
+        <translation>Lydpakken «%1» kunne ikke lastes inn. Importer den på nytt i Innstillinger → Ordlyd.</translation>
     </message>
     <message>
         <source>Name wordsets loaded: %1 set(s) enabled</source>
@@ -11424,12 +11796,32 @@ En kilde som sluttet å virke etter en appoppgradering, repareres med Importer a
         <translation>Laster ned…</translation>
     </message>
     <message>
-        <source>yt-dlp could not be updated. Check your connection and try again.</source>
-        <translation>yt-dlp kunne ikke oppdateres. Kontroller tilkoblingen, og prøv igjen.</translation>
+        <source>No internet connection.</source>
+        <translation>Ingen internettforbindelse.</translation>
+    </message>
+    <message>
+        <source>GitHub is limiting requests. Try again in an hour.</source>
+        <translation>GitHub begrenser antall forespørsler. Prøv igjen om en time.</translation>
+    </message>
+    <message>
+        <source>The new version is still being published. Try again later.</source>
+        <translation>Den nye versjonen er fortsatt i ferd med å bli publisert. Prøv igjen senere.</translation>
+    </message>
+    <message>
+        <source>There is no yt-dlp build for this system. Install yt-dlp and put it on your PATH.</source>
+        <translation>Det finnes ingen yt-dlp-versjon for dette systemet. Installer yt-dlp og legg det til i PATH.</translation>
+    </message>
+    <message>
+        <source>GitHub did not give a usable answer. Try again later.</source>
+        <translation>GitHub ga ikke et brukbart svar. Prøv igjen senere.</translation>
+    </message>
+    <message>
+        <source>yt-dlp could not be updated.</source>
+        <translation>yt-dlp kunne ikke oppdateres.</translation>
     </message>
     <message>
         <source>Settings could not be saved. Anki Miner keeps retrying; closing it now loses your latest changes.</source>
-        <translation type="unfinished" />
+        <translation>Innstillingene kunne ikke lagres. Anki Miner fortsetter å prøve; hvis du lukker programmet nå, mister du de siste endringene.</translation>
     </message>
     <message>
         <source>dictionary folder (Dictionaries)</source>
@@ -11530,6 +11922,10 @@ Your installed resources and your theme are kept.</source>
         <translation>Vil du tilbakestille alle innstillinger til standardverdiene?
 
 De installerte ressursene og temaet ditt beholdes.</translation>
+    </message>
+    <message>
+        <source>Settings could not be reset.</source>
+        <translation>Innstillingene kunne ikke tilbakestilles.</translation>
     </message>
     <message>
         <source>✓ Reset to defaults</source>
@@ -11638,6 +12034,14 @@ De installerte ressursene og temaet ditt beholdes.</translation>
     <message>
         <source>Cancel processing</source>
         <translation>Avbryt behandlingen</translation>
+    </message>
+    <message>
+        <source>Review words before mining</source>
+        <translation>Gå gjennom ordene før utvinning</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards before they are made.</source>
+        <translation>Velg hvilke ord som får kort før de lages.</translation>
     </message>
     <message>
         <source>Episode Mining Tab</source>
@@ -11877,17 +12281,26 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <source>This file could not be transcribed.</source>
         <translation>Denne filen kunne ikke transkriberes.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Fullført – %1 filer behandlet</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Fullført – %n fil behandlet</numerusform>
+            <numerusform>Fullført – %n filer behandlet</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Fullført – %1 behandlet, %2 hoppet over</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Fullført – %n behandlet, %1 hoppet over</numerusform>
+            <numerusform>Fullført – %n behandlet, %1 hoppet over</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles generated — all %1 skipped; see log.</source>
-        <translation>Ingen undertekster generert – alle %1 ble hoppet over; se loggen.</translation>
+    <message numerus="yes">
+        <source>No subtitles generated — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Ingen undertekster generert – %n ble hoppet over; se loggen.</numerusform>
+            <numerusform>Ingen undertekster generert – alle %n ble hoppet over; se loggen.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -11902,6 +12315,18 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Generering av undertekster</translation>
     </message>
     <message>
+        <source>No subtitles generated — %1: %2.</source>
+        <translation>Ingen undertekster generert – %1: %2.</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>Lyden i denne filen kunne ikke leses.</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>Denne filen har ikke noe lydspor.</translation>
+    </message>
+    <message>
         <source>Input</source>
         <translation>Inndata</translation>
     </message>
@@ -11910,12 +12335,20 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Språk:</translation>
     </message>
     <message>
-        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
-        <translation>Transkripsjonen er ikke klar. Åpne Innstillinger → Transkripsjon og justering for å fullføre oppsettet.</translation>
-    </message>
-    <message>
         <source>Mode:</source>
         <translation>Modus:</translation>
+    </message>
+    <message>
+        <source>Video or Audio File:</source>
+        <translation>Video- eller lydfil:</translation>
+    </message>
+    <message>
+        <source>Video or Audio Folder:</source>
+        <translation>Video- eller lydmappe:</translation>
+    </message>
+    <message>
+        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
+        <translation>Transkripsjonen er ikke klar. Åpne Innstillinger → Transkripsjon og justering for å fullføre oppsettet.</translation>
     </message>
     <message>
         <source>Single File</source>
@@ -11934,16 +12367,8 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Transkriber alle video- og lydfiler i en valgt mappe.</translation>
     </message>
     <message>
-        <source>Video or Audio File:</source>
-        <translation>Video- eller lydfil:</translation>
-    </message>
-    <message>
         <source>This field takes a video or audio file.</source>
         <translation>Dette feltet tar en video- eller lydfil.</translation>
-    </message>
-    <message>
-        <source>Video or Audio Folder:</source>
-        <translation>Video- eller lydmappe:</translation>
     </message>
     <message>
         <source>Output</source>
@@ -11982,12 +12407,20 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Utdatamappen er ikke skrivbar.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Utdatamappen finnes ikke lenger.</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>Transkripsjonsmodellen %1 er ikke klar.</translation>
     </message>
     <message>
         <source>Open Transcription Settings</source>
         <translation>Åpne transkripsjonsinnstillinger</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>Grafikkortet kunne ikke brukes. Transkriberer på prosessoren, noe som går tregere.</translation>
     </message>
     <message>
         <source>Choose a video or audio file before generating subtitles.</source>
@@ -12020,8 +12453,8 @@ De installerte ressursene og temaet ditt beholdes.</translation>
 </context><context>
     <name>SubtitleGenWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Hoppet over, finnes</translation>
+        <source>already exists</source>
+        <translation>finnes allerede</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -12036,8 +12469,12 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Ferdig</translation>
     </message>
     <message>
-        <source>No speech detected</source>
-        <translation>Fant ingen tale</translation>
+        <source>no speech detected</source>
+        <translation>ingen tale funnet</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>%1 har ikke noe lydspor.</translation>
     </message>
     <message>
         <source>Audio extraction failed for %1</source>
@@ -12139,17 +12576,26 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <source>This file could not be retimed.</source>
         <translation>Denne filen kunne ikke tidsjusteres.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Fullført – %1 filer behandlet</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Fullført – %n fil behandlet</numerusform>
+            <numerusform>Fullført – %n filer behandlet</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Fullført – %1 behandlet, %2 hoppet over</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Fullført – %n behandlet, %1 hoppet over</numerusform>
+            <numerusform>Fullført – %n behandlet, %1 hoppet over</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No files retimed — all %1 skipped because their output already exists. Enable Overwrite to replace it.</source>
-        <translation>Ingen filer tidsjustert – alle %1 ble hoppet over fordi utdataene allerede finnes. Aktiver Overskriv for å erstatte dem.</translation>
+    <message numerus="yes">
+        <source>No files retimed — all %n skipped because their output already exists. Enable Overwrite to replace it.</source>
+        <translation>
+            <numerusform>Ingen filer tidsjustert – %n ble hoppet over fordi utdataene allerede finnes. Aktiver Overskriv for å erstatte dem.</numerusform>
+            <numerusform>Ingen filer tidsjustert – alle %n ble hoppet over fordi utdataene allerede finnes. Aktiver Overskriv for å erstatte dem.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -12196,6 +12642,10 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Undertekstmappe:</translation>
     </message>
     <message>
+        <source>Align against:</source>
+        <translation>Juster mot:</translation>
+    </message>
+    <message>
         <source>Mode:</source>
         <translation>Modus:</translation>
     </message>
@@ -12222,10 +12672,6 @@ De installerte ressursene og temaet ditt beholdes.</translation>
     <message>
         <source>This field takes a subtitle file.</source>
         <translation>Dette feltet tar en undertekstfil.</translation>
-    </message>
-    <message>
-        <source>Align against:</source>
-        <translation>Juster mot:</translation>
     </message>
     <message>
         <source>Change…</source>
@@ -12312,6 +12758,10 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Utdatamappen er ikke skrivbar.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Utdatamappen finnes ikke lenger.</translation>
+    </message>
+    <message>
         <source>Choose a video file before retiming subtitles.</source>
         <translation>Velg en videofil før du tidsjusterer undertekster.</translation>
     </message>
@@ -12340,12 +12790,20 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Undertekstmappen finnes ikke lenger.</translation>
     </message>
     <message>
+        <source>No videos were found in that folder.</source>
+        <translation>Fant ingen videoer i mappen.</translation>
+    </message>
+    <message>
         <source>Matched %1 of %2 video files.</source>
         <translation>Paret %1 av %2 videofiler.</translation>
     </message>
     <message>
-        <source>Unmatched video files: %1.</source>
-        <translation>Videofiler uten par: %1.</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>Fant ingen undertekst til: %1 og %2 til.</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>Fant ingen undertekst til: %1.</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any video file in those folders.</source>
@@ -12362,8 +12820,8 @@ De installerte ressursene og temaet ditt beholdes.</translation>
 </context><context>
     <name>SubtitleRetimeWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Hoppet over, finnes</translation>
+        <source>already exists</source>
+        <translation>finnes allerede</translation>
     </message>
     <message>
         <source>Done</source>
@@ -12374,15 +12832,23 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Tidsjustert med %1</translation>
     </message>
     <message>
-        <source>no trustworthy alignment</source>
-        <translation>ingen pålitelig justering</translation>
-    </message>
-    <message>
         <source>Retiming failed for %1: %2</source>
         <translation>Tidsjusteringen mislyktes for %1: %2</translation>
     </message>
 </context><context>
     <name>SubtitleRetimer</name>
+    <message>
+        <source>This subtitle could not be matched to the video. It may be for another episode or cut.</source>
+        <translation>Underteksten kunne ikke tilpasses videoen. Den kan høre til en annen episode eller en annen klippeversjon.</translation>
+    </message>
+    <message>
+        <source>This video has no audio track.</source>
+        <translation>Denne videoen har ikke noe lydspor.</translation>
+    </message>
+    <message>
+        <source>The subtitle file has no lines.</source>
+        <translation>Undertekstfilen har ingen linjer.</translation>
+    </message>
     <message>
         <source>the reference subtitle has no dialogue lines</source>
         <translation>referanseunderteksten har ingen dialoglinjer</translation>
@@ -12398,10 +12864,6 @@ De installerte ressursene og temaet ditt beholdes.</translation>
     <message>
         <source>%1 result rejected: %2</source>
         <translation>Resultatet fra %1 ble avvist: %2</translation>
-    </message>
-    <message>
-        <source>no trustworthy alignment</source>
-        <translation>ingen pålitelig justering</translation>
     </message>
     <message>
         <source>Retimed with %1 (offset %2).</source>
@@ -12566,10 +13028,6 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Vulkan-modell</translation>
     </message>
     <message>
-        <source>Download model</source>
-        <translation>Last ned modell</translation>
-    </message>
-    <message>
         <source>Download the selected Whisper model weights into Anki Miner's ASR models folder. Required before subtitle generation can run.</source>
         <translation>Last ned vektene for den valgte Whisper-modellen til mappen for ASR-modeller i Anki Miner. Kreves før undertekster kan genereres.</translation>
     </message>
@@ -12660,6 +13118,14 @@ De installerte ressursene og temaet ditt beholdes.</translation>
     <message>
         <source>Set up speech-to-text (about %1 MB)</source>
         <translation>Konfigurer tale til tekst (omtrent %1 MB)</translation>
+    </message>
+    <message>
+        <source>Download model</source>
+        <translation>Last ned modell</translation>
+    </message>
+    <message>
+        <source>Download model (about %1 MB)</source>
+        <translation>Last ned modell (omtrent %1 MB)</translation>
     </message>
     <message>
         <source>Silence removal is available.</source>
@@ -12931,13 +13397,19 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <source>Some tracks of this video could not be saved.</source>
         <translation>Noen spor i denne videoen kunne ikke lagres.</translation>
     </message>
-    <message>
-        <source>Complete — tracks saved from %1 video(s)</source>
-        <translation>Fullført – spor lagret fra %1 video(er)</translation>
+    <message numerus="yes">
+        <source>Complete — tracks saved from %n video(s)</source>
+        <translation>
+            <numerusform>Fullført – spor lagret fra %n video</numerusform>
+            <numerusform>Fullført – spor lagret fra %n videoer</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 video(s) done, %2 skipped</source>
-        <translation>Fullført – %1 video(er) ferdig, %2 hoppet over</translation>
+    <message numerus="yes">
+        <source>Complete — %n video(s) done, %1 skipped</source>
+        <translation>
+            <numerusform>Fullført – %n video ferdig, %1 hoppet over</numerusform>
+            <numerusform>Fullført – %n videoer ferdig, %1 hoppet over</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing saved — every video was skipped. The log says why.</source>
@@ -12954,6 +13426,10 @@ De installerte ressursene og temaet ditt beholdes.</translation>
     <message>
         <source>Track extraction</source>
         <translation>Uthenting av spor</translation>
+    </message>
+    <message>
+        <source>Nothing saved. %1.</source>
+        <translation>Ingenting lagret. %1.</translation>
     </message>
     <message>
         <source>Video</source>
@@ -13151,6 +13627,10 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Utdatamappen er ikke skrivbar.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Utdatamappen finnes ikke lenger.</translation>
+    </message>
+    <message>
         <source>Saving tracks from video %1 of %2</source>
         <translation>Lagrer spor fra video %1 av %2</translation>
     </message>
@@ -13229,16 +13709,16 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Klikk på en temaforhåndsvisning for å bruke den med en gang; &lt;b&gt;Tilbakestill tema&lt;/b&gt; angrer det. Gi temaer en stjerne for å legge dem til i velgeren øverst til høyre.</translation>
     </message>
     <message>
-        <source>Open themes folder</source>
-        <translation>Åpne temamappen</translation>
-    </message>
-    <message>
         <source>Revert</source>
         <translation>Tilbakestill tema</translation>
     </message>
     <message>
         <source>Restore the theme that was active when this tab was opened.</source>
         <translation>Gjenopprett temaet som var aktivt da denne fanen ble åpnet.</translation>
+    </message>
+    <message>
+        <source>Open themes folder</source>
+        <translation>Åpne temamappen</translation>
     </message>
     <message>
         <source>Open %1; drop theme JSON files here to install on next launch.</source>
@@ -13321,6 +13801,10 @@ De installerte ressursene og temaet ditt beholdes.</translation>
     <message>
         <source>Update now</source>
         <translation>Oppdater nå</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Prøv igjen</translation>
     </message>
     <message>
         <source>View release</source>
@@ -13420,17 +13904,26 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <source>This video could not be read.</source>
         <translation>Denne videoen kunne ikke leses.</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>Fullført – %1 filer behandlet</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Fullført – %n fil behandlet</numerusform>
+            <numerusform>Fullført – %n filer behandlet</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>Fullført – %1 behandlet, %2 hoppet over</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Fullført – %n behandlet, %1 hoppet over</numerusform>
+            <numerusform>Fullført – %n behandlet, %1 hoppet over</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles saved — all %1 skipped; see log.</source>
-        <translation>Ingen undertekster lagret – alle %1 ble hoppet over; se loggen.</translation>
+    <message numerus="yes">
+        <source>No subtitles saved — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>Ingen undertekster lagret – %n ble hoppet over; se loggen.</numerusform>
+            <numerusform>Ingen undertekster lagret – alle %n ble hoppet over; se loggen.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -13443,6 +13936,10 @@ De installerte ressursene og temaet ditt beholdes.</translation>
     <message>
         <source>Video OCR</source>
         <translation>Video-OCR</translation>
+    </message>
+    <message>
+        <source>No subtitles saved — %1: %2.</source>
+        <translation>Ingen undertekster lagret – %1: %2.</translation>
     </message>
     <message>
         <source>Reading subtitles in file %1 of %2</source>
@@ -13473,6 +13970,18 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Modus:</translation>
     </message>
     <message>
+        <source>Video File:</source>
+        <translation>Videofil:</translation>
+    </message>
+    <message>
+        <source>Read from:</source>
+        <translation>Les fra:</translation>
+    </message>
+    <message>
+        <source>Video Folder:</source>
+        <translation>Videomappe:</translation>
+    </message>
+    <message>
         <source>Single File</source>
         <translation>Enkeltfil</translation>
     </message>
@@ -13489,36 +13998,24 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Les alle videoene i en mappe med samme område.</translation>
     </message>
     <message>
-        <source>Video File:</source>
-        <translation>Videofil:</translation>
-    </message>
-    <message>
         <source>This field takes a video or an image subtitle file (.sup, .idx, .sub).</source>
         <translation>Dette feltet tar en video eller en bildeundertekstfil (.sup, .idx, .sub).</translation>
-    </message>
-    <message>
-        <source>Read from:</source>
-        <translation>Les fra:</translation>
     </message>
     <message>
         <source>Read text drawn into the picture, or one of the video's image subtitle tracks.</source>
         <translation>Les tekst som er tegnet inn i bildet, eller et av videoens bildeundertekstspor.</translation>
     </message>
     <message>
-        <source>Video Folder:</source>
-        <translation>Videomappe:</translation>
-    </message>
-    <message>
         <source>Subtitle region</source>
         <translation>Undertekstområde</translation>
     </message>
     <message>
-        <source>Set region…</source>
-        <translation>Angi område…</translation>
-    </message>
-    <message>
         <source>Draw a box around where the dialogue appears. One region is used for every video in a folder.</source>
         <translation>Tegn en boks rundt der dialogen vises. Ett område brukes for alle videoene i en mappe.</translation>
+    </message>
+    <message>
+        <source>Set region…</source>
+        <translation>Angi område…</translation>
     </message>
     <message>
         <source>OCR engine</source>
@@ -13589,6 +14086,10 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Bildeundertekster leses over hele bildet, så de trenger ingen region.</translation>
     </message>
     <message>
+        <source>Installed</source>
+        <translation>Installert</translation>
+    </message>
+    <message>
         <source>Download OCR models</source>
         <translation>Last ned OCR-modeller</translation>
     </message>
@@ -13621,6 +14122,10 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Utdatamappen er ikke skrivbar.</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>Utdatamappen finnes ikke lenger.</translation>
+    </message>
+    <message>
         <source>Choose a video before reading subtitles.</source>
         <translation>Velg en video før du leser undertekster.</translation>
     </message>
@@ -13643,8 +14148,8 @@ De installerte ressursene og temaet ditt beholdes.</translation>
 </context><context>
     <name>VideoOcrWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>Hoppet over, finnes</translation>
+        <source>already exists</source>
+        <translation>finnes allerede</translation>
     </message>
     <message>
         <source>Reading subtitles: %1 / %2</source>
@@ -13659,12 +14164,185 @@ De installerte ressursene og temaet ditt beholdes.</translation>
         <translation>Ferdig</translation>
     </message>
     <message>
-        <source>No subtitles found in the region</source>
-        <translation>Fant ingen undertekster i området</translation>
+        <source>no subtitles found in this track</source>
+        <translation>ingen undertekster funnet i dette sporet</translation>
+    </message>
+    <message>
+        <source>no subtitles found in the region; set it again on a frame that shows a subtitle</source>
+        <translation>ingen undertekster funnet i området; angi det på nytt på et bilde som viser en undertekst</translation>
     </message>
     <message>
         <source>Could not read the video %1</source>
         <translation>Kunne ikke lese videoen %1</translation>
+    </message>
+</context><context>
+    <name>VolumeTab</name>
+    <message>
+        <source>Applying…</source>
+        <translation>Bruker…</translation>
+    </message>
+    <message>
+        <source>Cancelling…</source>
+        <translation>Avbryter…</translation>
+    </message>
+    <message>
+        <source>Cancelled.</source>
+        <translation>Avbrutt.</translation>
+    </message>
+    <message>
+        <source>Settings changed since this scan; re-scan before applying.</source>
+        <translation>Innstillingene er endret siden denne skanningen; skann på nytt før du bruker endringene.</translation>
+    </message>
+    <message>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>Kunne ikke hente navn på kortstokker fra Anki – kjører Anki?</translation>
+    </message>
+    <message>
+        <source>Volume could not finish.</source>
+        <translation>Lydvolum kunne ikke fullføres.</translation>
+    </message>
+    <message>
+        <source>Deck</source>
+        <translation>Kortstokk</translation>
+    </message>
+    <message>
+        <source>Even out the volume of the sentence audio on cards already in Anki. Each clip is replaced under the same file name, and there is no undo.</source>
+        <translation>Jevn ut volumet på setningslyden på kort som allerede er i Anki. Hvert klipp erstattes under samme filnavn, og dette kan ikke angres.</translation>
+    </message>
+    <message>
+        <source>All decks</source>
+        <translation>Alle kortstokker</translation>
+    </message>
+    <message>
+        <source>Scan Anki (read-only)</source>
+        <translation>Skann Anki (skrivebeskyttet)</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Avbryt</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Forhåndsvisning</translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation>Klipp</translation>
+    </message>
+    <message>
+        <source>Loudness (LUFS)</source>
+        <translation>Lydstyrke (LUFS)</translation>
+    </message>
+    <message>
+        <source>Change (dB)</source>
+        <translation>Endring (dB)</translation>
+    </message>
+    <message>
+        <source>Replace Clips in Anki</source>
+        <translation>Erstatt klipp i Anki</translation>
+    </message>
+    <message>
+        <source>Volume works on the selected Anki deck.</source>
+        <translation>Lydvolum fungerer på den valgte Anki-kortstokken.</translation>
+    </message>
+    <message>
+        <source>Map the Audio Field in Settings → Cards &amp; Anki first.</source>
+        <translation>Tilordne Felt for lyd i Innstillinger → Kort og Anki først.</translation>
+    </message>
+    <message>
+        <source>Volume scan</source>
+        <translation>Skanning av lydvolum</translation>
+    </message>
+    <message>
+        <source>Scanning…</source>
+        <translation>Skanner…</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1" in deck "%2". Check Settings → Cards &amp; Anki.</source>
+        <translation>Ingen notater samsvarte – notattypen «%1» i kortstokken «%2». Kontroller Innstillinger → Kort og Anki.</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1". Check Settings → Cards &amp; Anki.</source>
+        <translation>Ingen notater samsvarte – notattypen «%1». Kontroller Innstillinger → Kort og Anki.</translation>
+    </message>
+    <message>
+        <source>These notes have no sentence audio.</source>
+        <translation>Disse notatene har ingen setningslyd.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) will change, out of %1 checked.</source>
+        <translation>
+            <numerusform>%n klipp endres, av %1 kontrollerte.</numerusform>
+            <numerusform>%n klipp endres, av %1 kontrollerte.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Showing first %n row(s).</source>
+        <translation>
+            <numerusform>Viser første %n rad.</numerusform>
+            <numerusform>Viser første %n rader.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No clip needs a change.</source>
+        <translation>Ingen klipp trenger å endres.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — too short or silent.</source>
+        <translation>
+            <numerusform>%n klipp hoppet over – for kort eller lydløst.</numerusform>
+            <numerusform>%n klipp hoppet over – for korte eller lydløse.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not MP3 or Opus.</source>
+        <translation>
+            <numerusform>%n klipp hoppet over – ikke MP3 eller Opus.</numerusform>
+            <numerusform>%n klipp hoppet over – ikke MP3 eller Opus.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not in Anki's media.</source>
+        <translation>
+            <numerusform>%n klipp hoppet over – ikke i mediene til Anki.</numerusform>
+            <numerusform>%n klipp hoppet over – ikke i mediene til Anki.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — could not be read.</source>
+        <translation>
+            <numerusform>%n klipp hoppet over – kunne ikke leses.</numerusform>
+            <numerusform>%n klipp hoppet over – kunne ikke leses.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>Lydvolum</translation>
+    </message>
+    <message>
+        <source>Finished with errors.</source>
+        <translation>Fullført med feil.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) could not be replaced; scan again to retry.</source>
+        <translation>
+            <numerusform>%n klipp kunne ikke erstattes; skann på nytt for å prøve igjen.</numerusform>
+            <numerusform>%n klipp kunne ikke erstattes; skann på nytt for å prøve igjen.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Evened out %n clip(s).</source>
+        <translation>
+            <numerusform>Jevnet ut %n klipp.</numerusform>
+            <numerusform>Jevnet ut %n klipp.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n skipped — changed or deleted since the scan.</source>
+        <translation>
+            <numerusform>%n hoppet over – endret eller slettet etter skanningen.</numerusform>
+            <numerusform>%n hoppet over – endret eller slettet etter skanningen.</numerusform>
+        </translation>
     </message>
 </context><context>
     <name>VulkanModelDownloadWorker</name>
@@ -13685,10 +14363,6 @@ De installerte ressursene og temaet ditt beholdes.</translation>
     <message>
         <source>Word Curation</source>
         <translation>Ordkurering</translation>
-    </message>
-    <message>
-        <source>Select words for card creation</source>
-        <translation>Velg ord det skal lages kort for</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -14063,8 +14737,8 @@ Sorter etter dette for å gå gjennom et langt opptak i rekkefølge – merk der
 </context><context>
     <name>YouTubeQueueWorker</name>
     <message>
-        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings -&gt; Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
-        <translation>Denne kjøringen krever lokal transkripsjon, men modellen %1 er ikke installert. Installer den i Innstillinger -&gt; Transkripsjon og justering, eller sett Undertekster til Bare teksting.</translation>
+        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings → Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
+        <translation>Denne kjøringen krever lokal transkripsjon, men modellen %1 er ikke installert. Installer den i Innstillinger → Transkripsjon og justering, eller sett Undertekster til Bare teksting.</translation>
     </message>
     <message>
         <source>%1 · %2%</source>
@@ -14291,16 +14965,16 @@ Sorter etter dette for å gå gjennom et langt opptak i rekkefølge – merk der
         <translation>Laster ned yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>yt-dlp kunne ikke lastes ned.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Prøv igjen</translation>
+    </message>
+    <message>
         <source>Paste video or playlist links from YouTube, Bilibili or another site, one per line, then click Mine</source>
         <translation>Lim inn video- eller spillelistelenker fra YouTube, Bilibili eller et annet nettsted, én per linje, og klikk deretter Utvinn</translation>
-    </message>
-    <message>
-        <source>Review words before mining</source>
-        <translation>Gå gjennom ordene før utvinning</translation>
-    </message>
-    <message>
-        <source>Pick which words get cards, once per video.</source>
-        <translation>Velg hvilke ord som får kort, én gang per video.</translation>
     </message>
     <message>
         <source>Subtitles:</source>
@@ -14323,6 +14997,14 @@ Sorter etter dette for å gå gjennom et langt opptak i rekkefølge – merk der
         <translation>Automatisk bruker videoens egen teksting når den finnes, og transkriberer videoen når den ikke gjør det. Alltid transkriber ignorerer tekstingen. Bare teksting hopper over en video som ikke har noen.</translation>
     </message>
     <message>
+        <source>Review words before mining</source>
+        <translation>Gå gjennom ordene før utvinning</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards, once per video.</source>
+        <translation>Velg hvilke ord som får kort, én gang per video.</translation>
+    </message>
+    <message>
         <source>Some lines are not valid URLs.</source>
         <translation>Noen linjer er ikke gyldige URL-er.</translation>
     </message>
@@ -14333,6 +15015,10 @@ Sorter etter dette for å gå gjennom et langt opptak i rekkefølge – merk der
     <message>
         <source>None of the videos can be mined. The Activity Log says why.</source>
         <translation>Ingen av videoene kan utvinnes. Aktivitetsloggen forteller hvorfor.</translation>
+    </message>
+    <message>
+        <source>Already in the queue. Clear the queue to mine it again.</source>
+        <translation>Allerede i køen. Tøm køen for å utvinne den på nytt.</translation>
     </message>
     <message>
         <source>Interrupted when Anki Miner closed</source>

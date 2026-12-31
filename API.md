@@ -2,7 +2,7 @@
 
 Another program can run Anki Miner without its window. One `mine` call takes an episode and the words to mine, each optionally with the subtitle line its card should use. It reports a note ID for each word, or the reason there is none. The calling program picks the words with its own data.
 
-`mine` writes to Anki only the words it is given. Anki Miner's known-words list and statistics are never touched: the calling program keeps its own record of what the user knows and mined.
+`mine` writes to Anki only the words it is given. Anki Miner's known-words list is never touched: the calling program keeps its own record of what the user knows. Each `mine` run is counted in Anki Miner's Analytics, as a run started in the app is.
 
 Requirements: Anki running with the AnkiConnect add-on, an offline dictionary, and ffmpeg (bundled with the installers). `fetch` also needs yt-dlp; `transcribe`, `assess` and `sync` need the speech model, `ocr` needs mokuro and `video-ocr` its OCR engine, which `setup` installs.
 
@@ -25,10 +25,10 @@ Other commands get a source ready for `mine`: `inspect` says what a source is an
 
 ```
 AnkiMiner --api mine RUN_FILE
-AnkiMiner --api check --language CODE [--profile ID]
+AnkiMiner --api check --language CODE [--profile ID] [--mine-only]
 AnkiMiner --api version
 AnkiMiner --api profiles
-AnkiMiner --api settings-export --language CODE --out FILE [--profile ID]
+AnkiMiner --api settings-export --language CODE --out FILE [--profile ID] [--no-keys]
 AnkiMiner --api settings-import FILE --language CODE (--name NAME | --profile ID)
 AnkiMiner --api render RUN_FILE
 AnkiMiner --api media MEDIA_FILE
@@ -42,6 +42,7 @@ AnkiMiner --api retime RETIME_FILE
 AnkiMiner --api sync SYNC_FILE
 AnkiMiner --api ocr OCR_FILE
 AnkiMiner --api assess ASSESS_FILE
+AnkiMiner --api session
 ```
 
 Each call writes one JSON line to stdout: its verdict. Exit code 0 means the verdict was written; any other exit code is a crash.
@@ -62,7 +63,7 @@ A verdict:
 
 - A call refused as a whole has `ok: false`, an `error` code, a `message` and `runs: []`.
 - With several runs, `ok` is false if any run failed. Each run carries its own `error` and `message`, and the top-level `error` stays null.
-- A run's `failure_is_transient` is true when running it again later can get past its failure: a dropped connection, a web article or YouTube video that could not be fetched for now.
+- A run's `failure_is_transient` is true when running it again later can get past its failure: a dropped connection, a web article that could not be fetched for now, and the YouTube failures listed under `fetch`.
 - `check`, `version`, `profiles`, `settings-import`, `setup` and `inspect` put their answer in `result`.
 
 `mine` runs one at a time, and beside an open window that is not mining. It gives `BUSY` in two cases, and the `message` says which:
@@ -77,9 +78,25 @@ A dry run, `render` and `media` take no lock.
 
 `check`, `version`, `profiles`, `settings-export`, `inspect` and the commands that make files (`fetch`, `extract`, `transcribe`, `video-ocr`, `retime`, `sync`, `ocr`, `assess`) run at any time, beside the window too. On Windows every call holds the app's mutex, so the installer waits for it.
 
+## Several calls in one process
+
+Check for `card-session` in the features from `--api version`. If present, a caller making several cards can start `AnkiMiner --api session` once and reuse its pipes. Otherwise use separate calls as above.
+
+Write one UTF-8 JSON array of strings per line to stdin, without the `--api` prefix. End each line with a newline and flush. Read the usual verdict line from stdout before sending the next request. For example, these are three separate requests.
+
+```jsonl
+["version"]
+["profiles"]
+["check", "--language", "ja"]
+```
+
+Supported commands are `version`, `profiles`, `check`, `settings-export`, `mine`, `render` and `media`. A malformed request, an unsupported command or a line over 64 KiB (including the newline) gets `BAD_ARGUMENTS`. A command failure still leaves the session ready for the next request.
+
+An optional UTF-8 byte order mark is accepted. Use a short-lived session for a burst of work. Close it before installing or updating Anki Miner or a language or speech pack. Loaded dictionaries and pack paths persist until exit, and on Windows an open process may block the installer. Each call gets its own arguments, settings lookup, cancellation state and usual lock rules. No run lock is held while waiting for another command. Close stdin when finished and wait for exit. EOF does not cancel an active call. Use the usual cancel file for a running job. If the process dies before a verdict arrives, check the results and Anki before retrying a possible write.
+
 ## The run folder
 
-`run_dir` must exist. Each episode uses `<run_dir>/<run_id>/`; a `run_id` is 1 to 64 letters, digits, `-` and `_`, other than a Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, in any letter case). The run_ids of one file must differ in more than letter case. Files Anki Miner writes are UTF-8 without a BOM and are replaced atomically; the run, media, fetch and settings files it reads may start with one.
+`run_dir` must exist. Each episode uses `<run_dir>/<run_id>/`; a `run_id` is 1 to 64 letters, digits, `-` and `_`, other than a Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, in any letter case). The run_ids of one file must differ in more than letter case. Files Anki Miner writes are UTF-8 without a BOM and are replaced atomically; the JSON files it reads may start with one. A command's JSON file may be up to 8 MiB.
 
 | File | Written by | Content |
 |---|---|---|
@@ -112,6 +129,8 @@ The run file:
 | `config` | optional settings for this run only (below) |
 | `episodes` | one or more episodes; several in one call share one dictionary load |
 | `dry_run` | `true`: report what the run would do, without cutting media or writing to Anki (below) |
+| `sentence_only` | `render` only (see render) |
+| `prepared_media` | see Optional prepared video pairs |
 
 The settings come from the chosen profile:
 - The active profile reads the settings the window uses. Before Anki Miner was ever set up, those are the defaults, as in the app.
@@ -139,7 +158,7 @@ An episode:
 | `reading_file` | instead, a book, text, subtitle file, manga volume or web address mined without media (see Books, text and manga) |
 | `words` | required: the words to mine (below) |
 | `subtitle_offset` | seconds added to every subtitle time; `0` when left out (the profile's offset is not used) |
-| `audio_track_override` | 0-based audio track (0 or more), or `null` to find the mining language's track |
+| `audio_track_override` | 0-based audio track (0 or more), or `null` to find the mining language's track. A track the file does not have falls back to the automatic choice |
 | `source_label_override` | the card's Source text instead of `<series> — <episode>` |
 | `secondary_subtitle_file`, `secondary_subtitle_offset` | a second-language track for the sentence translation field. API runs never pick a translation track themselves; pass `secondary_subtitle_file` |
 | `series_name_override`, `episode_name_override` | instead of the video's folder and file names |
@@ -161,7 +180,7 @@ A word:
 | `reading` | its reading, to choose among dictionary entries |
 
 - **Matching the word.** `word` is compared after Unicode NFC normalization. It names the word whose card front equals it, else one whose dictionary form does, else one that matches through the fold: the comparison the language uses for one card per run (Chinese Simplified and Traditional, letter case). 头发 names 頭髮 on a Traditional subtitle, and the card keeps the subtitle's spelling. With a line named, only words on that line count (see Choosing the line); with none, it is the first such word, on its own line.
-- **Choosing the line.** A word can be mined from any line it appears on.
+- **Choosing the line.** A word can be mined from any line it appears on. The run analyzes the whole episode but only builds alternate sentences for words that could match a request.
   - `line_start` names the line starting nearest to it; a tie goes to the earlier line. A reading source names its unit with `unit_index` instead (see Books, text and manga). `line_text` names the first line containing it, compared after the cleaning the subtitle lines get (markup, speaker tags, furigana readings, the profile's text filter) and NFKC normalization, with whitespace ignored, so a whole line copied from the file matches. With both, `line_start` wins.
   - On the named line the word is the one whose card front equals `word`, else whose dictionary form does, else that matches through the fold.
   - When the episode produces no such word on that line, the run makes the word from the line: it finds `surface` (else `word`) in the line, compared as `line_text` is, first match. The card's front is `word` (through the fold, the line's spelling, or the episode's own front when only a surface matched); its reading is `reading`, else the one the episode or the parser gives the word, else the dictionary's when it has only one; its sentence, clip and picture are that line's, the match in bold when bold is on. The row says `from_line: true`. A word the dictionary check or the merge removed is never made from a line. Not in the line: `not_found`.
@@ -173,16 +192,16 @@ A word:
 
 Before any episode runs, `mine` checks:
 - the language pack;
-- dictionary indexes that need re-importing;
+- a dictionary, frequency list, pitch list or audio pack that needs re-importing;
 - ffmpeg and ffprobe;
 - the Anki deck, note type and field mapping;
 - the offline dictionary.
 
-A failure refuses the call with `SETUP_ERROR`, or with `ANKI_UNREACHABLE` when Anki does not answer or is busy syncing. Per episode, a video that does not open gives `VIDEO_UNREADABLE`, an audio file `AUDIO_UNREADABLE`, a reading source `SOURCE_UNREADABLE`, and a subtitle file that cannot be read, the secondary one included, gives `SUBTITLE_UNREADABLE`; the other episodes still run. A call whose episodes are all reading sources needs no ffmpeg.
+A failure refuses the call with `SETUP_ERROR`, or with `ANKI_UNREACHABLE` when Anki does not answer or is busy syncing. Per episode, a video that does not open, or has no picture while a picture field is mapped, gives `VIDEO_UNREADABLE`, an audio file `AUDIO_UNREADABLE`, a reading source `SOURCE_UNREADABLE`, and a subtitle file that cannot be read, the secondary one included, gives `SUBTITLE_UNREADABLE`; the other episodes still run. A call whose episodes are all reading sources needs no ffmpeg.
 
 Episodes run one at a time, and each run's `result-<n>.json` is written as it ends, before the next starts. Nothing is retried: mine the same `run_id` again with any subset of the words. The media is cut again, and a word Anki now has comes back `duplicate` (with `allow_duplicate_cards` on, a word already in the run's deck).
 
-`mine` writes to Anki, to its run folder, and to the pronunciation-audio cache in Anki Miner's data folder, which the app shares.
+`mine` writes to Anki, to its run folder, and, in Anki Miner's data folder, to Analytics, the pronunciation-audio cache (both shared with the app) and the API log. An API run never syncs Anki, even with "Sync Anki after mining" on.
 
 `result-<n>.json`:
 
@@ -209,7 +228,7 @@ Episodes run one at a time, and each run's `result-<n>.json` is written as it en
 |---|---|
 | `created` | a note was added; `note_id` is its ID |
 | `duplicate` | Anki already has the word, or an earlier entry named the same word |
-| `refused` | Anki added no note although its duplicate check passed; `reason` has Anki's message |
+| `refused` | Anki added no note and reported no duplicate; `reason` has Anki's message |
 | `no_definition` | no dictionary defines it |
 | `media_failed` | no card: its picture could not be cut (its audio clip, when no picture field is mapped) |
 | `not_found` | the episode does not produce the word, or the merge of words that share one dictionary entry removed it (then `filter` says `duplicate-expression`) |
@@ -218,7 +237,7 @@ Episodes run one at a time, and each run's `result-<n>.json` is written as it en
 | `ready` | dry run only: the run would mine it |
 | `rendered` | render only: its note's fields and media are in the run folder |
 
-- `reason` is Anki's own message on a `refused` word, `null` when Anki gave none, and `null` on every other status. A note Anki refuses stops only its own word: the run adds the others.
+- `reason` is Anki's own message on a `refused` word, `null` when Anki gave none, and `null` on every other status. A note Anki refuses stops only its own word: the run adds the others. When Anki's check before adding refuses every note, the run fails.
 - `media_missing` lists `picture` and `audio` when that clip or picture could not be cut. Missing pronunciation audio is not reported.
 - `media_store_failures` counts the media files Anki could not store during the run.
 - `word` is the entry's own; `mined_form` is the card front it matched.
@@ -275,7 +294,9 @@ A cancel while the source loads stops the run, and its result lists every word `
 
 ## render
 
-`render` takes the same run file as `mine` (`dry_run: true` gives `BAD_RUN_FILE`) and does everything `mine` does up to the notes. Instead of adding them, it writes each word's note fields and media to the run folder. Nothing goes to Anki and there is no duplicate check, so a word Anki already has is rendered too; Anki must still answer, for the note type's fields. It runs any time, beside calls on other `run_id`s. `render-<n>.json` has the result file's keys except `anki_write_state` and `dry_run`. A word that became a note is `rendered`; its row adds `fields` (the note's fields by Anki field name) and `files` (the files they name, in `render-<n>/`). Each file has the name `mine` sends Anki for it (Anki may shorten a very long one), so a caller can store it under that name and update a note with the fields as given. Other words have `fields: null` and `files: []`. Images inside dictionary definitions are not copied.
+`render` takes the same run file as `mine` (`dry_run: true` gives `BAD_RUN_FILE`) and does everything `mine` does up to the notes. Instead of adding them, it writes each word's note fields and media to the run folder. Nothing goes to Anki and there is no duplicate check, so a word Anki already has is rendered too; Anki must still answer, for the note type's fields. It runs any time, beside calls on other `run_id`s. `render-<n>.json` has the result file's keys except `anki_write_state` and `dry_run`. A word that became a note is `rendered`; its row adds `fields` (the note's fields by Anki field name) and `files` (the files they name, as paths in the run folder: `render-<n>/<name>`). `<name>` is the one `mine` sends Anki (Anki may shorten a very long one): store the file under it and update a note with the fields as given. Other words have `fields: null` and `files: []`. Images inside dictionary definitions are not copied.
+
+To replace the example on an existing note, set `"sentence_only": true` at the top of the run file. This keeps the mapped sentence, sentence reading and furigana, sentence translation, picture, sentence audio and source. The word, its definition, word audio and card-type marker are omitted so a partial update leaves the front and card type intact. The profile is unchanged. Use the returned fields as a partial update. Omitting the key, `false` or `null` gives a normal render. Only `render` accepts `true`.
 
 ## media
 
@@ -289,6 +310,8 @@ A cancel while the source loads stops the run, and its result lists every word `
 | `language` | the mining language code |
 | `still_height` | the picture's height in pixels, animated or still; left out, the profile's (a still is at most 720 pixels high, never enlarged) |
 | `audio_bitrate` | kbps; left out, the profile's |
+| `audio_only` | `true` skips pictures for every episode and returns `picture: null` on each line. Defaults to `false`. A `reading_file` with `audio_only: true` gives `BAD_RUN_FILE`. |
+| `plan_only` | see Optional cut plans |
 | `episodes` | one or more episodes |
 
 An episode:
@@ -301,10 +324,10 @@ An episode:
 | `reading_file` | instead, a reading source, as for `mine` |
 | `lines` | required: the lines to cut |
 | `subtitle_offset` | seconds added to every subtitle time; `0` when left out |
-| `audio_track_override` | 0-based audio track (0 or more), or `null` to find the mining language's track |
+| `audio_track_override` | 0-based audio track (0 or more), or `null` to find the mining language's track. A track the file does not have falls back to the automatic choice |
 
 Each line is a `line_start` (a reading source: a `unit_index`) and an optional `line_expansion` and `line_skip`, chosen and merged as for `mine`. `media` needs no parse, no dictionary and no Anki, and runs any time. It takes no `cancel` file, and a signal ends it without a verdict. `media-<n>.json` lists per line its `line_start`, `start`, `end`, `unit_index`, `location`, `text`, `picture` and `audio` (paths in the run folder, `null` when that cut failed).
-- **Audiobook:** the picture is the audio's embedded cover.
+- **Audiobook:** the picture is the audio's embedded cover unless `audio_only` is on.
 - **Reading source:** a line has its `unit_index`, `location`, `text` and `picture`, which is a manga unit's crop or a book's cover. Its `audio` is `null`, and it needs no ffmpeg. `still_height` does not apply: the picture is the card's. A unit past the source's end gives a line of `null`s but its `unit_index`. The files are `media-<n>/<k>.<ext>`, `k` being the line's place in `lines`, from 1. `still_height` and `audio_bitrate` are whole numbers of 1 or more. Without ffmpeg or ffprobe the call gives `SETUP_ERROR`. Per episode, a video that does not open gives `VIDEO_UNREADABLE`, an audio file `AUDIO_UNREADABLE`, a reading source `SOURCE_UNREADABLE`, and a subtitle that cannot be read or has no lines `SUBTITLE_UNREADABLE`.
 
 ## fetch
@@ -323,7 +346,7 @@ The fetch file has `schema` (`1`), `run_dir`, `profile` and `language` as in the
 Per episode it probes the video, downloads it with its subtitle into `fetch-<n>/`, transcribes or aligns, and writes `fetch-<n>.json`: `video_file`, `subtitle_file` (absolute paths), `sub_source` (`manual`, `auto` for YouTube's automatic captions, or `generated` for a transcription), `video_id`, `title`, `duration` (whole seconds), and the `episode_name_override`, `series_name_override` and `source_label_override` a YouTube run in the window sets. Mine the files with an episode that sets those three, so its cards read like the window's YouTube cards.
 - Fetching a `run_id` again downloads again, into the next `fetch-<n>/`. It first removes every `fetch-<n>/` in that run folder with no `fetch-<n>.json`, so keep the json while you need its folder.
 - `progress.json` stages are probing, downloading, then transcribing or aligning; a run that does neither ends at stage 2 of 3. `done` and `total` count percent while downloading and transcribing, and stay 0 while probing and aligning. A `cancel` file stops the run as for `mine`.
-- `failure_is_transient` is true for a YouTube login wall, a locked browser cookie database and a timeout, which running again later can get past.
+- `failure_is_transient` is true for a YouTube login wall, a rate limit, a locked browser cookie database and a timeout, which running again later can get past. A refused download (HTTP 403) reports false, but may work on a second try.
 - Per run: `YOUTUBE_REFUSED`, `FETCH_FAILED`, `SETUP_ERROR` (the speech model a transcription needs, or yt-dlp or ffmpeg lost mid-call) and `CANCELLED`. A missing yt-dlp or ffmpeg refuses the whole call with `SETUP_ERROR`.
 
 ## Commands that make files
@@ -383,7 +406,7 @@ It needs no Anki and no lock, runs any time, and writes only the unit lists aske
 ## extract
 
 `extract EXTRACT_FILE` copies a subtitle track out of a video, as stored, for `mine`. An episode has `video_file` and `track` (the stream `index` `inspect` lists).
-- It writes `extract-<n>/<video name>.<language>.<ext>`. An ASS track stays `.ass`, SubRip `.srt` and WebVTT `.vtt`; MP4 text and other text codecs become `.srt`. Without a language tag, the name has no language part.
+- It writes `extract-<n>/<video name without its extension>.<language>.<ext>`. An ASS track stays `.ass`, SubRip `.srt` and WebVTT `.vtt`; MP4 text and other text codecs become `.srt`. Without a language tag, the name has no language part.
 - `extract-<n>.json` has:
   - `subtitle_file`;
   - `language`: `null` when untagged;
@@ -400,7 +423,7 @@ It needs no Anki and no lock, runs any time, and writes only the unit lists aske
 ## transcribe
 
 `transcribe TRANSCRIBE_FILE` makes a subtitle from speech, as Utilities → Generate does. An episode has `video_file` or `audio_file`.
-- It listens in the mining language and writes `transcribe-<n>/<file name>.srt`. `transcribe-<n>.json` has `subtitle_file` and `status`: `generated`, or `no_speech`, with `subtitle_file` `null` and no file.
+- It listens in the mining language and writes `transcribe-<n>/<file name without its extension>.srt`. `transcribe-<n>.json` has `subtitle_file` and `status`: `generated`, or `no_speech`, with `subtitle_file` `null` and no file.
 - Stages: extracting, then transcribing (`done`/`total` in percent). A file transcribed before with the same model and language reuses that transcript.
 - The episodes of one call share one load of the speech model, except on a Vulkan graphics card, where each file loads it.
 - The call gives `SETUP_ERROR` when any of these is missing or unusable:
@@ -452,7 +475,7 @@ An image track or file is read whole. These give `BAD_RUN_FILE`:
 - a picture episode with no `region` when the profile has none either.
 
 Output and errors:
-- It writes `video-ocr-<n>/<file name>.srt`. `video-ocr-<n>.json` has:
+- It writes `video-ocr-<n>/<file name without its extension>.srt`. `video-ocr-<n>.json` has:
   - `subtitle_file`;
   - `status`: `generated`, or `no_text` with `subtitle_file` `null`;
   - `lines`: how many cues.
@@ -490,7 +513,7 @@ Output and errors:
 ## sync
 
 `sync SYNC_FILE` times a book to its audiobook, as Utilities → Audiobook Sync does: the book's own sentences become the audiobook's subtitles. An episode has `book` (`.epub`, `.txt`, `.pdf`, `.md` or `.markdown`) and `audio`: one file, or a list of chapter files in reading order.
-- Each audio file gets its own subtitle, `sync-<n>/<audio file name>.srt`, timed from the start of that file. Mine each audio file with its own subtitle.
+- Each audio file gets its own subtitle, `sync-<n>/<audio file name without its extension>.srt`, timed from the start of that file. When files share a name, the later ones get `-2`, `-3`. Mine each audio file with its own subtitle.
 - `sync-<n>.json` holds `files` and the report.
 - `files`, one entry per audio file, in order:
   - `audio_file` and `subtitle_file`;
@@ -538,9 +561,9 @@ A call starts by deleting the `progress.json` and `cancel` files an earlier call
 | `BAD_ARGUMENTS` | call | the command line does not parse, or names an unknown language or an `--out` or `--progress` folder that does not exist; for `settings-import`, a FILE it cannot apply, a name it refuses or the active profile; for `setup`, a language the profile has never used |
 | `BAD_RUN_FILE` | call | a command's file is not valid JSON or breaks the rules above |
 | `PROFILE_UNREADABLE` | call | the profile does not exist or cannot be read |
-| `SETUP_ERROR` | call, run | language pack, dictionary index, ffmpeg, deck, note type, fields or offline dictionary; for fetch, yt-dlp, ffmpeg or the speech model; for transcribe, assess and sync, the speech model; for video-ocr and ocr, their OCR engine |
+| `SETUP_ERROR` | call, run | language pack, resource index, ffmpeg, deck, note type, fields or offline dictionary; for fetch, yt-dlp, ffmpeg or the speech model; for transcribe, assess and sync, the speech model; for video-ocr and ocr, their OCR engine |
 | `ANKI_UNREACHABLE` | call, run | AnkiConnect does not answer, or Anki is busy syncing |
-| `VIDEO_UNREADABLE` | run | the video does not open |
+| `VIDEO_UNREADABLE` | run | the video does not open, or has no picture |
 | `AUDIO_UNREADABLE` | run | the audio file does not open |
 | `SOURCE_UNREADABLE` | run | a book, text, subtitle file, manga volume or web article does not load |
 | `SUBTITLE_UNREADABLE` | run | the subtitle file, or the secondary one, cannot be read |
@@ -558,7 +581,9 @@ A call starts by deleting the `progress.json` and `cancel` files an earlier call
 
 ## check, version, profiles, settings-export, settings-import
 
-`check --language CODE [--profile ID]` puts `{"ready": false, "items": [...]}` in `result`, one item per check. The items are `anki`, `deck`, `note_type`, `fields`, `dictionary`, `resources` (dictionary or frequency indexes that need re-importing), `language_pack`, `ffmpeg`, `ffprobe`, `yt_dlp`, `speech_model` (the model and an engine that runs it, for `fetch`, `transcribe`, `assess` and `sync`), `ocr` (Manga OCR: mokuro, and the language's text recognizer where it uses one) and `video_ocr` (Video OCR's engine and the language's models). `yt_dlp`, `speech_model`, `ocr` and `video_ocr` do not count toward `ready`: `mine` needs none of them. Each item has `name`, `ok` and `message` (null when ok). When Anki does not answer, `deck`, `note_type` and `fields` are reported as not checked.
+For mining alone, add `--mine-only` when `version` lists `mine-readiness-v1`. It runs the same live checks through `ffprobe` and returns the same `ready` decision. The four optional diagnostics are omitted from `items`. Omit the flag for a complete setup report.
+
+`check --language CODE [--profile ID]` puts `{"ready": false, "items": [...]}` in `result`, one item per check. The items are `anki`, `deck`, `note_type`, `fields`, `dictionary`, `resources` (a dictionary, frequency list, pitch list or audio pack that needs re-importing), `language_pack`, `ffmpeg`, `ffprobe`, `yt_dlp`, `speech_model` (the model and an engine that runs it, for `fetch`, `transcribe`, `assess` and `sync`), `ocr` (Manga OCR: mokuro, and the language's text recognizer where it uses one) and `video_ocr` (Video OCR's engine and the language's models). `yt_dlp`, `speech_model`, `ocr` and `video_ocr` do not count toward `ready`: `mine` needs none of them. Each item has `name`, `ok` and `message` (null when ok). When Anki does not answer, `deck`, `note_type` and `fields` are reported as not checked.
 
 `version` puts `{"schema": 1, "app": "3.5.0", "commands": [...], "features": [...]}` in `result`. `features` names each addition this build has (table below).
 
@@ -573,6 +598,7 @@ A call starts by deleting the `progress.json` and `cancel` files an earlier call
 | `dry-run` | `dry_run` in the run file, the result's `dry_run` and the `ready` status |
 | `render` | the `render` command, `render-<n>.json` and the `rendered` status |
 | `media` | the `media` command and `media-<n>.json` |
+| `media-audio-only` | `media` accepts `audio_only` to skip video frames and audiobook covers |
 | `settings-import` | the `settings-import` command |
 | `setup` | the `setup` command |
 | `fetch` | the `fetch` command, `fetch-<n>.json`, and `check`'s `yt_dlp` and `speech_model` |
@@ -589,9 +615,18 @@ A call starts by deleting the `progress.json` and `cancel` files an earlier call
 | `ocr` | the `ocr` command |
 | `assess` | the `assess` command and `assess-<n>.json` |
 | `setup-speech-ocr` | `setup`'s `--speech-model`, `--model` and `--ocr`, and its `cancel` file |
-| `check-speech-ocr` | `check` always reports `speech_model`, and reports `ocr` and `video_ocr` |
+| `card-session` | serial card calls over stdin with `--api session` |
+| `check-speech-ocr` | By default `check` reports `speech_model`, and reports `ocr` and `video_ocr` |
+| `mine-readiness-v1` | `check --mine-only` limits the report to requirements for mining |
+| `sentence-render` | `render` accepts `sentence_only` to update the example on an existing note |
+| `settings-export-no-keys` | `settings-export --no-keys` omits the AnkiConnect URL |
+| `media-plan-v1` | `media` accepts `plan_only` (Optional cut plans) |
+| `prepared-media-v1` | `mine` and `render` accept `prepared_media` (Optional prepared video pairs) |
+| `line-skip` | `line_skip` on a word in `mine` and `render`, and on a line in `media` |
 
 `profiles` puts `{"profiles": [{"id": "anime", "name": "Anime", "active": true}, …]}` in `result`. Before the user has created any profile, the list holds one, `default`.
+
+If `version` lists `settings-export-no-keys`, add `--no-keys` to omit `settings.ankiconnect_url` entirely and mark the envelope with `"keys_left_out": true`. Import keeps the receiving profile's address. This only omits the AnkiConnect address. Other settings may still contain personal data.
 
 `settings-export --language CODE --out FILE [--profile ID]` writes what the app's Export to file… writes (Manage profiles…, under This profile), with that language's deck, note type and fields.
 - A language the profile has never used exports its defaults and `"configured": false`.
@@ -613,7 +648,7 @@ A call starts by deleting the `progress.json` and `cancel` files an earlier call
 `setup --language CODE --progress FILE [--profile ID]` downloads what the setup wizard downloads for CODE: its language pack when it needs one, then its recommended dictionary, frequency and pitch resources. The deck and note type stay the caller's job.
 - The resources are switched on for CODE in the active profile, or in `--profile`. The profile keeps its own mining language. CODE can be another language only when the profile has used it before; its resources then wait in that language's settings. Otherwise the call gives `BAD_ARGUMENTS`: make a profile for CODE with `settings-import FILE --language CODE --name NAME` (FILE may be `{}`) and pass it as `--profile`.
 - A resource already installed is not downloaded again; it is switched on if the profile does not use it yet.
-- While it works, FILE (its folder must exist) holds `{"schema": 1, "item": "jmdict-english", "stage": 2, "stages": 4, "done": 1048576, "total": 20971520}`. `item` is a resource `id` or `language_pack`; `done` and `total` are bytes while downloading. While a frequency or pitch list installs they count the files or terms it reads; for a dictionary, `done` counts the entries written and `total` stays 0.
+- While it works, FILE (its folder must exist) holds `{"schema": 1, "item": "jmdict-english", "stage": 2, "stages": 4, "done": 1048576, "total": 20971520}`. `item` is a resource `id` or `language_pack`; it is `null` and `stage` is 0 until the first item starts. `done` and `total` are bytes while downloading. While a frequency or pitch list installs they count the files or terms it reads; for a dictionary, `done` counts the entries written and `total` stays 0.
 - `result`: `{"language": "ja", "profile": "default", "language_pack": {"status": "not_needed", "message": null}, "resources": [{"id": "jmdict-english", "kind": "dict", "name": "JMdict", "status": "installed", "message": null}, …]}`. `status` is `installed`, `already_installed`, `not_needed` (language pack only), `failed` (`message` says why) or `not_attempted`.
 - `--speech-model` also installs what transcription needs (`transcribe`, `assess`, `sync`, and `fetch` without captions), as Settings → Transcription & Alignment would on this computer:
   - the speech engine, when the app needs it;
@@ -642,7 +677,7 @@ This build implements the v7 proposal's "First" list, the next requests (Z-1 to 
 - `check` has a `resources` item for indexes that need re-importing.
 - `media_missing` covers the picture and the audio clip. Missing pronunciation audio is not reported, and media Anki failed to store is counted for the run, not per word.
 - `file` is also `null` for a run its own checks refused (`SETUP_ERROR`, `ANKI_UNREACHABLE`), for a run a signal cancelled before it started, and for a run that ended with `INTERNAL`. An `INTERNAL` run can end after notes were added: check Anki before mining its words again.
-- `line_start` is compared with the line starts as written in the subtitle file, not after the offset. The two differ only where a negative offset moves lines before 0.
+- `line_start` is compared with the line starts as written in the subtitle file, not after the offset. The two differ only where a negative offset moves lines before 0. A line that then ends at or before 0 is not mined: a word named on it is `not_found`.
 - `line_text` is also cleaned the way the subtitle lines are and ignores whitespace, and an empty `word` or `line_text` is refused.
 - Where `line_expansion` is cut to 30 seconds, lines after the chosen one are added first.
 - A word the merge removed is not made from its line (Z-2): it stays `not_found`, with `filter` naming the merge. A word made from its line without `reading` takes the reading the episode or the parser gives it, else the dictionary's when it has only one.
@@ -703,3 +738,15 @@ result = json.loads((runs / "ep05" / run["file"]).read_text(encoding="utf-8"))
 for word in result["words"]:
     print(word["word"], word["status"], word["note_id"])
 ```
+
+### Optional cut plans
+
+With `media-plan-v1`, set `plan_only` to `true` in a `media` request for video episodes. This resolves subtitle offsets, selected lines, expansion, audio stream and profile settings without encoding. The numbered JSON has `plans` in the order of `lines`. A null entry means use ordinary extraction. The v1 profile is a static square-pixel JPEG, quality 2, up to 720p, plus normalized mono 48 kHz MP3 at 96 or 192 kbps. Animated images, custom heights and other profiles are excluded.
+
+Each plan includes an opaque `key`, source and FFmpeg stamps (normalized real path, device, inode, size, modification and change times in ns), the global audio `stream`, exact independent input seeks `picture` and `start` and audio `duration` in decimal seconds, video and audio filters, sample rate, codecs and bitrate. Paths are for identity only. Never execute a command from a plan.
+
+### Optional prepared video pairs
+
+With `prepared-media-v1` a trusted local caller may include a `prepared_media` object in a `mine` or `render` run file. Omit it for older builds, dry runs or when no pairs are available. A dry run with this field or a map larger than 64 entries is a request error. Each entry uses the opaque plan key as its name. Its value contains `picture` and `audio` as standard base64 strings and `sha256` as the lowercase hex digest of the ASCII key followed by raw JPEG then raw MP3 bytes. No filenames, programs, callbacks, extra processes or waits are accepted. The existing 8 MiB request limit still applies. Use a private, short-lived request file and never log the payload.
+
+Anki Miner still selects the actual windows. Only matching plans and complete pairs qualify. Each file is limited to 2 MiB. Version one accepts 1280×720 JPEG and normalized mono 48 kHz MP3 matching the requested bitrate and duration within one MP3 frame. Use the same source, FFmpeg build and settings. The digest only detects accidental corruption. The caller is responsible for the media's contents. Source files are still required. Missing or invalid pairs fall through to ordinary extraction independently. A result with this option includes `prepared_hits`, the number of unique media windows restored. Ordinary duplicate, cancellation and write rules still apply.

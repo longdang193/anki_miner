@@ -18,6 +18,7 @@ import pytest
 
 from anki_miner.config import paths
 from anki_miner.services.asr import asr_pack_installer
+from tests._release_contract import stable_release_seed_commands
 
 ROOT = Path(__file__).resolve().parents[2]
 SMOKE = ROOT / "scripts" / "bundle_smoke.sh"
@@ -32,9 +33,7 @@ def test_the_seed_writes_where_the_installer_reads() -> None:
 
 def test_the_release_workflow_seeds_the_asr_pack_and_runs_the_leg_on_every_platform() -> None:
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    seed_lines = [
-        line for line in workflow.splitlines() if 'fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds"' in line
-    ]
+    seed_lines = stable_release_seed_commands(workflow)
     assert len(seed_lines) == 1
     codes = seed_lines[0].split('"$RUNNER_TEMP/lang_pack_seeds"', 1)[1].split()
     assert {"zh", "ko", "asr"} <= set(codes) and codes[-1] == "asr"

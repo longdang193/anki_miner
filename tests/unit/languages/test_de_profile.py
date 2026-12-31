@@ -170,25 +170,35 @@ def _fake_runtime(root, monkeypatch, *, suffix, spacy_root=None, model=True):
     """Filesystem-only shape of a runtime; importing any package is an error."""
     spacy_root = spacy_root or root
     packages = (
-        root / "torch", spacy_root / "spacy", spacy_root / "spacy/tokens",
-        root / "curated_tokenizers", root / "curated_transformers", root / "spacy_curated_transformers",
+        root / "torch",
+        spacy_root / "spacy",
+        spacy_root / "spacy/tokens",
+        root / "curated_tokenizers",
+        root / "curated_transformers",
+        root / "spacy_curated_transformers",
     )
     if model:
         packages = (*packages, root / "de_dep_news_trf")
     for package in packages:
         package.mkdir(parents=True, exist_ok=True)
-        (package / "__init__.py").write_text("raise AssertionError('readiness must not import packages')", encoding="utf-8")
+        (package / "__init__.py").write_text(
+            "raise AssertionError('readiness must not import packages')", encoding="utf-8"
+        )
     (root / "torch/_C").mkdir()  # PyTorch's real _C stub directory is not the native module.
     (root / "torch/_C/__init__.pyi").touch()
     for extension in (
-        root / "torch/_C", spacy_root / "spacy/tokens/doc", root / "curated_tokenizers/_bbpe",
-        root / "curated_tokenizers/_spp", root / "curated_tokenizers/_wordpiece",
+        root / "torch/_C",
+        spacy_root / "spacy/tokens/doc",
+        root / "curated_tokenizers/_bbpe",
+        root / "curated_tokenizers/_spp",
+        root / "curated_tokenizers/_wordpiece",
     ):
         extension.with_name(extension.name + suffix).touch()
     metadata = root / "spacy_curated_transformers-0.3.0.dist-info"
     metadata.mkdir()
     (metadata / "entry_points.txt").write_text(
-        "[spacy_factories]\ncurated_transformer = spacy_curated_transformers:factory\n", encoding="utf-8",
+        "[spacy_factories]\ncurated_transformer = spacy_curated_transformers:factory\n",
+        encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(root))
 

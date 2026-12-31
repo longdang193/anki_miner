@@ -31,8 +31,11 @@ def _candidate():
 
 
 def _ready(service, monkeypatch, matches=lambda _candidate: []):
-    monkeypatch.setattr(service, "_matching_candidate_note_ids_batch",
-                        lambda candidates: {candidate.candidate_id: matches(candidate) for candidate in candidates})
+    monkeypatch.setattr(
+        service,
+        "_matching_candidate_note_ids_batch",
+        lambda candidates: {candidate.candidate_id: matches(candidate) for candidate in candidates},
+    )
     monkeypatch.setattr(service, "_probe_duplicates", lambda notes: [False] * len(notes))
     monkeypatch.setattr(service, "_validate_notes_addible", lambda notes: None)
 
@@ -68,30 +71,42 @@ def test_snapshot_is_durable_before_add_and_contains_no_secrets(test_config, mon
 def test_one_new_match_resolves_without_an_add(test_config, monkeypatch):
     service = AnkiService(test_config)
     candidate = _candidate()
-    service._stats_service.save_pending_anki_candidate_add(candidate.candidate_id, service._candidate_write_target(), [3])
+    service._stats_service.save_pending_anki_candidate_add(
+        candidate.candidate_id, service._candidate_write_target(), [3]
+    )
     _ready(service, monkeypatch, lambda _candidate: [3, 42])
     monkeypatch.setattr(service, "_submit_add_notes", lambda _notes: pytest.fail("must not add"))
 
     assert service.create_cards_batch([_payload(candidate)]) == [42]
-    assert service._stats_service.get_pending_anki_candidate_add(candidate.candidate_id, service._candidate_write_target()) is None
+    assert (
+        service._stats_service.get_pending_anki_candidate_add(candidate.candidate_id, service._candidate_write_target())
+        is None
+    )
 
 
 def test_no_new_match_allows_retry(test_config, monkeypatch):
     service = AnkiService(test_config)
     candidate = _candidate()
-    service._stats_service.save_pending_anki_candidate_add(candidate.candidate_id, service._candidate_write_target(), [3])
+    service._stats_service.save_pending_anki_candidate_add(
+        candidate.candidate_id, service._candidate_write_target(), [3]
+    )
     _ready(service, monkeypatch, lambda _candidate: [3])
     monkeypatch.setattr(service, "_submit_add_notes", lambda notes: [42])
 
     assert service.create_cards_batch([_payload(candidate)]) == [42]
-    assert service._stats_service.get_pending_anki_candidate_add(candidate.candidate_id, service._candidate_write_target()) is None
+    assert (
+        service._stats_service.get_pending_anki_candidate_add(candidate.candidate_id, service._candidate_write_target())
+        is None
+    )
 
 
 @pytest.mark.parametrize("matches", [[4, 5], AnkiConnectionError("unavailable")])
 def test_multiple_or_unavailable_matches_remain_unresolved_without_add(test_config, monkeypatch, matches):
     service = AnkiService(test_config)
     candidate = _candidate()
-    service._stats_service.save_pending_anki_candidate_add(candidate.candidate_id, service._candidate_write_target(), [3])
+    service._stats_service.save_pending_anki_candidate_add(
+        candidate.candidate_id, service._candidate_write_target(), [3]
+    )
 
     def read(_candidate):
         if isinstance(matches, Exception):
@@ -103,7 +118,9 @@ def test_multiple_or_unavailable_matches_remain_unresolved_without_add(test_conf
 
     assert service.create_cards_batch([_payload(candidate)]) == []
     assert service.last_not_created == {f"candidate:{candidate.candidate_id}": "uncertain"}
-    assert service._stats_service.get_pending_anki_candidate_add(candidate.candidate_id, service._candidate_write_target()) == [3]
+    assert service._stats_service.get_pending_anki_candidate_add(
+        candidate.candidate_id, service._candidate_write_target()
+    ) == [3]
 
 
 def test_pending_state_survives_service_reinstantiation(test_config, monkeypatch):
@@ -120,7 +137,9 @@ def test_pending_state_survives_service_reinstantiation(test_config, monkeypatch
 def test_corrupt_pending_state_is_never_retried(test_config, monkeypatch):
     service = AnkiService(test_config)
     candidate = _candidate()
-    service._stats_service.save_pending_anki_candidate_add(candidate.candidate_id, service._candidate_write_target(), [5])
+    service._stats_service.save_pending_anki_candidate_add(
+        candidate.candidate_id, service._candidate_write_target(), [5]
+    )
     with sqlite3.connect(test_config.stats_db_path) as db:
         db.execute("UPDATE pending_anki_candidate_adds SET note_ids='invalid'")
     _ready(service, monkeypatch)
@@ -128,6 +147,7 @@ def test_corrupt_pending_state_is_never_retried(test_config, monkeypatch):
 
     assert service.create_cards_batch([_payload(candidate)]) == []
     assert service.last_not_created == {f"candidate:{candidate.candidate_id}": "uncertain"}
+
 
 def test_multi_candidate_batch_has_one_save_and_clear_transaction(test_config, monkeypatch):
     service = AnkiService(test_config)
@@ -155,15 +175,20 @@ def test_multi_candidate_batch_has_one_save_and_clear_transaction(test_config, m
     def submit(notes):
         assert len(mutations) == 1
         db = StatsService(test_config.stats_db_path)
-        assert all(db.get_pending_anki_candidate_add(item.word.candidate_id, service._candidate_write_target())
-                   == [len(item.word.canonical_expression)] for item in items)
+        assert all(
+            db.get_pending_anki_candidate_add(item.word.candidate_id, service._candidate_write_target())
+            == [len(item.word.canonical_expression)]
+            for item in items
+        )
         return list(range(1, len(notes) + 1))
 
     monkeypatch.setattr(service, "_submit_add_notes", submit)
     assert service.create_cards_batch(items) == list(range(1, 26))
     assert len(mutations) == 2
-    assert all(stats.get_pending_anki_candidate_add(item.word.candidate_id, service._candidate_write_target())
-               is None for item in items)
+    assert all(
+        stats.get_pending_anki_candidate_add(item.word.candidate_id, service._candidate_write_target()) is None
+        for item in items
+    )
 
 
 def test_cancel_after_first_fallback_write_leaves_later_candidates_unattempted(test_config, monkeypatch):
@@ -189,9 +214,14 @@ def test_cancel_after_first_fallback_write_leaves_later_candidates_unattempted(t
     monkeypatch.setattr(service, "_add_note_alone", add_one)
     assert service.create_cards_batch(items) == [42]
     assert service.last_not_created == {}
-    assert all(service._stats_service.get_pending_anki_candidate_add(
-        item.word.candidate_id, service._candidate_write_target(),
-    ) is None for item in items)
+    assert all(
+        service._stats_service.get_pending_anki_candidate_add(
+            item.word.candidate_id,
+            service._candidate_write_target(),
+        )
+        is None
+        for item in items
+    )
 
 
 def test_baseline_read_rejection_never_enters_single_note_fallback(test_config, monkeypatch):
@@ -229,9 +259,14 @@ def test_cancel_during_baseline_read_prevents_write_and_clears_unsent_journal(te
     _ready(service, monkeypatch, lookup)
     monkeypatch.setattr(service, "_submit_add_notes", lambda _: pytest.fail("must not submit after cancellation"))
     assert service.create_cards_batch([_payload(candidate)]) == []
-    assert service._stats_service.get_pending_anki_candidate_add(
-        candidate.candidate_id, service._candidate_write_target(),
-    ) is None
+    assert (
+        service._stats_service.get_pending_anki_candidate_add(
+            candidate.candidate_id,
+            service._candidate_write_target(),
+        )
+        is None
+    )
+
 
 def test_initial_100_candidate_upload_batches_reads_and_preserves_exact_baselines(test_config, monkeypatch):
     cfg = replace(test_config, allow_duplicate_cards=True)
@@ -257,9 +292,13 @@ def test_initial_100_candidate_upload_batches_reads_and_preserves_exact_baseline
         reads.append(action)
         assert set(params["notes"]) == set(range(1, 102))
         return [
-            {"noteId": nid, "modelName": cfg.anki_note_type, "fields": {
-                word_field: {"value": "<b>Ausdruck</b> " + str(nid - 1) if nid < 101 else "Different expression"},
-            }}
+            {
+                "noteId": nid,
+                "modelName": cfg.anki_note_type,
+                "fields": {
+                    word_field: {"value": "<b>Ausdruck</b> " + str(nid - 1) if nid < 101 else "Different expression"},
+                },
+            }
             for nid in params["notes"]
         ]
 
@@ -273,8 +312,10 @@ def test_initial_100_candidate_upload_batches_reads_and_preserves_exact_baseline
         assert len(notes) == 100
         assert reads == [24, 24, 24, 24, 4, "notesInfo"]
         stats = StatsService(cfg.stats_db_path)
-        assert [stats.get_pending_anki_candidate_add(item.word.candidate_id, service._candidate_write_target())
-                for item in items] == [[i + 1] for i in range(100)]
+        assert [
+            stats.get_pending_anki_candidate_add(item.word.candidate_id, service._candidate_write_target())
+            for item in items
+        ] == [[i + 1] for i in range(100)]
         return list(range(1_000, 1_100))
 
     monkeypatch.setattr(service, "_submit_add_notes", submit)
@@ -307,7 +348,10 @@ def test_bad_batched_search_response_never_becomes_an_empty_baseline(test_config
     ids=["unsupported", "api-rejection", "malformed", "timeout"],
 )
 def test_candidate_lookup_fallback_uses_real_anki_http_response_handler(
-    test_config, monkeypatch, multi_reply, expected_actions,
+    test_config,
+    monkeypatch,
+    multi_reply,
+    expected_actions,
 ):
     service = AnkiService(test_config)
     candidates = [_candidate(), replace(_candidate(), candidate_id="b", canonical_expression="anderes")]
@@ -346,8 +390,7 @@ def test_candidate_lookup_fallback_uses_real_anki_http_response_handler(
 def test_candidate_lookup_stops_between_groups(test_config, monkeypatch):
     service = AnkiService(test_config)
     items = [
-        _payload(replace(_candidate(), candidate_id=str(i), canonical_expression=f"Ausdruck {i}"))
-        for i in range(50)
+        _payload(replace(_candidate(), candidate_id=str(i), canonical_expression=f"Ausdruck {i}")) for i in range(50)
     ]
     count = 0
 

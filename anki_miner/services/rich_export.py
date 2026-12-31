@@ -42,6 +42,7 @@ def export_format_label(format_name: str) -> str:
     """Return a human-readable format label for Activity/Console reporting."""
     return _FORMAT_LABELS.get(format_name, format_name.upper() if format_name else "Export")
 
+
 DEFAULT_FIELDS = (
     "expression",
     "definition",
@@ -132,6 +133,8 @@ _JSON_METADATA_FIELDS = (
 
 def export_field_label(field: str) -> str:
     return _FIELD_LABELS.get(field, field)
+
+
 _MARKDOWN_SPECIAL = str.maketrans({char: f"\\{char}" for char in r"\`*_{}[]<>()#+-.!|"})
 _EXPORT_MEDIA_LINK = re.compile(r"anki-media-[a-z0-9_]+/[0-9]+\.[a-z0-9]+")
 
@@ -211,7 +214,10 @@ def export_rich_candidates(
     counts = _SerializationCounts()
 
     def failure(
-        error_code: str, error_message: str, *, was_cancelled: bool = False,
+        error_code: str,
+        error_message: str,
+        *,
+        was_cancelled: bool = False,
     ) -> RichExportAttemptResult:
         return RichExportAttemptResult(
             format=format,
@@ -237,7 +243,9 @@ def export_rich_candidates(
             with staged.open("wb") as stream:
                 _write_records(stream, candidates, format, fields, title, metadata, policy, counts, cancelled)
             if counts.failed:
-                return failure("export_serialization_failed", _serialization_message(format, counts.failed, expected_count))
+                return failure(
+                    "export_serialization_failed", _serialization_message(format, counts.failed, expected_count)
+                )
             published_path = _publish_without_overwrite(staged, path, cancelled)
     except RichExportCancelledError:
         return failure("export_cancelled", f"{label} export was cancelled before publication.", was_cancelled=True)
@@ -288,7 +296,8 @@ def _write_records(
     if format not in ("markdown", "csv", "json"):
         raise ValueError(f"Unsupported rich export format: {format}")
     if policy.json_scope not in {"selected_fields", "full_provenance"} or policy.media_policy not in {
-        "require_all", "available",
+        "require_all",
+        "available",
     }:
         raise ValueError("Unsupported rich export policy")
     if policy.media_policy == "available":
@@ -470,13 +479,15 @@ def _record(candidate: ExportRecord, *, full_provenance: bool) -> Mapping[str, A
     if full_provenance and "occurrences" in candidate and isinstance(candidate["occurrences"], list):
         normalized = dict(candidate)
         normalized["occurrences"] = [
-            {
-                **occ,
-                "sentence_translation": occ.get("sentence_translation"),
-                "sentence_translation_source": occ.get("sentence_translation_source"),
-            }
-            if isinstance(occ, Mapping)
-            else occ
+            (
+                {
+                    **occ,
+                    "sentence_translation": occ.get("sentence_translation"),
+                    "sentence_translation_source": occ.get("sentence_translation_source"),
+                }
+                if isinstance(occ, Mapping)
+                else occ
+            )
             for occ in candidate["occurrences"]
         ]
         return normalized

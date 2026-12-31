@@ -343,6 +343,7 @@ def test_limits_and_io_failures(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="Too many direct claims"):
         _index(tmp_path, _entry(), _entry(base="Arbeit", base_pos="NOUN"))
 
+
 def test_compounds_follow_derivatives_and_use_attested_frequency_with_stable_ties(tmp_path):
     compounds = [
         ("Arbeitsamt", "Amt", 1),
@@ -351,9 +352,12 @@ def test_compounds_follow_derivatives_and_use_attested_frequency_with_stable_tie
         ("Arbeitsplan", "Plan", 5),
     ]
     index = _index(
-        tmp_path, _entry("Arbeiter", "Arbeit", base_pos="NOUN"),
-        *(_entry(lemma, "Arbeit", base_pos="NOUN", kind="compound", parts=["Arbeit", "-s-", part])
-          for lemma, part, _ in compounds),
+        tmp_path,
+        _entry("Arbeiter", "Arbeit", base_pos="NOUN"),
+        *(
+            _entry(lemma, "Arbeit", base_pos="NOUN", kind="compound", parts=["Arbeit", "-s-", part])
+            for lemma, part, _ in compounds
+        ),
     )
     words = [_word(lemma) for lemma, _, _ in compounds]
     for word, (_, _, occurrences) in zip(words, compounds, strict=True):

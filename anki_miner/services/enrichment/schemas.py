@@ -161,7 +161,9 @@ class SentenceResult:
     # In-memory correlation for a same-run repair only. Never copy rejected
     # provider fields to diagnostics, cache payloads, or UI state.
     grounding_rejections: tuple[tuple[ValidationFlag, tuple[str, str]], ...] = field(
-        default=(), compare=False, repr=False,
+        default=(),
+        compare=False,
+        repr=False,
     )
     study_sentence: str | None = None  # Suggested reading text; not source evidence.
 
@@ -189,7 +191,9 @@ def grounding_repair_identity(item: EnrichmentItem) -> tuple[str, str]:
 
 
 def _recover_redundant_closing_delimiters(
-    response: str, suffix_start: int, expected_ids: set[str],
+    response: str,
+    suffix_start: int,
+    expected_ids: set[str],
 ) -> dict[str, object] | None:
     """Recover one otherwise complete envelope, not arbitrary malformed JSON."""
     if not expected_ids or len(response) > _REDUNDANT_CLOSER_RECOVERY_LIMIT:
@@ -201,7 +205,9 @@ def _recover_redundant_closing_delimiters(
         # Extra data's position is after the first complete top-level value.
         # Re-read it strictly: ignored trailing closers cannot hide duplicate
         # fields, a second JSON value, or a partial/misdirected batch.
-        payload = json.loads(response[:suffix_start], object_pairs_hook=_unique_json_keys, parse_constant=_reject_json_constant)
+        payload = json.loads(
+            response[:suffix_start], object_pairs_hook=_unique_json_keys, parse_constant=_reject_json_constant
+        )
     except (ValueError, RecursionError):
         return None
     if not isinstance(payload, dict) or set(payload) != {"sentences"}:
@@ -219,7 +225,9 @@ def _recover_redundant_closing_delimiters(
 
 
 def _recover_incomplete_batch(
-    response: str, error: json.JSONDecodeError, expected_ids: set[str],
+    response: str,
+    error: json.JSONDecodeError,
+    expected_ids: set[str],
 ) -> dict[str, object] | None:
     """Keep strictly decoded leading rows when the envelope ends prematurely."""
     if len(response) > MAX_PROVIDER_REPLY_CHARS or not (
@@ -255,25 +263,31 @@ def _recover_incomplete_batch(
         records.append(record)
         seen.add(sid)
         position = skip_whitespace(end)
-        if response[position:position + 1] != ",":
+        if response[position : position + 1] != ",":
             break
         position += 1
         if len(records) == len(expected_ids):
             # More records cannot be attributed to an unseen requested ID.
             return None
     return {"sentences": records} if records else None
+
+
 def covered_pattern_targets(
-    item: EnrichmentItem, target_ranges: Sequence[tuple[int, int]],
+    item: EnrichmentItem,
+    target_ranges: Sequence[tuple[int, int]],
 ) -> frozenset[int]:
     """Index the targets intersected by the item's actual evidence, excluding its gaps."""
     return frozenset(
-        i for i, (start, end) in enumerate(target_ranges)
+        i
+        for i, (start, end) in enumerate(target_ranges)
         if any(span.start <= end and start <= span.end for span in item.evidence)
     )
 
 
 def select_pattern_items(
-    items: Sequence[EnrichmentItem], max_items: int, target_ranges: Sequence[tuple[int, int]],
+    items: Sequence[EnrichmentItem],
+    max_items: int,
+    target_ranges: Sequence[tuple[int, int]],
 ) -> tuple[EnrichmentItem, ...]:
     """Prefer wider target coverage under the same cap; keep rank on ties."""
     first = tuple(items[:max_items])
@@ -310,7 +324,7 @@ def validate_enrichment_response(
     if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 0:
         raise ValueError("max_items must be a non-negative integer")
     allowed = frozenset(categories)
-    german = source_language is not None and source_language.strip().lower().replace('_', '-').split('-')[0] == 'de'
+    german = source_language is not None and source_language.strip().lower().replace("_", "-").split("-")[0] == "de"
     by_id = {sentence.sentence_id: sentence for sentence in sentences}
     if len(by_id) != len(sentences):
         raise ValueError("sentence input IDs must be unique")
@@ -381,15 +395,24 @@ def validate_enrichment_response(
                 proposal = record.get("study_sentence")
                 if not bounded_wire or (isinstance(proposal, str) and len(proposal) <= MAX_STUDY_SENTENCE_CHARS):
                     if allow_study_drafts and source_language:
-                        study_sentence = validated_study_draft(proposal, source_language, forms, source_text=sentence.text)
+                        study_sentence = validated_study_draft(
+                            proposal, source_language, forms, source_text=sentence.text
+                        )
                     else:
-                        study_sentence = validated_study_sentence(proposal, source_language, forms, source_text=sentence.text)
+                        study_sentence = validated_study_sentence(
+                            proposal, source_language, forms, source_text=sentence.text
+                        )
         if not isinstance(raw_items, list):
             flags.append(ValidationFlag("invalid_items", "Sentence items must be an array"))
             translation, translation_warning = _parse_translation(record, sentence, bounded_wire=bounded_wire)
             output.append(
                 SentenceResult(
-                    sentence.sentence_id, "partial", (), bound_validation_flags(flags), translation, translation_warning,
+                    sentence.sentence_id,
+                    "partial",
+                    (),
+                    bound_validation_flags(flags),
+                    translation,
+                    translation_warning,
                     study_sentence=study_sentence,
                 )
             )
@@ -407,9 +430,11 @@ def validate_enrichment_response(
             if isinstance(item, ValidationFlag):
                 flags.append(item)
             elif item.category not in allowed:
-                flags.append(ValidationFlag(
-                    "disallowed_category", "Response used a category outside this run's selection", item_index
-                ))
+                flags.append(
+                    ValidationFlag(
+                        "disallowed_category", "Response used a category outside this run's selection", item_index
+                    )
+                )
             elif not _is_low_value_standalone_item(item, sentence, source_language=source_language):
                 lexical = item.category in _GERMAN_LEXICAL_CATEGORIES
                 if german and (lexical or item.category in {"grammar_pattern", "sentence_structure"}):
@@ -418,15 +443,20 @@ def validate_enrichment_response(
                         flag = ValidationFlag(
                             "ungrounded_expression", "Cited German words do not support this expression", item_index
                         )
-                        if len(flags) < MAX_DIAGNOSTICS_PER_SENTENCE and len(item.expression) <= MAX_DIAGNOSTIC_MESSAGE_LENGTH:
+                        if (
+                            len(flags) < MAX_DIAGNOSTICS_PER_SENTENCE
+                            and len(item.expression) <= MAX_DIAGNOSTIC_MESSAGE_LENGTH
+                        ):
                             grounding_rejections.append((flag, grounding_repair_identity(item)))
                         flags.append(flag)
                         continue
                     item = grounded
                     if lexical and not item.meaning:
-                        flags.append(ValidationFlag(
-                            "missing_meaning", "German expression needs a meaning in this use", item_index
-                        ))
+                        flags.append(
+                            ValidationFlag(
+                                "missing_meaning", "German expression needs a meaning in this use", item_index
+                            )
+                        )
                         continue
                 # A word elsewhere in the example is not enough: at least
                 # one cited range must cover a selected target occurrence.
@@ -435,9 +465,13 @@ def validate_enrichment_response(
                     continue
                 valid.append(item)
         if off_target and not valid and max_items:
-            flags.insert(0, ValidationFlag(
-                "off_target_patterns", "No returned discovery cited a selected target",
-            ))
+            flags.insert(
+                0,
+                ValidationFlag(
+                    "off_target_patterns",
+                    "No returned discovery cited a selected target",
+                ),
+            )
         if len(valid) > max_items or (bounded_wire and len(raw_items) > item_limit):
             flags.append(ValidationFlag("excess_items", f"Only the first {max_items} valid items are retained"))
         retained = select_pattern_items(valid, max_items, sentence.pattern_target_ranges)
@@ -459,7 +493,10 @@ def validate_enrichment_response(
 
 
 def _parse_translation(
-    record: object, sentence: SentenceInput, *, bounded_wire: bool,
+    record: object,
+    sentence: SentenceInput,
+    *,
+    bounded_wire: bool,
 ) -> tuple[str | None, str | None]:
     if not sentence.translation_requested:
         return None, None
@@ -472,7 +509,11 @@ def _parse_translation(
 
 
 def _parse_item(
-    raw: object, sentence: SentenceInput, item_index: int, *, provider_item_reply_units: int | None = None,
+    raw: object,
+    sentence: SentenceInput,
+    item_index: int,
+    *,
+    provider_item_reply_units: int | None = None,
 ) -> EnrichmentItem | ValidationFlag:
     def reject(message: str) -> ValidationFlag:
         return ValidationFlag("invalid_item", message, item_index)
@@ -552,25 +593,92 @@ def _parse_item(
     )
 
 
-
-_GERMAN_LEXICAL_CATEGORIES = frozenset({
-    "collocation", "idiom", "fixed_expression", "conversational_chunk", "verb_preposition",
-})
-_GERMAN_FUNCTION_WORDS = frozenset({
-    "aber", "alle", "alles", "auch", "dann", "dass", "dein", "deine", "denn", "deren", "dich", "doch",
-    "einem", "einen", "einer", "eine", "eines", "etwas", "haben", "ihnen", "ihren", "ihrem", "ihre",
-    "ihres", "immer", "jedem", "jeden", "jeder", "jenes", "kann", "kein", "keine", "keinen", "mich",
-    "mein", "meine", "meinen", "nicht", "noch", "oder", "ohne", "sehr", "sein", "seine", "sich",
-    "sind", "soll", "schon", "unser", "viel", "wann", "weil", "weit", "wenn", "wird", "wurde",
-    "euer", "eure", "eurem", "euren", "etwa", "hier", "dort", "diese", "dieser", "dieses",
-})
+_GERMAN_LEXICAL_CATEGORIES = frozenset(
+    {
+        "collocation",
+        "idiom",
+        "fixed_expression",
+        "conversational_chunk",
+        "verb_preposition",
+    }
+)
+_GERMAN_FUNCTION_WORDS = frozenset(
+    {
+        "aber",
+        "alle",
+        "alles",
+        "auch",
+        "dann",
+        "dass",
+        "dein",
+        "deine",
+        "denn",
+        "deren",
+        "dich",
+        "doch",
+        "einem",
+        "einen",
+        "einer",
+        "eine",
+        "eines",
+        "etwas",
+        "haben",
+        "ihnen",
+        "ihren",
+        "ihrem",
+        "ihre",
+        "ihres",
+        "immer",
+        "jedem",
+        "jeden",
+        "jeder",
+        "jenes",
+        "kann",
+        "kein",
+        "keine",
+        "keinen",
+        "mich",
+        "mein",
+        "meine",
+        "meinen",
+        "nicht",
+        "noch",
+        "oder",
+        "ohne",
+        "sehr",
+        "sein",
+        "seine",
+        "sich",
+        "sind",
+        "soll",
+        "schon",
+        "unser",
+        "viel",
+        "wann",
+        "weil",
+        "weit",
+        "wenn",
+        "wird",
+        "wurde",
+        "euer",
+        "eure",
+        "eurem",
+        "euren",
+        "etwa",
+        "hier",
+        "dort",
+        "diese",
+        "dieser",
+        "dieses",
+    }
+)
 _GERMAN_LETTERS = re.compile(r"[^\W\d_]+")
 _GERMAN_UMLAUTS = str.maketrans("äöü", "aou")
 
 
 # Permit surrounding typography, not punctuation inside the phrase. Preserve
 # the whole source tokens and their original character offsets in the result.
-_CITATION_EDGES = ".,;:!?…()«»‹›„“”\""
+_CITATION_EDGES = '.,;:!?…()«»‹›„“”"'
 
 _CITATION_DECIMAL = re.compile(r"[0-9]+(?:[.,][0-9]+)?")
 
@@ -581,7 +689,9 @@ _GERMAN_PRESENT_SEIN = frozenset({"bin", "bist", "ist", "sind", "seid", "sein"})
 
 
 def _trim_inflected_citation_at_price(
-    item: EnrichmentItem, sentence: SentenceInput, words: list[str],
+    item: EnrichmentItem,
+    sentence: SentenceInput,
+    words: list[str],
 ) -> EnrichmentItem:
     """Recover a local 'mit jemandem … sein' frame cited into a labeled price."""
     if len(words) != 4 or words[:2] != ["mit", "jemandem"] or words[-1] != "sein" or len(item.evidence) != 1:
@@ -597,14 +707,14 @@ def _trim_inflected_citation_at_price(
     if tokens[end + 2].text != "Preis:" or not GERMAN_LABELED_PRICE_FIELD.match(sentence.text, label.start):
         return item
     preposition, pronoun, predicate, verb = (
-        unicodedata.normalize("NFC", token.text).lower() for token in tokens[start:end + 1]
+        unicodedata.normalize("NFC", token.text).lower() for token in tokens[start : end + 1]
     )
     if preposition != "mit" or pronoun not in _GERMAN_DATIVE_PRONOUNS or predicate != words[2]:
         return item
     if verb not in _GERMAN_PRESENT_SEIN:
         return item
     left, right = tokens[start].start, tokens[end].end
-    return replace(item, evidence=(EvidenceRange(start, end, left, right, sentence.text[left:right + 1]),))
+    return replace(item, evidence=(EvidenceRange(start, end, left, right, sentence.text[left : right + 1]),))
 
 
 def _bind_german_literal_citation(item: EnrichmentItem, sentence: SentenceInput) -> EnrichmentItem | None:
@@ -614,8 +724,7 @@ def _bind_german_literal_citation(item: EnrichmentItem, sentence: SentenceInput)
         not 2 <= len(words) <= len(sentence.tokens)
         or not any(word[0].isalpha() and word[-1].isalpha() for word in words)
         or any(
-            not (word[0].isalpha() and word[-1].isalpha()) and not _CITATION_DECIMAL.fullmatch(word)
-            for word in words
+            not (word[0].isalpha() and word[-1].isalpha()) and not _CITATION_DECIMAL.fullmatch(word) for word in words
         )
     ):
         return item
@@ -624,7 +733,7 @@ def _bind_german_literal_citation(item: EnrichmentItem, sentence: SentenceInput)
     width = len(words)
     contiguous = sum(span.end - span.start + 1 for span in evidence) == evidence[-1].end - evidence[0].start + 1
     if contiguous and evidence[-1].end - evidence[0].start + 1 == width:
-        cited = sentence.text[evidence[0].char_start:evidence[-1].char_end + 1]
+        cited = sentence.text[evidence[0].char_start : evidence[-1].char_end + 1]
         if unicodedata.normalize("NFC", cited).lower().strip(_CITATION_EDGES).split() == words:
             return item  # An exact citation also disambiguates repeated occurrences.
 
@@ -638,7 +747,7 @@ def _bind_german_literal_citation(item: EnrichmentItem, sentence: SentenceInput)
         if unicodedata.normalize("NFC", token.text).lower().lstrip(_CITATION_EDGES) != words[0]:
             continue
         end = start + width - 1
-        text = sentence.text[token.start:sentence.tokens[end].end + 1]
+        text = sentence.text[token.start : sentence.tokens[end].end + 1]
         if unicodedata.normalize("NFC", text).lower().strip(_CITATION_EDGES).split() != words:
             continue
         found_literal = True
@@ -658,7 +767,7 @@ def _bind_german_literal_citation(item: EnrichmentItem, sentence: SentenceInput)
     if not all(overlaps(span, start, end) for span in evidence):
         return None  # Do not silently drop a stray range or borrow from another occurrence.
     left, right = sentence.tokens[start].start, sentence.tokens[end].end
-    return replace(item, evidence=(EvidenceRange(start, end, left, right, sentence.text[left:right + 1]),))
+    return replace(item, evidence=(EvidenceRange(start, end, left, right, sentence.text[left : right + 1]),))
 
 
 def _german_anchors(text: str) -> set[str]:
@@ -675,17 +784,14 @@ def _has_german_lexical_anchor(item: EnrichmentItem) -> bool:
     quoted = _german_anchors(" ".join(span.surface_text for span in item.evidence))
     if expected & quoted:
         return True
+
     # Tolerate inflection and a leading participle ge-. This intentionally
     # does not certify meaning or word order; the user still reviews the use.
     def prefixes(words: set[str]) -> set[str]:
-        return {
-            form[:4]
-            for word in words
-            for form in (word, word.removeprefix("ge"))
-            if len(form) >= 4
-        }
+        return {form[:4] for word in words for form in (word, word.removeprefix("ge")) if len(form) >= 4}
 
     return bool(prefixes(expected) & prefixes(quoted))
+
 
 def _uses_unspaced_script(text: str) -> bool:
     for ch in text:

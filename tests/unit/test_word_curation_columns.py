@@ -76,9 +76,22 @@ def test_reset_restores_the_first_run_arrangement(qtbot):
     assert not header.stretchLastSection()
     assert header.sectionResizeMode(0) == QHeaderView.ResizeMode.ResizeToContents
     assert all(
-        header.sectionResizeMode(col) == QHeaderView.ResizeMode.Interactive
-        for col in range(1, dlg.table.columnCount())
+        header.sectionResizeMode(col) == QHeaderView.ResizeMode.Interactive for col in range(1, dlg.table.columnCount())
     )
+
+
+def test_hiding_translation_preserves_manually_resized_sentence_column(qtbot):
+    """The fork keeps every data column user-resizable, including after hide/show."""
+    dlg = WordCurationDialog([_word()])
+    qtbot.addWidget(dlg)
+    dlg.resize(1280, 800)
+    dlg.show()
+    header = dlg.table.horizontalHeader()
+    header.resizeSection(4, 385)
+    dlg.table.setColumnHidden(TRANSLATION_COLUMN, False)
+    assert header.sectionSize(4) == 385
+    dlg.table.setColumnHidden(TRANSLATION_COLUMN, True)
+    assert header.sectionSize(4) == 385
 
 
 def test_reset_then_close_saves_the_first_run_arrangement(qtbot, tmp_path, monkeypatch):

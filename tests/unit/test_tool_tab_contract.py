@@ -18,7 +18,7 @@ from __future__ import annotations
 import contextlib
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -26,6 +26,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 pytest.importorskip("PyQt6.QtWidgets")
+
+from PyQt6.QtCore import QTranslator
 
 from anki_miner.gui.controllers.task_registry import TaskRegistry
 from anki_miner.gui.utils.run_off_thread import still_running
@@ -42,7 +44,6 @@ from anki_miner.models import TerminalOutcome
 from anki_miner.services.track_extractor import InputProbe, MediaTracks, TrackRef
 from anki_miner.services.video_ocr.region import Region
 from anki_miner.utils.audio_track_detector import SubtitleStream
-from anki_miner.utils.i18n import tr_format
 from tests.unit._tool_tab_harness import OS_ACCESS, FakeToolWorker, capture_slots, make_config
 
 _ENGINE_AVAILABLE = "anki_miner.services.asr._engine.available"
@@ -389,6 +390,39 @@ def test_choose_folder_then_reset(spec, qtbot, tmp_path):
     assert tab.clear_output_button.isHidden()
 
 
+@pytest.mark.parametrize("spec", _ALL_TABS, ids=_spec_id)
+def test_a_folder_under_home_reads_from_tilde_and_hovers_in_full(spec, qtbot, tmp_path, monkeypatch):
+    """L3: a picked folder showed as "/home/<user>/…"; the value starts at ~ now, the tooltip has it all."""
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    tab = _make_tab(spec, qtbot, tmp_path)
+    out = tmp_path / "Videos" / "out"
+    out.mkdir(parents=True)
+
+    with patch(_PICK_DIRECTORY, side_effect=lambda *a, on_done, **k: on_done(str(out))):
+        tab.choose_output_button.click()
+
+    assert tab.output_location_label.text().startswith("~/Videos/out")
+    assert str(tmp_path) not in tab.output_location_label.text()
+    assert tab.output_location_label.toolTip() == str(out)
+
+    tab.clear_output_button.click()
+
+    assert tab.output_location_label.toolTip() == tab._strings.output_default_path
+
+
+def test_downloads_default_folder_reads_from_tilde(qtbot, tmp_path, monkeypatch):
+    """L3: Download's default showed the whole /home/<user>/Downloads path."""
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    downloads = tmp_path / "Downloads"
+    with patch("anki_miner.gui.widgets.download_tab.QStandardPaths.writableLocation", return_value=str(downloads)):
+        tab = _make_tab(_DOWNLOAD, qtbot, tmp_path)
+
+    assert tab.output_location_label.text() == "~/Downloads"
+    assert tab.output_location_label.toolTip() == str(downloads)
+
+
 # ---------------------------------------------------------------------------
 # Worker lifecycle + close contract
 # ---------------------------------------------------------------------------
@@ -438,12 +472,12 @@ def test_file_skipped_logs_skipped_not_done(spec, qtbot, tmp_path):
     _start_single_run(spec, tab, tmp_path, worker, qtbot)
 
     for slot in skipped:
-        slot(0, tmp_path / "episode.out", "Skipped, exists")
+        slot(0, tmp_path / "episode.out", "already exists")
 
     log_text = tab.log_widget.text_edit.toPlainText()
     assert "Skipped" in log_text
     assert "episode.out" in log_text
-    assert "Skipped, exists" in log_text
+    assert "already exists" in log_text
     assert "Done" not in log_text
 
 
@@ -528,7 +562,61 @@ def test_a_finished_run_states_its_completion_in_the_pinned_bar(spec, qtbot, tmp
     for slot in finished:
         slot(TerminalOutcome.SUCCESS)
 
-    assert tab.action_bar.stage_label.full_text == tr_format(tab._strings.complete_template, 1)
+    assert tab.action_bar.stage_label.full_text == tab._strings.complete_line(1)
+
+
+@pytest.mark.parametrize("spec", _RUN_TABS, ids=_spec_id)
+def test_a_refused_run_drops_the_last_result(spec, qtbot, tmp_path):
+    """The banner's refusal must not stand above the line of the run before."""
+    tab = _make_tab(spec, qtbot, tmp_path)
+    tab.action_bar.set_last_result("Complete")
+    assert tab.action_bar.stage_label.full_text == "Complete"
+
+    with _patched(spec.run_patches):
+        getattr(tab, spec.primary).click()  # nothing chosen: refused
+
+    assert tab.issue_banner().current_issue() is not None
+    assert tab.action_bar.stage_label.full_text == ""
+
+
+class _NumerusRecorder(QTranslator):
+    """Passes every string through untouched and records the count tr() was given."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[tuple[str, str, int]] = []
+
+    def translate(self, context, source_text, disambiguation=None, n=-1):  # noqa: N802 - Qt override
+        self.calls.append((context, source_text, n))
+        return source_text
+
+    def isEmpty(self) -> bool:  # noqa: N802 - Qt override
+        return False
+
+
+@pytest.mark.parametrize("spec", _RUN_TABS, ids=_spec_id)
+def test_a_one_file_run_hands_its_count_to_the_plural_rule(spec, qtbot, tmp_path, qapp):
+    """P1/P2: Generate, Retime, Condense and Video OCR said "Complete — 1 files processed".
+
+    The count now reaches tr() as Qt's %n, so the catalog picks the form for one
+    (English: "1 file") instead of a sentence written for many.
+    """
+    tab = _make_tab(spec, qtbot, tmp_path)
+    worker = FakeToolWorker()
+    finished = capture_slots(worker.queue_finished)
+    _start_single_run(spec, tab, tmp_path, worker, qtbot)
+    recorder = _NumerusRecorder()
+    qapp.installTranslator(recorder)
+    try:
+        for slot in finished:
+            slot(TerminalOutcome.SUCCESS)
+    finally:
+        qapp.removeTranslator(recorder)
+
+    line = tab.action_bar.stage_label.full_text
+    counted = [source for context, source, n in recorder.calls if context == spec.tab_cls.__name__ and n == 1]
+    assert [source.replace("%n", "1") for source in counted if "%n" in source] == [line]
+    assert "1 files" not in line
 
 
 # ---------------------------------------------------------------------------
@@ -632,6 +720,69 @@ def test_config_refresh_mid_run_keeps_the_primary_disabled(spec, qtbot, tmp_path
 
 
 # ---------------------------------------------------------------------------
+# A hidden tool checks its engine when it is next shown
+# ---------------------------------------------------------------------------
+
+
+#: The tools that put the check off while hidden.
+_DEFERRED_TABS = [_CREATION, _RETIME, _CONDENSE, _TRACKS, _BOOKSYNC, _READABILITY]
+
+
+def _counted_checks(tab) -> list[object]:
+    checks: list[object] = []
+    tab._run_availability_scan = lambda *args: checks.append(args)
+    return checks
+
+
+def _refresh(tab) -> None:
+    tab.update_config(replace(tab.config, use_whitelist=not tab.config.use_whitelist))
+
+
+@pytest.mark.parametrize("spec", _DEFERRED_TABS, ids=_spec_id)
+def test_config_refresh_while_hidden_checks_the_engine_at_the_next_show(spec, qtbot, tmp_path):
+    """Several changes while hidden cost one check, and none is lost."""
+    tab = _make_tab(spec, qtbot, tmp_path)
+    checks = _counted_checks(tab)
+
+    _refresh(tab)
+    _refresh(tab)
+    assert checks == []
+
+    tab.show()
+    assert len(checks) == 1
+
+    tab.hide()
+    tab.show()
+    assert len(checks) == 1
+
+    _refresh(tab)
+    assert len(checks) == 2
+
+
+@pytest.mark.parametrize("spec", [_CREATION, _RETIME], ids=_spec_id)
+def test_an_in_app_install_is_noticed_at_the_next_show(spec, qtbot, tmp_path):
+    """The speech engine and alass installs re-send an unchanged config."""
+    tab = _make_tab(spec, qtbot, tmp_path)
+    checks = _counted_checks(tab)
+    tab.update_config(tab.config)
+    tab.show()
+    assert len(checks) == 1
+
+
+@pytest.mark.parametrize("spec", _DEFERRED_TABS, ids=_spec_id)
+def test_a_hidden_tool_mid_run_checks_its_engine_at_once(spec, qtbot, tmp_path):
+    """A problem the run reports picks its repair from the current verdict."""
+    tab = _make_tab(spec, qtbot, tmp_path)
+    checks = _counted_checks(tab)
+    tab.worker_thread = _RunningWorker()
+    try:
+        _refresh(tab)
+        assert len(checks) == 1
+    finally:
+        tab.worker_thread = None
+
+
+# ---------------------------------------------------------------------------
 # The bar counts finished files, in whatever order they finish
 # ---------------------------------------------------------------------------
 
@@ -712,9 +863,9 @@ def test_a_one_at_a_time_run_shows_the_values_it_always_did(spec, total_attr, co
     counts.append(snapshot().current)
     tab._on_file_finished(0, tmp_path / "a.out", None)
     counts.append(snapshot().current)
-    tab._on_file_progress(1, 100, "Skipped, exists")
+    tab._on_file_progress(1, 100, "already exists")
     counts.append(snapshot().current)
-    tab._on_file_skipped(1, tmp_path / "b.out", "Skipped, exists")
+    tab._on_file_skipped(1, tmp_path / "b.out", "already exists")
     counts.append(snapshot().current)
     tab._on_file_progress(2, 10, "Working")
     counts.append(snapshot().current)
@@ -726,6 +877,16 @@ def test_a_one_at_a_time_run_shows_the_values_it_always_did(spec, total_attr, co
     assert percents == [0, 33, 33, 66, 66, 100]  # set_composed draws through set_percent
     assert counts == [0, 1, 1, 2, 2, 3]
     assert tab._run_skipped == 1
+
+
+def test_a_long_file_list_is_capped():
+    files = [Path(f"/v/ep{i:02}.mkv") for i in range(12)]
+
+    names, more = CondenseTab._capped_names(files)
+
+    assert names.split(", ") == [f"ep{i:02}.mkv" for i in range(10)]
+    assert more == 2
+    assert CondenseTab._capped_names(files[:1]) == ("ep00.mkv", 0)
 
 
 @pytest.mark.parametrize(("spec", "total_attr"), _PARALLEL_TABS)

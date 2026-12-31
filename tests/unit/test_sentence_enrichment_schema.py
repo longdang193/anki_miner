@@ -230,10 +230,22 @@ def test_suppresses_standalone_single_word_items_while_keeping_multiword_and_suc
             {
                 "sentence_id": "de-1",
                 "items": [
-                    {"expression": "dreimal", "category": "fixed_expression", "evidence_ranges": [{"start": 2, "end": 2}]},
+                    {
+                        "expression": "dreimal",
+                        "category": "fixed_expression",
+                        "evidence_ranges": [{"start": 2, "end": 2}],
+                    },
                     {"expression": "liebend", "category": "collocation", "evidence_ranges": [{"start": 3, "end": 3}]},
-                    {"expression": "besteigen", "category": "verb_preposition", "evidence_ranges": [{"start": 6, "end": 6}]},
-                    {"expression": "etwas besteigen", "category": "verb_preposition", "evidence_ranges": [{"start": 6, "end": 6}]},
+                    {
+                        "expression": "besteigen",
+                        "category": "verb_preposition",
+                        "evidence_ranges": [{"start": 6, "end": 6}],
+                    },
+                    {
+                        "expression": "etwas besteigen",
+                        "category": "verb_preposition",
+                        "evidence_ranges": [{"start": 6, "end": 6}],
+                    },
                     {
                         "expression": "nicht in Frage kommen",
                         "category": "idiom",
@@ -350,8 +362,7 @@ def test_diagnostics_are_bounded_in_count_and_message_length() -> None:
     assert all(len(flag.message) == MAX_DIAGNOSTIC_MESSAGE_LENGTH for flag in bounded_flags)
 
     raw_diags = [
-        SentenceDiagnostic("s1", f"code_{i}", long_msg, item_index=i)
-        for i in range(MAX_DIAGNOSTICS_PER_SENTENCE + 5)
+        SentenceDiagnostic("s1", f"code_{i}", long_msg, item_index=i) for i in range(MAX_DIAGNOSTICS_PER_SENTENCE + 5)
     ]
     bounded_diags = bound_sentence_diagnostics([*raw_diags, *raw_diags])
     assert len(bounded_diags) == MAX_DIAGNOSTICS_PER_SENTENCE
@@ -388,11 +399,13 @@ def test_german_phrase_without_gloss_is_not_exportable():
     sentence = make_sentence("a", "Wir treffen eine Entscheidung.")
     record = {
         "sentence_id": "a",
-        "items": [{
-            "expression": "eine Entscheidung treffen",
-            "category": "collocation",
-            "evidence_ranges": [{"start": 1, "end": 3}],
-        }],
+        "items": [
+            {
+                "expression": "eine Entscheidung treffen",
+                "category": "collocation",
+                "evidence_ranges": [{"start": 1, "end": 3}],
+            }
+        ],
     }
     result = validate_enrichment_response(_response(record), [sentence], source_language="de")
     (validated,) = result.sentences
@@ -403,23 +416,41 @@ def test_german_phrase_without_gloss_is_not_exportable():
 def test_neighbor_words_do_not_extend_the_target_evidence_index_space():
     from dataclasses import replace
 
-    target = replace(make_sentence("target", "So war das nicht gemeint."), dialogue_context=(
-        "Ich habe mich sehr darueber geaergert.", "Dann lass uns neu anfangen.",
-    ))
-    result = validate_enrichment_response({
-        "sentences": [{
-            "sentence_id": "target",
-            "items": [
-                {"expression": "So war das nicht gemeint", "category": "conversational_chunk",
-                 "evidence_ranges": [{"start": 0, "end": 4}], "meaning": "Repairs a misunderstanding."},
-                {"expression": "neu anfangen", "category": "collocation",
-                 "evidence_ranges": [{"start": 8, "end": 9}], "meaning": "To make a fresh start."},
+    target = replace(
+        make_sentence("target", "So war das nicht gemeint."),
+        dialogue_context=(
+            "Ich habe mich sehr darueber geaergert.",
+            "Dann lass uns neu anfangen.",
+        ),
+    )
+    result = validate_enrichment_response(
+        {
+            "sentences": [
+                {
+                    "sentence_id": "target",
+                    "items": [
+                        {
+                            "expression": "So war das nicht gemeint",
+                            "category": "conversational_chunk",
+                            "evidence_ranges": [{"start": 0, "end": 4}],
+                            "meaning": "Repairs a misunderstanding.",
+                        },
+                        {
+                            "expression": "neu anfangen",
+                            "category": "collocation",
+                            "evidence_ranges": [{"start": 8, "end": 9}],
+                            "meaning": "To make a fresh start.",
+                        },
+                    ],
+                }
             ],
-        }],
-    }, [target]).sentences[0]
+        },
+        [target],
+    ).sentences[0]
     assert [item.expression for item in result.items] == ["So war das nicht gemeint"]
     assert result.items[0].evidence[0].surface_text == target.text
     assert any(flag.code == "invalid_item" for flag in result.flags)
+
 
 @pytest.mark.parametrize("suffix", ["}", "}}", "]}"])
 def test_complete_envelope_with_redundant_closers_still_validates_grounded_records(suffix: str) -> None:
@@ -433,7 +464,8 @@ def test_complete_envelope_with_redundant_closers_still_validates_grounded_recor
     assert result.flags == ()
     assert [entry.state for entry in result.sentences] == ["success", "success"]
     assert [entry.items[0].evidence[0].surface_text for entry in result.sentences] == [
-        "gute Preise", "breite Auswahl",
+        "gute Preise",
+        "breite Auswahl",
     ]
 
 
@@ -446,8 +478,17 @@ def test_complete_envelope_with_redundant_closers_still_validates_grounded_recor
         ('{"sentences":[],"sentences":[{"sentence_id":"ad","items":[]},{"sentence_id":"retail","items":[]}]}', "}"),
         ('{"sentences":[{"sentence_id":"ad","items":[]},{"sentence_id":"retail","items":[]}],"notes":"ignored"}', "}"),
         ('{"sentences":[{"sentence_id":"ad","items":[],"items":[]},{"sentence_id":"retail","items":[]}]}', "}"),
-        (json.dumps({"sentences": [{"sentence_id": "ad", "items": [], "number": float("nan")},
-                                  {"sentence_id": "retail", "items": []}]}), "}"),
+        (
+            json.dumps(
+                {
+                    "sentences": [
+                        {"sentence_id": "ad", "items": [], "number": float("nan")},
+                        {"sentence_id": "retail", "items": []},
+                    ]
+                }
+            ),
+            "}",
+        ),
         (_response({"sentence_id": "ad", "items": []}, {"sentence_id": "retail", "items": []}), "prose}"),
         (_response({"sentence_id": "ad", "items": []}, {"sentence_id": "retail", "items": []}), '{"sentences":[]}'),
         (_response({"sentence_id": "ad", "items": []}, {"sentence_id": "retail", "items": []}), "]}]]}}"),
@@ -477,29 +518,44 @@ def test_redundant_closer_does_not_bypass_item_evidence_checks() -> None:
     assert result.sentences[1].state == "success"
 
 
-@pytest.mark.parametrize(("text", "expression", "citation", "expected"), [
-    ("Ob Sand oder Staub, von mir bleibt nichts verschont Garantie auf alle Teile, wenn Sie",
-     "von mir bleibt nichts verschont", (8, 13), (4, 8)),
-    ("Finden Sie noch heute passende Angebote!", "noch heute", (1, 2), (2, 3)),
-    ("Finden Sie noch heute passende Angebote!", "noch heute", (3, 5), (2, 3)),
-    ("Noch heute? Buchen Sie noch heute!", "noch heute", (4, 5), (4, 5)),
-    ("Noch heute? Buchen Sie noch heute!", "noch heute", (3, 4), (4, 5)),
-    ("Noch heute? Buchen Sie noch heute!", "noch heute", (1, 4), None),
-    ("Finden Sie noch heute passende Angebote!", "noch heute", (0, 1), None),
-    ("Hier gilt das heute noch.", "noch heute", (3, 4), (3, 4)),
-    ("Sie kann damit rechnen.", "mit etwas rechnen", (2, 3), (2, 3)),
-    ("Lieferung innerhalb von 48 Stunden 100% garantiert.", "innerhalb von 48 Stunden", (1, 5), (1, 4)),
-    ("Innerhalb von 48 Stunden? Garantiert innerhalb von 48 Stunden.", "innerhalb von 48 Stunden", (3, 6), None),
-    ("Ab 2,5 Stunden gilt die Regel.", "ab 2,5 Stunden", (0, 3), (0, 2)),
-])
+@pytest.mark.parametrize(
+    ("text", "expression", "citation", "expected"),
+    [
+        (
+            "Ob Sand oder Staub, von mir bleibt nichts verschont Garantie auf alle Teile, wenn Sie",
+            "von mir bleibt nichts verschont",
+            (8, 13),
+            (4, 8),
+        ),
+        ("Finden Sie noch heute passende Angebote!", "noch heute", (1, 2), (2, 3)),
+        ("Finden Sie noch heute passende Angebote!", "noch heute", (3, 5), (2, 3)),
+        ("Noch heute? Buchen Sie noch heute!", "noch heute", (4, 5), (4, 5)),
+        ("Noch heute? Buchen Sie noch heute!", "noch heute", (3, 4), (4, 5)),
+        ("Noch heute? Buchen Sie noch heute!", "noch heute", (1, 4), None),
+        ("Finden Sie noch heute passende Angebote!", "noch heute", (0, 1), None),
+        ("Hier gilt das heute noch.", "noch heute", (3, 4), (3, 4)),
+        ("Sie kann damit rechnen.", "mit etwas rechnen", (2, 3), (2, 3)),
+        ("Lieferung innerhalb von 48 Stunden 100% garantiert.", "innerhalb von 48 Stunden", (1, 5), (1, 4)),
+        ("Innerhalb von 48 Stunden? Garantiert innerhalb von 48 Stunden.", "innerhalb von 48 Stunden", (3, 6), None),
+        ("Ab 2,5 Stunden gilt die Regel.", "ab 2,5 Stunden", (0, 3), (0, 2)),
+    ],
+)
 def test_german_literal_phrase_repairs_only_unambiguous_overlapping_citation(
-    text, expression, citation, expected,
+    text,
+    expression,
+    citation,
+    expected,
 ) -> None:
     sentence = make_sentence("s1", text)
     (record,) = validate_enrichment_response(
-        _response({"sentence_id": "s1", "items": [
-            _item(*citation, expression=expression, meaning="meaning"),
-        ]}),
+        _response(
+            {
+                "sentence_id": "s1",
+                "items": [
+                    _item(*citation, expression=expression, meaning="meaning"),
+                ],
+            }
+        ),
         [sentence],
         source_language="de",
     ).sentences
@@ -511,28 +567,50 @@ def test_german_literal_phrase_repairs_only_unambiguous_overlapping_citation(
     (item,) = record.items
     (span,) = item.evidence
     assert (span.start, span.end) == expected
-    assert span.surface_text == text[span.char_start:span.char_end + 1]
+    assert span.surface_text == text[span.char_start : span.char_end + 1]
 
 
-@pytest.mark.parametrize(("text", "expression", "ranges", "expected"), [
-    ("Bitte noch heute bestellen.", "noch heute", [(1, 1), (2, 2)], [(1, 1), (2, 2)]),
-    ("Bitte noch heute bestellen und bezahlen.", "noch heute", [(0, 1), (2, 3)], [(1, 2)]),
-    ("Bitte noch heute bestellen und bezahlen.", "noch heute", [(0, 1), (4, 5)], None),
-    ("Noch heute? Bestellen Sie noch heute.", "noch heute", [(0, 0), (4, 4)], None),
-    ("Wir haben eine Entscheidung sehr schnell getroffen.", "eine Entscheidung treffen", [(2, 3), (6, 6)],
-     [(2, 3), (6, 6)]),
-    ("Eine Entscheidung treffen? Wir haben eine Entscheidung gestern getroffen.", "eine Entscheidung treffen",
-     [(5, 6), (8, 8)], [(5, 6), (8, 8)]),
-])
+@pytest.mark.parametrize(
+    ("text", "expression", "ranges", "expected"),
+    [
+        ("Bitte noch heute bestellen.", "noch heute", [(1, 1), (2, 2)], [(1, 1), (2, 2)]),
+        ("Bitte noch heute bestellen und bezahlen.", "noch heute", [(0, 1), (2, 3)], [(1, 2)]),
+        ("Bitte noch heute bestellen und bezahlen.", "noch heute", [(0, 1), (4, 5)], None),
+        ("Noch heute? Bestellen Sie noch heute.", "noch heute", [(0, 0), (4, 4)], None),
+        (
+            "Wir haben eine Entscheidung sehr schnell getroffen.",
+            "eine Entscheidung treffen",
+            [(2, 3), (6, 6)],
+            [(2, 3), (6, 6)],
+        ),
+        (
+            "Eine Entscheidung treffen? Wir haben eine Entscheidung gestern getroffen.",
+            "eine Entscheidung treffen",
+            [(5, 6), (8, 8)],
+            [(5, 6), (8, 8)],
+        ),
+    ],
+)
 def test_german_multi_range_citation_preserves_discontinuous_evidence_but_checks_literal_anchor(
-    text, expression, ranges, expected,
+    text,
+    expression,
+    ranges,
+    expected,
 ) -> None:
     sentence = make_sentence("s1", text)
     (record,) = validate_enrichment_response(
-        _response({"sentence_id": "s1", "items": [
-            _item(expression=expression, meaning="meaning",
-                  evidence_ranges=[{"start": start, "end": end} for start, end in ranges]),
-        ]}),
+        _response(
+            {
+                "sentence_id": "s1",
+                "items": [
+                    _item(
+                        expression=expression,
+                        meaning="meaning",
+                        evidence_ranges=[{"start": start, "end": end} for start, end in ranges],
+                    ),
+                ],
+            }
+        ),
         [sentence],
         source_language="de",
     ).sentences
@@ -543,7 +621,7 @@ def test_german_multi_range_citation_preserves_discontinuous_evidence_but_checks
         return
     (item,) = record.items
     assert [(span.start, span.end) for span in item.evidence] == expected
-    assert all(span.surface_text == text[span.char_start:span.char_end + 1] for span in item.evidence)
+    assert all(span.surface_text == text[span.char_start : span.char_end + 1] for span in item.evidence)
 
 
 @pytest.mark.parametrize("category", ["grammar_pattern", "sentence_structure"])
@@ -551,9 +629,20 @@ def test_german_literal_construction_drops_unrelated_price_field_from_citation(c
     text = "Erstattung, wenn Sie mit uns unzufrieden sind Mein Preis: 99 Euro."
     sentence = make_sentence("s1", text)
     (record,) = validate_enrichment_response(
-        _response({"sentence_id": "s1", "items": [
-            _item(3, 8, expression="wenn Sie mit uns unzufrieden sind", category=category, meaning="refund condition"),
-        ]}),
+        _response(
+            {
+                "sentence_id": "s1",
+                "items": [
+                    _item(
+                        3,
+                        8,
+                        expression="wenn Sie mit uns unzufrieden sind",
+                        category=category,
+                        meaning="refund condition",
+                    ),
+                ],
+            }
+        ),
         [sentence],
         source_language="de",
     ).sentences
@@ -563,25 +652,43 @@ def test_german_literal_construction_drops_unrelated_price_field_from_citation(c
     assert span.surface_text == "wenn Sie mit uns unzufrieden sind"
     assert (span.start, span.end) == (1, 6)
 
-@pytest.mark.parametrize(("text", "citation", "expected"), [
-    ("Erstattung, wenn Sie mit mir unzufrieden sind Mein Preis: 99 Euro.", (4, 8), "mit mir unzufrieden sind"),
-    ("Erstattung, wenn Sie mit uns unzufrieden sind Unser Preis: 99 Euro.", (3, 8), "mit uns unzufrieden sind"),
-    ("Erstattung, wenn Sie mit mir unzufrieden sind Mein Preis: 99 Euro.", (3, 6), "mit mir unzufrieden sind"),
-    ("Erstattung, wenn Sie mit mir unzufrieden sind Mein Preis: schwankt.", (4, 8),
-     "mir unzufrieden sind Mein Preis:"),
-    ("Erstattung, wenn Sie mit mir nicht unzufrieden sind Mein Preis: 99 Euro.", (4, 9),
-     "mir nicht unzufrieden sind Mein Preis:"),
-    ("Erstattung, wenn Sie mit mir unzufrieden sind, sagte sie.", (4, 8), "mir unzufrieden sind, sagte sie."),
-    ("Erstattung, wenn Sie mit mir zufrieden sind Mein Preis: 99 Euro.", (4, 8),
-     "mir zufrieden sind Mein Preis:"),
-])
+
+@pytest.mark.parametrize(
+    ("text", "citation", "expected"),
+    [
+        ("Erstattung, wenn Sie mit mir unzufrieden sind Mein Preis: 99 Euro.", (4, 8), "mit mir unzufrieden sind"),
+        ("Erstattung, wenn Sie mit uns unzufrieden sind Unser Preis: 99 Euro.", (3, 8), "mit uns unzufrieden sind"),
+        ("Erstattung, wenn Sie mit mir unzufrieden sind Mein Preis: 99 Euro.", (3, 6), "mit mir unzufrieden sind"),
+        (
+            "Erstattung, wenn Sie mit mir unzufrieden sind Mein Preis: schwankt.",
+            (4, 8),
+            "mir unzufrieden sind Mein Preis:",
+        ),
+        (
+            "Erstattung, wenn Sie mit mir nicht unzufrieden sind Mein Preis: 99 Euro.",
+            (4, 9),
+            "mir nicht unzufrieden sind Mein Preis:",
+        ),
+        ("Erstattung, wenn Sie mit mir unzufrieden sind, sagte sie.", (4, 8), "mir unzufrieden sind, sagte sie."),
+        ("Erstattung, wenn Sie mit mir zufrieden sind Mein Preis: 99 Euro.", (4, 8), "mir zufrieden sind Mein Preis:"),
+    ],
+)
 def test_german_inflected_construction_repairs_only_attested_price_boundary(text, citation, expected) -> None:
     sentence = make_sentence("s1", text)
     (record,) = validate_enrichment_response(
-        _response({"sentence_id": "s1", "items": [
-            _item(*citation, expression="mit jemandem unzufrieden sein", category="grammar_pattern",
-                  meaning="to be dissatisfied with someone"),
-        ]}),
+        _response(
+            {
+                "sentence_id": "s1",
+                "items": [
+                    _item(
+                        *citation,
+                        expression="mit jemandem unzufrieden sein",
+                        category="grammar_pattern",
+                        meaning="to be dissatisfied with someone",
+                    ),
+                ],
+            }
+        ),
         [sentence],
         source_language="de",
     ).sentences
@@ -589,7 +696,7 @@ def test_german_inflected_construction_repairs_only_attested_price_boundary(text
     (item,) = record.items
     (span,) = item.evidence
     assert span.surface_text == expected
-    assert span.surface_text == text[span.char_start:span.char_end + 1]
+    assert span.surface_text == text[span.char_start : span.char_end + 1]
 
 
 def test_strict_provider_rejects_duplicate_json_fields_and_oversized_raw_body():
@@ -612,15 +719,22 @@ def test_provider_shape_salvage_does_not_make_unsupported_fields_or_excess_items
     ordinary = _item(expression="two words")
     unknown = _item(expression="two words", evidence=[{"start": 0, "end": 1}])
     response = {
-        "sentences": [{"sentence_id": "s1", "items": [ordinary, unknown, ordinary, ordinary, ordinary], "notes": "extra"}],
+        "sentences": [
+            {"sentence_id": "s1", "items": [ordinary, unknown, ordinary, ordinary, ordinary], "notes": "extra"}
+        ],
         "notes": "extra",
     }
     result = validate_enrichment_response(
-        json.dumps(response), [sentence], max_items=2, provider_item_reply_units=LEGACY_ITEM_REPLY_UNITS,
+        json.dumps(response),
+        [sentence],
+        max_items=2,
+        provider_item_reply_units=LEGACY_ITEM_REPLY_UNITS,
     )
     assert [flag.code for flag in result.flags] == ["unexpected_response_fields"]
     assert [flag.code for flag in result.sentences[0].flags] == [
-        "unexpected_response_fields", "invalid_item", "excess_items",
+        "unexpected_response_fields",
+        "invalid_item",
+        "excess_items",
     ]
     assert len(result.sentences[0].items) == 2
 
@@ -634,7 +748,9 @@ def test_previously_accepted_cached_item_is_not_rewritten_by_provider_limits():
     assert len(original.sentences[0].items) == 1
     assert original.sentences[0].items[0].meaning == item["meaning"].strip()
     fresh = validate_enrichment_response(
-        json.dumps(record), [sentence], provider_item_reply_units=LEGACY_ITEM_REPLY_UNITS,
+        json.dumps(record),
+        [sentence],
+        provider_item_reply_units=LEGACY_ITEM_REPLY_UNITS,
     )
     assert fresh.sentences[0].state == "partial"
     assert fresh.sentences[0].items == ()
@@ -645,24 +761,30 @@ def test_incomplete_provider_envelope_preserves_only_complete_rows(suffix):
     sentences = [make_sentence("s1", "two words"), make_sentence("s2", "more words")]
     first = json.dumps({"sentence_id": "s1", "items": [_item(expression="two words")]})
     result = validate_enrichment_response(
-        '{"sentences":[' + first + suffix, sentences, provider_item_reply_units=LEGACY_ITEM_REPLY_UNITS,
+        '{"sentences":[' + first + suffix,
+        sentences,
+        provider_item_reply_units=LEGACY_ITEM_REPLY_UNITS,
     )
     assert [flag.code for flag in result.flags] == ["invalid_json"]
     assert [row.state for row in result.sentences] == ["success", "missing"]
     assert result.sentences[0].items[0].expression == "two words"
 
 
-@pytest.mark.parametrize("invalid", [
-    '{"sentence_id":"unknown","items":[]}',
-    '{"sentence_id":"s1","sentence_id":"s2","items":[]}',
-    '{"sentence_id":"s1","items":[]}',
-    'not_json',
-])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        '{"sentence_id":"unknown","items":[]}',
+        '{"sentence_id":"s1","sentence_id":"s2","items":[]}',
+        '{"sentence_id":"s1","items":[]}',
+        "not_json",
+    ],
+)
 def test_incomplete_provider_envelope_cannot_salvage_misdirected_or_malformed_rows(invalid):
     sentences = [make_sentence("s1", "two words"), make_sentence("s2", "more words")]
     first = json.dumps({"sentence_id": "s1", "items": [_item(expression="two words")]})
     result = validate_enrichment_response(
-        '{"sentences":[' + first + ',' + invalid + ',{"unfinished":"',
-        sentences, provider_item_reply_units=LEGACY_ITEM_REPLY_UNITS,
+        '{"sentences":[' + first + "," + invalid + ',{"unfinished":"',
+        sentences,
+        provider_item_reply_units=LEGACY_ITEM_REPLY_UNITS,
     )
     assert [row.state for row in result.sentences] == ["missing", "missing"]

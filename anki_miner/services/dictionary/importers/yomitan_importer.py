@@ -22,7 +22,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, TypeVar
 
-from anki_miner.exceptions import SetupError, raise_if_cancelled
+from anki_miner.exceptions import AlreadyInstalledError, SetupError, raise_if_cancelled
+from anki_miner.languages._spaced.form_of import NON_LEMMA_TAG
 from anki_miner.services._sqlite_index import (
     language_identity,
     read_slot_language,
@@ -174,7 +175,7 @@ class _BankResult:
 
 def _read_bank(term_file: Path) -> list[Any]:
     try:
-        entries = json.loads(term_file.read_text(encoding="utf-8"))
+        entries = json.loads(term_file.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as e:
         raise SetupError(f"Invalid {term_file.name}: {e}") from e
     # A bank whose top-level JSON is not an array is wholly
@@ -313,6 +314,12 @@ def _render_bank(term_file: Path, *, sequenced: bool, dict_id: str, content_dict
         definition_tags = _definition_tags(entry)
         extra_term_tags = [t for t in str(entry[7]).split(" ") if t] if len(entry) > 7 and entry[7] else []
         all_tags = definition_tags + extra_term_tags
+        # A row of nothing but deinflection pairs names another headword and
+        # defines nothing. wty tags such rows ``non-lemma`` itself; KRDICT 2.0.0
+        # leaves them untagged (케찹 -> 케첩), and the lookup would then print the
+        # bare target as the definition instead of the target's own entry.
+        if NON_LEMMA_TAG not in all_tags and all(isinstance(member, list) for member in glossary):
+            all_tags.append(NON_LEMMA_TAG)
         # Column 4 (entry[3]) is `ruleIdentifiers`: the space-separated
         # deinflection condition flags. Stored raw on DictRow.rules for
         # the schema-v3 deinflector-fallback consumer (plan item 5.2).
@@ -513,7 +520,7 @@ def import_yomitan_zip(
             raise_if_index_nested(nested, missing_msg="Zip missing required index.json")
 
         try:
-            index = json.loads(index_file.read_text(encoding="utf-8"))
+            index = json.loads(index_file.read_text(encoding="utf-8-sig"))
         except json.JSONDecodeError as e:
             raise SetupError(f"Invalid index.json: {e}") from e
         if not isinstance(index, dict):
@@ -560,6 +567,11 @@ def import_yomitan_zip(
         # Enumerate term bank files for progress totals
         term_files = sorted(tmp_path.glob("term_bank_*.json"))
         if not term_files:
+            if any(tmp_path.glob("term_meta_bank_*.json")):
+                raise SetupError(
+                    "This is a frequency or pitch list, not a dictionary. "
+                    "Add it on the Frequency or Pitch Accent page in Settings."
+                )
             raise SetupError("Zip contains no term_bank_*.json files")
         workers = _bank_workers(workers, term_files)
 
@@ -754,7 +766,7 @@ def import_yomitan_zip(
 
         # Pre-check stays here (the helper owns only the promote skeleton).
         if os.path.lexists(final_path) and not overwrite:
-            raise SetupError(f"Dictionary '{dict_id}' already exists")
+            raise AlreadyInstalledError(f"Dictionary '{dict_id}' already exists")
         raise_if_cancelled(cancel_check)
         promote_staged_dir(
             staging,
@@ -893,7 +905,7 @@ def _collect_tags(
     tags: list[TagMeta] = []
     for tag_file in sorted(zip_root.glob("tag_bank_*.json")):
         try:
-            entries = json.loads(tag_file.read_text(encoding="utf-8"))
+            entries = json.loads(tag_file.read_text(encoding="utf-8-sig"))
         except json.JSONDecodeError as e:
             raise SetupError(f"Invalid {tag_file.name}: {e}") from e
         ensure_bank_array(entries, tag_file.name)
@@ -985,7 +997,7 @@ def _read_styles_css(zip_root: Path) -> str:
     try:
         if not styles_file.is_file() or styles_file.stat().st_size > _MAX_STYLES_CSS_BYTES:
             return ""
-        return styles_file.read_text(encoding="utf-8")
+        return styles_file.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
         return ""
 
@@ -1140,7 +1152,7 @@ def read_yomitan_index(zip_path: Path) -> dict[str, Any]:
             raw_bytes = read_member(zf, "index.json", limit=MAX_INDEX_JSON_BYTES)
             if len(raw_bytes) > MAX_INDEX_JSON_BYTES:
                 raise SetupError(f"index.json exceeds the {MAX_INDEX_JSON_BYTES:,}-byte cap")
-            raw = raw_bytes.decode("utf-8")
+            raw = raw_bytes.decode("utf-8-sig")
     except zipfile.BadZipFile as e:
         raise SetupError(f"Corrupt zip file: {e}") from e
 

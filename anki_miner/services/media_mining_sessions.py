@@ -95,9 +95,11 @@ def _resource_versions(config: AnkiMinerConfig) -> dict[str, object]:
             for entry in config.dictionary_chain
         ],
         "jmdict": _stat_hint(config.jmdict_path),
-        "whitelist": file_identity(config.whitelist_path)
-        if config.use_whitelist and config.whitelist_path and config.whitelist_path.is_file()
-        else None,
+        "whitelist": (
+            file_identity(config.whitelist_path)
+            if config.use_whitelist and config.whitelist_path and config.whitelist_path.is_file()
+            else None
+        ),
     }
 
 

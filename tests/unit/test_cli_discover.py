@@ -13,6 +13,7 @@ import pytest
 from anki_miner.cli import discover, entry
 from anki_miner.config import paths as config_paths
 from anki_miner.exceptions import AnkiBusyError, AnkiConnectionError
+from anki_miner.gui.utils.config_manager import GUIConfigManager
 from anki_miner.gui.utils.profile_store import ProfileStore
 from anki_miner.models import MediaData, TokenizedWord
 from anki_miner.models.learning_candidate import LearningCandidate
@@ -43,7 +44,7 @@ def booted(monkeypatch, test_config, tmp_path: Path):
     monkeypatch.setattr(entry, "_prepare_process", lambda: None)
     monkeypatch.setattr(entry, "_start_log", lambda _log_path: None)
     monkeypatch.setattr(entry, "_settings_exist", lambda: True)
-    monkeypatch.setattr(entry.GUIConfigManager, "load_config", classmethod(lambda cls: cfg))
+    monkeypatch.setattr(GUIConfigManager, "load_config", classmethod(lambda cls: cfg))
     return cfg
 
 
@@ -84,20 +85,20 @@ def _setup_pipeline(
     defs.has_offline_definitions.return_value = {w.mined_form: True for w in words}
     defs.offline_term_identities.return_value = {}
     defs.offline_term_readings.return_value = {}
-    defs.get_definitions_batch.side_effect = (
-        lambda pairs, *_a, **_k: (definitions if definitions is not None else [f"def:{p[0]}" for p in pairs])
+    defs.get_definitions_batch.side_effect = lambda pairs, *_a, **_k: (
+        definitions if definitions is not None else [f"def:{p[0]}" for p in pairs]
     )
-    defs.get_glossaries_batch.side_effect = (
-        lambda pairs, *_a, **_k: (definitions if definitions is not None else [f"def:{p[0]}" for p in pairs])
+    defs.get_glossaries_batch.side_effect = lambda pairs, *_a, **_k: (
+        definitions if definitions is not None else [f"def:{p[0]}" for p in pairs]
     )
 
     anki = anki_service or MagicMock()
     if anki_service is None:
         anki.verify_card_target.return_value = None
         anki.get_existing_vocabulary.return_value = set()
-        anki.match_existing_candidates.side_effect = (
-            lambda candidates, _fields: [DuplicateCheck(DuplicateCheckStatus.NO_MATCH) for _ in candidates]
-        )
+        anki.match_existing_candidates.side_effect = lambda candidates, _fields: [
+            DuplicateCheck(DuplicateCheckStatus.NO_MATCH) for _ in candidates
+        ]
         anki.create_cards_batch.side_effect = lambda payloads, *_a, **_k: list(range(101, 101 + len(payloads)))
         anki.last_created_note_ids = []
         anki.last_created_mined_forms = []
@@ -204,10 +205,20 @@ def test_available_media_and_selected_fields_can_export_without_video(booted, mo
     sub = _sub(tmp_path)
     path = tmp_path / "strict-selection.json"
     env = _setup_pipeline(monkeypatch)
-    code = entry.main([
-        "discover", str(sub), "--output", str(path), "--fields", "expression,audio",
-        "--json-scope", "selected_fields", "--media-policy", "available",
-    ])
+    code = entry.main(
+        [
+            "discover",
+            str(sub),
+            "--output",
+            str(path),
+            "--fields",
+            "expression,audio",
+            "--json-scope",
+            "selected_fields",
+            "--media-policy",
+            "available",
+        ]
+    )
     assert code == 0
     result = out()[-1]
     assert result["destinations"]["export"]["missing_media_count"] == 1
@@ -218,9 +229,7 @@ def test_available_media_and_selected_fields_can_export_without_video(booted, mo
     env.anki.create_cards_batch.assert_not_called()
 
 
-def test_profile_authority_and_ai_enrichment_expression_filtering(
-    booted, monkeypatch, out, tmp_path: Path
-) -> None:
+def test_profile_authority_and_ai_enrichment_expression_filtering(booted, monkeypatch, out, tmp_path: Path) -> None:
     sub = _sub(tmp_path)
     export_file = tmp_path / "ai.json"
     ai_profile = replace(
@@ -348,7 +357,7 @@ def test_unavailable_os_credential_sends_no_ai_request_and_keeps_native_export(
         ai_provider_base_urls={"openai": "https://api.openai.com/v1"},
         ai_default_model="gpt-4o-mini",
     )
-    monkeypatch.setattr(entry.GUIConfigManager, "load_config", classmethod(lambda cls: ai_cfg))
+    monkeypatch.setattr(GUIConfigManager, "load_config", classmethod(lambda cls: ai_cfg))
     _setup_pipeline(monkeypatch)
 
     class _UnavailableCreds:
@@ -398,9 +407,7 @@ def test_rejects_raw_credentials_and_profile_overrides_without_leaking(
     assert "tok-leak-888" not in captured.out + captured.err
 
 
-def test_rejects_credentials_and_ai_routing_in_extraction_settings_file(
-    booted, capfd, tmp_path: Path
-) -> None:
+def test_rejects_credentials_and_ai_routing_in_extraction_settings_file(booted, capfd, tmp_path: Path) -> None:
     sub = _sub(tmp_path)
     secret_file = tmp_path / "extract.json"
     secret_file.write_text(json.dumps({"api_key": "sk-file-secret"}), encoding="utf-8")
@@ -422,9 +429,7 @@ def test_rejects_credentials_and_ai_routing_in_extraction_settings_file(
     assert json.loads(capfd.readouterr().out.splitlines()[-1])["status"] == "usage_error"
 
 
-def test_mode_specific_arguments_and_video_requirements(
-    booted, monkeypatch, out, tmp_path: Path
-) -> None:
+def test_mode_specific_arguments_and_video_requirements(booted, monkeypatch, out, tmp_path: Path) -> None:
     sub = _sub(tmp_path)
     _setup_pipeline(monkeypatch)
 
@@ -440,7 +445,9 @@ def test_mode_specific_arguments_and_video_requirements(
 
     # anki_only rejects --output
     assert (
-        entry.main(["discover", str(sub), "--output-mode", "anki_only", "--accept-all", "--output", str(tmp_path / "x.json")])
+        entry.main(
+            ["discover", str(sub), "--output-mode", "anki_only", "--accept-all", "--output", str(tmp_path / "x.json")]
+        )
         == 2
     )
     assert out()[-1]["status"] == "usage_error"
@@ -456,7 +463,7 @@ def test_mode_specific_arguments_and_video_requirements(
 
     # anki_only when Anki audio/picture mapping is active requires --video
     media_cfg = replace(booted, anki_fields={**booted.anki_fields, "audio": "Audio"})
-    monkeypatch.setattr(entry.GUIConfigManager, "load_config", classmethod(lambda cls: media_cfg))
+    monkeypatch.setattr(GUIConfigManager, "load_config", classmethod(lambda cls: media_cfg))
     assert entry.main(["discover", str(sub), "--output-mode", "anki_only", "--accept-all"]) == 2
     assert out()[-1]["status"] == "usage_error"
 
@@ -481,9 +488,7 @@ def test_acceptance_validation_rejects_missing_unknown_and_stale_manifest_before
     cid = json.loads(export_ep1.read_text(encoding="utf-8"))["records"][0]["candidate_id"]
 
     # Unedited export file cannot be passed as acceptance manifest
-    assert (
-        entry.main(["discover", str(sub1), "--output-mode", "anki_only", "--accept-manifest", str(export_ep1)]) == 2
-    )
+    assert entry.main(["discover", str(sub1), "--output-mode", "anki_only", "--accept-manifest", str(export_ep1)]) == 2
     assert out()[-1]["status"] == "usage_error"
     env.anki.create_cards_batch.assert_not_called()
 
@@ -549,7 +554,7 @@ def test_explicit_subset_acceptance_writes_only_accepted_to_anki_and_keeps_pendi
         ai_provider_base_urls={"custom": "http://localhost:20128/v1"},
         ai_default_model="local-model",
     )
-    monkeypatch.setattr(entry.GUIConfigManager, "load_config", classmethod(lambda cls: ai_cfg))
+    monkeypatch.setattr(GUIConfigManager, "load_config", classmethod(lambda cls: ai_cfg))
     ai_cand = LearningCandidate(
         kind="phrase",
         canonical_expression="sich Mühe geben",
@@ -601,9 +606,7 @@ def test_explicit_subset_acceptance_writes_only_accepted_to_anki_and_keeps_pendi
     assert records["犬"]["curation_state"] == "pending"
 
 
-def test_duplicate_check_unavailable_in_export_only_vs_anki_modes(
-    booted, monkeypatch, out, tmp_path: Path
-) -> None:
+def test_duplicate_check_unavailable_in_export_only_vs_anki_modes(booted, monkeypatch, out, tmp_path: Path) -> None:
     sub = _sub(tmp_path)
     export_ok = tmp_path / "offline_export.json"
     export_combined = tmp_path / "offline_combined.json"
@@ -651,9 +654,7 @@ def test_duplicate_check_unavailable_in_export_only_vs_anki_modes(
     env.anki.create_cards_batch.assert_not_called()
 
 
-def test_combined_export_failure_with_anki_success_is_partial(
-    booted, monkeypatch, out, tmp_path: Path
-) -> None:
+def test_combined_export_failure_with_anki_success_is_partial(booted, monkeypatch, out, tmp_path: Path) -> None:
     sub = _sub(tmp_path)
     missing_dir_export = tmp_path / "nonexistent_dir" / "out.json"
     _setup_pipeline(monkeypatch)
@@ -679,9 +680,7 @@ def test_combined_export_failure_with_anki_success_is_partial(
     assert res["artifacts"] == {}
 
 
-def test_ai_enrichment_failure_preserves_native_discovery_and_export(
-    booted, monkeypatch, out, tmp_path: Path
-) -> None:
+def test_ai_enrichment_failure_preserves_native_discovery_and_export(booted, monkeypatch, out, tmp_path: Path) -> None:
     sub = _sub(tmp_path)
     export_file = tmp_path / "fallback.json"
     ai_cfg = replace(
@@ -692,7 +691,7 @@ def test_ai_enrichment_failure_preserves_native_discovery_and_export(
         ai_provider_base_urls={"custom": "http://localhost:20128/v1"},
         ai_default_model="local-model",
     )
-    monkeypatch.setattr(entry.GUIConfigManager, "load_config", classmethod(lambda cls: ai_cfg))
+    monkeypatch.setattr(GUIConfigManager, "load_config", classmethod(lambda cls: ai_cfg))
     _setup_pipeline(monkeypatch)
     monkeypatch.setattr(
         enrichment_pipeline,
@@ -711,9 +710,7 @@ def test_ai_enrichment_failure_preserves_native_discovery_and_export(
     assert [r["expression"] for r in records] == ["猫"]
 
 
-def test_cancellation_retains_completed_export_artifact_and_exits_130(
-    booted, monkeypatch, out, tmp_path: Path
-) -> None:
+def test_cancellation_retains_completed_export_artifact_and_exits_130(booted, monkeypatch, out, tmp_path: Path) -> None:
     if threading.current_thread() is not threading.main_thread():
         pytest.skip("signal handlers can only be installed from the main thread")
     sub = _sub(tmp_path)
@@ -785,9 +782,7 @@ def test_busy_and_setup_error_exit_codes(booted, monkeypatch, out, tmp_path: Pat
     assert out()[-1]["status"] == "usage_error"
 
 
-def test_accept_all_with_ai_and_native_keeps_ai_out_of_known_words_db(
-    booted, monkeypatch, out, tmp_path: Path
-) -> None:
+def test_accept_all_with_ai_and_native_keeps_ai_out_of_known_words_db(booted, monkeypatch, out, tmp_path: Path) -> None:
     sub = _sub(tmp_path)
     export_file = tmp_path / "all.csv"
     w1 = _word("猫", "猫がいる。", 1.0, 2.0)
@@ -800,7 +795,7 @@ def test_accept_all_with_ai_and_native_keeps_ai_out_of_known_words_db(
         ai_provider_base_urls={"custom": "http://localhost:20128/v1"},
         ai_default_model="local-model",
     )
-    monkeypatch.setattr(entry.GUIConfigManager, "load_config", classmethod(lambda cls: ai_cfg))
+    monkeypatch.setattr(GUIConfigManager, "load_config", classmethod(lambda cls: ai_cfg))
     ai_cand = LearningCandidate(
         kind="phrase",
         canonical_expression="on the house",
@@ -895,9 +890,7 @@ def test_validate_target_cefr_accepts_and_normalizes_valid_values(
     file_spec = discover.build_discover_spec(discover.validate_discover_inputs(file_args), booted)
     assert file_spec.config.ai_target_cefr == expected
 
-    rc_flag = entry.main(
-        ["discover", str(sub), "--output", str(export_file), "--target-cefr", raw]
-    )
+    rc_flag = entry.main(["discover", str(sub), "--output", str(export_file), "--target-cefr", raw])
     assert rc_flag == 0
     assert out()[-1]["status"] == "success"
 
@@ -945,8 +938,6 @@ def test_validate_target_cefr_rejects_malformed_duplicate_and_unsupported_values
     assert json.loads(capfd.readouterr().out.splitlines()[-1])["status"] == "usage_error"
 
     if isinstance(bad, str):
-        rc_flag = entry.main(
-            ["discover", str(sub), "--output", str(tmp_path / "out2.json"), "--target-cefr", bad]
-        )
+        rc_flag = entry.main(["discover", str(sub), "--output", str(tmp_path / "out2.json"), "--target-cefr", bad])
         assert rc_flag == 2
         assert json.loads(capfd.readouterr().out.splitlines()[-1])["status"] == "usage_error"

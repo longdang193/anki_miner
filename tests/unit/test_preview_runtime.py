@@ -67,7 +67,11 @@ def test_windowed_metadata_uses_inherited_standard_output():
         "sys.stdout=None; raise SystemExit(preview.write_build_commit())"
     )
     result = subprocess.run(
-        [sys.executable, "-c", script], capture_output=True, timeout=15, check=True, text=True,
+        [sys.executable, "-c", script],
+        capture_output=True,
+        timeout=15,
+        check=True,
+        text=True,
     )
     assert result.stdout == _COMMIT + "\n"
     assert not result.stderr
@@ -95,7 +99,9 @@ def test_preview_blocks_stable_updater_and_shortcut(monkeypatch):
 
     monkeypatch.setattr(app_updater, "PREVIEW_COMMIT", _COMMIT)
     monkeypatch.setattr(shortcut_service, "PREVIEW_COMMIT", _COMMIT)
-    info = UpdateInfo("4.1", "https://github.com/release", "https://github.com/installer", "", "a" * 64, "windows-frozen")
+    info = UpdateInfo(
+        "4.1", "https://github.com/release", "https://github.com/installer", "", "a" * 64, "windows-frozen"
+    )
     assert not app_updater.in_place_supported(info)
     monkeypatch.setattr(shortcut_service.ShortcutService, "resolve_executable", Mock(side_effect=AssertionError))
     shortcut = shortcut_service.ShortcutService.create_shortcut()

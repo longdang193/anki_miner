@@ -21,6 +21,7 @@ import pytest
 from anki_miner.config import create_default_config
 from anki_miner.gui.utils.config_manager import GUIConfigManager
 from anki_miner.gui.utils.service_factory import resolve_known_words_db_path
+from anki_miner.services.stats_service import StatsService
 from anki_miner.utils.audio_track_detector import get_media_duration_seconds
 from tests.e2e.app_config import build_app_config
 from tests.e2e.config import E2EConfig
@@ -90,7 +91,14 @@ def _plain(field_html: str) -> str:
 
 
 def _mine(
-    home: Path, tmp_path: Path, runs_dir: Path, video: Path, subtitle: Path, words: list[dict], command: str = "mine"
+    home: Path,
+    tmp_path: Path,
+    runs_dir: Path,
+    video: Path,
+    subtitle: Path,
+    words: list[dict],
+    command: str = "mine",
+    **top: object,
 ) -> dict:
     run_file = tmp_path / "run.json"
     run_file.write_text(
@@ -118,6 +126,7 @@ def _mine(
                         "words": words,
                     }
                 ],
+                **top,
             }
         ),
         encoding="utf-8",
@@ -166,9 +175,17 @@ def test_api_mine_round_trip(home, tmp_path) -> None:
     assert "学校" in rows[1]["sentence"] and "ねえ" in rows[1]["sentence"]  # merged with the line after
     assert not (runs_dir / "ep-01" / "media").exists()
     assert (test_home / "anki_miner.api.log").exists()
-    # The call touched neither the known-words nor the stats database.
+    # The call left the known-words database alone, and Analytics counts the run with its notes.
     config = GUIConfigManager.load_config()
-    assert not resolve_known_words_db_path(config).exists() and not config.stats_db_path.exists()
+    assert not resolve_known_words_db_path(config).exists()
+    stats = StatsService(config.stats_db_path, language="ja")
+    assert stats.load()
+    [session] = stats.get_recent_sessions()
+    assert (session.series_name, session.episode_name, session.cards_created) == (tmp_path.name, "ep", 3)
+    receipt = stats.get_run_receipt(session.id)
+    assert receipt is not None and set(receipt.note_ids) == {r["note_id"] for r in rows[:3]}
+    assert receipt.mined_forms == ()  # nothing for a card delete to revert in known_words.db
+    assert stats.get_series_difficulty() == []  # every word counted unknown: no score worth keeping
 
     # Mining the run again: Anki now has every word, and nothing new is written.
     verdict = _mine(test_home, tmp_path, runs_dir, video, subtitle, words[:3])
@@ -331,6 +348,27 @@ def test_api_render_and_media(home, tmp_path) -> None:
         check=True,
     )
     assert probe.stdout.strip() == "120"
+
+
+def test_api_sentence_only_render_on_a_word_first_note_type(home, tmp_path) -> None:
+    """The word is unmapped for the render, and still the note type's first field: only the example fields come back."""
+    test_home, fake = home
+    fake.seed_model(E2EConfig().note_type, ["Front", "Back", *_EXTRA_FIELDS.values()])
+    video = tmp_path / "ep.mkv"
+    shutil.copy(get_test_video(), video)
+    runs_dir = tmp_path / "runs"
+    runs_dir.mkdir()
+    subtitle = tmp_path / "ep.ja.srt"
+    subtitle.write_text(_srt(_ROUND_TRIP), encoding="utf-8")
+
+    words = [{"word": "本", "line_start": 2.9, "line_expansion": [0, 0]}]
+    verdict = _mine(test_home, tmp_path, runs_dir, video, subtitle, words, command="render", sentence_only=True)
+    assert verdict["ok"] is True, verdict
+    [row] = json.loads((runs_dir / "ep-01" / "render-1.json").read_text(encoding="utf-8"))["words"]
+    assert row["status"] == "rendered", row
+    assert set(row["fields"]) == set(_EXTRA_FIELDS.values()), row
+    assert _plain(row["fields"]["Sentence"]) == "ねえ、新しい本を買いました"
+    assert row["files"] and all((runs_dir / "ep-01" / name).is_file() for name in row["files"]), row
 
 
 def test_api_settings_import_round_trip(isolated_home, tmp_path) -> None:

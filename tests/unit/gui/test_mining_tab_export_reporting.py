@@ -87,9 +87,7 @@ def test_distinct_outcomes_with_identical_values_are_not_deduplicated(qtbot, tmp
         tab.registry.shutdown()
 
 
-def test_id_reuse_after_gc_does_not_suppress_distinct_terminal_outcome(
-    qtbot, monkeypatch, tmp_path
-) -> None:
+def test_id_reuse_after_gc_does_not_suppress_distinct_terminal_outcome(qtbot, monkeypatch, tmp_path) -> None:
     tab = _ExportReportingTab(AnkiMinerConfig())
     qtbot.addWidget(tab)
     tab.log_widget.update_export_activity = MagicMock()

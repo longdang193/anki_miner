@@ -18,6 +18,7 @@ import pytest
 from anki_miner.config import paths
 from anki_miner.gui import app as app_module
 from anki_miner.services import language_pack_installer
+from tests._release_contract import stable_release_smoke_languages
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -41,7 +42,7 @@ def test_the_shared_loop_is_opt_in_and_language_generic() -> None:
 
 def test_the_release_workflow_requests_the_ko_leg() -> None:
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    requested = [line.split(":", 1)[1].split() for line in workflow.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    requested = stable_release_smoke_languages(workflow)
     assert requested, "release.yml must request the language smoke legs"
     assert any("ko" in group for group in requested)
 

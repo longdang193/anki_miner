@@ -359,9 +359,14 @@ class TestSettingsTabIntegration:
             assert "ai.explanation_language_combo" in anchor_ids
 
             anchors_by_id = {a.stable_id: a for a in tab.setting_anchors()}
-            assert "Explanation and Translation Language" in anchors_by_id["ai.explanation_language_combo"].search_text()[0]
+            assert (
+                "Explanation and Translation Language"
+                in anchors_by_id["ai.explanation_language_combo"].search_text()[0]
+            )
             assert "Explanation Language" in anchors_by_id["ai.explanation_language_combo"].search_text()
-            assert "Enable AI sentence translation" in anchors_by_id["ai.ai_sentence_translation_checkbox"].search_text()
+            assert (
+                "Enable AI sentence translation" in anchors_by_id["ai.ai_sentence_translation_checkbox"].search_text()
+            )
 
             received: list[AnkiMinerConfig] = []
             tab.config_changed.connect(received.append)

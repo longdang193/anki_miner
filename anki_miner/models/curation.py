@@ -44,7 +44,7 @@ def _source_matches(candidate: LearningCandidate, occurrence: CandidateOccurrenc
         candidate.source == occurrence.source
         and candidate.episode == occurrence.episode
         and candidate.sentence_id == occurrence.sentence_id
-        and bool((candidate.source_sentence or '').strip())
+        and bool((candidate.source_sentence or "").strip())
         and candidate.source_sentence == occurrence.source_sentence
         and candidate.source_spans == occurrence.source_spans
         and candidate.cue_start == occurrence.cue_start
@@ -72,7 +72,8 @@ class StudySuggestionDetails(NamedTuple):
 
 
 def study_suggestion(
-    candidate: LearningCandidate, occurrence_index: OccurrenceChoice | None = None,
+    candidate: LearningCandidate,
+    occurrence_index: OccurrenceChoice | None = None,
 ) -> tuple[str | None, StudySentenceSource | None, bool]:
     """Get the selected suggestion, without changing the existing picker API."""
     proposal = study_suggestion_details(candidate, occurrence_index)
@@ -80,13 +81,15 @@ def study_suggestion(
 
 
 def study_suggestion_details(
-    candidate: LearningCandidate, occurrence_index: OccurrenceChoice | None = None,
+    candidate: LearningCandidate,
+    occurrence_index: OccurrenceChoice | None = None,
 ) -> StudySuggestionDetails:
     """Get only the suggestion belonging to this occurrence and interpretation."""
     source_index, variant = occurrence_index if isinstance(occurrence_index, tuple) else (occurrence_index, 0)
     occurrence = (
         representative_occurrence(candidate)
-        if source_index is None else resolve_candidate_occurrence(candidate, source_index)
+        if source_index is None
+        else resolve_candidate_occurrence(candidate, source_index)
     )
     options = occurrence.learning_options() if occurrence is not None else ()
     exact_source = occurrence is not None and _source_matches(candidate, occurrence)
@@ -95,8 +98,7 @@ def study_suggestion_details(
         # explicit selection. Do not borrow the fallback occurrence's text.
         return StudySuggestionDetails(None, None, False, False)
     matches = (
-        [index for index, option in enumerate(options) if _learning_matches(candidate, option)]
-        if exact_source else []
+        [index for index, option in enumerate(options) if _learning_matches(candidate, option)] if exact_source else []
     )
     # A resolved candidate may already represent an explicitly selected
     # alternate interpretation. A new review must not reset it to option 0.
@@ -106,7 +108,9 @@ def study_suggestion_details(
     learning = options[active_index] if options else None
     if learning is not None and learning.study_example is not None:
         return StudySuggestionDetails(
-            learning.study_example, learning.study_example_source, learning.study_example_needs_review,
+            learning.study_example,
+            learning.study_example_source,
+            learning.study_example_needs_review,
             learning.study_example_inferred_spelling,
         )
 
@@ -114,19 +118,17 @@ def study_suggestion_details(
     # the exact source and its uniquely matching interpretation, never when
     # selecting a different use. With no occurrences the projection is all
     # the available evidence, and there is no alternate to cross into.
-    same_flat_origin = (
-        not candidate.occurrences
-        or (
-            exact_source
-            and ((not options and variant == 0) or matches == [active_index])
-        )
+    same_flat_origin = not candidate.occurrences or (
+        exact_source and ((not options and variant == 0) or matches == [active_index])
     )
     source_needs_review = STUDY_NEEDS_REVIEW_FLAG in candidate.review_flags if same_flat_origin else False
     if learning is not None:
         source_needs_review = learning.study_example_needs_review or source_needs_review
     if same_flat_origin and candidate.study_sentence_source in {"ai", "source_excerpt"}:
         return StudySuggestionDetails(
-            candidate.study_sentence, candidate.study_sentence_source, source_needs_review,
+            candidate.study_sentence,
+            candidate.study_sentence_source,
+            source_needs_review,
             bool(candidate.study_sentence and STUDY_INFERRED_SPELLING_FLAG in candidate.review_flags),
         )
     return StudySuggestionDetails(None, None, source_needs_review, False)
@@ -415,10 +417,7 @@ def merge_colliding_candidates_for_anki(
     """Merge colliding candidates into one Anki note target while retaining occurrences."""
     if not items:
         raise ValueError("items must not be empty")
-    converted = [
-        from_tokenized_word(item) if isinstance(item, TokenizedWord) else item
-        for item in items
-    ]
+    converted = [from_tokenized_word(item) if isinstance(item, TokenizedWord) else item for item in items]
     safe_primary = primary_index if 0 <= primary_index < len(converted) else 0
     primary = converted[safe_primary]
 
@@ -482,7 +481,9 @@ def merge_colliding_candidates_for_anki(
                 occ.sentence_translation
                 and (
                     prev.sentence_translation is None
-                    or (occ.sentence_translation_source == "subtitle" and prev.sentence_translation_source != "subtitle")
+                    or (
+                        occ.sentence_translation_source == "subtitle" and prev.sentence_translation_source != "subtitle"
+                    )
                 )
             ):
                 occurrences_by_id[occ_id] = occ
@@ -500,9 +501,7 @@ def merge_colliding_candidates_for_anki(
         sentence_translation_source=sentence_translation_source,
         extraction_method=method,
         study_translations={
-            text: translation
-            for item in reversed(ordered)
-            for text, translation in item.study_translations.items()
+            text: translation for item in reversed(ordered) for text, translation in item.study_translations.items()
         },
         review_flags=flags,
         occurrences=occurrences,
@@ -583,9 +582,9 @@ def resolve_candidate(
 
     options = occ.learning_options() if occ is not None else ()
     learning = (
-        options[interpretation_index] if 0 <= interpretation_index < len(options)
-        else options[0] if options
-        else candidate
+        options[interpretation_index]
+        if 0 <= interpretation_index < len(options)
+        else options[0] if options else candidate
     )
     canonical_expression = (
         _clean_required_text(edit.canonical_expression, candidate.canonical_expression)
@@ -612,7 +611,10 @@ def resolve_candidate(
     reason = _clean_optional_text(edit.reason) if edit is not None and edit.reason is not None else learning.reason
     suggestion = study_suggestion_details(candidate, occurrence_index)
     study_sentence, study_source, manual_study_sentence = _resolve_study_sentence(
-        candidate, edit, suggestion, study_choice,
+        candidate,
+        edit,
+        suggestion,
+        study_choice,
     )
     flags = set(candidate.review_flags)
     flags.difference_update((STUDY_NEEDS_REVIEW_FLAG, STUDY_INFERRED_SPELLING_FLAG))
@@ -736,9 +738,7 @@ def build_curation_decisions(
                     if resolution.chosen_index in matched_group.indices
                     else 0
                 )
-                anki_accepted.append(
-                    merge_colliding_candidates_for_anki(group_items, primary_index=primary_pos)
-                )
+                anki_accepted.append(merge_colliding_candidates_for_anki(group_items, primary_index=primary_pos))
             else:
                 conflict_targets.add(matched_group.target_key)
 

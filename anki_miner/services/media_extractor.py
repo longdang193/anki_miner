@@ -5,13 +5,15 @@ import hashlib
 import itertools
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
 import time
 import wave
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from decimal import Decimal
 from pathlib import Path
@@ -29,8 +31,13 @@ from anki_miner.utils import (
     list_audio_streams,
     safe_filename,
 )
-from anki_miner.utils.audio_track_detector import TitleLanguage, get_media_duration_seconds, pick_audio_stream
-from anki_miner.utils.ffmpeg_resolver import resolve_ffmpeg, resolve_ffprobe
+from anki_miner.utils.audio_track_detector import (
+    TitleLanguage,
+    get_media_duration_seconds,
+    has_video_stream,
+    pick_audio_stream,
+)
+from anki_miner.utils.ffmpeg_resolver import binary_available, resolve_ffmpeg, resolve_ffprobe
 from anki_miner.utils.i18n import tr_format
 from anki_miner.utils.logging_ext import log_summary
 from anki_miner.utils.subprocess_log import log_command, log_command_result, tail_for_log
@@ -48,21 +55,17 @@ _RESOLVE: Any = object()
 #: Filter-file option spellings. ``-/opt <path>`` (read an option's value from a
 #: file) arrived in ffmpeg 7.0; ``-filter_script`` was deprecated the same cycle
 #: and REMOVED in ffmpeg 9.0. No single spelling spans both ends, so
-#: :meth:`MediaExtractorService._audio_filter_capability` probes for one.
+#: :meth:`MediaExtractorService._audio_filter_file_flag` probes for one.
 _FILTER_FILE_FLAG_MODERN = "-/filter:a"
 _FILTER_FILE_FLAG_LEGACY = "-filter_script:a"
 
-#: Probe input. The duration is load-bearing: ``anullsrc`` is an INFINITE source
-#: and ``-t`` caps OUTPUT duration, so pairing an unbounded source with a
-#: select-nothing graph means no output frame ever arrives and ffmpeg spins
-#: forever. ``d=`` bounds the source itself, which terminates either way.
+#: Probe input. ``anullsrc`` is an INFINITE source, so ``d=`` bounds it and the
+#: probe terminates.
 _FILTER_PROBE_SOURCE = "anullsrc=r=44100:cl=stereo:d=0.1"
 
-#: Probe filtergraph, selecting a window far past the probe input: a healthy
-#: ``aselect`` emits nothing. Deliberately NOT the caller's real condense graph —
-#: a real episode's first keep-period often starts at t=0, which would pass the
-#: probe input legitimately and read as a broken filter.
-_FILTER_PROBE_GRAPH = "aselect='between(t,1000,1001)',asetpts=N/SR/TB"
+#: Probe filtergraph. Only the option spelling is probed, so the graph is a
+#: pass-through any build has.
+_FILTER_PROBE_GRAPH = "anull"
 
 #: Shortest audio clip window. Guards against a zero- or negative-length
 #: ffmpeg ``-t``, which ffmpeg reads as no limit.
@@ -84,7 +87,10 @@ OPUS_MONO_MAX_KBPS = 256
 
 #: F-02 (R1): one loudness target for every sentence clip and condensed track,
 #: EBU R128 in a single pass. Fixed in code on purpose: there is no dB setting.
-LOUDNORM_FILTER = "loudnorm=I=-16:TP=-1.5:LRA=11"
+#: The Volume tool (``audio_leveler``) aims old cards' clips at the same two numbers.
+LOUDNESS_TARGET_LUFS = -16
+TRUE_PEAK_CEILING_DBTP = -1.5
+LOUDNORM_FILTER = f"loudnorm=I={LOUDNESS_TARGET_LUFS}:TP={TRUE_PEAK_CEILING_DBTP}:LRA=11"
 
 #: loudnorm upsamples to 192 kHz internally, so the output rate is pinned back
 #: to one that libmp3lame and libopus both take.
@@ -336,6 +342,27 @@ def _kill_quietly(proc: "subprocess.Popen[str]") -> None:
         proc.kill()
 
 
+#: What ffmpeg prints after the line that says why it failed.
+_FFMPEG_CLOSING_LINES = ("Conversion failed!", "frame=", "size=", "video:")
+_FFMPEG_COMPONENT_RE = re.compile(r"^(\[[^\]]*\]\s*)+")
+_FFMPEG_CODE_RE = re.compile(r"code:? -?\d+ \((.+)\)$")
+
+
+def _ffmpeg_reason(stderr: str) -> str:
+    """ffmpeg's own words for a failure, without component tags or paths ("" when it said nothing).
+
+    Stripped so every word that failed for one reason gives the same text.
+    """
+    for line in reversed(stderr.splitlines()):
+        text = _FFMPEG_COMPONENT_RE.sub("", line.strip())
+        if not text or text.startswith(_FFMPEG_CLOSING_LINES):
+            continue
+        if code := _FFMPEG_CODE_RE.search(text):
+            return code[1]
+        return text.rsplit(": ", 1)[-1][:200]
+    return ""
+
+
 class _FfmpegProcRegistry:
     """Live ffmpeg ``Popen`` handles for a single ``extract_media_batch`` run.
 
@@ -351,6 +378,23 @@ class _FfmpegProcRegistry:
         self._lock = threading.Lock()
         self._procs: set[subprocess.Popen[str]] = set()
         self._cancelled = False
+        self._failures: Counter[str] = Counter()
+
+    def note_failure(self, reason: str) -> None:
+        """Count one failed cut's reason; an empty one says nothing."""
+        if reason:
+            with self._lock:
+                self._failures[reason] += 1
+
+    @property
+    def common_failure(self) -> str:
+        """The reason most cuts failed for, or "" when none was given."""
+        with self._lock:
+            return self._failures.most_common(1)[0][0] if self._failures else ""
+
+    def forget_failures(self) -> None:
+        with self._lock:
+            self._failures.clear()
 
     @property
     def cancelled(self) -> bool:
@@ -396,6 +440,8 @@ class MediaExtractorService:
         """
         self.config = config
         self._still_height = still_height
+        self.prepared_media: Mapping[str, object] | None = None
+        self.prepared_hits = 0
         ensure_directory(config.media_temp_folder)
         self._audio_stream_cache: dict[Path, int | None] = {}
         self._audio_stream_list_cache: dict[Path, list[AudioStream]] = {}
@@ -408,10 +454,10 @@ class MediaExtractorService:
         # Keyed by ffmpeg encoder name (e.g. "libsvtav1", "libwebp_anim").
         self._animated_encoder_ok: dict[str, bool] = {}
         self._encoder_probe_lock = threading.Lock()
-        # Lazy, cached (filter-file flag, aselect works?) probe — see
-        # _audio_filter_capability. Shares _encoder_probe_lock: both are leaf
-        # probes that never call each other, so there is nothing to deadlock.
-        self._filter_capability: tuple[str, bool] | None = None
+        # Lazy, cached filter-file flag probe — see _audio_filter_file_flag.
+        # Shares _encoder_probe_lock: both are leaf probes that never call
+        # each other, so there is nothing to deadlock.
+        self._filter_file_flag: str | None = None
         # Per-extraction discriminator for temp clip filenames. Two words that
         # share lemma+start_time (kanji-variant collapse, or an
         # allow_duplicate_cards run's dedup bypass) would otherwise map to the
@@ -422,6 +468,48 @@ class MediaExtractorService:
         # extract_media_batch draws every word's seq in input order before its
         # pool starts; a direct extract_media call draws its own.
         self._clip_seq = itertools.count()
+
+    def ffmpeg_available(self) -> bool:
+        """Whether the ffmpeg every cut would run is there. A path lookup, not a launch."""
+        return binary_available(resolve_ffmpeg(self.config))
+
+    def has_picture(self, video_file: Path) -> bool | None:
+        """Whether *video_file* has a picture to cut; None when it cannot be read."""
+        return has_video_stream(video_file, resolve_ffprobe(self.config))
+
+    def media_plan(self, source: Path, word: TokenizedWord, track: int | None) -> dict[str, object] | None:
+        """Describe only combinations covered by the versioned still + MP3 contract."""
+        cfg = self.config
+        if (
+            cfg.screenshot_animated
+            or self._still_height is not None
+            or cfg.audio_format != "mp3"
+            or not cfg.normalize_audio_loudness
+            or cfg.audio_bitrate not in (96, 192)
+        ):
+            return None
+        from anki_miner.services.prepared_media import plan
+
+        try:
+            stream = self._resolve_audio_track_global_index(source, track)
+            if stream is None:
+                return None
+            start, duration = resolve_audio_window(word, cfg.audio_padding)
+            frame = resolve_screenshot_time(word, word.start_time, word.duration, cfg.screenshot_offset)
+            return plan(
+                source,
+                resolve_ffmpeg(cfg),
+                stream,
+                ffmpeg_seconds(frame),
+                ffmpeg_seconds(start),
+                ffmpeg_seconds(duration),
+                cfg.audio_bitrate,
+                clip_audio_filter(duration),
+                LOUDNORM_SAMPLE_RATE,
+                f"{SQUARE_PIXELS_FILTER},scale=-2:'min({STILL_MAX_HEIGHT},ih)'",
+            )
+        except (OSError, ValueError, RuntimeError):
+            return None
 
     def extract_media(
         self,
@@ -491,6 +579,43 @@ class MediaExtractorService:
         screenshot_path = output_dir / screenshot_file
         audio_path = output_dir / audio_file
 
+        # Resolve the source window for both ordinary encoding and verified
+        # prepared-media reuse. The range is requested source bounds, not a
+        # claim about how much audio was available at EOF.
+        audio_start, audio_duration = resolve_audio_window(word, self.config.audio_padding)
+
+        if (
+            self.prepared_media
+            and not audio_only
+            and include_audio
+            and include_screenshot
+            and effective_fmt is None
+            and temp_folder is not None
+        ):
+            from anki_miner.services.prepared_media import restore
+
+            if proc_registry is not None and proc_registry.cancelled:
+                return MediaData()
+            try:
+                plan = self.media_plan(video_file, word, audio_track_override)
+            except Exception as exc:
+                logger.debug("Prepared media plan unavailable (%s). Using ordinary extraction.", type(exc).__name__)
+                plan = None
+            if proc_registry is not None and proc_registry.cancelled:
+                return MediaData()
+            if plan and restore(self.prepared_media, plan, screenshot_path, audio_path):
+                if proc_registry is not None and proc_registry.cancelled:
+                    return MediaData()
+                with self._cache_lock:
+                    self.prepared_hits += 1
+                return MediaData(
+                    screenshot_path=screenshot_path,
+                    audio_path=audio_path,
+                    screenshot_filename=screenshot_file,
+                    audio_filename=audio_file,
+                    audio_source_range=(audio_start, audio_start + audio_duration),
+                )
+
         # OVH-049: two separate ffmpeg invocations each re-open the source
         # container.  Merging them into one ``-i input -map 0:v -map 0:a``
         # with two outputs would halve container-open cost, but it is
@@ -502,11 +627,6 @@ class MediaExtractorService:
         # multi-GB MKV sources, the container-open cost is unquantified and
         # the precision/quality risk is non-zero.  Deferred; leave as-is.
 
-        # The audio window, resolved once: a user-edited clip_override (curator
-        # audio clip strip) or the padded subtitle window. Threaded into BOTH
-        # the audio encode and the animated screenshot, so a clip that is
-        # configured to match the audio still matches it after an edit.
-        audio_start, audio_duration = resolve_audio_window(word, self.config.audio_padding)
         # The static frame's instant, resolved once: a frame the user picked in
         # the curator, or the configured offset from the line's start.
         screenshot_time = resolve_screenshot_time(word, word.start_time, word.duration, self.config.screenshot_offset)
@@ -561,6 +681,7 @@ class MediaExtractorService:
         include_audio: bool = True,
         keep_partial: bool = False,
         animated_format: Any = _RESOLVE,
+        dropped_media: dict[str, MediaData] | None = None,
     ) -> list[tuple[TokenizedWord, MediaData]]:
         """Extract media for multiple words in parallel.
 
@@ -590,6 +711,9 @@ class MediaExtractorService:
             keep_partial: Keep a video-backed item when any requested medium
                 succeeded. Defaults to the established screenshot-primary
                 policy used by native word mining.
+
+            dropped_media: Filled with what a dropped word's cuts did produce,
+                by ``mined_form``, so the caller can name the cut that failed.
 
         Returns:
             List of (word, media_data) tuples — only words whose screenshot
@@ -639,6 +763,8 @@ class MediaExtractorService:
         audio_failures = 0
         exception_failures = 0
         n_logged = 0
+        failed_words = 0
+        without_audio: list[str] = []
         # Per-run registry of live ffmpeg processes so the cancel path can
         # kill them instead of waiting out their 30-60s encode timeouts.
         proc_registry = _FfmpegProcRegistry()
@@ -667,6 +793,7 @@ class MediaExtractorService:
         if audio_only and include_screenshot:
             output_dir = temp_folder if temp_folder is not None else self.config.media_temp_folder
             cover_path = self.extract_cover_art(video_file, output_dir, proc_registry=proc_registry)
+            proc_registry.forget_failures()  # a book without a cover is no word's failure
         # Poll only when the caller can actually cancel; otherwise block
         # until the next future completes.
         poll = self._CANCEL_POLL_INTERVAL if cancelled_check else None
@@ -684,25 +811,59 @@ class MediaExtractorService:
         # a re-mine of a few lines gets more threads per encode, not fewer.
         threads = self._ffmpeg_threads(min(max(1, max_workers), len(windows)))
 
+        batch = None
+        if (
+            os.environ.get("ANKI_MINER_VIDEO_BATCH")
+            and include_screenshot
+            and include_audio
+            and not audio_only
+            and not self.config.screenshot_animated
+            and animated_fmt is None
+            and windows
+        ):
+            from anki_miner.services import video_batch
+
+            batch = video_batch.create(self, video_file, audio_track_override, proc_registry, threads)
+
+        def make_cut(index: int) -> "video_batch.Cut":
+            word = words[index]
+            stem = _media_stem(word, seqs[index])
+            directory = temp_folder if temp_folder is not None else self.config.media_temp_folder
+            start, length = resolve_audio_window(word, self.config.audio_padding)
+            frame = resolve_screenshot_time(word, word.start_time, word.duration, self.config.screenshot_offset)
+            return video_batch.Cut(
+                frame, start, length, directory / f"{stem}.jpg", directory / f"{stem}.{self.config.audio_format}"
+            )
+
+        if batch is not None and batch.mode in {"shared", "dxva2"} and 16 <= len(windows) <= 256:
+            batch.prepare([make_cut(indices[0]) for indices in windows.values()])
+
+        def extract(index: int) -> MediaData:
+            word = words[index]
+            if batch is not None:
+                cut = make_cut(index)
+                result = batch.take(cut)
+                if result is not None:
+                    return result
+                if proc_registry.cancelled:
+                    return MediaData()
+            return self.extract_media(
+                video_file,
+                word,
+                temp_folder,
+                audio_track_override=audio_track_override,
+                proc_registry=proc_registry,
+                audio_only=audio_only,
+                include_screenshot=include_screenshot,
+                include_audio=include_audio,
+                animated_format=animated_fmt,
+                seq=seqs[index],
+                threads=threads,
+            )
+
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             # One job per window, run by the window's first word.
-            future_to_window = {
-                executor.submit(
-                    self.extract_media,
-                    video_file,
-                    words[indices[0]],
-                    temp_folder,
-                    audio_track_override=audio_track_override,
-                    proc_registry=proc_registry,
-                    audio_only=audio_only,
-                    include_screenshot=include_screenshot,
-                    include_audio=include_audio,
-                    animated_format=animated_fmt,
-                    seq=seqs[indices[0]],
-                    threads=threads,
-                ): indices
-                for indices in windows.values()
-            }
+            future_to_window = {executor.submit(extract, indices[0]): indices for indices in windows.values()}
 
             # Collect results as they complete. concurrent.futures.wait with a
             # short timeout (instead of as_completed) so a cancel request is
@@ -756,6 +917,7 @@ class MediaExtractorService:
                             if include_audio and not has_audio:
                                 audio_failures += 1
                                 failed_media.append("audio")
+                            failed_words += bool(failed_media)
                             if failed_media and n_logged < 5:
                                 logger.warning(
                                     "Media extraction failed: lemma=%s medium=%s",
@@ -791,16 +953,15 @@ class MediaExtractorService:
                                 # OVH-044: screenshot succeeded but audio failed (default
                                 # mode only).  The card is still kept — that is the
                                 # intended curation policy — but the silent gap in the
-                                # Audio field is surfaced to the GUI error band.
+                                # Audio field is named below, after the batch.
                                 # audio_only with requested audio keys on has_audio,
                                 # so a word reaching here has audio. Picture-only is
                                 # the deliberate exception, with include_audio=False.
-                                if not audio_only and include_audio and not has_audio and progress_callback:
-                                    progress_callback.on_error(
-                                        word.mined_form,
-                                        QCoreApplication.translate("MediaExtractorService", "audio extraction failed"),
-                                    )
+                                if not audio_only and include_audio and not has_audio:
+                                    without_audio.append(word.mined_form)
                             else:
+                                if dropped_media is not None:
+                                    dropped_media[word.mined_form] = media
                                 # Full translated templates — never compose from a
                                 # bare skip_reason variable (untranslatable).
                                 skip_template = (
@@ -814,17 +975,8 @@ class MediaExtractorService:
                                 # failed (screenshot in default mode, audio in
                                 # audio_only mode).  A frame can always be grabbed at a
                                 # valid timestamp, so a screenshot miss is a real ffmpeg
-                                # failure, not a clean skip.  Surface it via on_error so
-                                # the GUI error band shows it; on_error is non-fatal and
-                                # does not abort the run.
-                                if progress_callback:
-                                    progress_callback.on_error(
-                                        word.mined_form,
-                                        QCoreApplication.translate(
-                                            "MediaExtractorService",
-                                            "media extraction failed — see log",
-                                        ),
-                                    )
+                                # failure, not a clean skip: it counts in the summary
+                                # below, and the run's Not mined block names it.
 
                         except Exception as e:
                             exception_failures += 1
@@ -835,8 +987,8 @@ class MediaExtractorService:
                                     type(e).__name__,
                                 )
                                 n_logged += 1
-                            if progress_callback:
-                                progress_callback.on_error(word.mined_form, str(e))
+                            failed_words += 1
+                            proc_registry.note_failure(str(e))
                     if was_cancelled:
                         break
 
@@ -846,8 +998,10 @@ class MediaExtractorService:
                 executor.shutdown(wait=False, cancel_futures=True)
                 proc_registry.kill_all()
 
-        if progress_callback and not was_cancelled:
-            progress_callback.on_complete()
+        if progress_callback:
+            self._report_failures(progress_callback, failed_words, proc_registry.common_failure, without_audio)
+            if not was_cancelled:
+                progress_callback.on_complete()
 
         log_summary(
             logger,
@@ -861,6 +1015,34 @@ class MediaExtractorService:
             cancelled=was_cancelled,
         )
         return [kept[index] for index in sorted(kept)]
+
+    @staticmethod
+    def _report_failures(
+        progress_callback: ProgressCallback, failed_words: int, reason: str, without_audio: list[str]
+    ) -> None:
+        """Say once how many words lost a cut and why, and which cards have no audio.
+
+        Through ``on_error``, which is non-fatal and does not abort the run.
+        """
+        if not failed_words:
+            return
+        if reason:
+            template = QCoreApplication.translate(
+                "MediaExtractorService", "Audio or picture failed for %n word(s): %1", "", failed_words
+            )
+        else:
+            template = QCoreApplication.translate(
+                "MediaExtractorService", "Audio or picture failed for %n word(s).", "", failed_words
+            )
+        progress_callback.on_error("", tr_format(template, reason))
+        if without_audio:
+            progress_callback.on_error(
+                "",
+                tr_format(
+                    QCoreApplication.translate("MediaExtractorService", "Cards without audio: %1"),
+                    ", ".join(without_audio),
+                ),
+            )
 
     def extract_cover_art(
         self,
@@ -1208,6 +1390,8 @@ class MediaExtractorService:
             # stderr, so the command line is the entire diagnosis.
             log_command(logger, op_name, cmd, timeout_s=timeout, level=logging.WARNING)
             logger.warning("%s error%s: %s: %s", op_name, suffix, type(e).__name__, e)
+            if proc_registry is not None:
+                proc_registry.note_failure(getattr(e, "strerror", None) or str(e))
             return False
         if proc_registry is not None and not proc_registry.register(proc):
             # Cancel raced the spawn: kill the fresh process; the context
@@ -1224,6 +1408,8 @@ class MediaExtractorService:
                     _kill_quietly(proc)
                     proc.communicate()  # drain pipes + reap the killed process
                     logger.warning("%s timed out%s after %ss", op_name, suffix, timeout)
+                    if proc_registry is not None:
+                        proc_registry.note_failure("ffmpeg timed out")
                     log_command_result(
                         logger,
                         op_name,
@@ -1261,6 +1447,8 @@ class MediaExtractorService:
             # Killed by a batch cancel — expected, not an ffmpeg failure.
             logger.debug("%s cancelled%s", op_name, suffix)
             return False
+        if proc_registry is not None:
+            proc_registry.note_failure(_ffmpeg_reason(stderr))
         stderr_last_line = stderr.rstrip().splitlines()[-1] if stderr.strip() else "-"
         logger.warning("%s failed%s: ffmpeg exit code %s: %s", op_name, suffix, proc.returncode, stderr_last_line)
         # The last line is usually "Conversion failed!"; ffmpeg's actual cause
@@ -1295,6 +1483,27 @@ class MediaExtractorService:
         if screenshot_time is None:
             screenshot_time = resolve_screenshot_time(None, start_time, duration, self.config.screenshot_offset)
 
+        def grab(second: float) -> bool:
+            cmd = self._still_command(video_file, second, output_path, threads)
+            return (
+                self._run_ffmpeg(
+                    cmd,
+                    "Static screenshot extraction",
+                    timeout=30,
+                    context=output_path.name,
+                    proc_registry=proc_registry,
+                )
+                and output_path.exists()
+            )
+
+        # A line can claim to end after the video does (YouTube's last
+        # auto-caption cue usually does), which puts its offset past the last
+        # frame. The line's own start is still inside the video.
+        return grab(screenshot_time) or (screenshot_time > start_time and grab(start_time))
+
+    def _still_command(
+        self, video_file: Path, screenshot_time: float, output_path: Path, threads: int | None
+    ) -> list[str]:
         # The quotes are filtergraph quoting for the comma inside min(); ffmpeg
         # reads them itself, so they belong in the argv element.
         scale = [
@@ -1303,7 +1512,7 @@ class MediaExtractorService:
             + ","
             + (f"scale=-2:{self._still_height}" if self._still_height else f"scale=-2:'min({STILL_MAX_HEIGHT},ih)'"),
         ]
-        cmd = [
+        return [
             resolve_ffmpeg(self.config),
             "-y",  # Overwrite output
             "-ss",
@@ -1318,12 +1527,6 @@ class MediaExtractorService:
             "2",  # Quality (2 = high)
             str(output_path),
         ]
-
-        if not self._run_ffmpeg(
-            cmd, "Static screenshot extraction", timeout=30, context=output_path.name, proc_registry=proc_registry
-        ):
-            return False
-        return output_path.exists()
 
     @staticmethod
     def _ffmpeg_threads(concurrency: int) -> int | None:
@@ -1395,36 +1598,28 @@ class MediaExtractorService:
                 )
             return available
 
-    def _audio_filter_capability(self) -> tuple[str, bool]:
-        """Probe ffmpeg once for the filter-file flag and a working ``aselect``.
+    def _audio_filter_file_flag(self) -> str:
+        """Probe ffmpeg once for the option that reads an audio filter graph from a file.
 
-        Returns ``(flag, aselect_ok)``:
-
-        * *flag* — :data:`_FILTER_FILE_FLAG_MODERN` on ffmpeg 7.0+, else
-          :data:`_FILTER_FILE_FLAG_LEGACY`. Guessing breaks one end or the other
-          with ``exit 8`` / "Error splitting the argument list: Option not found".
-        * *aselect_ok* — False when this build's ``aselect`` passes every frame
-          whatever its expression. Ubuntu's ffmpeg 8.0.1-3ubuntu2 ships exactly
-          that, and condensing against it silently yields FULL-LENGTH audio, so
-          the caller must refuse rather than write a useless file.
-
-        One probe answers both: run a select-nothing graph over a short synthetic
-        input and emit raw PCM to stdout. A rejected flag exits nonzero; a healthy
-        ``aselect`` writes zero bytes; an inert one writes the whole input.
+        Returns :data:`_FILTER_FILE_FLAG_MODERN` on ffmpeg 7.0+, else
+        :data:`_FILTER_FILE_FLAG_LEGACY`. Guessing breaks one end or the other
+        with ``exit 8`` / "Error splitting the argument list: Option not found".
+        The probe runs a pass-through graph over a short synthetic input; a
+        rejected spelling exits nonzero.
 
         Cached for the service's lifetime. A probe that cannot run at all (binary
-        missing, timeout) falls back to the legacy flag and assumes ``aselect``
-        works: that is the pre-probe behaviour, so an inconclusive probe cannot
-        regress a setup that works today, and a genuinely broken binary still
-        fails the real run with its own message.
+        missing, timeout) falls back to the legacy flag: that is the pre-probe
+        behaviour, so an inconclusive probe cannot regress a setup that works
+        today, and a genuinely broken binary still fails the real run with its
+        own message.
         """
         with self._encoder_probe_lock:
-            if self._filter_capability is None:
-                self._filter_capability = self._probe_audio_filter_capability()
-            return self._filter_capability
+            if self._filter_file_flag is None:
+                self._filter_file_flag = self._probe_audio_filter_file_flag()
+            return self._filter_file_flag
 
-    def _probe_audio_filter_capability(self) -> tuple[str, bool]:
-        """Run the probe for :meth:`_audio_filter_capability` (called under its lock)."""
+    def _probe_audio_filter_file_flag(self) -> str:
+        """Run the probe for :meth:`_audio_filter_file_flag` (called under its lock)."""
         with tempfile.NamedTemporaryFile(
             "w",
             suffix=".txt",
@@ -1450,14 +1645,11 @@ class MediaExtractorService:
                     _FILTER_PROBE_SOURCE,
                     flag,
                     str(graph_path),
-                    "-c:a",
-                    "pcm_s16le",
                     "-f",
-                    "s16le",
-                    "pipe:1",
+                    "null",
+                    "-",
                 ]
                 try:
-                    # No text=True: stdout is raw PCM and its SIZE is the signal.
                     proc = subprocess.run(
                         cmd,
                         capture_output=True,
@@ -1469,23 +1661,14 @@ class MediaExtractorService:
                     break
                 if proc.returncode != 0:
                     continue  # This spelling is not in this build; try the other.
-                if proc.stdout:
-                    logger.warning(
-                        "ffmpeg at %r has a non-functional 'aselect' filter: a probe graph that "
-                        "selects nothing returned %d bytes of audio. Condensing against this build "
-                        "would produce full-length output.",
-                        cmd[0],
-                        len(proc.stdout),
-                    )
-                    return flag, False
                 if flag == _FILTER_FILE_FLAG_LEGACY:
                     logger.info("ffmpeg predates 7.0; falling back to the deprecated %s.", flag)
-                return flag, True
+                return flag
         finally:
             with contextlib.suppress(OSError):
                 graph_path.unlink()
 
-        return _FILTER_FILE_FLAG_LEGACY, True
+        return _FILTER_FILE_FLAG_LEGACY
 
     def resolve_animated_format(self) -> str | None:
         """Effective animated screenshot format usable on this ffmpeg build.
@@ -1677,6 +1860,19 @@ class MediaExtractorService:
                 self._audio_stream_cache.pop(video_file, None)
                 self._no_jp_audio_warned.discard(video_file)
 
+    def unmatched_audio_track(self, video_file: Path, audio_track_override: int | None) -> AudioStream | None:
+        """The first audio track, when the cards' clips come from it for want of one in the mining language.
+
+        ``None`` when a track was chosen or matched, and for a lone track that
+        names no language: ordinary unlabelled videos stay quiet.
+        """
+        if self._resolve_audio_track_global_index(video_file, audio_track_override) is not None:
+            return None
+        streams = self._list_audio_streams_cached(video_file)
+        if not streams or (len(streams) == 1 and streams[0].language_tag in (None, "und")):
+            return None
+        return streams[0]
+
     def _warn_no_japanese_audio_once(self, video_file: Path) -> None:
         """Warn about the first-audio-stream fallback once per file per run."""
         with self._cache_lock:
@@ -1756,11 +1952,31 @@ class MediaExtractorService:
         Returns:
             True if successful, False otherwise
         """
+        cmd = self._audio_command(video_file, audio_start, audio_duration, output_path, audio_track_override)
+        if cmd is None:
+            return False
+        # Past the end of the audio, ffmpeg writes a headers-only file and exits
+        # 0. This makes that a failed cut instead of a silent clip.
+        cmd[1:1] = ["-abort_on", "empty_output"]
+        if not self._run_ffmpeg(
+            cmd, "Audio extraction", timeout=30, context=output_path.name, proc_registry=proc_registry
+        ):
+            return False
+        return output_path.exists()
+
+    def _audio_command(
+        self,
+        video_file: Path,
+        audio_start: float,
+        audio_duration: float,
+        output_path: Path,
+        audio_track_override: int | None,
+    ) -> list[str] | None:
         # Resolve encoder for the configured format and probe ffmpeg for support
         # before launching the encode. Cached probe; failure logs a clear error.
         encoder = "libopus" if self.config.audio_format == "opus" else "libmp3lame"
         if not self._check_encoder_available(encoder):
-            return False
+            return None
 
         # Resolve audio stream: honour override when set, else JP auto-detect.
         global_index = self._resolve_audio_track_global_index(video_file, audio_track_override)
@@ -1810,9 +2026,4 @@ class MediaExtractorService:
             cmd.extend(["-af", clip_audio_filter(audio_duration), "-ar", LOUDNORM_SAMPLE_RATE])
 
         cmd.append(str(output_path))
-
-        if not self._run_ffmpeg(
-            cmd, "Audio extraction", timeout=30, context=output_path.name, proc_registry=proc_registry
-        ):
-            return False
-        return output_path.exists()
+        return cmd

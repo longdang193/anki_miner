@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from anki_miner.languages._spaced.morphology import LatinLookupStrategy
+from anki_miner.languages._spaced.morphology import (
+    LatinLookupStrategy,
+    SeparableVerbPass,
+    StashedParticle,
+    stash_particle,
+)
 from anki_miner.languages._spaced.pos import UPOS_ALLOWED
 from anki_miner.languages._spaced.script import LatinScript
 from anki_miner.languages.de.morphology import (
@@ -18,7 +23,9 @@ from anki_miner.languages.de.morphology import (
     DE_OPENERS,
     DE_SEPARABLE_PREFIXES,
     SEPARABLE_VERB_DEPS,
-    adjd_as_adjective,
+    german_particle_candidates,
+    german_unattested_particle_candidates,
+    normalize_de_pos,
     particle_less_verb,
 )
 from anki_miner.languages.token import LanguageToken
@@ -113,9 +120,73 @@ def test_predicative_adjectives_become_adjectives():
     gern = LanguageToken(surface="gern", pos1="ADV", pos2="ADV", lemma="gern")
     gross = LanguageToken(surface="großer", pos1="ADJ", pos2="ADJA", lemma="groß")
     tokens = [leer, gern, gross]
-    assert adjd_as_adjective(tokens) is tokens
+    assert normalize_de_pos(tokens) is tokens
     assert [token.feature.pos1 for token in tokens] == ["ADJ", "ADV", "ADJ"]
     assert [token.feature.pos2 for token in tokens] == ["ADJD", "ADV", "ADJA"]
+
+
+@pytest.mark.parametrize("surface, tag", [("musst", "VMFIN"), ("müssen", "VMINF"), ("gemusst", "VMPP")])
+def test_modal_tags_keep_the_german_auxiliary_exclusion(surface, tag):
+    modal = LanguageToken(surface, "VERB", tag, surface)
+    imperative = LanguageToken("Mach", "VERB", "VVIMP", "mach")
+    normalize_de_pos([modal, imperative])
+    assert modal.feature.pos1 == "AUX" and not RULE.should_include(modal)
+    assert imperative.feature.pos1 == "VERB" and RULE.should_include(imperative)
+
+
+def _imperative(surface, particle, lemma=None, *, pos1="VERB"):
+    head = LanguageToken(surface, pos1, "VVIMP", lemma or surface.lower())
+    dependent = LanguageToken(particle, "ADV", "PTKVZ", particle)
+    stash_particle(head, StashedParticle(particle, dependent, "svp"))
+    return head, dependent
+
+
+def _german_join():
+    return SeparableVerbPass(
+        candidates=german_particle_candidates, unattested_candidates=german_unattested_particle_candidates
+    )
+
+
+@pytest.mark.parametrize(
+    "surface,particle,canonical",
+    [
+        ("Mach", "zu", "zumachen"),
+        ("Lern", "aus", "auslernen"),
+        ("Räume", "auf", "aufräumen"),
+        ("Sammle", "ein", "einsammeln"),
+    ],
+)
+def test_regular_imperative_join_only_when_dictionary_attests_the_infinitive(surface, particle, canonical):
+    head, dependent = _imperative(surface, particle)
+    calls = []
+
+    def attest(words):
+        calls.append(words)
+        return set(words) & {canonical}
+
+    _german_join()([head, dependent], attest, None)
+    assert len(calls) == 1 and canonical in calls[0]
+    assert head.feature.lemma == canonical and dependent.feature.pos1 == "PART"
+
+    head, dependent = _imperative(surface, particle)
+    _german_join()([head, dependent], None, None)
+    assert head.feature.lemma == surface.lower() and dependent.feature.pos1 == "ADV"
+    assert not head.feature.particle
+
+
+def test_irregular_imperative_needs_dictionary_form_of_or_a_canonical_model_lemma():
+    head, dependent = _imperative("Nimm", "ab")
+    _german_join()([head, dependent], lambda words: set(words) & {"abnehmen"}, None)
+    assert head.feature.lemma == "nimm" and dependent.feature.pos1 == "ADV"
+    head, dependent = _imperative("Nimm", "ab", "nehmen")
+    _german_join()([head, dependent], None, None)
+    assert head.feature.lemma == "abnehmen" and dependent.feature.pos1 == "PART"
+
+
+def test_reclassified_nonverb_head_does_not_consume_a_particle():
+    head, dependent = _imperative("Mach", "zu", pos1="NOUN")
+    _german_join()([head, dependent], lambda words: set(words) & {"zumachen"}, None)
+    assert head.feature.lemma == "mach" and dependent.feature.pos1 == "ADV"
 
 
 def test_german_quote_pairs_and_gender_labels():

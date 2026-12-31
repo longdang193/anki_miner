@@ -1,9 +1,9 @@
 """Ground a study-only request in its own German listing field."""
 
 from anki_miner.services.enrichment.candidates import (
-    _phrase_context,
     learning_candidates,
     repair_missing_phrase_examples,
+    source_example_context,
 )
 from anki_miner.services.enrichment.schemas import make_sentence
 from anki_miner.services.enrichment.service import _cached_result
@@ -21,16 +21,23 @@ def _case(source, citation=_CITATION):
     last = first + len(citation.split()) - 1
     result = _cached_result(
         sentence,
-        {"item": {
-            "expression": "nichts bleibt übrig",
-            "category": "fixed_expression",
-            "meaning": "Nothing is left over.",
-            "evidence": [{"start": first, "end": last}],
-        }},
+        {
+            "item": {
+                "expression": "nichts bleibt übrig",
+                "category": "fixed_expression",
+                "meaning": "Nothing is left over.",
+                "evidence": [{"start": first, "end": last}],
+            }
+        },
         source_language="de",
     )
     candidates = learning_candidates(
-        [sentence], [result], source="book", episode="listing", timings={}, source_language="de",
+        [sentence],
+        [result],
+        source="book",
+        episode="listing",
+        timings={},
+        source_language="de",
         prefer_ai_study_examples=True,
     )
     assert len(candidates) == 1
@@ -76,15 +83,15 @@ def test_listing_choice_scope_requires_separate_fields_and_keeps_crossing_eviden
     source = _PREFIX + _CHOICE + _TERMS
     left = source.index(_CITATION)
     end = source.index("Kaufpreises") + len("Kaufpreises")
-    scoped_start, scoped_end = _phrase_context(source, left, end, "de")
+    scoped_start, scoped_end = source_example_context(source, left, end, "de")
     assert scoped_start == 0
     assert "Erstattung des Kaufpreises" in source[scoped_start:scoped_end]
     plain = "Das Team prüft, " + _CHOICE + _TERMS
     left = plain.index(_CITATION)
-    assert _phrase_context(plain, left, left + len(_CITATION), "de")[0] == 0
+    assert source_example_context(plain, left, left + len(_CITATION), "de")[0] == 0
     unrelated = _PREFIX + _CHOICE + _TERMS.replace("Unser Preis", ". Dann prüfen wir die Bestellung. Unser Preis")
     left = unrelated.index(_CITATION)
-    assert _phrase_context(unrelated, left, left + len(_CITATION), "de")[0] == 0
+    assert source_example_context(unrelated, left, left + len(_CITATION), "de")[0] == 0
     no_price = _PREFIX + _CHOICE + " Erstattung des Kaufpreises, falls Sie nicht zufrieden sind"
     left = no_price.index(_CITATION)
-    assert _phrase_context(no_price, left, left + len(_CITATION), "de") == (0, len(no_price))
+    assert source_example_context(no_price, left, left + len(_CITATION), "de") == (0, len(no_price))

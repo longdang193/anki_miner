@@ -152,10 +152,16 @@ def test_media_review_shows_exact_excerpt_without_changing_original_or_clip(qtbo
     cue = f"Die Jungs haben sich mal wieder gestritten. {excerpt} Ich versuche doch alles."
     left = cue.index(target)
     word = replace(
-        _word(sentence=cue), lemma=target, surface=target, surface_start=left, surface_end=left + len(target),
+        _word(sentence=cue),
+        lemma=target,
+        surface=target,
+        surface_start=left,
+        surface_end=left + len(target),
     )
     dlg = WordCurationDialog(
-        [word], timed_source_language="de", study_suggestions_allowed=False,
+        [word],
+        timed_source_language="de",
+        study_suggestions_allowed=False,
         enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
         expect_enrichment_translation=True,
     )
@@ -186,12 +192,21 @@ def test_media_discovery_table_excerpt_does_not_replace_original_audio_or_transl
     tokens = tokenize_whitespace(cue)
     start = next(index for index, token in enumerate(tokens) if token.text == "Klamotten")
     candidate = LearningCandidate(
-        candidate_id="phrase", kind="phrase", canonical_expression=target, category="collocation", surface=target,
-        source_sentence=cue, source_spans=((start, start + 2),), cue_start=705.345, cue_end=716.785,
+        candidate_id="phrase",
+        kind="phrase",
+        canonical_expression=target,
+        category="collocation",
+        surface=target,
+        source_sentence=cue,
+        source_spans=((start, start + 2),),
+        cue_start=705.345,
+        cue_end=716.785,
         sentence_translation=source_translation,
     )
     dlg = WordCurationDialog(
-        [candidate], timed_source_language="de", study_suggestions_allowed=False,
+        [candidate],
+        timed_source_language="de",
+        study_suggestions_allowed=False,
         enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
         expect_enrichment_translation=True,
     )
@@ -217,11 +232,20 @@ def test_media_discovery_does_not_guess_when_spans_cross_sentence_boundaries(qtb
 
     cue = "Das ist ein Test. Wir bleiben hier."
     candidate = LearningCandidate(
-        candidate_id="phrase", kind="phrase", canonical_expression="Test bleiben", category="collocation", surface="Test. Wir bleiben",
-        source_sentence=cue, source_spans=((3, 5),), cue_start=1.0, cue_end=5.0,
+        candidate_id="phrase",
+        kind="phrase",
+        canonical_expression="Test bleiben",
+        category="collocation",
+        surface="Test. Wir bleiben",
+        source_sentence=cue,
+        source_spans=((3, 5),),
+        cue_start=1.0,
+        cue_end=5.0,
     )
     dlg = WordCurationDialog(
-        [candidate], timed_source_language="de", study_suggestions_allowed=False,
+        [candidate],
+        timed_source_language="de",
+        study_suggestions_allowed=False,
         enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
     )
     qtbot.addWidget(dlg)
@@ -229,6 +253,7 @@ def test_media_discovery_does_not_guess_when_spans_cross_sentence_boundaries(qtb
     assert dlg.table.item(0, 4).text() == cue
     assert dlg.table.item(0, 4).toolTip() == f"Full source cue: {cue}"
     assert dlg.media_excerpt_label.isHidden()
+
 
 @pytest.mark.parametrize("media", [True, False])
 def test_candidate_length_tracks_the_correct_text_when_study_sentence_is_edited(qtbot, media):
@@ -240,19 +265,27 @@ def test_candidate_length_tracks_the_correct_text_when_study_sentence_is_edited(
     study = "Ein Untertitel."
     replacement = "Ein anderer Untertitel."
     item = LearningCandidate(
-        "phrase", "Untertitel", "Untertitel", "collocation",
-        source_sentence=cue, study_sentence=study, study_sentence_source="manual",
+        "phrase",
+        "Untertitel",
+        "Untertitel",
+        "collocation",
+        source_sentence=cue,
+        study_sentence=study,
+        study_sentence_source="manual",
     )
     dlg = WordCurationDialog(
-        [item], timed_source_language="de" if media else None,
+        [item],
+        timed_source_language="de" if media else None,
         study_suggestions_allowed=not media,
         enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
     )
     qtbot.addWidget(dlg)
+
     def check(expected):
         cell = dlg.table.item(0, 8)
         assert cell.text() == str(len(expected))
         assert cell.data(SORT_ROLE) == float(len(expected))
+
     check(cue if media else study)
     dlg._candidate_edits[0] = CandidateEdit(study_sentence=replacement)
     dlg._repaint_candidate_row(0)
@@ -269,7 +302,9 @@ def test_native_media_length_uses_original_cue_after_manual_edit(qtbot):
     edited = "Nur ein Satz."
     word = _word(sentence=cue)
     dlg = WordCurationDialog(
-        [word], timed_source_language="de", study_suggestions_allowed=False,
+        [word],
+        timed_source_language="de",
+        study_suggestions_allowed=False,
         enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
     )
     qtbot.addWidget(dlg)
@@ -291,9 +326,10 @@ def test_media_review_flags_repeated_clause_marker_without_changing_cue(qtbot):
     excerpt = "Wir laden ihn ein zu einem selbst gekochten Essen."
     cue = f"Das ist so \u00fcblich, wenn wenn jemand Neues in die Nachbarschaft zieht. {excerpt}"
     start = cue.index("Essen")
-    word = replace(_word(sentence=cue), lemma="Essen", surface="Essen", surface_start=start, surface_end=start+5)
+    word = replace(_word(sentence=cue), lemma="Essen", surface="Essen", surface_start=start, surface_end=start + 5)
     dlg = WordCurationDialog(
-        [word, _word(sentence="Das ist ein Test.")], timed_source_language="de",
+        [word, _word(sentence="Das ist ein Test.")],
+        timed_source_language="de",
         enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
     )
     qtbot.addWidget(dlg)
@@ -308,6 +344,7 @@ def test_media_review_flags_repeated_clause_marker_without_changing_cue(qtbot):
     assert repeated_german_clause_marker("wenn, wenn jemand kommt", "de") is None
     assert repeated_german_clause_marker("das das Kind kennt", "de") is None
 
+
 def test_media_review_labels_cue_timing_and_flags_detached_complement(qtbot):
     from anki_miner.gui.widgets.dialogs.word_curation_dialog import POSITION_COLUMN, EnrichmentReview
     from anki_miner.models.learning_candidate import LearningCandidate
@@ -318,12 +355,20 @@ def test_media_review_labels_cue_timing_and_flags_detached_complement(qtbot):
     cue = f"Die zweite Runde lief. {excerpt} Wen ich schon immer gemocht hab. Dass Susan noch jemanden hatte."
     left = next(i for i, t in enumerate(tokenize_whitespace(cue)) if t.text == "Allerdings")
     candidate = LearningCandidate(
-        "phrase", "etwas nicht bedacht haben", "hatte Eddie nicht bedacht", "collocation",
-        source_sentence=cue, cue_start=2143.11, cue_end=2153.595,
-        source_spans=((left + 1, left + 4),), sentence_translation="The second round was underway.",
+        "phrase",
+        "etwas nicht bedacht haben",
+        "hatte Eddie nicht bedacht",
+        "collocation",
+        source_sentence=cue,
+        cue_start=2143.11,
+        cue_end=2153.595,
+        source_spans=((left + 1, left + 4),),
+        sentence_translation="The second round was underway.",
     )
     dlg = WordCurationDialog(
-        [candidate], timed_source_language="de", study_suggestions_allowed=False,
+        [candidate],
+        timed_source_language="de",
+        study_suggestions_allowed=False,
         enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
     )
     qtbot.addWidget(dlg)
@@ -339,7 +384,9 @@ def test_media_review_labels_cue_timing_and_flags_detached_complement(qtbot):
     assert not dlg.source_quality_label.isHidden()
     assert "Needs context" in dlg.source_quality_label.text()
     assert not has_detached_german_complement(cue, excerpt, "en")
-    assert not has_detached_german_complement("Das hatte Eddie nicht bedacht. Dass Susan ging.", "Das hatte Eddie nicht bedacht.", "de")
+    assert not has_detached_german_complement(
+        "Das hatte Eddie nicht bedacht. Dass Susan ging.", "Das hatte Eddie nicht bedacht.", "de"
+    )
 
 
 def test_media_only_labels_verified_clip_when_original_assets_still_match(qtbot, tmp_path):
@@ -354,17 +401,29 @@ def test_media_only_labels_verified_clip_when_original_assets_still_match(qtbot,
     sentence = "Das ist der Satz."
     original = "Das ist der Anfang. Das ist der Satz."
     occ = CandidateOccurrence(
-        source=str(subtitle), source_sentence=sentence, cue_start=5, cue_end=15,
-        video_file=media, sentence_audio_window=(8.1, 10.1),
+        source=str(subtitle),
+        source_sentence=sentence,
+        cue_start=5,
+        cue_end=15,
+        video_file=media,
+        sentence_audio_window=(8.1, 10.1),
         sentence_audio_sources=(audio_source_stamp(subtitle), audio_source_stamp(media)),
         sentence_audio_original=(original, ((7, 7),)),
     )
     candidate = LearningCandidate(
-        "phrase", "Satz", "Satz", "collocation", source_sentence=sentence,
-        cue_start=5, cue_end=15, video_file=media, occurrences=[occ],
+        "phrase",
+        "Satz",
+        "Satz",
+        "collocation",
+        source_sentence=sentence,
+        cue_start=5,
+        cue_end=15,
+        video_file=media,
+        occurrences=[occ],
     )
     dlg = WordCurationDialog(
-        [candidate], timed_source_language="de",
+        [candidate],
+        timed_source_language="de",
         enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
     )
     qtbot.addWidget(dlg)
@@ -383,7 +442,9 @@ def test_media_review_discloses_manual_clip_separately_from_cue(qtbot):
 
     word = replace(_word(sentence="Das ist der Satz."), clip_override=(5.25, 6.5))
     dlg = WordCurationDialog(
-        [word], timed_source_language="de", enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
+        [word],
+        timed_source_language="de",
+        enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
     )
     qtbot.addWidget(dlg)
     _focus(dlg, 0)

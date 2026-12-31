@@ -253,7 +253,9 @@ class SeparableVerbPass:
     the stashed particles are tried in line order and the first attested
     candidate wins; ``attest is None`` (no offline dictionary wired) takes the
     first candidate of the first particle that offers one, mirroring the
-    ungated merge passes. A particle on an ``attested_only_deps`` arc joins only
+    ungated merge passes. ``unattested_candidates`` may narrow the candidates
+    without an offline dictionary (for a language's uncertain stem repairs).
+    A particle on an ``attested_only_deps`` arc joins only
     when attested: da hangs most particles on ``advmod``, beside every other
     adverb (``gå ikke``, ``gå nu``).
 
@@ -266,9 +268,14 @@ class SeparableVerbPass:
     """
 
     def __init__(
-        self, candidates: ParticleCandidates = particle_plus_lemma, *, attested_only_deps: frozenset[str] = frozenset()
+        self,
+        candidates: ParticleCandidates = particle_plus_lemma,
+        *,
+        attested_only_deps: frozenset[str] = frozenset(),
+        unattested_candidates: ParticleCandidates | None = None,
     ) -> None:
         self._candidates = candidates
+        self._unattested_candidates = unattested_candidates or candidates
         self._attested_only_deps = attested_only_deps
 
     def __call__(self, tokens: list[Any], attest: AttestLookup | None, forms: FormLookup | None) -> list[Any]:
@@ -276,7 +283,11 @@ class SeparableVerbPass:
         heads = [token for token in tokens if getattr(token.feature, "particles", None)]
         if not heads:
             return tokens
-        options = [[(particle, self._texts(head, particle)) for particle in head.feature.particles] for head in heads]
+        candidates = self._unattested_candidates if attest is None else self._candidates
+        options = [
+            [(particle, self._texts(head, particle, candidates)) for particle in head.feature.particles]
+            for head in heads
+        ]
         attested: set[str] | None = None
         if attest is not None:
             probe = list(dict.fromkeys(text for tried in options for _particle, texts in tried for text in texts))
@@ -296,10 +307,11 @@ class SeparableVerbPass:
             head.feature.particles = []
         return tokens
 
-    def _texts(self, head: Any, particle: StashedParticle) -> list[str]:
+    @staticmethod
+    def _texts(head: Any, particle: StashedParticle, candidates: ParticleCandidates) -> list[str]:
         """The language's candidates for *head* joined with *particle*, duplicates dropped."""
         head.feature.particle = particle.text
-        return list(dict.fromkeys(self._candidates(head)))
+        return list(dict.fromkeys(candidates(head)))
 
     def _choose(self, particle: StashedParticle, texts: list[str], attested: set[str] | None) -> str:
         if attested is None:

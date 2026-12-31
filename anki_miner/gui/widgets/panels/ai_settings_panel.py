@@ -198,6 +198,7 @@ class _BoundedPopupComboBox(QComboBox):
         max_rows = max(2, min(self._MAX_VISIBLE_ITEMS, (max_height - frame_margin) // row_height))
         return max_height, max_rows, available
 
+
 _LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
 _SECRET_TOKEN_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(Bearer\s+)[A-Za-z0-9._\-+/=]{8,}", re.IGNORECASE),
@@ -1458,7 +1459,8 @@ class AISettingsPanel(FormPanel):
         self._active_workers.discard(worker)
         if getattr(self, attr, None) is worker:
             setattr(self, attr, None)
-        worker.deleteLater()
+        if worker is not None:
+            worker.deleteLater()
 
     def iter_close_workers(self) -> tuple[SingleCallWorker, ...]:
         """Return live worker threads for SettingsTab / MainWindow close-time join."""

@@ -540,6 +540,10 @@ Delete them from Anki? Their review history is deleted with them. This cannot be
 </context><context>
     <name>AnkiSettingsPanel</name>
     <message>
+        <source>Select a note type…</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Measure Word Field</source>
         <translation type="unfinished" />
     </message>
@@ -740,10 +744,6 @@ Delete them from Anki? Their review history is deleted with them. This cannot be
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Select a note type…</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>Note Type</source>
         <translation type="unfinished" />
     </message>
@@ -868,7 +868,7 @@ Delete them from Anki? Their review history is deleted with them. This cannot be
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Word pronunciation audio; blank disables. Configure sources under Audio settings.</source>
+        <source>Word pronunciation audio; blank disables. Sources are in Settings → Word Audio.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -980,7 +980,7 @@ Delete them from Anki? Their review history is deleted with them. This cannot be
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Stores the secondary-language subtitle line for the sentence (Video -&gt; Single, with secondary subtitles enabled under Sentences). Blank = skip.</source>
+        <source>Stores the translation line from the second subtitle. Turn it on in Settings → Sentences. Blank = skip.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -1138,6 +1138,14 @@ Continue anyway?</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>The update could not be downloaded. %1</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The update could not be installed: %1</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Finish or cancel the running task, then restart to update.</source>
         <translation type="unfinished" />
     </message>
@@ -1228,7 +1236,19 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
         <translation type="unfinished" />
     </message>
     <message>
+        <source>This audio pack is already installed.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Pack %1 of %2: %3</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The audio pack could not be imported.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -1244,10 +1264,6 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Nothing was imported.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>Audio Packs Added</source>
         <translation type="unfinished" />
     </message>
@@ -1257,10 +1273,6 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
     </message>
     <message>
         <source>Cancelling…</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>The audio pack could not be imported.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -1289,6 +1301,10 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
     </message>
     <message>
         <source>The Android audio database could not be added.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This Android audio database is already installed.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -1957,6 +1973,10 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Some episodes could not be mined.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Folder not found: %1</source>
         <translation type="unfinished" />
     </message>
@@ -2031,17 +2051,26 @@ No index files are deleted.</source>
         <source>This audio file could not be synced.</source>
         <translation type="unfinished" />
     </message>
-    <message>
-        <source>Complete — %1 file(s) synced</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n file(s) synced</source>
+        <translation>
+            <numerusform>Complete — %n file synced</numerusform>
+            <numerusform>Complete — %n files synced</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 synced, %2 skipped</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n synced, %1 skipped</source>
+        <translation>
+            <numerusform>Complete — %n synced, %1 skipped</numerusform>
+            <numerusform>Complete — %n synced, %1 skipped</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles written — all %1 skipped; see log.</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>No subtitles written — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>No subtitles written — %n file skipped; see log.</numerusform>
+            <numerusform>No subtitles written — all %n skipped; see log.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -2056,6 +2085,22 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>No subtitles written — %1: %2.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Nothing in this audio matched the book.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The book could not be opened.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Audiobook</source>
         <translation type="unfinished" />
     </message>
@@ -2065,6 +2110,10 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>Transcribes the audiobook and times the book's own sentences to it, writing an .srt beside each audio file. A folder is read as one book in file-name order.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>EPUB or Text File:</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -2085,10 +2134,6 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>Every audio file in the folder, in file-name order, one .srt each. A folder of book folders (each with its EPUB and audio) syncs every book in turn.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>EPUB or Text File:</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -2200,6 +2245,10 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation type="unfinished" />
     </message>
@@ -2213,6 +2262,10 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>Books: %1 — %2</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -2234,11 +2287,11 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Its book could not be loaded</source>
+        <source>its book could not be loaded</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Skipped, exists</source>
+        <source>already exists</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -2266,7 +2319,7 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>No speech detected</source>
+        <source>no speech detected</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -2588,7 +2641,7 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Mine only sentences that contain exactly one unknown word.</source>
+        <source>Mine only sentences that contain exactly one unknown word, or up to two or three (i+2, i+3).</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -2864,11 +2917,11 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Move the resource storage folder</source>
+        <source>Change the dictionary storage folder</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Relocate where dictionaries and other indexed resources are stored, restore them from disk, or reimport everything.</source>
+        <source>Choose where dictionaries are stored. Dictionaries already installed are not moved. Restore from Disk and Reimport All are on the same page.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -2936,7 +2989,7 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Animated clips (GIF/WebP)</source>
+        <source>Animated clips (AVIF/WebP)</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -2972,7 +3025,7 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Apply a built-in card style or your own CSS.</source>
+        <source>Definitions are styled automatically, including each dictionary's own style. To refresh the styling on older cards, use Styling in Utilities → Card Backfill.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -3024,6 +3077,14 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Open Anki with Anki Miner</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Start Anki when Anki Miner opens, if it isn't already running.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Sync Anki after mining</source>
         <translation type="unfinished" />
     </message>
@@ -3040,11 +3101,35 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Choose the card type</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>For note types with marker fields, such as JP Mining Note, choose which card each word becomes: word and sentence, click, sentence or audio.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Create cards in order of appearance</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Add cards to Anki in the order their words appear in the media.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Bold the mined word in the sentence</source>
         <translation type="unfinished" />
     </message>
     <message>
         <source>Wrap the mined word in bold inside the sentence fields on your cards.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Mine full sentences across subtitle lines</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Join neighbouring subtitle lines, so the card has the whole sentence instead of a fragment.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -3124,7 +3209,7 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobook tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
+        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobooks tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -3157,6 +3242,14 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>Pick an .mkv or another video, or a folder of them, tick its subtitle or audio tracks and save each as its own file, copied without re-encoding. A single subtitle is named after its video, so Video mining finds it. The video is never changed.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Even out the volume of existing cards</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Measure the sentence audio on cards already in Anki, then bring the clips that are too quiet or too loud to one loudness. Only the audio files change, never the notes. There is no undo.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -3318,7 +3411,7 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Couldn't fetch deck names from Anki — scanning all decks.</source>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -3520,7 +3613,7 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Skipped (resource not loaded): {fields}.</source>
+        <source>Skipped, no source set up in Settings: {fields}.</source>
         <translation type="unfinished" />
     </message>
     <message numerus="yes">
@@ -3577,7 +3670,7 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         </translation>
     </message>
     <message>
-        <source>Tagging failed for some notes (see log).</source>
+        <source>Tagging failed for some notes.</source>
         <translation type="unfinished" />
     </message>
     <message numerus="yes">
@@ -3592,6 +3685,13 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation>
             <numerusform>%n media file could not be added to Anki; scan again to retry.</numerusform>
             <numerusform>%n media files could not be added to Anki; scan again to retry.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Card Backfill could not finish. %n note(s) were already updated.</source>
+        <translation>
+            <numerusform>Card Backfill could not finish. %n note was already updated.</numerusform>
+            <numerusform>Card Backfill could not finish. %n notes were already updated.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -3690,17 +3790,26 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <source>This file could not be condensed.</source>
         <translation type="unfinished" />
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Complete — %n file processed</numerusform>
+            <numerusform>Complete — %n files processed</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Complete — %n processed, %1 skipped</numerusform>
+            <numerusform>Complete — %n processed, %1 skipped</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing condensed — all %1 skipped because their output already exists. Enable Overwrite to condense again.</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Nothing condensed — all %n skipped because their output already exists. Enable Overwrite to condense again.</source>
+        <translation>
+            <numerusform>Nothing condensed — %n file skipped because its output already exists. Enable Overwrite to condense again.</numerusform>
+            <numerusform>Nothing condensed — all %n skipped because their output already exists. Enable Overwrite to condense again.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -3715,11 +3824,31 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>This ffmpeg build cannot condense audio. Install a different ffmpeg build.</source>
+        <source>This ffmpeg build cannot write the chosen format. Pick another format, or install a different ffmpeg build.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>This ffmpeg build cannot write the chosen format. Pick another format, or install a different ffmpeg build.</source>
+        <source>No subtitles found for this file. Choose a subtitle file.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The chosen subtitle track is not in this file.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This file only has image subtitles, which can't be condensed.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The subtitles inside this file could not be read. Choose a subtitle file.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No dialogue found in the subtitles for this file.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -3732,22 +3861,6 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
     </message>
     <message>
         <source>Condense a video or audio file down to just its spoken dialogue.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Media File:</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Subtitle File:</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Media Folder:</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Subtitle Folder:</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -3771,6 +3884,10 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Media File:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>This field takes a video or audio file.</source>
         <translation type="unfinished" />
     </message>
@@ -3791,6 +3908,10 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Subtitle File:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Optional — found automatically</source>
         <translation type="unfinished" />
     </message>
@@ -3799,15 +3920,31 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Media Folder:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Subtitle Folder:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Optional. When set, media is paired to subtitles by episode number; otherwise each file auto-detects.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Options</source>
+        <source>Padding:</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Padding:</source>
+        <source>Subtitle offset:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Format:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Options</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -3819,19 +3956,11 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Subtitle offset:</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source> seconds</source>
         <translation type="unfinished" />
     </message>
     <message>
         <source>Adjust subtitle timing (positive = later, negative = earlier)</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Format:</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -3935,11 +4064,19 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>No media files were found in that folder.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Multiple media files would write to the same output file.</source>
         <translation type="unfinished" />
     </message>
     <message>
         <source>Output folder is not writable.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>That output folder no longer exists.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -3963,10 +4100,6 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>No media files were found in that folder.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>That media folder could not be scanned.</source>
         <translation type="unfinished" />
     </message>
@@ -3975,7 +4108,11 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Unmatched media files: %1.</source>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -4005,7 +4142,7 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Skipped, exists</source>
+        <source>already exists</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -4046,6 +4183,10 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
     </message>
     <message>
         <source>No dialogue lines found in %1</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -4131,10 +4272,6 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Season folders</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>Video Folder:</source>
         <translation type="unfinished" />
     </message>
@@ -4155,6 +4292,18 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Deck Name:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Word Selection:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Season folders</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source> seconds</source>
         <translation type="unfinished" />
     </message>
@@ -4168,14 +4317,6 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
     </message>
     <message>
         <source>Deck Settings</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Deck Name:</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Word Selection:</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -4346,11 +4487,15 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Select a deck…</source>
+        <source>Word field:</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Word field:</source>
+        <source>New deck:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Select a deck…</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -4363,10 +4508,6 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
     </message>
     <message>
         <source>(none — generate)</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>New deck:</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -4568,10 +4709,17 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <source>%n note(s) were not accepted by Anki (see log).</source>
+        <source>%n note(s) were not accepted by Anki.</source>
         <translation>
-            <numerusform>%n note was not accepted by Anki (see log).</numerusform>
-            <numerusform>%n notes were not accepted by Anki (see log).</numerusform>
+            <numerusform>%n note was not accepted by Anki.</numerusform>
+            <numerusform>%n notes were not accepted by Anki.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Deck Filter could not finish. %n note(s) were already copied.</source>
+        <translation>
+            <numerusform>Deck Filter could not finish. %n note was already copied.</numerusform>
+            <numerusform>Deck Filter could not finish. %n notes were already copied.</numerusform>
         </translation>
     </message>
 </context><context>
@@ -4649,11 +4797,19 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>This dictionary is already installed.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Dictionary %1 of %2: %3</source>
         <translation type="unfinished" />
     </message>
     <message>
         <source>The dictionary could not be imported.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -4674,10 +4830,6 @@ This will modify %n notes (%1) and tag them %2. Continue?</numerusform>
     </message>
     <message>
         <source>Cancelled before remaining dictionaries.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Nothing was imported.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -5042,6 +5194,14 @@ No files on disk are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Progress</source>
         <translation type="unfinished" />
     </message>
@@ -5089,17 +5249,26 @@ No files on disk are deleted.</source>
         <source>This URL could not be downloaded.</source>
         <translation type="unfinished" />
     </message>
-    <message>
-        <source>Complete — %1 downloaded</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n downloaded</source>
+        <translation>
+            <numerusform>Complete — %n downloaded</numerusform>
+            <numerusform>Complete — %n downloaded</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded, %2 already present</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n downloaded, %1 already present</source>
+        <translation>
+            <numerusform>Complete — %n downloaded, %1 already present</numerusform>
+            <numerusform>Complete — %n downloaded, %1 already present</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing downloaded — all %1 already present in the download folder.</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Nothing downloaded — all %n already present in the download folder.</source>
+        <translation>
+            <numerusform>Nothing downloaded — %n file already present in the download folder.</numerusform>
+            <numerusform>Nothing downloaded — all %n already present in the download folder.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Download Folder</source>
@@ -5150,6 +5319,14 @@ No files on disk are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Custom format:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Audio language:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Best available</source>
         <translation type="unfinished" />
     </message>
@@ -5182,10 +5359,6 @@ No files on disk are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Custom format:</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>yt-dlp format string, e.g. bv*[height&lt;=480]+ba</source>
         <translation type="unfinished" />
     </message>
@@ -5207,10 +5380,6 @@ No files on disk are deleted.</source>
     </message>
     <message>
         <source>Pick subtitle languages by name.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Audio language:</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -5339,10 +5508,6 @@ No files on disk are deleted.</source>
         <source>Already downloaded</source>
         <translation type="unfinished" />
     </message>
-    <message>
-        <source>Cancelled</source>
-        <translation type="unfinished" />
-    </message>
 </context><context>
     <name>EnhancedDialog</name>
     <message>
@@ -5384,6 +5549,10 @@ No files on disk are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>%1 is not answering. It is skipped for the rest of this run; the next run tries it again.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Fetching expression audio</source>
         <translation type="unfinished" />
     </message>
@@ -5421,6 +5590,14 @@ No files on disk are deleted.</source>
     </message>
     <message>
         <source>hanja-containing</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Waiting for Anki to finish syncing…</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Anki is not running. Open Anki to continue.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -5500,13 +5677,6 @@ No files on disk are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message numerus="yes">
-        <source>All %n word(s) from this run are already known — no new cards created</source>
-        <translation>
-            <numerusform>The %n word from this run is already known — no new cards created</numerusform>
-            <numerusform>All %n words from this run are already known — no new cards created</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
         <source>Whitelist: force-included %n word(s)</source>
         <translation>
             <numerusform>Whitelist: force-included %n word</numerusform>
@@ -5515,6 +5685,10 @@ No files on disk are deleted.</source>
     </message>
     <message>
         <source>Including words already known</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Your known-words list could not be read. Words you marked as known may appear in this run.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -5527,6 +5701,14 @@ No files on disk are deleted.</source>
     </message>
     <message>
         <source>Only %1% of the first %2 words have an entry in your dictionaries. Is this file in the language you are mining?</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2 (%3).</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -5546,7 +5728,7 @@ No files on disk are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>i+1 filter: kept %1/%2 words (%3%)</source>
+        <source>i+%1 filter: kept %2/%3 words (%4%)</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -5623,10 +5805,10 @@ No files on disk are deleted.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <source>Skipped %n word(s) Anki flagged as duplicates (same Expression)</source>
+        <source>Skipped %n word(s) already in Anki</source>
         <translation>
-            <numerusform>Skipped %n word Anki flagged as a duplicate (same Expression)</numerusform>
-            <numerusform>Skipped %n words Anki flagged as duplicates (same Expression)</numerusform>
+            <numerusform>Skipped %n word already in Anki</numerusform>
+            <numerusform>Skipped %n words already in Anki</numerusform>
         </translation>
     </message>
     <message>
@@ -5928,19 +6110,19 @@ No files on disk are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Manage Known Words…</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>Treat Kana Spellings of Known Words as Known</source>
         <translation type="unfinished" />
     </message>
     <message>
         <source>When a subtitle spells a word in kana (e.g. うなずく) and the kanji dictionary form (頷く) is already in your collection or known list, skip it instead of creating a second card. Kanji spellings are never merged this way.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Manage Known Words…</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -6167,6 +6349,10 @@ No files on disk are deleted.</source>
     </message>
     <message>
         <source>The frequency source could not be imported.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This frequency source is already installed.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -6701,6 +6887,14 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Loading…</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The known words list could not be opened.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Local Known Words</source>
         <translation type="unfinished" />
     </message>
@@ -6769,6 +6963,10 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>The known words list could not be changed.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>jpdb review export</source>
         <translation type="unfinished" />
     </message>
@@ -6815,13 +7013,13 @@ No index files are deleted.</source>
     <message>
         <source>Detected: %1 — every entry is imported.
 
-Words to add: %2. Continue?</source>
+Words found: %2. Continue?</source>
         <translation type="unfinished" />
     </message>
     <message>
         <source>Detected: %1 — %2 entries, %3 qualify as known.
 
-Words to add: %3. Continue?</source>
+Words found: %3. Continue?</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -7185,6 +7383,14 @@ Words to add: %3. Continue?</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Volume</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Settings are busy with a download or import. Try again when it finishes.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Anki Miner updated</source>
         <translation type="unfinished" />
     </message>
@@ -7293,10 +7499,6 @@ Words to add: %3. Continue?</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Settings are busy with a download or import. Try again when it finishes.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>The desktop shortcut could not be created.</source>
         <translation type="unfinished" />
     </message>
@@ -7353,7 +7555,19 @@ Words to add: %3. Continue?</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Dictionaries are up to date (%1 could not be checked).</source>
+        <source>Could not check for dictionary updates. Check your internet connection.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Could not check for dictionary updates. Try again later.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Could not check %1. The others are up to date.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Could not check %1 dictionaries. The others are up to date.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -7445,6 +7659,10 @@ Words to add: %3. Continue?</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>The JMdict dictionary could not be prepared.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Version %1 is available.</source>
         <translation type="unfinished" />
     </message>
@@ -7533,10 +7751,6 @@ Words to add: %3. Continue?</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>audio extraction failed</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>No audio: %1</source>
         <translation type="unfinished" />
     </message>
@@ -7544,8 +7758,22 @@ Words to add: %3. Continue?</source>
         <source>No screenshot: %1</source>
         <translation type="unfinished" />
     </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s): %1</source>
+        <translation>
+            <numerusform>Audio or picture failed for %n word: %1</numerusform>
+            <numerusform>Audio or picture failed for %n words: %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s).</source>
+        <translation>
+            <numerusform>Audio or picture failed for %n word.</numerusform>
+            <numerusform>Audio or picture failed for %n words.</numerusform>
+        </translation>
+    </message>
     <message>
-        <source>media extraction failed — see log</source>
+        <source>Cards without audio: %1</source>
         <translation type="unfinished" />
     </message>
 </context><context>
@@ -7785,10 +8013,6 @@ Words to add: %3. Continue?</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Language</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>Switching swaps dictionaries, filters, deck and card fields to that language's own settings. The interface language is separate (Settings → General).</source>
         <translation type="unfinished" />
     </message>
@@ -7859,6 +8083,54 @@ Words to add: %3. Continue?</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Anki is syncing. Wait for it to finish, then try again.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Anki is busy and did not answer. Wait for it to finish, then try again.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Deck '%1' is not in Anki. Pick an existing deck in Settings → Cards &amp; Anki.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No note type is chosen yet. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Note type '%1' is not in Anki. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The card fields don't fit your note type. Fix them in Settings → Cards &amp; Anki.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This file has no video picture.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This video file cannot be read.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>%1 must be reimported after the app update. In Settings, use More → Reimport All.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Failed: %1 — %2</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Mining failed.</source>
         <translation type="unfinished" />
     </message>
@@ -7880,10 +8152,6 @@ Words to add: %3. Continue?</source>
     </message>
     <message>
         <source>Waiting for your word review</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Failed: %1 — %2</source>
         <translation type="unfinished" />
     </message>
 </context><context>
@@ -7994,17 +8262,26 @@ Words to add: %3. Continue?</source>
         <source>This volume could not be processed.</source>
         <translation type="unfinished" />
     </message>
-    <message>
-        <source>Complete — %1 volume(s) processed</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n volume(s) processed</source>
+        <translation>
+            <numerusform>Complete — %n volume processed</numerusform>
+            <numerusform>Complete — %n volumes processed</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 already had a .mokuro file</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 already had a .mokuro file</source>
+        <translation>
+            <numerusform>Complete — %n processed, %1 already had a .mokuro file</numerusform>
+            <numerusform>Complete — %n processed, %1 already had a .mokuro file</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing processed — all %1 already have a .mokuro file. Tick Redo to run OCR again.</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Nothing processed — all %n already have a .mokuro file. Tick Redo to run OCR again.</source>
+        <translation>
+            <numerusform>Nothing processed — %n volume already has a .mokuro file. Tick Redo to run OCR again.</numerusform>
+            <numerusform>Nothing processed — all %n already have a .mokuro file. Tick Redo to run OCR again.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Manga OCR</source>
@@ -8012,6 +8289,14 @@ Words to add: %3. Continue?</source>
     </message>
     <message>
         <source>mokuro is not installed. Install it in the Manga OCR setup section.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The graphics card ran out of memory. Untick Use GPU when available and run again.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The OCR models could not be downloaded. Check your connection.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -8144,19 +8429,19 @@ Words to add: %3. Continue?</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Manga folder is not writable.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>No manga volumes found in that folder.</source>
         <translation type="unfinished" />
     </message>
     <message>
         <source>A volume is a folder of page images (.jpg, .png, .webp, .avif) or a .cbz/.zip archive. A series folder holds one of those per volume.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Manga folder is not writable.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -8319,6 +8604,10 @@ Words to add: %3. Continue?</source>
     </message>
     <message>
         <source>The pitch source could not be imported.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This pitch source is already installed.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -8636,6 +8925,14 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>Added %1 videos from playlist '%2'.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>%1 is private or deleted.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>%1 are private or deleted.</source>
         <translation type="unfinished" />
     </message>
 </context><context>
@@ -9196,13 +9493,19 @@ No index files are deleted.</source>
         <source>This file could not be read.</source>
         <translation type="unfinished" />
     </message>
-    <message>
-        <source>Complete — %1 file(s) checked</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n file(s) checked</source>
+        <translation>
+            <numerusform>Complete — %n file checked</numerusform>
+            <numerusform>Complete — %n files checked</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 checked, %2 skipped (no words in the mining language)</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n checked, %1 skipped (no words in the mining language)</source>
+        <translation>
+            <numerusform>Complete — %n checked, %1 skipped (no words in the mining language)</numerusform>
+            <numerusform>Complete — %n checked, %1 skipped (no words in the mining language)</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing to report — no file had words in the mining language.</source>
@@ -9465,6 +9768,10 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>No Picture field is mapped in Settings → Cards &amp; Anki, so the deck's pictures won't be copied.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Open Settings</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -9999,6 +10306,10 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>%1 of %2 pages could not be fetched.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Fetched %1.</source>
         <translation type="unfinished" />
     </message>
@@ -10011,7 +10322,15 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>The site did not send the page.</source>
+        <source>This page does not exist. Check the address.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The site is not answering right now. Try again later.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The site did not send the page. Copy the text from your browser and paste it here.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -10027,7 +10346,7 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>No article text found on this page. Pages that draw their text with JavaScript cannot be read.</source>
+        <source>No article text found on this page. Copy the text from your browser and paste it here.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -10434,6 +10753,10 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Try again</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Retry setup</source>
         <translation type="unfinished" />
     </message>
@@ -10451,6 +10774,10 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>Resource settings are busy or could not be saved. Wait for the active task and try again.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The mining language or a resource folder has changed. Start the download again.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -10572,15 +10899,19 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>%1 installed, %2 failed.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>No resources were installed.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>Resources installed.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Dictionary installed. Could not install %1.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The dictionary was not installed. %1 Press Download to try again.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Could not install %1. %2 Press Download to try again.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -10627,6 +10958,22 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>No cards created. Every word is already known.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No cards created. No words were found.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No cards created. Your dictionaries have no entry for any new word.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No cards created. Your filters removed every new word.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No cards created. Anki did not accept them.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -10758,7 +11105,7 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>No sentence where it is the only unknown word — Settings → Sentences</source>
+        <source>No sentence with few enough unknown words — Settings → Sentences</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -10783,6 +11130,10 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>%1 (%2): %3</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>%1 (%2): %3 — %4</source>
         <translation type="unfinished" />
     </message>
 </context><context>
@@ -10833,6 +11184,10 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>Export words…</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Undo is available when mining finishes.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -11096,6 +11451,22 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Up to i+2 sentences (at most two unknown words)</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most two unknown words (i+1 or i+2). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Up to i+3 sentences (at most three unknown words)</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most three unknown words (i+1 to i+3). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Sentence Rule</source>
         <translation type="unfinished" />
     </message>
@@ -11162,7 +11533,7 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Couldn't load dictionary chain: %1</source>
+        <source>Your dictionaries could not be loaded. Reimport them in Settings → Dictionaries.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -11170,15 +11541,15 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Skipping unavailable provider(s): %1</source>
+        <source>Dictionary '%1' could not be loaded. Reimport it in Settings → Dictionaries.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Cards will have no definitions until you add a dictionary in Settings → Dictionaries.</source>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Pitch accent source '%1' unavailable; skipped</source>
+        <source>Pitch accent source '%1' could not be loaded. Reimport it in Settings → Pitch Accent.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -11186,7 +11557,7 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Couldn't load pitch accent data: %1</source>
+        <source>Pitch accent data could not be loaded. Reimport it in Settings → Pitch Accent.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -11194,7 +11565,7 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Couldn't load frequency data: %1</source>
+        <source>Frequency data could not be loaded. Reimport it in Settings → Frequency.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -11206,7 +11577,7 @@ No index files are deleted.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Audio pack '%1' unavailable; skipped</source>
+        <source>Audio pack '%1' could not be loaded. Reimport it in Settings → Word Audio.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -11384,7 +11755,27 @@ A source that stopped working after an app upgrade is repaired by Reimport All, 
         <translation type="unfinished" />
     </message>
     <message>
-        <source>yt-dlp could not be updated. Check your connection and try again.</source>
+        <source>No internet connection.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>GitHub is limiting requests. Try again in an hour.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The new version is still being published. Try again later.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>There is no yt-dlp build for this system. Install yt-dlp and put it on your PATH.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>GitHub did not give a usable answer. Try again later.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>yt-dlp could not be updated.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -11485,6 +11876,10 @@ Imported values override your current settings; anything not in the file is kept
         <source>Reset all settings to their defaults?
 
 Your installed resources and your theme are kept.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Settings could not be reset.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -11593,6 +11988,14 @@ Your installed resources and your theme are kept.</source>
     </message>
     <message>
         <source>Cancel processing</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Review words before mining</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Pick which words get cards before they are made.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -11833,17 +12236,26 @@ Your installed resources and your theme are kept.</source>
         <source>This file could not be transcribed.</source>
         <translation type="unfinished" />
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Complete — %n file processed</numerusform>
+            <numerusform>Complete — %n files processed</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Complete — %n processed, %1 skipped</numerusform>
+            <numerusform>Complete — %n processed, %1 skipped</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles generated — all %1 skipped; see log.</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>No subtitles generated — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>No subtitles generated — %n file skipped; see log.</numerusform>
+            <numerusform>No subtitles generated — all %n skipped; see log.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -11858,6 +12270,18 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>No subtitles generated — %1: %2.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Input</source>
         <translation type="unfinished" />
     </message>
@@ -11866,11 +12290,19 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
+        <source>Mode:</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Mode:</source>
+        <source>Video or Audio File:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Video or Audio Folder:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -11890,15 +12322,7 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Video or Audio File:</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>This field takes a video or audio file.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Video or Audio Folder:</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -11938,11 +12362,19 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation type="unfinished" />
     </message>
     <message>
         <source>Open Transcription Settings</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -11976,7 +12408,7 @@ Your installed resources and your theme are kept.</source>
 </context><context>
     <name>SubtitleGenWorker</name>
     <message>
-        <source>Skipped, exists</source>
+        <source>already exists</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -11992,7 +12424,11 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>No speech detected</source>
+        <source>no speech detected</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -12095,17 +12531,26 @@ Your installed resources and your theme are kept.</source>
         <source>This file could not be retimed.</source>
         <translation type="unfinished" />
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Complete — %n file processed</numerusform>
+            <numerusform>Complete — %n files processed</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Complete — %n processed, %1 skipped</numerusform>
+            <numerusform>Complete — %n processed, %1 skipped</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No files retimed — all %1 skipped because their output already exists. Enable Overwrite to replace it.</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>No files retimed — all %n skipped because their output already exists. Enable Overwrite to replace it.</source>
+        <translation>
+            <numerusform>No file retimed — %n file skipped because its output already exists. Enable Overwrite to replace it.</numerusform>
+            <numerusform>No files retimed — all %n skipped because their output already exists. Enable Overwrite to replace it.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -12152,6 +12597,10 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Align against:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Mode:</source>
         <translation type="unfinished" />
     </message>
@@ -12177,10 +12626,6 @@ Your installed resources and your theme are kept.</source>
     </message>
     <message>
         <source>This field takes a subtitle file.</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Align against:</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -12268,6 +12713,10 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Choose a video file before retiming subtitles.</source>
         <translation type="unfinished" />
     </message>
@@ -12296,11 +12745,19 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>No videos were found in that folder.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Matched %1 of %2 video files.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Unmatched video files: %1.</source>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -12318,7 +12775,7 @@ Your installed resources and your theme are kept.</source>
 </context><context>
     <name>SubtitleRetimeWorker</name>
     <message>
-        <source>Skipped, exists</source>
+        <source>already exists</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -12330,15 +12787,23 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>no trustworthy alignment</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>Retiming failed for %1: %2</source>
         <translation type="unfinished" />
     </message>
 </context><context>
     <name>SubtitleRetimer</name>
+    <message>
+        <source>This subtitle could not be matched to the video. It may be for another episode or cut.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This video has no audio track.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The subtitle file has no lines.</source>
+        <translation type="unfinished" />
+    </message>
     <message>
         <source>the reference subtitle has no dialogue lines</source>
         <translation type="unfinished" />
@@ -12353,10 +12818,6 @@ Your installed resources and your theme are kept.</source>
     </message>
     <message>
         <source>%1 result rejected: %2</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>no trustworthy alignment</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -12522,10 +12983,6 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Download model</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>Download the selected Whisper model weights into Anki Miner's ASR models folder. Required before subtitle generation can run.</source>
         <translation type="unfinished" />
     </message>
@@ -12615,6 +13072,14 @@ Your installed resources and your theme are kept.</source>
     </message>
     <message>
         <source>Set up speech-to-text (about %1 MB)</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Download model</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Download model (about %1 MB)</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -12887,13 +13352,19 @@ Your installed resources and your theme are kept.</source>
         <source>Some tracks of this video could not be saved.</source>
         <translation type="unfinished" />
     </message>
-    <message>
-        <source>Complete — tracks saved from %1 video(s)</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — tracks saved from %n video(s)</source>
+        <translation>
+            <numerusform>Complete — tracks saved from %n video</numerusform>
+            <numerusform>Complete — tracks saved from %n videos</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 video(s) done, %2 skipped</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n video(s) done, %1 skipped</source>
+        <translation>
+            <numerusform>Complete — %n video done, %1 skipped</numerusform>
+            <numerusform>Complete — %n videos done, %1 skipped</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing saved — every video was skipped. The log says why.</source>
@@ -12909,6 +13380,10 @@ Your installed resources and your theme are kept.</source>
     </message>
     <message>
         <source>Track extraction</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Nothing saved. %1.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -13107,6 +13582,10 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Saving tracks from video %1 of %2</source>
         <translation type="unfinished" />
     </message>
@@ -13185,15 +13664,15 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Open themes folder</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>Revert</source>
         <translation type="unfinished" />
     </message>
     <message>
         <source>Restore the theme that was active when this tab was opened.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Open themes folder</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -13276,6 +13755,10 @@ Your installed resources and your theme are kept.</source>
     </message>
     <message>
         <source>Update now</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Try again</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -13376,17 +13859,26 @@ Your installed resources and your theme are kept.</source>
         <source>This video could not be read.</source>
         <translation type="unfinished" />
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>Complete — %n file processed</numerusform>
+            <numerusform>Complete — %n files processed</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>Complete — %n processed, %1 skipped</numerusform>
+            <numerusform>Complete — %n processed, %1 skipped</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles saved — all %1 skipped; see log.</source>
-        <translation type="unfinished" />
+    <message numerus="yes">
+        <source>No subtitles saved — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>No subtitles saved — %n file skipped; see log.</numerusform>
+            <numerusform>No subtitles saved — all %n skipped; see log.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -13398,6 +13890,10 @@ Your installed resources and your theme are kept.</source>
     </message>
     <message>
         <source>Video OCR</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No subtitles saved — %1: %2.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -13429,6 +13925,18 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Video File:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Read from:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Video Folder:</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Single File</source>
         <translation type="unfinished" />
     </message>
@@ -13445,15 +13953,7 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Video File:</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>This field takes a video or an image subtitle file (.sup, .idx, .sub).</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Read from:</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -13461,19 +13961,15 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Video Folder:</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
         <source>Subtitle region</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Set region…</source>
+        <source>Draw a box around where the dialogue appears. One region is used for every video in a folder.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>Draw a box around where the dialogue appears. One region is used for every video in a folder.</source>
+        <source>Set region…</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -13545,6 +14041,10 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Installed</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Download OCR models</source>
         <translation type="unfinished" />
     </message>
@@ -13577,6 +14077,10 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Choose a video before reading subtitles.</source>
         <translation type="unfinished" />
     </message>
@@ -13599,7 +14103,7 @@ Your installed resources and your theme are kept.</source>
 </context><context>
     <name>VideoOcrWorker</name>
     <message>
-        <source>Skipped, exists</source>
+        <source>already exists</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -13615,12 +14119,185 @@ Your installed resources and your theme are kept.</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <source>No subtitles found in the region</source>
+        <source>no subtitles found in this track</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>no subtitles found in the region; set it again on a frame that shows a subtitle</source>
         <translation type="unfinished" />
     </message>
     <message>
         <source>Could not read the video %1</source>
         <translation type="unfinished" />
+    </message>
+</context><context>
+    <name>VolumeTab</name>
+    <message>
+        <source>Applying…</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cancelling…</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cancelled.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Settings changed since this scan; re-scan before applying.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Volume could not finish.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Deck</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Even out the volume of the sentence audio on cards already in Anki. Each clip is replaced under the same file name, and there is no undo.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>All decks</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Scan Anki (read-only)</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Loudness (LUFS)</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Change (dB)</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Replace Clips in Anki</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Volume works on the selected Anki deck.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Map the Audio Field in Settings → Cards &amp; Anki first.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Volume scan</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Scanning…</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No notes matched — note type "%1" in deck "%2". Check Settings → Cards &amp; Anki.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No notes matched — note type "%1". Check Settings → Cards &amp; Anki.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>These notes have no sentence audio.</source>
+        <translation type="unfinished" />
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) will change, out of %1 checked.</source>
+        <translation>
+            <numerusform>%n clip will change, out of %1 checked.</numerusform>
+            <numerusform>%n clips will change, out of %1 checked.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Showing first %n row(s).</source>
+        <translation>
+            <numerusform>Showing the first %n row.</numerusform>
+            <numerusform>Showing the first %n rows.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No clip needs a change.</source>
+        <translation type="unfinished" />
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — too short or silent.</source>
+        <translation>
+            <numerusform>%n clip skipped — too short or silent.</numerusform>
+            <numerusform>%n clips skipped — too short or silent.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not MP3 or Opus.</source>
+        <translation>
+            <numerusform>%n clip skipped — not MP3 or Opus.</numerusform>
+            <numerusform>%n clips skipped — not MP3 or Opus.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not in Anki's media.</source>
+        <translation>
+            <numerusform>%n clip skipped — not in Anki's media.</numerusform>
+            <numerusform>%n clips skipped — not in Anki's media.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — could not be read.</source>
+        <translation>
+            <numerusform>%n clip skipped — could not be read.</numerusform>
+            <numerusform>%n clips skipped — could not be read.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Finished with errors.</source>
+        <translation type="unfinished" />
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) could not be replaced; scan again to retry.</source>
+        <translation>
+            <numerusform>%n clip could not be replaced; scan again to retry.</numerusform>
+            <numerusform>%n clips could not be replaced; scan again to retry.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Evened out %n clip(s).</source>
+        <translation>
+            <numerusform>Evened out %n clip.</numerusform>
+            <numerusform>Evened out %n clips.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n skipped — changed or deleted since the scan.</source>
+        <translation>
+            <numerusform>%n skipped — changed or deleted since the scan.</numerusform>
+            <numerusform>%n skipped — changed or deleted since the scan.</numerusform>
+        </translation>
     </message>
 </context><context>
     <name>VulkanModelDownloadWorker</name>
@@ -13640,10 +14317,6 @@ Your installed resources and your theme are kept.</source>
     <name>WordCurationDialog</name>
     <message>
         <source>Word Curation</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Select words for card creation</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -14009,7 +14682,7 @@ Sort by it to work through a long recording in order — then highlight the rows
 </context><context>
     <name>YouTubeQueueWorker</name>
     <message>
-        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings -&gt; Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
+        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings → Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -14237,15 +14910,15 @@ Sort by it to work through a long recording in order — then highlight the rows
         <translation type="unfinished" />
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Paste video or playlist links from YouTube, Bilibili or another site, one per line, then click Mine</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Review words before mining</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <source>Pick which words get cards, once per video.</source>
         <translation type="unfinished" />
     </message>
     <message>
@@ -14269,6 +14942,14 @@ Sort by it to work through a long recording in order — then highlight the rows
         <translation type="unfinished" />
     </message>
     <message>
+        <source>Review words before mining</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Pick which words get cards, once per video.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Some lines are not valid URLs.</source>
         <translation type="unfinished" />
     </message>
@@ -14278,6 +14959,10 @@ Sort by it to work through a long recording in order — then highlight the rows
     </message>
     <message>
         <source>None of the videos can be mined. The Activity Log says why.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Already in the queue. Clear the queue to mine it again.</source>
         <translation type="unfinished" />
     </message>
     <message>

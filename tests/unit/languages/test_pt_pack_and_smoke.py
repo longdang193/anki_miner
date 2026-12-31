@@ -6,6 +6,7 @@ from pathlib import Path
 
 from anki_miner.gui import app as app_module
 from anki_miner.services.language_pack_installer import load_pack
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
 
 ROOT = Path(__file__).resolve().parents[3]
 PT_WHEEL_SHA256 = "c304fa04db3af73cd08a250feacf560506e15a2ec2469bd1b09f06847f6b455c"
@@ -36,12 +37,12 @@ def test_the_cc_by_sa_notice_travels_with_the_bundle():
 
 def test_the_release_workflow_seeds_and_smokes_portuguese():
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    seed_lines = [line for line in workflow.splitlines() if "fetch_language_pack_seeds.py" in line and "run:" in line]
+    seed_lines = stable_release_seed_commands(workflow)
     assert seed_lines
     for line in seed_lines:
         codes = line.split('lang_pack_seeds"', 1)[1].split()
         assert "pt" in codes and codes.index("pt") < codes.index("asr")  # en contract item 15: before asr
-    requested = [line.split(":", 1)[1].split() for line in workflow.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    requested = stable_release_smoke_languages(workflow)
     assert requested and all("pt" in group for group in requested)
 
 

@@ -11,10 +11,14 @@ and no ``ko_unavailable_reason`` counterpart to the zh module's: ``Kiwi()`` rais
 without the model, which leaves nothing degraded to fall back to. They are not
 satisfied the same way, though. The engine comes from the ``[ko]`` extra, the
 bundle, or the download pack — a pack install lands it on ``sys.path``, so
-``find_spec`` sees it like any other. The MODEL is ~88 MB and stays out of the
+``find_spec`` sees it like any other. The MODEL is ~98 MB and stays out of the
 bundle, so it is satisfied by the ``kiwipiepy_model`` package OR by the same
 pack (``services.language_pack_installer``) — and when neither is there, the
 reason names the button rather than a pip line the bundled user cannot run.
+
+A pack copy counts only while its component is complete. Kiwi refuses a model
+from another minor version, so an upgrade stopped halfway (new engine, model of
+the old pin) has to read as "download the pack", not as an importable model.
 """
 
 from __future__ import annotations
@@ -31,12 +35,12 @@ KO_REQUIRED_PACKAGES: tuple[str, ...] = ("kiwipiepy", "kiwipiepy_model")
 #: the missing package name is still meaningful. Shared with
 #: ``languages.ko.tokenizer`` so a pip-build refusal says the same thing about
 #: the same button wherever it surfaces.
-KO_MODEL_DOWNLOAD_HINT = "Download the Korean model in Settings -> Mining Language."
+KO_MODEL_DOWNLOAD_HINT = "Download the Korean model in Settings → Mining Language."
 
 #: A frozen bundle has no pip, so naming a package is dead advice — this names
 #: the download button directly instead. Shared with ``languages.ko.tokenizer``
 #: so a frozen refusal is worded identically everywhere it surfaces.
-KO_FROZEN_MODEL_REASON = "Korean mining needs the Korean language pack. Download it in Settings -> Mining Language."
+KO_FROZEN_MODEL_REASON = "Korean mining needs the Korean language pack. Download it in Settings → Mining Language."
 
 
 def _available(name: str) -> bool:
@@ -46,9 +50,11 @@ def _available(name: str) -> bool:
     through the same "needs kiwipiepy" sentence as an absence; the shared probe
     logs it, so the log is the only place the two differ.
     """
-    if name == "kiwipiepy_model":
-        return module_importable(name) or pack_component_present("ko", name)
-    return module_importable(name)
+    if name == "kiwipiepy_model" and pack_component_present("ko", name):
+        return True
+    from anki_miner.services.language_pack_installer import component_path, imports_from_pack
+
+    return module_importable(name) and (not imports_from_pack("ko", name) or component_path("ko", name) is not None)
 
 
 def ko_missing_required_reason() -> str | None:
@@ -76,5 +82,5 @@ def ko_missing_required_reason() -> str | None:
     return (
         f"Korean mining needs {', '.join(missing)}. "
         'Install with: pip install "anki-miner[ko]" - or download the Korean pack '
-        "in Settings -> Mining Language."
+        "in Settings → Mining Language."
     )

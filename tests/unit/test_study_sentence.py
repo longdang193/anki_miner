@@ -26,18 +26,35 @@ _EXAMPLE = "Der Laden verkauft gebrauchte Laptops zu günstigen Preisen."
 
 def _phrase(*, example: str | None = None) -> LearningCandidate:
     occurrence = CandidateOccurrence(
-        source="sample.srt", sentence_id="sample:1", source_sentence=_SOURCE,
-        cue_start=20.0, cue_end=22.0, source_spans=((3, 5),),
-        audio_ref="source.mp3", screenshot_ref="source.jpg",
-        sentence_translation="Computers at low prices.", sentence_translation_source="subtitle",
+        source="sample.srt",
+        sentence_id="sample:1",
+        source_sentence=_SOURCE,
+        cue_start=20.0,
+        cue_end=22.0,
+        source_spans=((3, 5),),
+        audio_ref="source.mp3",
+        screenshot_ref="source.jpg",
+        sentence_translation="Computers at low prices.",
+        sentence_translation_source="subtitle",
     )
     return LearningCandidate(
-        kind="phrase", category="fixed_expression", canonical_expression="zu günstigen Preisen",
-        definition="At affordable prices.", surface="zu günstigen Preisen",
-        source_sentence=_SOURCE, source_spans=((3, 5),), source="sample.srt", sentence_id="sample:1",
-        cue_start=20.0, cue_end=22.0, example=example, extraction_method="ai",
-        audio_ref="source.mp3", screenshot_ref="source.jpg",
-        occurrences=[occurrence], review_flags=set() if example else {"missing_example_sentence"},
+        kind="phrase",
+        category="fixed_expression",
+        canonical_expression="zu günstigen Preisen",
+        definition="At affordable prices.",
+        surface="zu günstigen Preisen",
+        source_sentence=_SOURCE,
+        source_spans=((3, 5),),
+        source="sample.srt",
+        sentence_id="sample:1",
+        cue_start=20.0,
+        cue_end=22.0,
+        example=example,
+        extraction_method="ai",
+        audio_ref="source.mp3",
+        screenshot_ref="source.jpg",
+        occurrences=[occurrence],
+        review_flags=set() if example else {"missing_example_sentence"},
     )
 
 
@@ -159,13 +176,21 @@ def test_edit_study_sentence_without_replacing_provider_example(qtbot):
 
 def test_explicit_study_sentence_is_used_for_anki_without_source_media_mismatch():
     phrase = _phrase(example=_EXAMPLE)
-    config = AnkiMinerConfig(anki_fields={
-        "word": "Word", "sentence": "Sentence", "definition": "Definition",
-        "audio": "SentenceAudio", "picture": "Picture", "sentence_translation": "SentenceTranslation",
-        "expression_audio": "WordAudio",
-    })
+    config = AnkiMinerConfig(
+        anki_fields={
+            "word": "Word",
+            "sentence": "Sentence",
+            "definition": "Definition",
+            "audio": "SentenceAudio",
+            "picture": "Picture",
+            "sentence_translation": "SentenceTranslation",
+            "expression_audio": "WordAudio",
+        }
+    )
     media = MediaData(
-        audio_filename="source.mp3", screenshot_filename="source.jpg", expression_audio_filename="word.mp3",
+        audio_filename="source.mp3",
+        screenshot_filename="source.jpg",
+        expression_audio_filename="word.mp3",
     )
     stored = {"source.mp3", "source.jpg", "word.mp3"}
 
@@ -189,9 +214,9 @@ def test_explicit_study_sentence_is_used_for_anki_without_source_media_mismatch(
     assert same_sentence["SentenceAudio"] == "[sound:source.mp3]"
 
     custom_config = replace(config, anki_fields={"definition": "Meaning"})
-    custom_fields = build_note(
-        CardPayload(word=accepted, media=media, definition=""), custom_config, stored
-    ).note["fields"]
+    custom_fields = build_note(CardPayload(word=accepted, media=media, definition=""), custom_config, stored).note[
+        "fields"
+    ]
     assert f"<b>Study sentence:</b> {_EXAMPLE}" in custom_fields["Meaning"]
 
 
@@ -245,12 +270,16 @@ def test_review_rows_share_multiline_editor_and_read_only_source(qtbot, row_type
     from anki_miner.models import TokenizedWord
 
     if row_type == "mined word":
-        item = TokenizedWord("Preisen", "Preis", "", _SOURCE, 0, 0, 0,
-                            study_sentence=_EXAMPLE, study_sentence_source="ai")
+        item = TokenizedWord(
+            "Preisen", "Preis", "", _SOURCE, 0, 0, 0, study_sentence=_EXAMPLE, study_sentence_source="ai"
+        )
     else:
         item = replace(_phrase(), study_sentence=_EXAMPLE, study_sentence_source="ai")
-    review = WordCurationDialog([item], enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
-                                content_style=get_profile("de").content_style)
+    review = WordCurationDialog(
+        [item],
+        enrichment_review=EnrichmentReview(frozenset(), frozenset(), {}),
+        content_style=get_profile("de").content_style,
+    )
     qtbot.addWidget(review)
     review.show()
     review.table.setCurrentCell(0, 4)

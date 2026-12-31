@@ -33,9 +33,13 @@ from anki_miner.utils.atomic_io import atomic_write_path
 logger = logging.getLogger(__name__)
 
 #: Bumped whenever what a transcription produces changes shape (MS-21's
-#: re-break is part of version 1), so older entries miss instead of serving
-#: stale segments.
-CACHE_FORMAT = 1
+#: re-break is part of version 1, its ordinal and speech-tag rules of version
+#: 2, actual successful mask provenance of version 3), so older entries
+#: miss when their contents cannot meet the requested quality.
+CACHE_FORMAT = 3
+#: Version 2 recorded VAD availability rather than successful masking. Its
+#: segments remain usable when no mask is required, but its mask flag is untrusted.
+_LEGACY_MASK_FORMAT = 2
 #: Bytes of the media hashed into the key, besides its path, size and mtime.
 HEAD_BYTES = 1024 * 1024
 #: The folder is pruned to this size, oldest entries first (R16: 2 GB).
@@ -67,28 +71,37 @@ def cache_key(media_path: Path, *, model: str, language: str) -> str | None:
     return f"{digest.hexdigest()[:32]}-{_UNSAFE.sub('_', model)}-{_UNSAFE.sub('_', language)}"
 
 
-def load_transcript(key: str) -> list[Segment] | None:
+def load_transcript(key: str, *, speech_mask: bool = False) -> list[Segment] | None:
     """The stored segments for ``key``, or None on a miss (absent, unreadable, stale or malformed)."""
-    cached = _load_transcript(key, include_words=False)
+    cached = _load_transcript(key, include_words=False, speech_mask=speech_mask)
     return cached[0] if cached is not None else None
 
 
-def load_transcript_with_words(key: str) -> tuple[list[Segment], tuple[WordTiming, ...]] | None:
+def load_transcript_with_words(
+    key: str, *, speech_mask: bool = False
+) -> tuple[list[Segment], tuple[WordTiming, ...]] | None:
     """Load a word-aware record, including an explicit empty result.
 
     Legacy and malformed timing payloads are misses here, but can still be
     reused by callers of :func:`load_transcript` that only want cue timings.
     """
-    return _load_transcript(key, include_words=True)
+    return _load_transcript(key, include_words=True, speech_mask=speech_mask)
 
 
-def _load_transcript(key: str, *, include_words: bool) -> tuple[list[Segment], tuple[WordTiming, ...]] | None:
+def _load_transcript(
+    key: str, *, include_words: bool, speech_mask: bool
+) -> tuple[list[Segment], tuple[WordTiming, ...]] | None:
     path = cache_root() / f"{key}.json"
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError):
         return None
-    if not isinstance(payload, dict) or payload.get("format") != CACHE_FORMAT:
+    if not isinstance(payload, dict):
+        return None
+    version = payload.get("format")
+    if version != CACHE_FORMAT and (speech_mask or version != _LEGACY_MASK_FORMAT):
+        return None
+    if speech_mask and payload.get("speech_mask") is not True:
         return None
     raw = payload.get("segments")
     if not isinstance(raw, list):
@@ -118,10 +131,12 @@ def _load_transcript(key: str, *, include_words: bool) -> tuple[list[Segment], t
     return segments, tuple(words)
 
 
-def store_transcript(key: str, segments: list[Segment], *, words: tuple[WordTiming, ...] | None = None) -> None:
+def store_transcript(
+    key: str, segments: list[Segment], *, words: tuple[WordTiming, ...] | None = None, speech_mask: bool = False
+) -> None:
     """Save atomically. None means word timing was not collected; () means attempted but unavailable."""
     root = cache_root()
-    payload = {"format": CACHE_FORMAT, "segments": [[s, e, t] for s, e, t in segments]}
+    payload = {"format": CACHE_FORMAT, "speech_mask": speech_mask, "segments": [[s, e, t] for s, e, t in segments]}
     if words is not None:
         payload["words"] = words
     try:

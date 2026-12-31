@@ -78,10 +78,13 @@ def test_largest_supported_singleton_fits_extraction_output_ceiling():
 
     caps = service._EXTRACTION_OUTPUT_ENVELOPE + service._estimate_extraction_output(
         {
-            "sentence_id": "reading-" + "x" * 91, "text": "a" * 10_000,
-            "request_sentence_translation": True, "study_sentence_forms": ("a",),
+            "sentence_id": "reading-" + "x" * 91,
+            "text": "a" * 10_000,
+            "request_sentence_translation": True,
+            "study_sentence_forms": ("a",),
         },
-        options(max_items=10).max_items, item_reply_units=service.DEFAULT_ITEM_REPLY_UNITS,
+        options(max_items=10).max_items,
+        item_reply_units=service.DEFAULT_ITEM_REPLY_UNITS,
     )
     assert caps <= service._MAX_EXTRACTION_OUTPUT_TOKENS
     assert options(max_items=0).max_items == 0
@@ -113,8 +116,11 @@ def test_output_aware_extraction_avoids_truncated_wire_replies(monkeypatch, cach
             {
                 "sentence_id": row["sentence_id"],
                 "items": [],
-                **({"sentence_translation": "A useful translation. " * 22}
-                   if row.get("request_sentence_translation") else {}),
+                **(
+                    {"sentence_translation": "A useful translation. " * 22}
+                    if row.get("request_sentence_translation")
+                    else {}
+                ),
             }
             for row in payload["sentences"]
         ]
@@ -537,9 +543,9 @@ def test_translation_fallback_is_shared_cached_and_independent_of_empty_items(fa
     def handler(_connection, messages, _cancel):
         sent = json.loads(messages[1]["content"])["sentences"][0]
         requests.append(sent["request_sentence_translation"])
-        return json.dumps({"sentences": [{
-            "sentence_id": sent["sentence_id"], "items": [], "sentence_translation": "Hello there"
-        }]})
+        return json.dumps(
+            {"sentences": [{"sentence_id": sent["sentence_id"], "items": [], "sentence_translation": "Hello there"}]}
+        )
 
     fake_client.handler = handler
     result = enrich_sentences(
@@ -639,7 +645,10 @@ def test_response_isolation_keeps_valid_siblings_and_unknown_ids_create_no_cache
                             {"expression": "bad", "category": "invalid_cat", "evidence_ranges": []},
                         ],
                     },
-                    {"sentence_id": "provider-unknown-secret", "items": [valid_record(payload["sentences"][0])["items"][0]]},
+                    {
+                        "sentence_id": "provider-unknown-secret",
+                        "items": [valid_record(payload["sentences"][0])["items"][0]],
+                    },
                 ]
             }
         )
@@ -715,8 +724,10 @@ def test_unreadable_batch_retries_bounded_groups_after_untouched_work(fake_clien
     opts = options(batch_size=6, max_items=1)
     result = enrich_sentences(sentences, opts, cache)
     assert calls == [
-        (["0", "1", "2", "3", "4", "5"], False), (["6", "7"], False),
-        (["1", "2", "3", "4"], True), (["5"], True),
+        (["0", "1", "2", "3", "4", "5"], False),
+        (["6", "7"], False),
+        (["1", "2", "3", "4"], True),
+        (["5"], True),
     ]
     assert [row.correction_attempted for row in result.sentences] == [False, True, True, True, True, True, False, False]
     assert [row.sentence_id for row in result.sentences if row.result.items] == [
@@ -725,6 +736,7 @@ def test_unreadable_batch_retries_bounded_groups_after_untouched_work(fake_clien
     assert result.state == ("partial" if retry_returns_partial else "completed")
     for i, sentence in enumerate(sentences):
         from anki_miner.services.enrichment import service
+
         key = service._cache_key(sentence, opts, "https://example.test/v1")
         assert cache.has_correction_budget_consumed(key, sentence.sentence_id, opts.run_id) == (0 < i < 6)
 
@@ -782,9 +794,7 @@ def test_empty_correction_resolves_validation_and_preserves_prior_valid_items(fa
     assert result.sentences[0].diagnostics == ()
 
 
-def test_malformed_correction_stays_partial_with_safe_diagnostics_and_no_second_correction(
-    fake_client, cache
-) -> None:
+def test_malformed_correction_stays_partial_with_safe_diagnostics_and_no_second_correction(fake_client, cache) -> None:
     calls: list[dict[str, Any]] = []
 
     def handler(_c, messages, _cancel):
@@ -840,9 +850,7 @@ def test_malformed_correction_stays_partial_with_safe_diagnostics_and_no_second_
     assert [i.expression for i in resumed.sentences[0].result.items] == ["kept item"]
 
 
-def test_persisted_valid_items_and_budget_survive_interrupted_correction_on_resume(
-    fake_client, cache
-) -> None:
+def test_persisted_valid_items_and_budget_survive_interrupted_correction_on_resume(fake_client, cache) -> None:
     calls: list[dict[str, Any]] = []
 
     def handler(_c, messages, _cancel):
@@ -912,9 +920,7 @@ def test_persisted_valid_items_and_budget_survive_interrupted_correction_on_resu
     assert fresh_run.sentences[0].logical_run_id == "explicit-new-logical-run"
 
 
-def test_correction_uses_bounded_transport_retries_with_single_correction_budget(
-    monkeypatch, cache
-) -> None:
+def test_correction_uses_bounded_transport_retries_with_single_correction_budget(monkeypatch, cache) -> None:
     from types import SimpleNamespace
 
     from anki_miner.services.enrichment import service as enrich_svc
@@ -955,11 +961,7 @@ def test_correction_uses_bounded_transport_retries_with_single_correction_budget
                 {
                     "message": {
                         "content": json.dumps(
-                            {
-                                "sentences": [
-                                    valid_record({"sentence_id": "s1"}, "recovered after transport retry")
-                                ]
-                            }
+                            {"sentences": [valid_record({"sentence_id": "s1"}, "recovered after transport retry")]}
                         )
                     }
                 }
@@ -983,9 +985,7 @@ def test_correction_uses_bounded_transport_retries_with_single_correction_budget
     }
 
 
-def test_cancellation_or_provider_stop_prevents_correction_dispatch_and_budget_consumption(
-    fake_client, cache
-) -> None:
+def test_cancellation_or_provider_stop_prevents_correction_dispatch_and_budget_consumption(fake_client, cache) -> None:
     flag = threading.Event()
     calls: list[dict[str, Any]] = []
 
@@ -1021,7 +1021,9 @@ def test_correction_is_not_dispatched_when_budget_cannot_be_persisted(fake_clien
         record["items"].append({"expression": "invalid", "category": "bad", "evidence_ranges": []})
         return json.dumps({"sentences": [record]})
 
-    monkeypatch.setattr(cache, "try_consume_correction_budget", lambda *_a, **_kw: (_ for _ in ()).throw(EnrichmentCacheError("secret")))
+    monkeypatch.setattr(
+        cache, "try_consume_correction_budget", lambda *_a, **_kw: (_ for _ in ()).throw(EnrichmentCacheError("secret"))
+    )
     fake_client.handler = handler
     result = enrich_sentences([make_sentence("s1", "hello world")], options(), cache)
 
@@ -1031,9 +1033,7 @@ def test_correction_is_not_dispatched_when_budget_cannot_be_persisted(fake_clien
     assert "cache_unavailable" in result.sentences[0].warning_codes
 
 
-def test_aggregate_item_limit_across_correction_and_retry_keeps_existing_and_omits_excess(
-    fake_client, cache
-) -> None:
+def test_aggregate_item_limit_across_correction_and_retry_keeps_existing_and_omits_excess(fake_client, cache) -> None:
     def handler(_c, messages, _cancel):
         payload = json.loads(messages[1]["content"])
         s = payload["sentences"][0]
@@ -1182,10 +1182,17 @@ def test_translation_cache_respects_current_context_and_model(fake_client, cache
     def handler(connection, messages, _cancel):
         sentence = json.loads(messages[1]["content"])["sentences"][0]
         calls.append((connection.model, sentence.get("translation_context")))
-        return json.dumps({"sentences": [{
-            "sentence_id": sentence["sentence_id"], "items": [],
-            "sentence_translation": f"translation {len(calls)}",
-        }]})
+        return json.dumps(
+            {
+                "sentences": [
+                    {
+                        "sentence_id": sentence["sentence_id"],
+                        "items": [],
+                        "sentence_translation": f"translation {len(calls)}",
+                    }
+                ]
+            }
+        )
 
     fake_client.handler = handler
     sentence = replace(
@@ -1212,10 +1219,16 @@ def test_retry_retains_matching_uncached_translation_but_not_changed_settings(fa
     def handler(connection, messages, _cancel):
         sentence = json.loads(messages[1]["content"])["sentences"][0]
         calls.append(connection.model)
-        return json.dumps({"sentences": [{
-            **valid_record(sentence, expression=connection.model),
-            "sentence_translation": f"{connection.model} translation",
-        }]})
+        return json.dumps(
+            {
+                "sentences": [
+                    {
+                        **valid_record(sentence, expression=connection.model),
+                        "sentence_translation": f"{connection.model} translation",
+                    }
+                ]
+            }
+        )
 
     fake_client.handler = handler
     sentence = replace(make_sentence("resume", "make a choice"), translation_requested=True)
@@ -1248,7 +1261,9 @@ def test_enabling_translation_reopens_uncached_success(fake_client):
     run_options = options(cache_enabled=False)
     previous = enrich_sentences([original], run_options, None).sentences[0]
     result = enrich_sentences(
-        [replace(original, translation_requested=True)], run_options, None,
+        [replace(original, translation_requested=True)],
+        run_options,
+        None,
         prior_results={previous.sentence_id: previous},
     )
     assert result.sentences[0].result.sentence_translation == "English translation"
@@ -1284,9 +1299,15 @@ def test_translation_recovered_from_other_occurrence_clears_previous_warning(fak
     prior = enrich_sentences([source], options(), cache).sentences[0]
     assert "translation_unavailable" in prior.warning_codes
 
-    fake_client.handler = lambda _c, messages, _cancel: reply(messages, lambda ss: [{
-        **valid_record(ss[0]), "sentence_translation": "English translation",
-    }])
+    fake_client.handler = lambda _c, messages, _cancel: reply(
+        messages,
+        lambda ss: [
+            {
+                **valid_record(ss[0]),
+                "sentence_translation": "English translation",
+            }
+        ],
+    )
     enrich_sentences([replace(source, sentence_id="new-id")], options(), cache)
     fake_client.handler = lambda *_: pytest.fail("a matching cached translation should satisfy the retry")
     retried = enrich_sentences([source], options(), cache, prior_results={source.sentence_id: prior}).sentences[0]
@@ -1328,6 +1349,7 @@ def test_oversized_sentence_is_flagged_locally_without_blocking_neighbors(fake_c
 
     def handler(_connection, messages, _cancel):
         assert len(messages[1]["content"]) <= _MAX_BATCH_CHARS
+
         def records(ss):
             sent.extend(s["sentence_id"] for s in ss)
             return [valid_record(s) for s in ss]
@@ -1353,9 +1375,13 @@ def test_correction_that_cannot_fit_does_not_consume_its_retry_budget(fake_clien
     from anki_miner.services.enrichment import service
 
     sentence = make_sentence("s1", "valid phrase")
-    size = len(service._encode_payload({
-        "sentences": [service._provider_sentence_payload(sentence, request_translation=False)],
-    }))
+    size = len(
+        service._encode_payload(
+            {
+                "sentences": [service._provider_sentence_payload(sentence, request_translation=False)],
+            }
+        )
+    )
     monkeypatch.setattr(service, "_MAX_BATCH_CHARS", size)
 
     def handler(_connection, messages, _cancel):
@@ -1450,11 +1476,13 @@ def test_batch_size_limit_matches_the_actual_json_envelope(fake_client, monkeypa
 def test_german_dialogue_context_changes_meaning_and_translation_cache_identity(fake_client, cache):
     target = make_sentence("target", "Das bricht ihm das Genick.")
     figurative = replace(
-        target, dialogue_context=("Der Skandal kommt morgen raus.", "Dann verliert er seinen Job."),
+        target,
+        dialogue_context=("Der Skandal kommt morgen raus.", "Dann verliert er seinen Job."),
         translation_requested=True,
     )
     literal = replace(
-        figurative, dialogue_context=("Er ist von der Leiter gefallen.", "Ruf schnell den Notarzt!"),
+        figurative,
+        dialogue_context=("Er ist von der Leiter gefallen.", "Ruf schnell den Notarzt!"),
     )
     calls = []
 
@@ -1470,10 +1498,14 @@ def test_german_dialogue_context_changes_meaning_and_translation_cache_identity(
         calls.append(record["dialogue_context"])
         result = {"sentence_id": "target", "items": [], "sentence_translation": "It will break his neck."}
         if "Skandal" in record["dialogue_context"]["before"]:
-            result["items"] = [{
-                "expression": "jemandem das Genick brechen", "category": "idiom",
-                "evidence_ranges": [{"start": 1, "end": 4}], "meaning": "To ruin someone's prospects.",
-            }]
+            result["items"] = [
+                {
+                    "expression": "jemandem das Genick brechen",
+                    "category": "idiom",
+                    "evidence_ranges": [{"start": 1, "end": 4}],
+                    "meaning": "To ruin someone's prospects.",
+                }
+            ]
             result["sentence_translation"] = "That will ruin him."
         return json.dumps({"sentences": [result]})
 
@@ -1499,9 +1531,11 @@ def test_optional_dialogue_context_drops_before_budget_and_cache_identity(fake_c
     from anki_miner.services.enrichment import service
 
     sentence = make_sentence("target", "Das war nicht so gemeint.")
-    encoded = service._encode_payload({
-        "sentences": [service._provider_sentence_payload(sentence, request_translation=False)],
-    })
+    encoded = service._encode_payload(
+        {
+            "sentences": [service._provider_sentence_payload(sentence, request_translation=False)],
+        }
+    )
     monkeypatch.setattr(service, "_MAX_BATCH_CHARS", len(encoded))
     requests = []
 
@@ -1518,11 +1552,13 @@ def test_optional_dialogue_context_drops_before_budget_and_cache_identity(fake_c
     assert first.request_fingerprint == second.request_fingerprint
     assert second.result.state == "success"
 
+
 @pytest.mark.parametrize("repair_succeeds", [True, False])
 def test_selected_extraction_corrects_all_off_target_results_not_legitimate_empty(fake_client, cache, repair_succeeds):
     sentences = [
-        replace(make_sentence("a", "Ich habe keine Ahnung, aber er steht unter Druck."),
-                pattern_target_ranges=((3, 3),)),
+        replace(
+            make_sentence("a", "Ich habe keine Ahnung, aber er steht unter Druck."), pattern_target_ranges=((3, 3),)
+        ),
         replace(make_sentence("b", "Ich sehe einen Tisch."), pattern_target_ranges=((3, 3),)),
     ]
     calls = []
@@ -1535,19 +1571,36 @@ def test_selected_extraction_corrects_all_off_target_results_not_legitimate_empt
             assert ids == ["a"]
             assert correction["validation_errors"][0]["code"] == "off_target_patterns"
             if repair_succeeds:
-                return reply(messages, lambda rows: [{
-                    "sentence_id": "a", "items": [{
-                        "expression": "keine Ahnung", "category": "fixed_expression", "meaning": "No idea.",
-                        "evidence_ranges": [{"start": 2, "end": 3}],
-                    }],
-                }])
+                return reply(
+                    messages,
+                    lambda rows: [
+                        {
+                            "sentence_id": "a",
+                            "items": [
+                                {
+                                    "expression": "keine Ahnung",
+                                    "category": "fixed_expression",
+                                    "meaning": "No idea.",
+                                    "evidence_ranges": [{"start": 2, "end": 3}],
+                                }
+                            ],
+                        }
+                    ],
+                )
             return json.dumps({"sentences": [off_target]})
         return json.dumps({"sentences": [off_target, {"sentence_id": "b", "items": []}]})
 
-    off_target = {"sentence_id": "a", "items": [{
-            "expression": "unter Druck", "category": "collocation", "meaning": "Under pressure.",
-            "evidence_ranges": [{"start": 7, "end": 8}],
-    }]}
+    off_target = {
+        "sentence_id": "a",
+        "items": [
+            {
+                "expression": "unter Druck",
+                "category": "collocation",
+                "meaning": "Under pressure.",
+                "evidence_ranges": [{"start": 7, "end": 8}],
+            }
+        ],
+    }
 
     run_options = options(source_language="de", batch_size=2)
     fake_client.handler = handler
@@ -1569,8 +1622,10 @@ def test_selected_extraction_corrects_all_off_target_results_not_legitimate_empt
 
 def test_off_target_recovery_batches_across_primary_replies_and_keeps_per_row_budget(fake_client, cache):
     sentences = [
-        replace(make_sentence(str(i), f"Ich habe keine Ahnung, aber er steht unter Druck. {i}"),
-                pattern_target_ranges=((3, 3),))
+        replace(
+            make_sentence(str(i), f"Ich habe keine Ahnung, aber er steht unter Druck. {i}"),
+            pattern_target_ranges=((3, 3),),
+        )
         for i in range(12)
     ]
     ordinary, correction = [], []
@@ -1584,19 +1639,41 @@ def test_off_target_recovery_batches_across_primary_replies_and_keeps_per_row_bu
             assert "empty items array" in repair["instruction"]
             assert "pattern_target_ranges" in repair["instruction"]
             rows = [
-                {"sentence_id": sid, "items": [{
-                    "expression": "keine Ahnung", "category": "fixed_expression", "meaning": "No idea.",
-                    "evidence_ranges": [{"start": 2, "end": 3}],
-                }] if int(sid) % 4 != 2 else []}
+                {
+                    "sentence_id": sid,
+                    "items": (
+                        [
+                            {
+                                "expression": "keine Ahnung",
+                                "category": "fixed_expression",
+                                "meaning": "No idea.",
+                                "evidence_ranges": [{"start": 2, "end": 3}],
+                            }
+                        ]
+                        if int(sid) % 4 != 2
+                        else []
+                    ),
+                }
                 for sid in ids
             ]
         else:
             ordinary.append(ids)
             rows = [
-                {"sentence_id": sid, "items": [{
-                    "expression": "unter Druck", "category": "collocation", "meaning": "Under pressure.",
-                    "evidence_ranges": [{"start": 7, "end": 8}],
-                }] if int(sid) % 3 else []}
+                {
+                    "sentence_id": sid,
+                    "items": (
+                        [
+                            {
+                                "expression": "unter Druck",
+                                "category": "collocation",
+                                "meaning": "Under pressure.",
+                                "evidence_ranges": [{"start": 7, "end": 8}],
+                            }
+                        ]
+                        if int(sid) % 3
+                        else []
+                    ),
+                }
                 for sid in ids
             ]
         return json.dumps({"sentences": rows})
@@ -1667,18 +1744,21 @@ def test_unrepaired_grounding_stays_partial_and_preserves_valid_items(fake_clien
             if repair == "empty":
                 record["items"].clear()
         else:
-            record["items"].append({
-                **record["items"][0],
-                "expression": (
-                    "Fehler vermeiden" if repair == "capped" or (
-                        repair == "unrelated" and "correction_request" in payload
-                    ) else "Rechnung bezahlen"
-                ),
-                "evidence_ranges": (
-                    [{"start": 0, "end": 1}] if repair == "capped" and "correction_request" not in payload
-                    else [{"start": 2, "end": 3}]
-                ),
-            })
+            record["items"].append(
+                {
+                    **record["items"][0],
+                    "expression": (
+                        "Fehler vermeiden"
+                        if repair == "capped" or (repair == "unrelated" and "correction_request" in payload)
+                        else "Rechnung bezahlen"
+                    ),
+                    "evidence_ranges": (
+                        [{"start": 0, "end": 1}]
+                        if repair == "capped" and "correction_request" not in payload
+                        else [{"start": 2, "end": 3}]
+                    ),
+                }
+            )
         return json.dumps({"sentences": [record]})
 
     fake_client.handler = handler
@@ -1700,9 +1780,12 @@ def test_unrepaired_grounding_stays_partial_and_preserves_valid_items(fake_clien
     assert resumed.correction_attempted
     assert [item.expression for item in resumed.result.items] == expected
 
+
 @pytest.mark.parametrize("batch_retry", ["echo", "missing", "malformed"])
 def test_resume_preserves_cached_grounding_diagnostics_without_rejected_identity(
-    fake_client, cache, batch_retry,
+    fake_client,
+    cache,
+    batch_retry,
 ):
     sentence = make_sentence("cached-grounding", "Entscheidung treffen Fehler vermeiden")
     options_before = options(source_language="de", run_id="before-repair")
@@ -1712,11 +1795,13 @@ def test_resume_preserves_cached_grounding_diagnostics_without_rejected_identity
         payload = json.loads(messages[1]["content"])
         assert "correction_request" not in payload
         record = valid_record(payload["sentences"][0], "Entscheidung treffen")
-        record["items"].append({
-            **record["items"][0],
-            "expression": "Rechnung bezahlen",
-            "evidence_ranges": [{"start": 2, "end": 3}],
-        })
+        record["items"].append(
+            {
+                **record["items"][0],
+                "expression": "Rechnung bezahlen",
+                "evidence_ranges": [{"start": 2, "end": 3}],
+            }
+        )
         stopped.set()  # Persist a partial cache with no correction budget used.
         return json.dumps({"sentences": [record]})
 
@@ -1742,16 +1827,20 @@ def test_resume_preserves_cached_grounding_diagnostics_without_rejected_identity
             assert "ungrounded_expression" in {
                 flag["code"] for flag in payload["correction_request"]["validation_errors"]
             }
-            record["items"].append({
-                **record["items"][0],
-                "expression": "Fehler vermeiden",
-                "evidence_ranges": [{"start": 2, "end": 3}],
-            })
+            record["items"].append(
+                {
+                    **record["items"][0],
+                    "expression": "Fehler vermeiden",
+                    "evidence_ranges": [{"start": 2, "end": 3}],
+                }
+            )
         return json.dumps({"sentences": [record]})
 
     fake_client.handler = resumed_provider
     resumed = enrich_sentences(
-        [sentence], replace(options_before, run_id="resume-repair"), cache,
+        [sentence],
+        replace(options_before, run_id="resume-repair"),
+        cache,
         prior_results={sentence.sentence_id: previous},
     ).sentences[0]
     assert [("correction_request" in payload) for payload in calls] == [False, True]
@@ -1761,10 +1850,9 @@ def test_resume_preserves_cached_grounding_diagnostics_without_rejected_identity
     assert "ungrounded_expression" in resumed.warning_codes
     assert [item.expression for item in resumed.result.items] == ["Entscheidung treffen", "Fehler vermeiden"]
 
+
 def test_grounding_correction_clears_only_the_same_expression_and_category(fake_client, cache):
-    sentence = make_sentence(
-        "grounding-mixed", "Entscheidung treffen Fehler vermeiden Termine planen Kunden beraten"
-    )
+    sentence = make_sentence("grounding-mixed", "Entscheidung treffen Fehler vermeiden Termine planen Kunden beraten")
     calls = []
 
     def handler(_connection, messages, _cancelled):
@@ -1778,10 +1866,12 @@ def test_grounding_correction_clears_only_the_same_expression_and_category(fake_
                 {**template, "expression": "Kunden beraten", "evidence_ranges": [{"start": 6, "end": 7}]},
             ]
         else:
-            record["items"].extend([
-                {**template, "expression": "Fehler vermeiden"},
-                {**template, "expression": "Termine planen", "evidence_ranges": [{"start": 6, "end": 7}]},
-            ])
+            record["items"].extend(
+                [
+                    {**template, "expression": "Fehler vermeiden"},
+                    {**template, "expression": "Termine planen", "evidence_ranges": [{"start": 6, "end": 7}]},
+                ]
+            )
         return json.dumps({"sentences": [record]})
 
     fake_client.handler = handler
@@ -1790,7 +1880,12 @@ def test_grounding_correction_clears_only_the_same_expression_and_category(fake_
     assert result.correction_attempted
     assert result.cache_state == "partial"
     assert [flag.item_index for flag in result.diagnostics if flag.code == "ungrounded_expression"] == [2]
-    assert [item.expression for item in result.result.items] == ["Entscheidung treffen", "Fehler vermeiden", "Kunden beraten"]
+    assert [item.expression for item in result.result.items] == [
+        "Entscheidung treffen",
+        "Fehler vermeiden",
+        "Kunden beraten",
+    ]
+
 
 def test_bulk_study_sentence_uses_same_batch_and_separate_versioned_cache(fake_client, cache):
     from anki_miner.services.enrichment import service
@@ -1810,10 +1905,14 @@ def test_bulk_study_sentence_uses_same_batch_and_separate_versioned_cache(fake_c
         assert "study_sentence_forms" not in payload["sentences"][1]
         assert "do not add facts" in messages[0]["content"].lower()
         assert "Only when a target record includes study_sentence_forms" in messages[0]["content"]
-        return json.dumps({"sentences": [
-            {"sentence_id": "eligible", "items": [], "study_sentence": suggestion},
-            {"sentence_id": "ordinary", "items": [], "study_sentence": "Wir liefern Ware."},
-        ]})
+        return json.dumps(
+            {
+                "sentences": [
+                    {"sentence_id": "eligible", "items": [], "study_sentence": suggestion},
+                    {"sentence_id": "ordinary", "items": [], "study_sentence": "Wir liefern Ware."},
+                ]
+            }
+        )
 
     fake_client.handler = handler
     before = (eligible, ordinary)
@@ -1824,7 +1923,9 @@ def test_bulk_study_sentence_uses_same_batch_and_separate_versioned_cache(fake_c
     key = service._study_sentence_cache_key(eligible, run_options, "https://example.test/v1")
     assert cache.get_study_sentences([key]) == {key: suggestion}
     assert key != service._study_sentence_cache_key(
-        replace(eligible, study_sentence_forms=("Gerate",)), run_options, "https://example.test/v1",
+        replace(eligible, study_sentence_forms=("Gerate",)),
+        run_options,
+        "https://example.test/v1",
     )
 
     fake_client.handler = lambda *_: pytest.fail("A valid bulk result must be reused")
@@ -1832,14 +1933,17 @@ def test_bulk_study_sentence_uses_same_batch_and_separate_versioned_cache(fake_c
     assert [entry.result.study_sentence for entry in reused.sentences] == [suggestion, None]
 
 
-@pytest.mark.parametrize("reply_study", [
-    "Wir liefern neue Gerate zu gunstigen Preisen. Noch heute.",
-    "Wir liefern neue Gerate zu gunstigen Preisen fur 3 Euro.",
-    "Wir liefern neue Gerate zu gunstigen Preisen und Reifen zu Preisen.\\n",
-    "Wir liefern neue Gerate zu Werkpreisen.",
-    {"text": "Wir liefern neue Gerate zu gunstigen Preisen."},
-    None,
-])
+@pytest.mark.parametrize(
+    "reply_study",
+    [
+        "Wir liefern neue Gerate zu gunstigen Preisen. Noch heute.",
+        "Wir liefern neue Gerate zu gunstigen Preisen fur 3 Euro.",
+        "Wir liefern neue Gerate zu gunstigen Preisen und Reifen zu Preisen.\\n",
+        "Wir liefern neue Gerate zu Werkpreisen.",
+        {"text": "Wir liefern neue Gerate zu gunstigen Preisen."},
+        None,
+    ],
+)
 def test_bad_optional_study_sentence_does_not_invalidate_good_extraction(fake_client, cache, reply_study):
     original = "Wir liefern neue Gerate zu gunstigen Preisen."
     source = replace(make_sentence("optional", original), study_sentence_forms=("Gerate", "Preisen"))
@@ -1874,11 +1978,17 @@ def test_study_only_request_does_not_require_extraction_categories(fake_client, 
 
     def handler(_connection, messages, _cancelled):
         calls.append(json.loads(messages[1]["content"]))
-        return json.dumps({"sentences": [{
-            "sentence_id": source.sentence_id,
-            "items": [],
-            "study_sentence": "Wir liefern neue Gerate zu gunstigen Preisen.",
-        }]})
+        return json.dumps(
+            {
+                "sentences": [
+                    {
+                        "sentence_id": source.sentence_id,
+                        "items": [],
+                        "study_sentence": "Wir liefern neue Gerate zu gunstigen Preisen.",
+                    }
+                ]
+            }
+        )
 
     fake_client.handler = handler
     result = enrich_sentences([source], options(source_language="de", categories=()), cache).sentences[0]
@@ -1893,25 +2003,53 @@ def test_study_unicode_anchors_and_numeric_guards():
     target = ("Preisen",)
     original = "Kategorie 9: Die Firma bietet 30 Geräte zu günstigen Preisen an. Kontakt telefonisch."
     assert validated_study_sentence(
-        "Die Firma bietet 30 Geräte zu günstigen Preisen an.", "de", target, source_text=original,
+        "Die Firma bietet 30 Geräte zu günstigen Preisen an.",
+        "de",
+        target,
+        source_text=original,
     )
-    assert validated_study_sentence(
-        "Die Firma bietet Geräte zu günstigen Preisen an.", "de", target, source_text=original,
-    ) is None
-    assert validated_study_sentence(
-        "Die Firma bietet 40 Geräte zu günstigen Preisen an.", "de", target, source_text=original,
-    ) is None
-    assert validated_study_sentence(
-        "Die Firma bietet 30 Geräte zu Sonderpreisen an.", "de", target, source_text=original,
-    ) is None
-    assert validated_study_sentence(
-        "Die Firma bietet Geräte zu günstigen Preisen an.", "de", target,
-        source_text="Die Firma bietet keine Geräte zu günstigen Preisen an.",
-    ) is None
+    assert (
+        validated_study_sentence(
+            "Die Firma bietet Geräte zu günstigen Preisen an.",
+            "de",
+            target,
+            source_text=original,
+        )
+        is None
+    )
+    assert (
+        validated_study_sentence(
+            "Die Firma bietet 40 Geräte zu günstigen Preisen an.",
+            "de",
+            target,
+            source_text=original,
+        )
+        is None
+    )
+    assert (
+        validated_study_sentence(
+            "Die Firma bietet 30 Geräte zu Sonderpreisen an.",
+            "de",
+            target,
+            source_text=original,
+        )
+        is None
+    )
+    assert (
+        validated_study_sentence(
+            "Die Firma bietet Geräte zu günstigen Preisen an.",
+            "de",
+            target,
+            source_text="Die Firma bietet keine Geräte zu günstigen Preisen an.",
+        )
+        is None
+    )
 
 
 def test_study_retry_is_explicit_and_never_replaces_extraction(fake_client, cache):
-    source = replace(make_sentence("retry", "Heading: We sell used laptops at low prices."), study_sentence_forms=("laptops",))
+    source = replace(
+        make_sentence("retry", "Heading: We sell used laptops at low prices."), study_sentence_forms=("laptops",)
+    )
     generated = "We sell used laptops at low prices."
     calls = []
 
@@ -1959,8 +2097,9 @@ def test_study_retry_is_explicit_and_never_replaces_extraction(fake_client, cach
 
 @pytest.mark.parametrize("cached", [True, False])
 def test_bad_explicit_study_response_consumes_one_budget_but_keeps_success(fake_client, cache, cached):
-    source = replace(make_sentence("failed-study", "Heading: We sell used laptops at low prices."),
-                     study_sentence_forms=("laptops",))
+    source = replace(
+        make_sentence("failed-study", "Heading: We sell used laptops at low prices."), study_sentence_forms=("laptops",)
+    )
     run_options = options(cache_enabled=cached)
     stored = cache if cached else None
     fake_client.handler = lambda _c, m, _cancel: reply(m, lambda rows: [valid_record(rows[0])])
@@ -1971,9 +2110,12 @@ def test_bad_explicit_study_response_consumes_one_budget_but_keeps_success(fake_
 
     def invalid_study(_connection, messages, _cancel):
         calls.append("study")
-        return reply(messages, lambda rows: [
-            {"sentence_id": rows[0]["sentence_id"], "items": [], "study_sentence": "The supermarket is closed."}
-        ])
+        return reply(
+            messages,
+            lambda rows: [
+                {"sentence_id": rows[0]["sentence_id"], "items": [], "study_sentence": "The supermarket is closed."}
+            ],
+        )
 
     fake_client.handler = invalid_study
     prior = {first.sentence_id: first}
@@ -1982,8 +2124,11 @@ def test_bad_explicit_study_response_consumes_one_budget_but_keeps_success(fake_
     assert automatic.study_retry_available
 
     retry_run = enrich_sentences(
-        [source], replace(run_options, run_id="retry"), stored,
-        prior_results=prior, retry_study_sentences=True,
+        [source],
+        replace(run_options, run_id="retry"),
+        stored,
+        prior_results=prior,
+        retry_study_sentences=True,
     )
     retried = retry_run.sentences[0]
     assert retried.result == first.result
@@ -1996,8 +2141,11 @@ def test_bad_explicit_study_response_consumes_one_budget_but_keeps_success(fake_
     # retained immutable result passed back by the explicit button.
     retry_prior = {retried.sentence_id: retried} if not cached else None
     replayed = enrich_sentences(
-        [source], replace(run_options, run_id="retry-again"), stored,
-        prior_results=retry_prior, retry_study_sentences=True,
+        [source],
+        replace(run_options, run_id="retry-again"),
+        stored,
+        prior_results=retry_prior,
+        retry_study_sentences=True,
     ).sentences[0]
     assert replayed.result == first.result
     assert not replayed.study_retry_available
@@ -2016,15 +2164,33 @@ def test_unknown_negation_guard_rejects_french_rewrite_but_accepts_verbatim_sour
     from anki_miner.services.enrichment.study_sentence import validated_study_sentence
 
     source = "Elle ne peut pas vendre son ordinateur. Il est trop ancien."
-    assert validated_study_sentence(
-        "Elle peut vendre son ordinateur.", "fr", ("ordinateur",), source_text=source,
-    ) is None
-    assert validated_study_sentence(
-        "Elle ne peut pas vendre son ordinateur.", "fr", ("ordinateur",), source_text=source,
-    ) == "Elle ne peut pas vendre son ordinateur."
-    assert validated_study_sentence(
-        "Elle ne peut pas vendre son ordinateur?", "fr", ("ordinateur",), source_text=source,
-    ) is None
+    assert (
+        validated_study_sentence(
+            "Elle peut vendre son ordinateur.",
+            "fr",
+            ("ordinateur",),
+            source_text=source,
+        )
+        is None
+    )
+    assert (
+        validated_study_sentence(
+            "Elle ne peut pas vendre son ordinateur.",
+            "fr",
+            ("ordinateur",),
+            source_text=source,
+        )
+        == "Elle ne peut pas vendre son ordinateur."
+    )
+    assert (
+        validated_study_sentence(
+            "Elle ne peut pas vendre son ordinateur?",
+            "fr",
+            ("ordinateur",),
+            source_text=source,
+        )
+        is None
+    )
 
 
 def test_study_retry_cache_assigns_one_batch_claim_and_preserves_valid_values(fake_client, cache, monkeypatch):
@@ -2041,11 +2207,17 @@ def test_study_retry_cache_assigns_one_batch_claim_and_preserves_valid_values(fa
         return reserve(keys)
 
     monkeypatch.setattr(cache, "try_consume_study_retries", track_reservation)
-    fake_client.handler = lambda _c, m, _cancel: reply(m, lambda rows: [
-        {"sentence_id": row["sentence_id"], "items": [],
-         "study_sentence": "We sell used laptops." if row["sentence_id"] == "a" else "We offer free pickup."}
-        for row in rows
-    ])
+    fake_client.handler = lambda _c, m, _cancel: reply(
+        m,
+        lambda rows: [
+            {
+                "sentence_id": row["sentence_id"],
+                "items": [],
+                "study_sentence": "We sell used laptops." if row["sentence_id"] == "a" else "We offer free pickup.",
+            }
+            for row in rows
+        ],
+    )
     retry = enrich_sentences([first, second], run_options, cache, retry_study_sentences=True)
     assert [len(keys) for keys in calls] == [2]
     assert all(item.result.study_sentence for item in retry.sentences)
@@ -2074,6 +2246,7 @@ def test_failed_study_claim_does_not_dispatch_or_invalidate_extraction(fake_clie
     assert retried.result == first.result
     assert not retried.study_retry_available
     assert not retried.study_retry_attempted
+
 
 def test_complete_enrichment_with_redundant_closing_tokens_does_not_spend_correction(fake_client, cache):
     sentences = [make_sentence("ad", "gute Preise"), make_sentence("retail", "breite Auswahl")]
@@ -2109,10 +2282,19 @@ def test_success_cache_revalidates_legacy_german_citations(fake_client, cache, c
     key = service._cache_key(sentence, run_options, "https://example.test/v1")
     assert cache.claim(key, "s1", tuple(t.text for t in sentence.tokens), owner_id="previous")
     start, end = citation
-    cache.merge_items(key, "s1", items={
-        "legacy": {"expression": "noch heute", "category": "fixed_expression",
-                   "evidence": [{"start": start, "end": end}], "meaning": "today"},
-    }, owner_id="previous")
+    cache.merge_items(
+        key,
+        "s1",
+        items={
+            "legacy": {
+                "expression": "noch heute",
+                "category": "fixed_expression",
+                "evidence": [{"start": start, "end": end}],
+                "meaning": "today",
+            },
+        },
+        owner_id="previous",
+    )
     cache.finish(key, "s1", owner_id="previous", state="succeeded")
     fake_client.handler = lambda *_: pytest.fail("Legacy extraction should be revalidated without a model call")
 
@@ -2126,6 +2308,7 @@ def test_success_cache_revalidates_legacy_german_citations(fake_client, cache, c
         assert outcome.cache_state == "partial"
         assert not outcome.result.items
         assert [flag.code for flag in result.diagnostics] == ["ungrounded_expression"]
+
 
 def test_complete_only_override_buckets_extraction_and_correction_to_actual_wire_limit(monkeypatch, cache):
     from anki_miner.services.ai.client import DEFAULT_COMPLETION_OUTPUT_TOKENS, AIClient
@@ -2148,9 +2331,9 @@ def test_complete_only_override_buckets_extraction_and_correction_to_actual_wire
         requests.append(([record["sentence_id"] for record in records], repair))
         rows = [valid_record(record, "phrase one") for record in records if repair or record["sentence_id"] != "1"]
         return SimpleNamespace(
-            status_code=200, headers={}, json=lambda: {
-                "choices": [{"message": {"content": json.dumps({"sentences": rows})}}]
-            },
+            status_code=200,
+            headers={},
+            json=lambda: {"choices": [{"message": {"content": json.dumps({"sentences": rows})}}]},
         )
 
     class LegacyOverride(AIClient):
@@ -2181,9 +2364,13 @@ def test_complete_only_singleton_beyond_output_capacity_is_reported_without_send
         def complete(self, _connection, messages):
             payload = json.loads(messages[-1]["content"])
             assert [record["sentence_id"] for record in payload["sentences"]] == ["fits"]
-            return SimpleNamespace(text=json.dumps({
-                "sentences": [valid_record(payload["sentences"][0], "two words")],
-            }))
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "sentences": [valid_record(payload["sentences"][0], "two words")],
+                    }
+                )
+            )
 
     results = []
     run_options = options(max_items=7, batch_size=10, concurrency=1)
@@ -2234,6 +2421,7 @@ def test_dynamic_mock_attributes_do_not_advertise_extraction_transport_support()
     client.complete_with_output_budget = lambda *_args, **_kwargs: None
     assert service._budgeted_completion(client) is client
 
+
 def _max_length_study_sentence():
     return "We sell used laptops " + "in town " * 34 + "abroad."
 
@@ -2275,12 +2463,19 @@ def test_study_only_uses_wire_output_budget_before_claiming(monkeypatch, cache, 
             if legacy:
                 assert wire["max_tokens"] == DEFAULT_COMPLETION_OUTPUT_TOKENS
             requests.append((wire["max_tokens"], [record["sentence_id"] for record in records]))
-            rows = [{
-                "sentence_id": record["sentence_id"], "items": [], "study_sentence": generated,
-            } for record in records]
-        content = json.dumps({"sentences": rows}, ensure_ascii=False)[:wire["max_tokens"]]
+            rows = [
+                {
+                    "sentence_id": record["sentence_id"],
+                    "items": [],
+                    "study_sentence": generated,
+                }
+                for record in records
+            ]
+        content = json.dumps({"sentences": rows}, ensure_ascii=False)[: wire["max_tokens"]]
         return SimpleNamespace(
-            status_code=200, headers={}, json=lambda: {"choices": [{"message": {"content": content}}]},
+            status_code=200,
+            headers={},
+            json=lambda: {"choices": [{"message": {"content": content}}]},
         )
 
     class FakeHttpClient(AIClient):
@@ -2357,7 +2552,9 @@ def test_translation_reply_allowance_uses_supported_bound(monkeypatch, cache, st
         rows = []
         if stage != "mixed-correction" or correction:
             row = {
-                "sentence_id": record["sentence_id"], "items": [], "sentence_translation": translation,
+                "sentence_id": record["sentence_id"],
+                "items": [],
+                "sentence_translation": translation,
             }
             if stage != "translation-only":
                 row["study_sentence"] = generated
@@ -2365,11 +2562,11 @@ def test_translation_reply_allowance_uses_supported_bound(monkeypatch, cache, st
         content = json.dumps({"sentences": rows}, ensure_ascii=False)
         # One token per character in deterministic fake transport. This is
         # not a promise about any real model's tokenization.
-        content = content[:wire["max_tokens"]]
+        content = content[: wire["max_tokens"]]
         return SimpleNamespace(
-            status_code=200, headers={}, json=lambda: {
-                "choices": [{"message": {"content": content}}]
-            },
+            status_code=200,
+            headers={},
+            json=lambda: {"choices": [{"message": {"content": content}}]},
         )
 
     class FakeHttpClient(AIClient):
@@ -2387,22 +2584,27 @@ def test_translation_reply_allowance_uses_supported_bound(monkeypatch, cache, st
     assert first.result.sentence_translation == requests[-1][1]
     if stage != "translation-only":
         assert first.result.study_sentence == generated
-    assert [correction for correction, _ in requests] == (
-        [False, True] if stage == "mixed-correction" else [False]
-    )
+    assert [correction for correction, _ in requests] == ([False, True] if stage == "mixed-correction" else [False])
     saved = requests.copy()
     replay = enrich_sentences([source], run_options, cache).sentences[0]
     assert replay.result.sentence_translation == first.result.sentence_translation
     assert requests == saved
 
 
-@pytest.mark.parametrize("language,target,expected_sizes", [
-    ("de", "English", [3, 3]),
-    ("de", "Japanese", [1] * 6),
-    ("en", "English", [1] * 6),
-])
+@pytest.mark.parametrize(
+    "language,target,expected_sizes",
+    [
+        ("de", "English", [3, 3]),
+        ("de", "Japanese", [1] * 6),
+        ("en", "English", [1] * 6),
+    ],
+)
 def test_short_german_translation_packing_uses_the_same_wire_and_planning_limits(
-    monkeypatch, cache, language, target, expected_sizes,
+    monkeypatch,
+    cache,
+    language,
+    target,
+    expected_sizes,
 ):
     from anki_miner.services.ai.client import AIClient
     from anki_miner.services.enrichment import service
@@ -2432,11 +2634,19 @@ def test_short_german_translation_packing_uses_the_same_wire_and_planning_limits
         )
         assert estimated <= wire["max_tokens"] <= service._MAX_EXTRACTION_OUTPUT_TOKENS
         requests.append(len(records))
-        rows = [{"sentence_id": r["sentence_id"], "items": [], "sentence_translation": translation}
-                for r in records]
-        return SimpleNamespace(status_code=200, json=lambda: {"choices": [{"message": {
-            "content": json.dumps({"sentences": rows}),
-        }}]})
+        rows = [{"sentence_id": r["sentence_id"], "items": [], "sentence_translation": translation} for r in records]
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps({"sentences": rows}),
+                        }
+                    }
+                ]
+            },
+        )
 
     class TestClient(AIClient):
         def __init__(self, **kwargs):
@@ -2444,8 +2654,10 @@ def test_short_german_translation_packing_uses_the_same_wire_and_planning_limits
 
     monkeypatch.setattr(cache, "put_ai_translations", write)
     monkeypatch.setattr(service, "AIClient", TestClient)
-    inputs = [replace(make_sentence(str(i), f"Das ist der Satz mit Nummer {i}."), translation_requested=True)
-              for i in range(6)]
+    inputs = [
+        replace(make_sentence(str(i), f"Das ist der Satz mit Nummer {i}."), translation_requested=True)
+        for i in range(6)
+    ]
     setup = options(source_language=language, explanation_language=target, max_items=3, batch_size=10)
     result = enrich_sentences(inputs, setup, cache)
     assert all(r.result.sentence_translation == translation.strip() for r in result.sentences)
@@ -2458,9 +2670,14 @@ def test_short_german_translation_packing_uses_the_same_wire_and_planning_limits
 def test_short_translation_reserve_does_not_apply_to_long_or_non_latin_input(text):
     from anki_miner.services.enrichment import service
 
-    records = [{
-        "text": text, "sentence_id": str(i), "request_sentence_translation": True,
-    } for i in range(2)]
+    records = [
+        {
+            "text": text,
+            "sentence_id": str(i),
+            "request_sentence_translation": True,
+        }
+        for i in range(2)
+    ]
     assert all(service._short_translation_reserve(record) is None for record in records)
     for record in records:
         assert service._with_compact_translation_limit(record) is record
@@ -2484,7 +2701,7 @@ def test_cut_short_translation_batch_recovers_only_missing_rows_with_full_budget
             {"sentence_id": sid, "items": [], "sentence_translation": "A" * 512 if sid == "0" else long_translation}
             for sid in ids
         ]
-        content = json.dumps({"sentences": rows}, separators=(",", ":"))[:wire["max_tokens"]]
+        content = json.dumps({"sentences": rows}, separators=(",", ":"))[: wire["max_tokens"]]
         return SimpleNamespace(status_code=200, json=lambda: {"choices": [{"message": {"content": content}}]})
 
     class TestClient(AIClient):
@@ -2492,8 +2709,10 @@ def test_cut_short_translation_batch_recovers_only_missing_rows_with_full_budget
             super().__init__(request=send, **kwargs)
 
     monkeypatch.setattr(service, "AIClient", TestClient)
-    inputs = [replace(make_sentence(str(i), f"Das ist die Zeile mit Nummer {i}."), translation_requested=True)
-              for i in range(3)]
+    inputs = [
+        replace(make_sentence(str(i), f"Das ist die Zeile mit Nummer {i}."), translation_requested=True)
+        for i in range(3)
+    ]
     result = enrich_sentences(inputs, options(source_language="de", max_items=3, batch_size=10), cache)
     assert [r.result.sentence_translation for r in result.sentences] == ["A" * 512, long_translation, long_translation]
     assert requests[0] == ["0", "1", "2"]
@@ -2528,9 +2747,17 @@ def test_compact_translation_omission_does_not_repeat_or_undo_extraction(monkeyp
             assert "max_sentence_translation_chars" not in record
             assert "correction_request" not in json.loads(wire["messages"][-1]["content"])
             assert "2000 Unicode characters" in wire["messages"][0]["content"]
-            rows = [] if fallback_fails else [{
-                "sentence_id": record["sentence_id"], "items": [], "sentence_translation": long_translation,
-            }]
+            rows = (
+                []
+                if fallback_fails
+                else [
+                    {
+                        "sentence_id": record["sentence_id"],
+                        "items": [],
+                        "sentence_translation": long_translation,
+                    }
+                ]
+            )
         content = json.dumps({"sentences": rows}, separators=(",", ":"))
         assert len(content) <= wire["max_tokens"]
         return SimpleNamespace(status_code=200, json=lambda: {"choices": [{"message": {"content": content}}]})
@@ -2554,7 +2781,11 @@ def test_compact_translation_omission_does_not_repeat_or_undo_extraction(monkeyp
     )
     if not fallback_fails:
         replay = enrich_sentences(inputs, setup, cache)
-        assert [r.result.sentence_translation for r in replay.sentences] == ["A" * 512, long_translation, long_translation]
+        assert [r.result.sentence_translation for r in replay.sentences] == [
+            "A" * 512,
+            long_translation,
+            long_translation,
+        ]
         assert len(requests) == 3
 
 
@@ -2598,7 +2829,9 @@ def test_compact_partial_keeps_translation_fallback_until_after_correction(monke
     inputs = [replace(make_sentence(str(i), f"two words number {i}"), translation_requested=True) for i in range(2)]
     updates = []
     result = enrich_sentences(
-        inputs, options(source_language="de", max_items=3, batch_size=2, concurrency=2), cache,
+        inputs,
+        options(source_language="de", max_items=3, batch_size=2, concurrency=2),
+        cache,
         progress_callback=updates.append,
     )
     expected_stages = ["extraction", "pattern_correction"]
@@ -2716,19 +2949,28 @@ def test_full_item_envelopes_batch_without_truncating_discontinuous_evidence(mon
 
     def boundary_item(start, expression):
         item = {
-            "expression": expression, "category": "collocation",
+            "expression": expression,
+            "category": "collocation",
             "evidence_ranges": [{"start": start, "end": start}, {"start": start + 2, "end": start + 2}],
-            "meaning": "fits ", "grammar_pattern": "two distinct source parts",
-            "example_sentence": "A compact example.", "cefr": "B1", "learning_reason": "Useful in replies",
+            "meaning": "fits ",
+            "grammar_pattern": "two distinct source parts",
+            "example_sentence": "A compact example.",
+            "cefr": "B1",
+            "learning_reason": "Useful in replies",
         }
         remaining = budget_per_item * 3 - len(json.dumps(item, separators=(",", ":")))
         item["meaning"] += "x" * remaining
         assert compact_reply_units(item) == budget_per_item
         return item
 
-    items = [boundary_item(start, expression) for start, expression in (
-        (0, "Alpha beta"), (3, "gamma delta"), (6, "epsilon zeta"),
-    )]
+    items = [
+        boundary_item(start, expression)
+        for start, expression in (
+            (0, "Alpha beta"),
+            (3, "gamma delta"),
+            (6, "epsilon zeta"),
+        )
+    ]
 
     def request(method, url, **kwargs):
         del method, url
@@ -2738,10 +2980,14 @@ def test_full_item_envelopes_batch_without_truncating_discontinuous_evidence(mon
         requests.append((ids, wire["max_tokens"], "correction_request" in payload))
         rows = [{"sentence_id": sid, "items": items} for sid in ids]
         content = json.dumps({"sentences": rows}, separators=(",", ":"))
-        content = content[:wire["max_tokens"] * 3]
-        return SimpleNamespace(status_code=200, headers={}, json=lambda: {
-            "choices": [{"message": {"content": content}}],
-        })
+        content = content[: wire["max_tokens"] * 3]
+        return SimpleNamespace(
+            status_code=200,
+            headers={},
+            json=lambda: {
+                "choices": [{"message": {"content": content}}],
+            },
+        )
 
     class FakeHttpClient(AIClient):
         def __init__(self, **kwargs):
@@ -2753,8 +2999,7 @@ def test_full_item_envelopes_batch_without_truncating_discontinuous_evidence(mon
 
     monkeypatch.setattr(service, "AIClient", LegacyOverride if legacy else FakeHttpClient)
     sentences = [
-        make_sentence(str(idx), f"Alpha and beta gamma and delta epsilon and zeta {idx}.")
-        for idx in range(10)
+        make_sentence(str(idx), f"Alpha and beta gamma and delta epsilon and zeta {idx}.") for idx in range(10)
     ]
     first = enrich_sentences(sentences, options(batch_size=10, max_items=3), cache)
     assert [len(ids) for ids, _, _ in requests] == ([2] * 5 if legacy else [8, 2])
@@ -2792,7 +3037,8 @@ def test_provider_item_over_budget_preserves_good_sibling_and_uses_one_correctio
     assert outcome.result.items[0].meaning == "meaning"
     assert outcome.correction_attempted and len(calls) == 2
     assert [error["code"] for error in calls[-1]["correction_request"]["validation_errors"]] == [
-        "invalid_item", "invalid_item",
+        "invalid_item",
+        "invalid_item",
     ]
 
 
@@ -2806,7 +3052,11 @@ def test_incomplete_batch_keeps_valid_prefix_and_retries_only_missing_row(fake_c
         ids = [row["sentence_id"] for row in payload["sentences"]]
         calls.append(ids)
         if "correction_request" in payload:
-            return reply(messages, lambda rows: [valid_record(row, "breite Auswahl") for row in rows]) if repair_succeeds else "{}"
+            return (
+                reply(messages, lambda rows: [valid_record(row, "breite Auswahl") for row in rows])
+                if repair_succeeds
+                else "{}"
+            )
         first = json.dumps(valid_record(payload["sentences"][0], "gute Preise"))
         return '{"sentences":[' + first + ',{"sentence_id":"b","items":[{"expression":"breite'
 
@@ -2826,14 +3076,20 @@ def test_incomplete_batch_keeps_valid_prefix_and_retries_only_missing_row(fake_c
     fake_client.handler = lambda *_: pytest.fail("Do not resend recovered or corrected rows")
     reused = enrich_sentences(sentences, options(source_language="de", batch_size=2), cache)
     assert [entry.cache_state for entry in reused.sentences] == ["succeeded", "succeeded"]
+
+
 def test_selected_pattern_limit_prefers_distinct_targets_to_redundant_findings(fake_client, cache):
     sentence = replace(
         make_sentence("s1", "She made a choice and took a break."),
         pattern_target_ranges=((3, 3), (7, 7)),
     )
     items = [
-        {"expression": expr, "category": category, "meaning": "Short meaning.",
-         "evidence_ranges": [{"start": start, "end": end}]}
+        {
+            "expression": expr,
+            "category": category,
+            "meaning": "Short meaning.",
+            "evidence_ranges": [{"start": start, "end": end}],
+        }
         for expr, category, start, end in [
             ("make a choice", "collocation", 1, 3),
             ("a choice", "fixed_expression", 2, 3),
@@ -2860,19 +3116,27 @@ def test_selected_pattern_correction_broadens_full_partial_result_and_cache(fake
     )
 
     def item(expr, category, start, end):
-        return {"expression": expr, "category": category, "meaning": "Short meaning.",
-                "evidence_ranges": [{"start": start, "end": end}]}
+        return {
+            "expression": expr,
+            "category": category,
+            "meaning": "Short meaning.",
+            "evidence_ranges": [{"start": start, "end": end}],
+        }
 
     calls = []
 
     def handler(_connection, messages, _cancelled):
         request = json.loads(messages[-1]["content"])
         calls.append((request, messages[0]["content"]))
-        rows = [item("take a break", "collocation", 5, 7)] if "correction_request" in request else [
-            item("make a choice", "collocation", 1, 3),
-            item("a choice", "fixed_expression", 2, 3),
-            {"expression": "Malformed extra"},
-        ]
+        rows = (
+            [item("take a break", "collocation", 5, 7)]
+            if "correction_request" in request
+            else [
+                item("make a choice", "collocation", 1, 3),
+                item("a choice", "fixed_expression", 2, 3),
+                {"expression": "Malformed extra"},
+            ]
+        )
         return json.dumps({"sentences": [{"sentence_id": "s1", "items": rows}]})
 
     fake_client.handler = handler
@@ -2941,8 +3205,10 @@ def test_fast_enrichment_updates_are_coalesced_but_terminal_counts_are_exact(fak
     sentences = [make_sentence(str(i), f"test phrase {i}") for i in range(30)]
     result = enrich_sentences(sentences, options(cache_enabled=False), None, progress_callback=updates.append)
     assert [(event.state, event.stage) for event in updates] == [
-        ("queued", "extraction"), ("in_progress", "extraction"),
-        ("in_progress", "finalizing"), ("completed", "extraction"),
+        ("queued", "extraction"),
+        ("in_progress", "extraction"),
+        ("in_progress", "finalizing"),
+        ("completed", "extraction"),
     ]
     assert updates[-1].completed_sentences == updates[-1].succeeded_sentences == len(result.sentences)
     assert updates[-1].completed_batches == len(sentences)
@@ -2966,7 +3232,9 @@ def test_live_correction_counts_advance_without_inflating_primary_batch_totals(f
     updates = []
     result = enrich_sentences(
         [make_sentence(str(i), f"two words number {i}") for i in range(2)],
-        options(batch_size=2, cache_enabled=False), None, progress_callback=updates.append,
+        options(batch_size=2, cache_enabled=False),
+        None,
+        progress_callback=updates.append,
     )
 
     corrections = [event for event in updates if event.stage == "pattern_correction"]
@@ -2993,7 +3261,10 @@ def test_failed_correction_with_an_existing_finding_counts_only_once(fake_client
     fake_client.handler = handler
     updates = []
     result = enrich_sentences(
-        [make_sentence("s1", "test phrase")], options(cache_enabled=False), None, progress_callback=updates.append,
+        [make_sentence("s1", "test phrase")],
+        options(cache_enabled=False),
+        None,
+        progress_callback=updates.append,
     )
     assert result.sentences[0].result.items
     assert [event.stage for event in updates] == ["extraction", "pattern_correction", "finalizing", "extraction"]

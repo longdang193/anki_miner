@@ -86,10 +86,7 @@ def _operator_signature(text: str, pattern: re.Pattern[str]) -> tuple[tuple[str,
 
 def _german_quantity_signature(text: str) -> tuple[tuple[int, str, str, str], ...]:
     """Bind the qualifier to the nearby numeral's position, value and known unit."""
-    qualifiers = {
-        match.start("number"): match.group("qualifier")
-        for match in _GERMAN_QUALIFIED_NUMBER.finditer(text)
-    }
+    qualifiers = {match.start("number"): match.group("qualifier") for match in _GERMAN_QUALIFIED_NUMBER.finditer(text)}
     if not qualifiers:
         return ()
     result: list[tuple[int, str, str, str]] = []
@@ -136,7 +133,9 @@ def contains_study_form(text: str, form: str, source_language: str | None) -> bo
 
 
 def study_request_forms(
-    source: str, forms: Sequence[str], source_language: str | None,
+    source: str,
+    forms: Sequence[str],
+    source_language: str | None,
 ) -> tuple[str, ...]:
     """Bound and bind requested forms to the actual source before sending."""
     if not 0 < len(forms) <= _MAX_FORMS or len(source) > _MAX_SOURCE_CHARS:
@@ -160,14 +159,15 @@ def _likely_ocr_vowel_pair(actual: str, expected: str) -> bool:
     # Only an isolated doubled-vowel confusion inside a vowel sequence.
     # An ordinary doubled vowel before a consonant (e.g. Moor/Meer) is not
     # evidence of OCR. Never infer arbitrary inflection or lexical edits.
-    return (
-        actual[start:stop] in {"aa", "oo"} and expected[start:stop] == "ee"
-        and actual[stop] in "aeiouäöü"
-    )
+    return actual[start:stop] in {"aa", "oo"} and expected[start:stop] == "ee" and actual[stop] in "aeiouäöü"
 
 
 def project_phrase_study_target(
-    source: str, start: int, end: int, canonical: str, language: str,
+    source: str,
+    start: int,
+    end: int,
+    canonical: str,
+    language: str,
 ) -> tuple[str, tuple[str, ...]] | None:
     """Derive reply requirements from exact evidence, separate from the immutable citation."""
     if language != "de" or not 0 <= start < end <= len(source) <= _MAX_SOURCE_CHARS:
@@ -175,7 +175,8 @@ def project_phrase_study_target(
     target = _normalize(canonical).casefold()
     words = target.split()
     if (
-        not 2 <= len(words) <= _MAX_FORMS or not any(word.isalpha() for word in words)
+        not 2 <= len(words) <= _MAX_FORMS
+        or not any(word.isalpha() for word in words)
         or any(not (word.isalpha() or re.fullmatch(r"[0-9]+", word)) for word in words)
     ):
         return None
@@ -194,13 +195,13 @@ def project_phrase_study_target(
             return None
         expected = without_infinitive[0]
         if (
-            expected in _NEGATION["de"] or _OPERATORS["de"].fullmatch(expected)
+            expected in _NEGATION["de"]
+            or _OPERATORS["de"].fullmatch(expected)
             or contains_study_form(source, expected, language)
         ):
             return None
         matches = [
-            token for token in _WORDS.finditer(citation)
-            if _likely_ocr_vowel_pair(token.group().casefold(), expected)
+            token for token in _WORDS.finditer(citation) if _likely_ocr_vowel_pair(token.group().casefold(), expected)
         ]
         if len(matches) != 1:
             return None
@@ -286,29 +287,27 @@ def validated_study_sentence(
         # the source unit. A rewrite must preserve the quantities and basic
         # negative polarity it was given instead of silently changing them.
         verbatim = allow_verbatim_substring and contains_study_form(
-            normalized_source, normalized_text.rstrip(".!?\u3002\uff01\uff1f"), source_language,
+            normalized_source,
+            normalized_text.rstrip(".!?\u3002\uff01\uff1f"),
+            source_language,
         )
         words = _WORDS.findall(normalized_text)
         original = _WORDS.findall(normalized_source)
         language = (source_language or "").lower().partition("-")[0]
         negation = _NEGATION.get(language)
         operators = _OPERATORS.get(language)
-        operators_changed = (
-            operators is not None
-            and _operator_signature(normalized_text, operators) != _operator_signature(normalized_source, operators)
-        )
-        quantity_scope_changed = (
-            language == "de"
-            and _german_quantity_signature(normalized_text) != _german_quantity_signature(normalized_source)
-        )
+        operators_changed = operators is not None and _operator_signature(
+            normalized_text, operators
+        ) != _operator_signature(normalized_source, operators)
+        quantity_scope_changed = language == "de" and _german_quantity_signature(
+            normalized_text
+        ) != _german_quantity_signature(normalized_source)
         # A substring is not enough: a limit, condition, or focus operator
         # may govern it from just outside the trimmed text. Only a splitter-
         # attested whole sentence may omit operators from other sentences.
-        if (
-            (operators_changed or quantity_scope_changed)
-            and (not verbatim or not any(
-                _normalize(part) == _normalize(text) for part in split_sentences(source_text, rules=rules)
-            ))
+        if (operators_changed or quantity_scope_changed) and (
+            not verbatim
+            or not any(_normalize(part) == _normalize(text) for part in split_sentences(source_text, rules=rules))
         ):
             return None
         if negation is None:
@@ -324,28 +323,44 @@ def validated_study_sentence(
             return None
         if not words:
             return None
-        aligned = sum(match.size for match in SequenceMatcher(None, original, words, autojunk=False).get_matching_blocks())
+        aligned = sum(
+            match.size for match in SequenceMatcher(None, original, words, autojunk=False).get_matching_blocks()
+        )
         if aligned * 5 < len(words) * 3:
             return None
     return text
 
 
 def validated_study_draft(
-    value: object, language: str, forms: Sequence[str], *, source_text: str,
+    value: object,
+    language: str,
+    forms: Sequence[str],
+    *,
+    source_text: str,
 ) -> str | None:
     """Check usability only; never attest meaning or treat the draft as evidence."""
     clean = validated_study_sentence(value, language, forms)
-    if clean is None or _WORDS.findall(_normalize(clean).casefold()) == _WORDS.findall(_normalize(source_text).casefold()):
+    if clean is None or _WORDS.findall(_normalize(clean).casefold()) == _WORDS.findall(
+        _normalize(source_text).casefold()
+    ):
         return None
     return clean if is_usable_single_sentence(clean, language) else None
 
 
 def validated_phrase_study_sentence(
-    value: object, language: str, forms: Sequence[str], *, source_text: str,
+    value: object,
+    language: str,
+    forms: Sequence[str],
+    *,
+    source_text: str,
 ) -> str | None:
     """A fragment made into a sentence may not drop the context's quantities or polarity."""
     clean = validated_study_sentence(
-        value, language, forms, source_text=source_text, allow_verbatim_substring=False,
+        value,
+        language,
+        forms,
+        source_text=source_text,
+        allow_verbatim_substring=False,
     )
     return clean if clean and is_usable_single_sentence(clean, language) else None
 
@@ -368,7 +383,7 @@ def _repair_words(text: str, language: str) -> list[str]:
         for number in reversed(tuple(_NUMBERS.finditer(text))):
             match = _GERMAN_UNIT_TOKEN.match(text, number.end())
             if match and (unit := _GERMAN_UNIT_ALIASES.get(match.group(1))):
-                text = text[:number.end()] + " " + unit + text[match.end():]
+                text = text[: number.end()] + " " + unit + text[match.end() :]
         text = _WORDS.sub(lambda match: _GERMAN_REPAIR_CONTRACTIONS.get(match.group(), match.group()), text)
     return _WORDS.findall(text)
 
@@ -382,9 +397,7 @@ def _is_source_preserving_completion(source: str, revision: str, language: str) 
             # Require the indefinite determiner in the source itself. German
             # capitalization cannot distinguish a noun from a named caption,
             # and an article invented by the repair is not evidence.
-            return bool(
-                original and original[0] in _EXISTENTIAL_DETERMINERS[language] and revised[n:] == original
-            )
+            return bool(original and original[0] in _EXISTENTIAL_DETERMINERS[language] and revised[n:] == original)
 
     # Apart from the exact present-tense existential frame above, every
     # source verb (including its auxiliary) stays in order.
@@ -399,7 +412,11 @@ def _is_source_preserving_completion(source: str, revision: str, language: str) 
 
 
 def validated_selected_study_sentence(
-    value: object, language: str, forms: Sequence[str], *, source_text: str,
+    value: object,
+    language: str,
+    forms: Sequence[str],
+    *,
+    source_text: str,
 ) -> str | None:
     """Accept only source-preserving grammatical completions for automatic use.
 

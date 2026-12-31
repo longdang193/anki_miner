@@ -23,24 +23,35 @@ def test_address_is_not_part_of_the_suggested_example_or_its_translation(tmp_pat
         [sentence] = sentences
         assert sentence.text == _SOURCE
         response = validate_enrichment_response(
-            {"sentences": [{
-                "sentence_id": sentence.sentence_id,
-                "sentence_translation": "42 \u00b7 12345 Musterstadt You took out insurance.",
-                "items": [{
-                    "expression": "eine Versicherung abschlie\u00dfen",
-                    "category": "collocation",
-                    "meaning": "to take out insurance",
-                    "evidence_ranges": [{"start": 6, "end": 8}],
-                }],
-            }]},
+            {
+                "sentences": [
+                    {
+                        "sentence_id": sentence.sentence_id,
+                        "sentence_translation": "42 \u00b7 12345 Musterstadt You took out insurance.",
+                        "items": [
+                            {
+                                "expression": "eine Versicherung abschlie\u00dfen",
+                                "category": "collocation",
+                                "meaning": "to take out insurance",
+                                "evidence_ranges": [{"start": 6, "end": 8}],
+                            }
+                        ],
+                    }
+                ]
+            },
             sentences,
             source_language="de",
         )
         return SimpleNamespace(
-            sentences=[SimpleNamespace(
-                sentence_id=sentence.sentence_id, result=response.sentences[0],
-                cache_state="succeeded", error_code=None, warning_codes=(),
-            )],
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=sentence.sentence_id,
+                    result=response.sentences[0],
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=(),
+                )
+            ],
             warning_codes=(),
         )
 
@@ -99,10 +110,13 @@ def test_address_split_produces_exact_offsets_only_for_the_prompt(address):
     assert usable_source_sentence_span(text, 0, len(address), "de") is None
 
 
-@pytest.mark.parametrize("text", [
-    "Im Jahr 12345 werden Sie eine Versicherung abschlie\u00dfen.",
-    "42 Meter vom Bahnhof entfernt haben Sie eine Versicherung abgeschlossen.",
-    "42 \u00b7 12345 Musterstadt und Sie haben eine Versicherung abgeschlossen.",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Im Jahr 12345 werden Sie eine Versicherung abschlie\u00dfen.",
+        "42 Meter vom Bahnhof entfernt haben Sie eine Versicherung abgeschlossen.",
+        "42 \u00b7 12345 Musterstadt und Sie haben eine Versicherung abgeschlossen.",
+    ],
+)
 def test_no_address_seam_guessed_without_layout_and_clause_cues(text):
     assert usable_source_sentence_span(text, text.index("Versicherung"), len(text), "de") == (0, len(text))

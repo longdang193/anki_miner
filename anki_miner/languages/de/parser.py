@@ -13,10 +13,17 @@ def create_parser(config: Any, **kwargs: Any) -> Any:
     from anki_miner.languages._spaced import create_spaced_parser
     from anki_miner.languages._spaced.form_of import FormOfLemmaPass, OrderedPasses
     from anki_miner.languages._spaced.morphology import SeparableVerbPass
+    from anki_miner.languages.de.morphology import german_particle_candidates, german_unattested_particle_candidates
     from anki_miner.languages.de.tokenizer import DE_TITLE_CASE_POS
 
     kwargs.setdefault(
         "token_post_pass",
-        OrderedPasses(FormOfLemmaPass(title_case_pos=DE_TITLE_CASE_POS), SeparableVerbPass()),
+        OrderedPasses(
+            FormOfLemmaPass(title_case_pos=DE_TITLE_CASE_POS),
+            SeparableVerbPass(
+                candidates=german_particle_candidates,
+                unattested_candidates=german_unattested_particle_candidates,
+            ),
+        ),
     )
     return create_spaced_parser(config, **kwargs)

@@ -166,8 +166,13 @@ def apply_candidate_sentence_audio(
             if not spans or not all(0 <= start <= end < len(tokens) for start, end in spans):
                 return candidate
             narrowed_match = next(
-                (choice for choice in choices if choice.sentence_offset == 0 and choice.length == len(choice.text)
-                 and all(choice.covers(tokens[start].start, tokens[end].end + 1) for start, end in spans)),
+                (
+                    choice
+                    for choice in choices
+                    if choice.sentence_offset == 0
+                    and choice.length == len(choice.text)
+                    and all(choice.covers(tokens[start].start, tokens[end].end + 1) for start, end in spans)
+                ),
                 None,
             )
             if narrowed_match is None:

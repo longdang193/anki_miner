@@ -77,8 +77,8 @@ class FileQueueWorker(CancellableWorker):
     #: (idx, out_path|None, error_str|None) — outcome for each item.
     file_finished = pyqtSignal(int, object, object)
     #: (idx, out_path, reason) — emitted when the output already exists and
-    #: overwrite is False. ``reason`` is the user-facing skip explanation; the
-    #: tab logs it, so a skip is never silent.
+    #: overwrite is False. ``reason`` is the user-facing skip explanation,
+    #: written to follow the file's name; the tab logs it, so a skip is never silent.
     file_skipped = pyqtSignal(int, object, str)
     #: Emitted once after all items have been processed (or skipped / errored).
     queue_finished = pyqtSignal(object)
@@ -88,7 +88,7 @@ class FileQueueWorker(CancellableWorker):
     #: triggering item's error, then stops WITHOUT touching ``_cancel_event`` —
     #: ``is_cancelled`` must stay False so callers can tell a tool error from a
     #: user cancel. Subclasses override, e.g. condense's
-    #: ``(EncoderUnavailableError, FilterUnavailableError)``. The default
+    #: ``(EncoderUnavailableError,)``. The default
     #: empty tuple means no exception stops the queue — retiming's self-tuning
     #: engine chain shortens itself on a missing alass rather than raising, so
     #: it declares no override.
@@ -116,13 +116,17 @@ class FileQueueWorker(CancellableWorker):
         #: ``file_finished`` is emitted, so the tab reading it from the slot sees
         #: it; lets a tab name a typed fault in its own words (E13).
         self.fatal_exception: BaseException | None = None
+        #: The service status of the last item that returned one. Set before that
+        #: item's ``file_finished`` is emitted; a one-item run's tab reads it to
+        #: say why the item failed. Meaningless across several items.
+        self.item_status: object = None
         #: Set while items run on pool threads: :meth:`_emit` queues signals
         #: here for the worker thread to emit.
         self._outbox: queue.SimpleQueue[Any] | None = None
         #: Guards the first-fatal-wins update of the stop state across pool threads.
         self._state_lock = threading.Lock()
-        self.file_finished.connect(self._record_file_finished, Qt.ConnectionType.DirectConnection)  # type: ignore[call-arg]
-        self.file_skipped.connect(self._record_file_skipped, Qt.ConnectionType.DirectConnection)  # type: ignore[call-arg]
+        self.file_finished.connect(self._record_file_finished, Qt.ConnectionType.DirectConnection)
+        self.file_skipped.connect(self._record_file_skipped, Qt.ConnectionType.DirectConnection)
 
     def run(self) -> None:
         """Process every queued item on the background thread."""

@@ -131,9 +131,9 @@ def test_review_draft_keys_detect_changed_offered_row_state(change):
     original = _word("Hallo", "Hallo zusammen.")
     alternate = _word("Hallo", "Hallo Alex.")
     assert native_curation_stage([original], "ch1") != native_curation_stage([replace(original, **change)], "ch1")
-    assert native_curation_stage(
-        [replace(original, sentence_candidates=[alternate])], "ch1"
-    ) != native_curation_stage([replace(original, sentence_candidates=[replace(alternate, **change)])], "ch1")
+    assert native_curation_stage([replace(original, sentence_candidates=[alternate])], "ch1") != native_curation_stage(
+        [replace(original, sentence_candidates=[replace(alternate, **change)])], "ch1"
+    )
 
 
 def test_review_without_fingerprintable_row_can_still_open():
@@ -391,17 +391,21 @@ def test_large_review_yields_without_exposing_partial_rows(qtbot, tmp_path, monk
             raise ValueError("fixture failure while filling a row")
         populate(dialog, row, item)
         if row == 0:
+
             def between_slices():
                 heartbeat.append(seen.copy())
                 assert not dialog.isVisible()
                 if outcome == "cancel":
                     screen._cancel_active_curation_dialog()
+
             QTimer.singleShot(0, between_slices)
 
     monkeypatch.setattr(WordCurationDialog, "_populate_table_row", spy)
     if outcome == "finish-failed":
+
         def fail_layout(_dialog):
             raise ValueError("fixture failure after all rows were filled")
+
         monkeypatch.setattr(WordCurationDialog, "_restore_ready_table_layout", fail_layout)
 
     screen._show_curation_dialog(words, None, None)
@@ -464,7 +468,11 @@ def test_large_review_yields_without_exposing_partial_rows(qtbot, tmp_path, monk
 
 @pytest.mark.parametrize("reason", ["incomplete_binding", "unsupported_rows"])
 def test_unavailable_review_draft_explains_cancel_and_does_not_clear_saved_parse(
-    qtbot, tmp_path, monkeypatch, caplog, reason,
+    qtbot,
+    tmp_path,
+    monkeypatch,
+    caplog,
+    reason,
 ):
     from anki_miner.gui.widgets import _mining_tab_base as bridge
 

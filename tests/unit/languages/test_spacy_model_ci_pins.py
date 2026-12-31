@@ -8,6 +8,7 @@ from pathlib import Path
 from anki_miner.languages import AVAILABLE_LANGUAGES
 from anki_miner.services.language_pack_installer import load_pack
 from tests.unit.languages.test_spacy_runtime_pack import SPACY_MODEL_PACKAGES
+from tests.unit.languages.test_zh_packaging import LANGUAGE_CI_INSTALL
 
 CI = (Path(__file__).resolve().parents[3] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 PIN = re.compile(
@@ -35,7 +36,8 @@ def test_the_test_job_installs_every_spacy_model():
     assert set(_pins()) == set(SPACY_MODEL_PACKAGES)
     test_job = CI.split("\n  test:", 1)[1].split("\n  wheel-assets:", 1)[0]
     assert all(f'"{pkg} @ ' in test_job or f"$RUNNER_TEMP/{pkg}-" in test_job for pkg in SPACY_MODEL_PACKAGES)
-    assert test_job.index('pip install -e ".[dev,languages]"') < test_job.index("_core_")
+    install = LANGUAGE_CI_INSTALL.search(test_job)
+    assert install is not None and install.start() < test_job.index("_core_")
     assert test_job.rindex("_core_") < test_job.index("pytest -m")
 
 

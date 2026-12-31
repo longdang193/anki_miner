@@ -16,6 +16,7 @@ import pytest
 from anki_miner.gui import app as app_module
 from anki_miner.services.language_pack_installer import load_pack
 from anki_miner.services.pack_installer import component_complete
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
 
 ROOT = Path(__file__).resolve().parents[3]
 DICTS_VERSION = "2.4.1.1.1663094765"
@@ -25,7 +26,6 @@ MODEL_URL = (
     "uk_core_news_sm-3.8.0/uk_core_news_sm-3.8.0-py3-none-any.whl"
 )
 MODEL_SHA256 = "d20adb50b42c0dcfdedf4994dabcb96789a64983a9ab560d0c6c38a59e8efb58"
-SEED_ANCHOR = 'fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds"'
 
 
 def _site_dir(module: str) -> Path:
@@ -165,12 +165,12 @@ def test_the_ci_job_installs_the_model_at_the_pinned_digest():
 
 def test_the_release_workflow_seeds_and_smokes_ukrainian():
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    seed_lines = [line for line in workflow.splitlines() if SEED_ANCHOR in line]
+    seed_lines = stable_release_seed_commands(workflow)
     assert seed_lines
     for line in seed_lines:
         codes = line.split('"$RUNNER_TEMP/lang_pack_seeds"', 1)[1].split()
         assert "uk" in codes and codes.index("uk") < codes.index("asr")
-    requested = [line.split(":", 1)[1].split() for line in workflow.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    requested = stable_release_smoke_languages(workflow)
     assert requested and all("uk" in group for group in requested)
 
 

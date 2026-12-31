@@ -326,36 +326,31 @@ def test_a_re_import_rebuilds_a_lemmatised_list_by_card_front(tmp_path, de_tagge
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def real_taggers():
-    from anki_miner.languages.de.tokenizer import build_tagger as de_tagger
-    from anki_miner.languages.fr.tokenizer import build_tagger as fr_tagger
-    from anki_miner.languages.it.tokenizer import build_tagger as it_tagger
-
-    return {"de": de_tagger(), "fr": fr_tagger(), "it": it_tagger()}
-
-
+# Use the production lazy tagger cache (cleared by tests/conftest.py between tests).
+# Do not retain all three language models at once.
 @pytest.mark.parametrize(
     ("code", "words", "rows"),
     [
-        # de_dep_news_trf alone: welt -> Weln, karte -> karn.
+        # de_dep_news_trf now returns these headwords correctly; the scripted tests above pin repair of Weln.
         ("de", ["welt", "karte"], [headword("Welt", "n"), headword("Karte", "n")]),
         # it_core_news_sm alone: ragazza -> ragazzare, torta -> tortare; AttestedLemmaPass needs the probe.
         ("it", ["ragazza", "torta"], [headword("ragazza", "n"), headword("torta", "n")]),
     ],
 )
-def test_real_models_key_a_common_noun_by_its_own_headword(tmp_path, monkeypatch, real_taggers, code, words, rows):
-    monkeypatch.setitem(tagger_provider._TAGGERS, code, real_taggers[code])
+def test_real_models_key_a_common_noun_by_its_own_headword(tmp_path, code, words, rows):
     install_dictionary(tmp_path / "dicts", code, rows)
     fronts = [row[0] for row in rows]
 
-    assert build_frequency_lemmatizer(code)(words) != fronts
+    without_dictionary = build_frequency_lemmatizer(code)(words)
+    if code == "de":
+        assert without_dictionary == fronts
+    else:
+        assert without_dictionary != fronts
     assert build_frequency_lemmatizer(code, tmp_path / "dicts")(words) == fronts
 
 
-def test_real_fr_model_keeps_a_noun_it_tags_as_a_verb_alone(tmp_path, monkeypatch, real_taggers):
+def test_real_fr_model_keeps_a_noun_it_tags_as_a_verb_alone(tmp_path):
     """fr_core_news_sm alone tags ``gare``/``porte`` VERB with the surface as lemma; ``viens`` comes back ``vien``."""
-    monkeypatch.setitem(tagger_provider._TAGGERS, "fr", real_taggers["fr"])
     install_dictionary(tmp_path / "dicts", "fr", FR_ROWS)
 
     lemmatize = build_frequency_lemmatizer("fr", tmp_path / "dicts")

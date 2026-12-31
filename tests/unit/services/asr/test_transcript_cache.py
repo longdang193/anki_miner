@@ -162,3 +162,24 @@ def test_the_cache_lives_under_the_app_home_and_stays_out_of_the_diagnostics_bun
         assert not any("transcript" in name for name in missing)
     finally:
         (transcript_cache.cache_root() / f"{key}.json").unlink()
+
+
+def test_legacy_mask_claim_is_untrusted_but_reused_when_mask_unavailable(root):
+    root.mkdir()
+    (root / "old.json").write_text(
+        json.dumps(
+            {
+                "format": 2,
+                "speech_mask": True,
+                "segments": _SEGMENTS,
+                "words": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert load_transcript("old") == _SEGMENTS
+    assert transcript_cache.load_transcript_with_words("old") == (_SEGMENTS, ())
+    assert load_transcript("old", speech_mask=True) is None
+    assert transcript_cache.load_transcript_with_words("old", speech_mask=True) is None
+    store_transcript("old", _SEGMENTS, words=(), speech_mask=True)
+    assert transcript_cache.load_transcript_with_words("old", speech_mask=True) == (_SEGMENTS, ())

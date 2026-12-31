@@ -314,9 +314,10 @@ def test_word_curation_dialog_skips_colliding_anki_targets_and_retains_rich_expo
     # keeps non-colliding items ("lernen") for Anki, and retains all records for rich export.
     decisions = dialog.get_curation_decisions()
     assert len(decisions.accepted) == 3
-    assert [item.lemma if isinstance(item, TokenizedWord) else item.canonical_expression for item in decisions.items_for_anki] == [
-        "lernen"
-    ]
+    assert [
+        item.lemma if isinstance(item, TokenizedWord) else item.canonical_expression
+        for item in decisions.items_for_anki
+    ] == ["lernen"]
     assert decisions.anki_conflict_targets == frozenset({"aufpassen"})
     assert len(decisions.candidates) == 1
     assert decisions.candidates[0].curation_state == "accepted"
@@ -547,15 +548,28 @@ def test_merge_colliding_candidates_for_anki_never_mixes_translations_across_occ
     assert merged_same.sentence_translation == "Sentence one."
     assert merged_same.sentence_translation_source == "subtitle"
 
+
 def test_alternate_meaning_of_same_source_is_selectable_in_curator(qtbot) -> None:
     phrase = _phrase()
     source = phrase.occurrences[0]
-    primary = replace(phrase, occurrences=[replace(
-        source, learning=OccurrenceLearning("aufpassen", "collocation", "pay attention"),
-    )])
-    alternate = replace(phrase, occurrences=[replace(
-        source, learning=OccurrenceLearning("aufpassen", "collocation", "be careful"),
-    )])
+    primary = replace(
+        phrase,
+        occurrences=[
+            replace(
+                source,
+                learning=OccurrenceLearning("aufpassen", "collocation", "pay attention"),
+            )
+        ],
+    )
+    alternate = replace(
+        phrase,
+        occurrences=[
+            replace(
+                source,
+                learning=OccurrenceLearning("aufpassen", "collocation", "be careful"),
+            )
+        ],
+    )
     from anki_miner.services.enrichment.pipeline import _merge_candidate_evidence
 
     for merged in (
@@ -571,7 +585,7 @@ def test_alternate_meaning_of_same_source_is_selectable_in_curator(qtbot) -> Non
         assert "pay attention" in dialog.sentence_list.item(0).text()
         assert "be careful" in dialog.sentence_list.item(1).text()
         dialog.sentence_list.setCurrentRow(1)
-        chosen, = dialog.get_curation_decisions().candidates
+        (chosen,) = dialog.get_curation_decisions().candidates
         assert chosen.definition == "be careful"
         assert chosen.source_sentence == source.source_sentence
         assert chosen.source_spans == source.source_spans
@@ -582,16 +596,26 @@ def test_alternate_meaning_of_same_source_is_selectable_in_curator(qtbot) -> Non
 def test_same_definition_with_distinct_patterns_is_selectable_in_curator(qtbot) -> None:
     phrase = _phrase()
     source = phrase.occurrences[0]
-    primary = replace(phrase, occurrences=[replace(
-        source, learning=OccurrenceLearning(
-            "aufpassen", "collocation", "pay attention", grammar_pattern="auf + Akk."
-        ),
-    )])
-    alternate = replace(phrase, occurrences=[replace(
-        source, learning=OccurrenceLearning(
-            "aufpassen", "collocation", "pay attention", grammar_pattern="dass + Nebensatz"
-        ),
-    )])
+    primary = replace(
+        phrase,
+        occurrences=[
+            replace(
+                source,
+                learning=OccurrenceLearning("aufpassen", "collocation", "pay attention", grammar_pattern="auf + Akk."),
+            )
+        ],
+    )
+    alternate = replace(
+        phrase,
+        occurrences=[
+            replace(
+                source,
+                learning=OccurrenceLearning(
+                    "aufpassen", "collocation", "pay attention", grammar_pattern="dass + Nebensatz"
+                ),
+            )
+        ],
+    )
 
     merged = merge_occurrences(primary, alternate)
     assert len(merged.occurrences) == 1
@@ -603,7 +627,7 @@ def test_same_definition_with_distinct_patterns_is_selectable_in_curator(qtbot) 
     assert "auf + Akk." in dialog.sentence_list.item(0).text()
     assert "dass + Nebensatz" in dialog.sentence_list.item(1).text()
     dialog.sentence_list.setCurrentRow(1)
-    chosen, = dialog.get_curation_decisions().candidates
+    (chosen,) = dialog.get_curation_decisions().candidates
     assert chosen.definition == "pay attention"
     assert chosen.grammar_pattern == "dass + Nebensatz"
     assert chosen.candidate_id == phrase.candidate_id
@@ -612,10 +636,22 @@ def test_same_definition_with_distinct_patterns_is_selectable_in_curator(qtbot) 
 def test_repeated_same_gloss_does_not_create_an_interpretation() -> None:
     phrase = _phrase()
     source = phrase.occurrences[0]
-    first = replace(phrase, occurrences=[replace(
-        source, learning=OccurrenceLearning("aufpassen", "collocation", "Pay attention"),
-    )])
-    duplicate = replace(phrase, occurrences=[replace(
-        source, learning=OccurrenceLearning("aufpassen", "collocation", "pay  attention"),
-    )])
+    first = replace(
+        phrase,
+        occurrences=[
+            replace(
+                source,
+                learning=OccurrenceLearning("aufpassen", "collocation", "Pay attention"),
+            )
+        ],
+    )
+    duplicate = replace(
+        phrase,
+        occurrences=[
+            replace(
+                source,
+                learning=OccurrenceLearning("aufpassen", "collocation", "pay  attention"),
+            )
+        ],
+    )
     assert len(merge_occurrences(first, duplicate).occurrences[0].learning_options()) == 1

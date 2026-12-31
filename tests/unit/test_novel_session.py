@@ -89,6 +89,7 @@ def test_deuropa_preamble_changes_only_its_document_and_parse_checkpoints(tmp_pa
             old_session.save_parse(False, parsed, diagnostics)
     new_export = NovelSession(config, export_ref, {}, {})
     original_key = novel_session.session_key
+
     def old_format_version(kind, inputs, policy):
         if policy.get("deuropa_merge_preamble") == 2:
             policy = {**policy, "deuropa_merge_preamble": 1}

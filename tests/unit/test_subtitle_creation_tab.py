@@ -340,6 +340,21 @@ def test_unwritable_output_dir_raises_screen_issue(qtbot, tmp_path):
     assert issues[0].details == str(video.parent)
 
 
+def test_missing_output_dir_is_not_called_unwritable(qtbot, tmp_path):
+    """A deleted folder (or an unplugged drive) is not a permissions problem."""
+    video = tmp_path / "test.mp4"
+    video.write_bytes(b"fake")
+    tab = _make_tab(_make_config(tmp_path), qtbot)
+    tab.file_selector.set_path(str(video))
+    tab._custom_output_dir = tmp_path / "gone"
+
+    with patch(_ENGINE_AVAILABLE, return_value=True), patch(_IS_DOWNLOADED, return_value=True):
+        tab.generate_button.click()
+
+    assert tab.worker_thread is None
+    assert tab.issue_banner().current_issue().summary == "That output folder no longer exists."
+
+
 # ---------------------------------------------------------------------------
 # Worker lifecycle
 # ---------------------------------------------------------------------------
@@ -889,12 +904,30 @@ def test_file_skipped_advances_progress(qtbot, tmp_path):
     assert tab.progress_widget.progress_bar.value() == 0
 
     for slot in skipped_slots:
-        slot(0, tmp_path / "ep01.srt", "Skipped, exists")
+        slot(0, tmp_path / "ep01.srt", "already exists")
     assert tab.progress_widget.progress_bar.value() == 50
 
     for slot in skipped_slots:
-        slot(1, tmp_path / "ep02.srt", "Skipped, exists")
+        slot(1, tmp_path / "ep02.srt", "already exists")
     assert tab.progress_widget.progress_bar.value() == 100
+
+
+@pytest.mark.parametrize(
+    ("name", "reason", "line"),
+    [
+        ("ep01.srt", "already exists", "No subtitles generated — ep01.srt: already exists."),
+        ("ep01.mp4", "no speech detected", "No subtitles generated — ep01.mp4: no speech detected."),
+    ],
+)
+def test_a_skipped_one_file_run_says_why(qtbot, tmp_path, name, reason, line):
+    tab = _make_tab(_make_config(tmp_path), qtbot)
+    tab._total_files = 1
+    tab._begin_tool_run(1)
+
+    tab._on_file_skipped(0, tmp_path / name, reason)
+    tab._on_queue_finished()
+
+    assert tab.progress_widget.status_label.text() == line
 
 
 def test_file_finished_still_logs_done_for_success(qtbot, tmp_path):
@@ -964,7 +997,8 @@ def test_queue_finished_success_pins_summary(qtbot, tmp_path):
     tab._cancelled = False
     tab._on_queue_finished()
     assert tab.progress_widget.progress_bar.value() == 100
-    assert tab.progress_widget.status_label.text() == "Complete — 3 files processed"
+    assert tab.progress_widget.status_label.text() == tab._strings.complete_line(3)
+    assert "3 file" in tab.progress_widget.status_label.text()
 
 
 def test_queue_finished_cancelled_keeps_the_frozen_bar(qtbot, tmp_path):

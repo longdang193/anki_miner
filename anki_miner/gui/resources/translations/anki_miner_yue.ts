@@ -540,6 +540,10 @@ Delete them from Anki? Their review history is deleted with them. This cannot be
 </context><context>
     <name>AnkiSettingsPanel</name>
     <message>
+        <source>Select a note type…</source>
+        <translation>揀筆記類型…</translation>
+    </message>
+    <message>
         <source>Measure Word Field</source>
         <translation>量詞欄位</translation>
     </message>
@@ -740,10 +744,6 @@ Delete them from Anki? Their review history is deleted with them. This cannot be
         <translation>新卡片嘅目標牌組。</translation>
     </message>
     <message>
-        <source>Select a note type…</source>
-        <translation>揀筆記類型…</translation>
-    </message>
-    <message>
         <source>Note Type</source>
         <translation>筆記類型</translation>
     </message>
@@ -868,8 +868,8 @@ Delete them from Anki? Their review history is deleted with them. This cannot be
         <translation>詞語音訊欄位</translation>
     </message>
     <message>
-        <source>Word pronunciation audio; blank disables. Configure sources under Audio settings.</source>
-        <translation>詞語發音音訊；留空即停用。喺「音訊」設定入面設定來源。</translation>
+        <source>Word pronunciation audio; blank disables. Sources are in Settings → Word Audio.</source>
+        <translation>詞語發音音訊；留空就停用。來源喺「設定 → 詞語發音」。</translation>
     </message>
     <message>
         <source>Expression Furigana Field</source>
@@ -980,8 +980,8 @@ Delete them from Anki? Their review history is deleted with them. This cannot be
         <translation>翻譯欄位</translation>
     </message>
     <message>
-        <source>Stores the secondary-language subtitle line for the sentence (Video -&gt; Single, with secondary subtitles enabled under Sentences). Blank = skip.</source>
-        <translation>儲存呢句嘅第二語言字幕行（「影片 -&gt; 單集」，而且要喺「例句」啟用第二字幕）。留空 = 略過。</translation>
+        <source>Stores the translation line from the second subtitle. Turn it on in Settings → Sentences. Blank = skip.</source>
+        <translation>儲存第二字幕嘅翻譯行。喺「設定 → 例句」開啟。留空 = 略過。</translation>
     </message>
     <message>
         <source>Language Field</source>
@@ -1140,6 +1140,14 @@ Continue anyway?</source>
         <translation>下載緊 Anki Miner v%1</translation>
     </message>
     <message>
+        <source>The update could not be downloaded. %1</source>
+        <translation>下載唔到更新。%1</translation>
+    </message>
+    <message>
+        <source>The update could not be installed: %1</source>
+        <translation>安裝唔到更新：%1</translation>
+    </message>
+    <message>
         <source>Finish or cancel the running task, then restart to update.</source>
         <translation>完成或者取消進行緊嘅工作，然後重新啟動嚟更新。</translation>
     </message>
@@ -1232,8 +1240,20 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
 支援格式：AJT（index.json + media/）、NHK16（entries.json + audio/）、Forvo（講者子資料夾）、JPod legacy（{reading} - {expression} 檔名）。</translation>
     </message>
     <message>
+        <source>This audio pack is already installed.</source>
+        <translation>呢個音訊包已經安裝咗。</translation>
+    </message>
+    <message>
         <source>Pack %1 of %2: %3</source>
         <translation>音訊包 %1／%2：%3</translation>
+    </message>
+    <message>
+        <source>The audio pack could not be imported.</source>
+        <translation>匯入唔到音訊包。</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>乜嘢都冇匯入。</translation>
     </message>
     <message>
         <source>Imported %1 audio pack(s):</source>
@@ -1248,10 +1268,6 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
         <translation>處理餘下音訊包之前已取消。</translation>
     </message>
     <message>
-        <source>Nothing was imported.</source>
-        <translation>乜嘢都冇匯入。</translation>
-    </message>
-    <message>
         <source>Audio Packs Added</source>
         <translation>已加入音訊包</translation>
     </message>
@@ -1262,10 +1278,6 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
     <message>
         <source>Cancelling…</source>
         <translation>取消緊…</translation>
-    </message>
-    <message>
-        <source>The audio pack could not be imported.</source>
-        <translation>匯入唔到音訊包。</translation>
     </message>
     <message>
         <source>The import stopped before it finished. Try again.</source>
@@ -1294,6 +1306,10 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
     <message>
         <source>The Android audio database could not be added.</source>
         <translation>加唔到 Android 音訊資料庫。</translation>
+    </message>
+    <message>
+        <source>This Android audio database is already installed.</source>
+        <translation>呢個 Android 音訊資料庫已經安裝咗。</translation>
     </message>
     <message>
         <source>Another import is still finishing. Wait for it to finish and try again.</source>
@@ -1441,7 +1457,7 @@ Supported formats: AJT (index.json + media/), NHK16 (entries.json + audio/), For
     </message>
     <message>
         <source>Re-try words an online source had no audio for on the next run</source>
-        <translation type="unfinished" />
+        <translation>下次執行重試網上來源冇音訊嘅詞語</translation>
     </message>
     <message>
         <source>Restore from Disk</source>
@@ -1966,6 +1982,10 @@ No index files are deleted.</source>
         <translation>採集緊第 %1／%2 個系列：%3</translation>
     </message>
     <message>
+        <source>Some episodes could not be mined.</source>
+        <translation>有啲集數採集唔到。</translation>
+    </message>
+    <message>
         <source>Folder not found: %1</source>
         <translation>搵唔到資料夾：%1</translation>
     </message>
@@ -2039,17 +2059,23 @@ No index files are deleted.</source>
         <source>This audio file could not be synced.</source>
         <translation>呢個音訊檔案同步唔到。</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) synced</source>
-        <translation>完成 — 同步咗 %1 個檔案</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) synced</source>
+        <translation>
+            <numerusform>完成 — 同步咗 %n 個檔案</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 synced, %2 skipped</source>
-        <translation>完成 — 同步咗 %1 個，略過咗 %2 個</translation>
+    <message numerus="yes">
+        <source>Complete — %n synced, %1 skipped</source>
+        <translation>
+            <numerusform>完成 — 同步咗 %n 個，略過咗 %1 個</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles written — all %1 skipped; see log.</source>
-        <translation>冇寫入任何字幕 — 全部 %1 個都略過咗；睇吓日誌。</translation>
+    <message numerus="yes">
+        <source>No subtitles written — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>冇寫入任何字幕 — 全部 %n 個都略過咗；睇吓日誌。</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -2064,6 +2090,22 @@ No index files are deleted.</source>
         <translation>有聲書同步</translation>
     </message>
     <message>
+        <source>No subtitles written — %1: %2.</source>
+        <translation>冇寫入任何字幕 — %1：%2。</translation>
+    </message>
+    <message>
+        <source>Nothing in this audio matched the book.</source>
+        <translation>呢段音訊冇任何內容同本書對得上。</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>讀唔到呢個檔案嘅音訊。</translation>
+    </message>
+    <message>
+        <source>The book could not be opened.</source>
+        <translation>打唔開本書。</translation>
+    </message>
+    <message>
         <source>Audiobook</source>
         <translation>有聲書</translation>
     </message>
@@ -2074,6 +2116,10 @@ No index files are deleted.</source>
     <message>
         <source>Transcribes the audiobook and times the book's own sentences to it, writing an .srt beside each audio file. A folder is read as one book in file-name order.</source>
         <translation>轉錄有聲書，再將書本身嘅句子對好時間，喺每個音訊檔案旁邊寫一個 .srt。資料夾會按檔名次序當做一本書。</translation>
+    </message>
+    <message>
+        <source>EPUB or Text File:</source>
+        <translation>EPUB 或文字檔：</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -2094,10 +2140,6 @@ No index files are deleted.</source>
     <message>
         <source>Every audio file in the folder, in file-name order, one .srt each. A folder of book folders (each with its EPUB and audio) syncs every book in turn.</source>
         <translation>資料夾入面每個音訊檔案按檔名次序處理，每個出一個 .srt。如果係一個裝住多個書資料夾嘅資料夾（每個都有自己嘅 EPUB 同音訊），就會逐本書同步。</translation>
-    </message>
-    <message>
-        <source>EPUB or Text File:</source>
-        <translation>EPUB 或文字檔：</translation>
     </message>
     <message>
         <source>Audio File:</source>
@@ -2208,6 +2250,10 @@ No index files are deleted.</source>
         <translation>輸出資料夾寫入唔到。</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>嗰個輸出資料夾已經唔存在。</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>轉錄模型 %1 未準備好。</translation>
     </message>
@@ -2222,6 +2268,10 @@ No index files are deleted.</source>
     <message>
         <source>Books: %1 — %2</source>
         <translation>書：%1 — %2</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>用唔到顯示卡。而家用處理器轉錄緊，會慢啲。</translation>
     </message>
     <message>
         <source>%1: sentences %2%, audio %3% — grade %4</source>
@@ -2242,12 +2292,12 @@ No index files are deleted.</source>
         <translation>載入唔到 %1：%2</translation>
     </message>
     <message>
-        <source>Its book could not be loaded</source>
-        <translation>載入唔到對應嘅書</translation>
+        <source>its book could not be loaded</source>
+        <translation>載入唔到佢對應嘅書</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>已略過，已經存在</translation>
+        <source>already exists</source>
+        <translation>已經存在</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -2274,7 +2324,7 @@ No index files are deleted.</source>
         <translation>%1 句已對好時間，中間有 %2 句冇音訊</translation>
     </message>
     <message>
-        <source>No speech detected</source>
+        <source>no speech detected</source>
         <translation>偵測唔到語音</translation>
     </message>
     <message>
@@ -2596,8 +2646,8 @@ No index files are deleted.</source>
         <translation>i+1 例句採集</translation>
     </message>
     <message>
-        <source>Mine only sentences that contain exactly one unknown word.</source>
-        <translation>只採集啱啱好有一個生詞嘅句子。</translation>
+        <source>Mine only sentences that contain exactly one unknown word, or up to two or three (i+2, i+3).</source>
+        <translation>只採集啱啱好有一個生詞，或者最多兩至三個生詞（i+2、i+3）嘅句子。</translation>
     </message>
     <message>
         <source>Keep words inside a frequency band</source>
@@ -2689,35 +2739,35 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>採集語法點</translation>
     </message>
     <message>
         <source>Card sentence grammar such as んだ, でしょう and ください. Turn it off to mine words only.</source>
-        <translation type="unfinished" />
+        <translation>將 んだ、でしょう、ください 呢類句子語法整做卡片。閂咗就淨係採集詞語。</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>採集感嘆詞</translation>
     </message>
     <message>
         <source>Card the interjections the dictionary lists, such as えっと, ねえ, あっ and ははは. Off by default.</source>
-        <translation type="unfinished" />
+        <translation>將字典有收錄嘅感嘆詞整做卡片，例如 えっと、ねえ、あっ 同 ははは。預設關閉。</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>採集人名</translation>
     </message>
     <message>
         <source>Card people's names, such as 佐藤, 美咲 and 山田太郎. Off by default: a name is no card even when proper nouns are mined.</source>
-        <translation type="unfinished" />
+        <translation>將人名整做卡片，例如 佐藤、美咲 同 山田太郎。預設關閉：就算有採集專有名詞，人名都唔會整做卡片。</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>採集て形後面嘅詞語</translation>
     </message>
     <message>
         <source>Card やる, いただく, くださる and いい after a て-form, such as 見ていただく and 渡ってもいい. On by default.</source>
-        <translation type="unfinished" />
+        <translation>將て形後面嘅 やる、いただく、くださる 同 いい 整做卡片，例如 見ていただく 同 渡ってもいい。預設開啟。</translation>
     </message>
     <message>
         <source>Blacklist / whitelist words</source>
@@ -2872,12 +2922,12 @@ No index files are deleted.</source>
         <translation>冇字幕時，用本機 Whisper 模型由音訊生成字幕。</translation>
     </message>
     <message>
-        <source>Move the resource storage folder</source>
-        <translation>搬資源儲存資料夾</translation>
+        <source>Change the dictionary storage folder</source>
+        <translation>更改字典儲存資料夾</translation>
     </message>
     <message>
-        <source>Relocate where dictionaries and other indexed resources are stored, restore them from disk, or reimport everything.</source>
-        <translation>改變字典同其他已索引資源嘅儲存位置、由磁碟還原，或者全部重新匯入。</translation>
+        <source>Choose where dictionaries are stored. Dictionaries already installed are not moved. Restore from Disk and Reimport All are on the same page.</source>
+        <translation>揀字典儲存喺邊度。已經安裝咗嘅字典唔會搬走。「從磁碟還原」同「全部重新匯入」都喺同一頁。</translation>
     </message>
     <message>
         <source>Speed up subtitle generation (GPU)</source>
@@ -2944,8 +2994,8 @@ No index files are deleted.</source>
         <translation>由場景截一格靜止畫面放上卡片。「將漫畫圖片裁到對白框」會顯示對白框同周圍嘅畫，而唔係成版。</translation>
     </message>
     <message>
-        <source>Animated clips (GIF/WebP)</source>
-        <translation>動畫片段（GIF/WebP）</translation>
+        <source>Animated clips (AVIF/WebP)</source>
+        <translation>動畫片段（AVIF/WebP）</translation>
     </message>
     <message>
         <source>Use a short animated clip instead of a still screenshot.</source>
@@ -2980,8 +3030,8 @@ No index files are deleted.</source>
         <translation>卡片樣式 / CSS</translation>
     </message>
     <message>
-        <source>Apply a built-in card style or your own CSS.</source>
-        <translation>套用內建卡片樣式或者你自己嘅 CSS。</translation>
+        <source>Definitions are styled automatically, including each dictionary's own style. To refresh the styling on older cards, use Styling in Utilities → Card Backfill.</source>
+        <translation>釋義會自動套用樣式，包括每本字典自己嘅樣式。想更新舊卡片嘅樣式，就用「實用工具 → 卡片補填」入面嘅「樣式」。</translation>
     </message>
     <message>
         <source>Furigana / readings</source>
@@ -3032,6 +3082,14 @@ No index files are deleted.</source>
         <translation>設定 AnkiConnect 位址；「重新整理」會再檢查同開緊嘅 Anki 嘅連線。如果 AnkiConnect 設定咗 API 金鑰，請將佢加落位址度：http://127.0.0.1:8765/?key=YOUR_KEY。Anki Miner 每次請求都會傳送佢，而且永遠唔會寫入日誌。</translation>
     </message>
     <message>
+        <source>Open Anki with Anki Miner</source>
+        <translation>同 Anki Miner 一齊打開 Anki</translation>
+    </message>
+    <message>
+        <source>Start Anki when Anki Miner opens, if it isn't already running.</source>
+        <translation>打開 Anki Miner 時，如果 Anki 未開，就啟動埋佢。</translation>
+    </message>
+    <message>
         <source>Sync Anki after mining</source>
         <translation>採集之後同步 Anki</translation>
     </message>
@@ -3048,12 +3106,36 @@ No index files are deleted.</source>
         <translation>「自動填寫」會讀取你筆記類型嘅欄位並填好所有對應。Lapis、Kiku 同 Senren（只限日文）同 Anki Miner Note 會被認出並完整填好。</translation>
     </message>
     <message>
+        <source>Choose the card type</source>
+        <translation>揀卡片類型</translation>
+    </message>
+    <message>
+        <source>For note types with marker fields, such as JP Mining Note, choose which card each word becomes: word and sentence, click, sentence or audio.</source>
+        <translation>如果筆記類型有標記欄位（例如 JP Mining Note），可以揀每個詞語變成邊種卡片：詞語同例句、點擊、例句或者音訊。</translation>
+    </message>
+    <message>
+        <source>Create cards in order of appearance</source>
+        <translation>按出現次序建立卡片</translation>
+    </message>
+    <message>
+        <source>Add cards to Anki in the order their words appear in the media.</source>
+        <translation>按詞語喺媒體入面出現嘅次序，將卡片加入 Anki。</translation>
+    </message>
+    <message>
         <source>Bold the mined word in the sentence</source>
         <translation>喺例句入面將採集嘅詞語加粗</translation>
     </message>
     <message>
         <source>Wrap the mined word in bold inside the sentence fields on your cards.</source>
         <translation>喺你卡片嘅例句欄位入面，用粗體標示採集嘅詞語。</translation>
+    </message>
+    <message>
+        <source>Mine full sentences across subtitle lines</source>
+        <translation>跨字幕行採集完整句子</translation>
+    </message>
+    <message>
+        <source>Join neighbouring subtitle lines, so the card has the whole sentence instead of a fragment.</source>
+        <translation>將相鄰嘅字幕行合併，等卡片有成句句子，而唔係得一截。</translation>
     </message>
     <message>
         <source>Themes, dark mode &amp; zoom</source>
@@ -3132,8 +3214,8 @@ No index files are deleted.</source>
         <translation>將有聲書同佢嘅 EPUB 同步</translation>
     </message>
     <message>
-        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobook tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
-        <translation>轉錄有聲書，再將書本身嘅句子對準佢計時，寫出一個有聲書分頁、閱讀 → 字幕檔案或者閱讀器用得嘅 .srt。同一段音訊再執行一次會重用已儲存嘅轉錄稿，唔使再轉錄。</translation>
+        <source>Transcribe an audiobook and time the book's own sentences to it, writing an .srt the Audiobooks tab, Reading → Subtitle Files or a reader can use. A second run on the same audio reuses the saved transcript instead of transcribing again.</source>
+        <translation>轉錄有聲書，再將書本身嘅句子對好時間，寫一個 .srt 畀「有聲書」分頁、「閱讀 → 字幕檔案」或者閱讀器用。同一段音訊再執行一次，會用返儲存咗嘅轉錄稿，唔使重新轉錄。</translation>
     </message>
     <message>
         <source>Sync a shelf of audiobooks in one run</source>
@@ -3166,6 +3248,14 @@ No index files are deleted.</source>
     <message>
         <source>Pick an .mkv or another video, or a folder of them, tick its subtitle or audio tracks and save each as its own file, copied without re-encoding. A single subtitle is named after its video, so Video mining finds it. The video is never changed.</source>
         <translation>揀一個 .mkv 或者其他影片，又或者一個影片資料夾，剔選佢嘅字幕或音訊軌道，每條各自儲存成一個檔案，直接複製唔重新編碼。單一字幕會用影片名命名，等影片採集搵得到。影片本身永遠唔會被改動。</translation>
+    </message>
+    <message>
+        <source>Even out the volume of existing cards</source>
+        <translation>統一現有卡片嘅音量</translation>
+    </message>
+    <message>
+        <source>Measure the sentence audio on cards already in Anki, then bring the clips that are too quiet or too loud to one loudness. Only the audio files change, never the notes. There is no undo.</source>
+        <translation>量度 Anki 已有卡片嘅例句音訊，再將太細聲或者太大聲嘅片段調到同一個響度。淨係會改音訊檔案，唔會改筆記。呢個動作冇得復原。</translation>
     </message>
     <message>
         <source>System health check</source>
@@ -3326,8 +3416,8 @@ No index files are deleted.</source>
         <translation>掃描之後設定改咗；套用之前請重新掃描。</translation>
     </message>
     <message>
-        <source>Couldn't fetch deck names from Anki — scanning all decks.</source>
-        <translation>由 Anki 攞唔到牌組名稱 — 會掃描所有牌組。</translation>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>由 Anki 攞唔到牌組名稱 — Anki 開咗未？</translation>
     </message>
     <message>
         <source>Card Backfill could not finish.</source>
@@ -3522,8 +3612,8 @@ No index files are deleted.</source>
         <translation>呢啲欄位唔喺筆記類型入面：{fields}。喺「設定 → 卡片同 Anki」修正。</translation>
     </message>
     <message>
-        <source>Skipped (resource not loaded): {fields}.</source>
-        <translation>已略過（資源未載入）：{fields}。</translation>
+        <source>Skipped, no source set up in Settings: {fields}.</source>
+        <translation>已略過，「設定」入面未設定來源：{fields}。</translation>
     </message>
     <message numerus="yes">
         <source>%n note(s) skipped — empty Expression field.</source>
@@ -3572,8 +3662,8 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         </translation>
     </message>
     <message>
-        <source>Tagging failed for some notes (see log).</source>
-        <translation>有啲筆記加唔到標籤（睇吓日誌）。</translation>
+        <source>Tagging failed for some notes.</source>
+        <translation>有啲筆記加唔到標籤。</translation>
     </message>
     <message numerus="yes">
         <source>%n note update(s) were not confirmed by Anki; scan again to retry.</source>
@@ -3583,8 +3673,14 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
     </message>
     <message numerus="yes">
         <source>%n media file(s) could not be added to Anki; scan again to retry.</source>
-        <translation type="unfinished">
-            <numerusform />
+        <translation>
+            <numerusform>有 %n 個媒體檔案加唔到入 Anki；再掃描一次就會重試。</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Card Backfill could not finish. %n note(s) were already updated.</source>
+        <translation>
+            <numerusform>卡片補填完成唔到。已經更新咗 %n 個筆記。</numerusform>
         </translation>
     </message>
 </context><context>
@@ -3683,17 +3779,23 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <source>This file could not be condensed.</source>
         <translation>呢個檔案濃縮唔到。</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>完成 — 處理咗 %1 個檔案</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>完成 — 處理咗 %n 個檔案</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>完成 — 處理咗 %1 個，略過咗 %2 個</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>完成 — 處理咗 %n 個，略過咗 %1 個</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing condensed — all %1 skipped because their output already exists. Enable Overwrite to condense again.</source>
-        <translation>乜都冇濃縮 — 全部 %1 個因為輸出已經存在而略過。啟用覆寫就可以再濃縮。</translation>
+    <message numerus="yes">
+        <source>Nothing condensed — all %n skipped because their output already exists. Enable Overwrite to condense again.</source>
+        <translation>
+            <numerusform>乜都冇濃縮 — 全部 %n 個因為輸出已經存在而略過。啟用覆寫就可以再濃縮。</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -3708,12 +3810,32 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>音訊濃縮</translation>
     </message>
     <message>
-        <source>This ffmpeg build cannot condense audio. Install a different ffmpeg build.</source>
-        <translation>呢個 ffmpeg 版本濃縮唔到音訊。請安裝另一個 ffmpeg 版本。</translation>
-    </message>
-    <message>
         <source>This ffmpeg build cannot write the chosen format. Pick another format, or install a different ffmpeg build.</source>
         <translation>呢個 ffmpeg 版本寫唔到揀咗嘅格式。揀第二個格式，或者安裝另一個 ffmpeg 版本。</translation>
+    </message>
+    <message>
+        <source>No subtitles found for this file. Choose a subtitle file.</source>
+        <translation>搵唔到呢個檔案嘅字幕。請揀一個字幕檔案。</translation>
+    </message>
+    <message>
+        <source>The chosen subtitle track is not in this file.</source>
+        <translation>揀咗嘅字幕軌唔喺呢個檔案入面。</translation>
+    </message>
+    <message>
+        <source>This file only has image subtitles, which can't be condensed.</source>
+        <translation>呢個檔案淨係得圖像字幕，濃縮唔到。</translation>
+    </message>
+    <message>
+        <source>The subtitles inside this file could not be read. Choose a subtitle file.</source>
+        <translation>讀唔到呢個檔案入面嘅字幕。請揀一個字幕檔案。</translation>
+    </message>
+    <message>
+        <source>No dialogue found in the subtitles for this file.</source>
+        <translation>呢個檔案嘅字幕入面搵唔到對白。</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>呢個檔案入面冇音軌。</translation>
     </message>
     <message>
         <source>Input</source>
@@ -3726,22 +3848,6 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
     <message>
         <source>Condense a video or audio file down to just its spoken dialogue.</source>
         <translation>將影片或者音訊檔案濃縮到淨係得講嘢嘅對白。</translation>
-    </message>
-    <message>
-        <source>Media File:</source>
-        <translation>媒體檔案：</translation>
-    </message>
-    <message>
-        <source>Subtitle File:</source>
-        <translation>字幕檔案：</translation>
-    </message>
-    <message>
-        <source>Media Folder:</source>
-        <translation>媒體資料夾：</translation>
-    </message>
-    <message>
-        <source>Subtitle Folder:</source>
-        <translation>字幕資料夾：</translation>
     </message>
     <message>
         <source>Mode:</source>
@@ -3764,6 +3870,10 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>濃縮揀咗嘅資料夾入面每個媒體檔案。</translation>
     </message>
     <message>
+        <source>Media File:</source>
+        <translation>媒體檔案：</translation>
+    </message>
+    <message>
         <source>This field takes a video or audio file.</source>
         <translation>呢個欄位要填影片或者音訊檔案。</translation>
     </message>
@@ -3784,6 +3894,10 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>揀要濃縮邊條音軌或者內嵌字幕軌。</translation>
     </message>
     <message>
+        <source>Subtitle File:</source>
+        <translation>字幕檔案：</translation>
+    </message>
+    <message>
         <source>Optional — found automatically</source>
         <translation>可選 — 會自動搵</translation>
     </message>
@@ -3792,16 +3906,32 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>呢個欄位要填字幕檔案。</translation>
     </message>
     <message>
+        <source>Media Folder:</source>
+        <translation>媒體資料夾：</translation>
+    </message>
+    <message>
+        <source>Subtitle Folder:</source>
+        <translation>字幕資料夾：</translation>
+    </message>
+    <message>
         <source>Optional. When set, media is paired to subtitles by episode number; otherwise each file auto-detects.</source>
         <translation>可選。設定咗嘅話，媒體會按集數同字幕配對；否則每個檔案自動偵測。</translation>
     </message>
     <message>
-        <source>Options</source>
-        <translation>選項</translation>
-    </message>
-    <message>
         <source>Padding:</source>
         <translation>前後留白：</translation>
+    </message>
+    <message>
+        <source>Subtitle offset:</source>
+        <translation>字幕偏移：</translation>
+    </message>
+    <message>
+        <source>Format:</source>
+        <translation>格式：</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>選項</translation>
     </message>
     <message>
         <source> ms</source>
@@ -3812,20 +3942,12 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>合併之前，每行對白前後保留嘅靜音。</translation>
     </message>
     <message>
-        <source>Subtitle offset:</source>
-        <translation>字幕偏移：</translation>
-    </message>
-    <message>
         <source> seconds</source>
         <translation> 秒</translation>
     </message>
     <message>
         <source>Adjust subtitle timing (positive = later, negative = earlier)</source>
         <translation>調整字幕時間（正數 = 延後，負數 = 提前）</translation>
-    </message>
-    <message>
-        <source>Format:</source>
-        <translation>格式：</translation>
     </message>
     <message>
         <source>Also write condensed subtitles (SRT + LRC)</source>
@@ -3928,12 +4050,20 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>嗰個合併檔案已經存在。改過名，或者剔選「覆寫現有嘅濃縮檔案」。</translation>
     </message>
     <message>
+        <source>No media files were found in that folder.</source>
+        <translation>嗰個資料夾入面搵唔到媒體檔案。</translation>
+    </message>
+    <message>
         <source>Multiple media files would write to the same output file.</source>
         <translation>多個媒體檔案會寫入同一個輸出檔案。</translation>
     </message>
     <message>
         <source>Output folder is not writable.</source>
         <translation>輸出資料夾寫入唔到。</translation>
+    </message>
+    <message>
+        <source>That output folder no longer exists.</source>
+        <translation>嗰個輸出資料夾已經唔存在。</translation>
     </message>
     <message>
         <source>Choose a media file before condensing.</source>
@@ -3956,10 +4086,6 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>嗰個字幕資料夾已經唔存在。</translation>
     </message>
     <message>
-        <source>No media files were found in that folder.</source>
-        <translation>嗰個資料夾入面搵唔到媒體檔案。</translation>
-    </message>
-    <message>
         <source>That media folder could not be scanned.</source>
         <translation>掃描唔到嗰個媒體資料夾。</translation>
     </message>
@@ -3968,8 +4094,12 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>%2 個媒體檔案之中配對咗 %1 個。</translation>
     </message>
     <message>
-        <source>Unmatched media files: %1.</source>
-        <translation>配對唔到嘅媒體檔案：%1。</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>搵唔到呢啲檔案嘅字幕：%1，仲有另外 %2 個。</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>搵唔到呢啲檔案嘅字幕：%1。</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any media file in those folders.</source>
@@ -3998,8 +4128,8 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>合併緊：%1%</translation>
     </message>
     <message>
-        <source>Skipped, exists</source>
-        <translation>已略過，已經存在</translation>
+        <source>already exists</source>
+        <translation>已經存在</translation>
     </message>
     <message>
         <source>Condensing: %1%</source>
@@ -4040,6 +4170,10 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
     <message>
         <source>No dialogue lines found in %1</source>
         <translation>%1 入面搵唔到對白行</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>%1 冇音軌。</translation>
     </message>
     <message>
         <source>Condensing failed for %1</source>
@@ -4124,10 +4258,6 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>取消</translation>
     </message>
     <message>
-        <source>Season folders</source>
-        <translation>季資料夾</translation>
-    </message>
-    <message>
         <source>Video Folder:</source>
         <translation>影片資料夾：</translation>
     </message>
@@ -4148,6 +4278,18 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>翻譯偏移：</translation>
     </message>
     <message>
+        <source>Deck Name:</source>
+        <translation>牌組名稱：</translation>
+    </message>
+    <message>
+        <source>Word Selection:</source>
+        <translation>揀詞方式：</translation>
+    </message>
+    <message>
+        <source>Season folders</source>
+        <translation>季資料夾</translation>
+    </message>
+    <message>
         <source> seconds</source>
         <translation> 秒</translation>
     </message>
@@ -4162,14 +4304,6 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
     <message>
         <source>Deck Settings</source>
         <translation>牌組設定</translation>
-    </message>
-    <message>
-        <source>Deck Name:</source>
-        <translation>牌組名稱：</translation>
-    </message>
-    <message>
-        <source>Word Selection:</source>
-        <translation>揀詞方式：</translation>
     </message>
     <message>
         <source>Enter deck name…</source>
@@ -4338,12 +4472,16 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>來源牌組：</translation>
     </message>
     <message>
-        <source>Select a deck…</source>
-        <translation>揀牌組…</translation>
-    </message>
-    <message>
         <source>Word field:</source>
         <translation>詞語欄位：</translation>
+    </message>
+    <message>
+        <source>New deck:</source>
+        <translation>新牌組：</translation>
+    </message>
+    <message>
+        <source>Select a deck…</source>
+        <translation>揀牌組…</translation>
     </message>
     <message>
         <source>(first field)</source>
@@ -4356,10 +4494,6 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
     <message>
         <source>(none — generate)</source>
         <translation>（無 — 自動生成）</translation>
-    </message>
-    <message>
-        <source>New deck:</source>
-        <translation>新牌組：</translation>
     </message>
     <message>
         <source>Name for the filtered deck</source>
@@ -4465,7 +4599,7 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
     </message>
     <message>
         <source>The new deck can't be inside the source deck.</source>
-        <translation type="unfinished" />
+        <translation>新牌組唔可以喺來源牌組入面。</translation>
     </message>
     <message>
         <source>Deck filter scan</source>
@@ -4554,9 +4688,15 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         </translation>
     </message>
     <message numerus="yes">
-        <source>%n note(s) were not accepted by Anki (see log).</source>
+        <source>%n note(s) were not accepted by Anki.</source>
         <translation>
-            <numerusform>有 %n 個筆記 Anki 唔接受（睇吓日誌）。</numerusform>
+            <numerusform>有 %n 個筆記 Anki 冇接受。</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Deck Filter could not finish. %n note(s) were already copied.</source>
+        <translation>
+            <numerusform>牌組篩選完成唔到。已經複製咗 %n 個筆記。</numerusform>
         </translation>
     </message>
 </context><context>
@@ -4634,12 +4774,20 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
         <translation>字典 (*.zip *.ifo *.tar.gz *.tgz *.tar.bz2 *.tar.xz *.csv *.tsv)</translation>
     </message>
     <message>
+        <source>This dictionary is already installed.</source>
+        <translation>呢本字典已經安裝咗。</translation>
+    </message>
+    <message>
         <source>Dictionary %1 of %2: %3</source>
         <translation>字典 %1／%2：%3</translation>
     </message>
     <message>
         <source>The dictionary could not be imported.</source>
         <translation>匯入唔到字典。</translation>
+    </message>
+    <message>
+        <source>Nothing was imported.</source>
+        <translation>乜嘢都冇匯入。</translation>
     </message>
     <message>
         <source>Dictionary added</source>
@@ -4660,10 +4808,6 @@ This will modify %n note(s) (%1) and tag them %2. Continue?</source>
     <message>
         <source>Cancelled before remaining dictionaries.</source>
         <translation>處理餘下字典之前已取消。</translation>
-    </message>
-    <message>
-        <source>Nothing was imported.</source>
-        <translation>乜嘢都冇匯入。</translation>
     </message>
     <message>
         <source>Dictionaries added</source>
@@ -5034,6 +5178,14 @@ No files on disk are deleted.</source>
         <translation>下載緊 yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>下載唔到 yt-dlp。</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>再試一次</translation>
+    </message>
+    <message>
         <source>Progress</source>
         <translation>進度</translation>
     </message>
@@ -5081,17 +5233,23 @@ No files on disk are deleted.</source>
         <source>This URL could not be downloaded.</source>
         <translation>呢個 URL 下載唔到。</translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded</source>
-        <translation>完成 — 下載咗 %1 個</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded</source>
+        <translation>
+            <numerusform>完成 — 下載咗 %n 個</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 downloaded, %2 already present</source>
-        <translation>完成 — 下載咗 %1 個，%2 個本身已經有</translation>
+    <message numerus="yes">
+        <source>Complete — %n downloaded, %1 already present</source>
+        <translation>
+            <numerusform>完成 — 下載咗 %n 個，%1 個本身已經有</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing downloaded — all %1 already present in the download folder.</source>
-        <translation>乜都冇下載 — 全部 %1 個已經喺下載資料夾入面。</translation>
+    <message numerus="yes">
+        <source>Nothing downloaded — all %n already present in the download folder.</source>
+        <translation>
+            <numerusform>乜都冇下載 — 全部 %n 個已經喺下載資料夾入面。</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Download Folder</source>
@@ -5142,6 +5300,14 @@ No files on disk are deleted.</source>
         <translation>畫質：</translation>
     </message>
     <message>
+        <source>Custom format:</source>
+        <translation>自訂格式：</translation>
+    </message>
+    <message>
+        <source>Audio language:</source>
+        <translation>音訊語言：</translation>
+    </message>
+    <message>
         <source>Best available</source>
         <translation>最佳畫質</translation>
     </message>
@@ -5174,10 +5340,6 @@ No files on disk are deleted.</source>
         <translation>自訂格式…</translation>
     </message>
     <message>
-        <source>Custom format:</source>
-        <translation>自訂格式：</translation>
-    </message>
-    <message>
         <source>yt-dlp format string, e.g. bv*[height&lt;=480]+ba</source>
         <translation>yt-dlp 格式字串，例如 bv*[height&lt;=480]+ba</translation>
     </message>
@@ -5200,10 +5362,6 @@ No files on disk are deleted.</source>
     <message>
         <source>Pick subtitle languages by name.</source>
         <translation>按名稱揀字幕語言。</translation>
-    </message>
-    <message>
-        <source>Audio language:</source>
-        <translation>音訊語言：</translation>
     </message>
     <message>
         <source>Preferred audio track on videos that carry several. A video without this language still downloads, with its default audio.</source>
@@ -5331,10 +5489,6 @@ No files on disk are deleted.</source>
         <source>Already downloaded</source>
         <translation>已經下載咗</translation>
     </message>
-    <message>
-        <source>Cancelled</source>
-        <translation>已取消</translation>
-    </message>
 </context><context>
     <name>EnhancedDialog</name>
     <message>
@@ -5376,6 +5530,10 @@ No files on disk are deleted.</source>
         <translation>例句音訊 TTS 傳回唔係音訊嘅回應（可能被限速）— 今次略過例句音訊，下次執行會重試</translation>
     </message>
     <message>
+        <source>%1 is not answering. It is skipped for the rest of this run; the next run tries it again.</source>
+        <translation>%1 冇回應。今次執行餘下部分會略過佢，下次執行會再試。</translation>
+    </message>
+    <message>
         <source>Fetching expression audio</source>
         <translation>攞緊詞語音訊</translation>
     </message>
@@ -5414,6 +5572,14 @@ No files on disk are deleted.</source>
     <message>
         <source>hanja-containing</source>
         <translation>含韓文漢字</translation>
+    </message>
+    <message>
+        <source>Waiting for Anki to finish syncing…</source>
+        <translation>等緊 Anki 同步完成…</translation>
+    </message>
+    <message>
+        <source>Anki is not running. Open Anki to continue.</source>
+        <translation>Anki 未開。請打開 Anki 繼續。</translation>
     </message>
     <message>
         <source>This document contains no %1 text</source>
@@ -5488,12 +5654,6 @@ No files on disk are deleted.</source>
         <translation>理解度：%1% 嘅詞語已經識</translation>
     </message>
     <message numerus="yes">
-        <source>All %n word(s) from this run are already known — no new cards created</source>
-        <translation>
-            <numerusform>今次全部 %n 個詞語都已經識 — 冇建立新卡片</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
         <source>Whitelist: force-included %n word(s)</source>
         <translation>
             <numerusform>白名單：強制加入咗 %n 個詞語</numerusform>
@@ -5502,6 +5662,10 @@ No files on disk are deleted.</source>
     <message>
         <source>Including words already known</source>
         <translation>包括已知嘅詞語</translation>
+    </message>
+    <message>
+        <source>Your known-words list could not be read. Words you marked as known may appear in this run.</source>
+        <translation>讀唔到你嘅已知詞語清單。你標記咗做已知嘅詞語，今次執行可能會出現。</translation>
     </message>
     <message>
         <source>Known word DB synced: %1 new words (%2 total)</source>
@@ -5514,6 +5678,14 @@ No files on disk are deleted.</source>
     <message>
         <source>Only %1% of the first %2 words have an entry in your dictionaries. Is this file in the language you are mining?</source>
         <translation>頭 %2 個詞語入面只有 %1% 喺你嘅字典有條目。呢個檔案係咪你採集緊嘅語言？</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2.</source>
+        <translation>搵唔到 %1 音軌。會用音軌 %2。</translation>
+    </message>
+    <message>
+        <source>No %1 audio track found. Using track %2 (%3).</source>
+        <translation>搵唔到 %1 音軌。會用音軌 %2（%3）。</translation>
     </message>
     <message>
         <source>Frequency cutoff ignored — no ranked frequency source is loaded (Settings → Frequency).</source>
@@ -5532,8 +5704,8 @@ No files on disk are deleted.</source>
         <translation>人名詞集篩選：移除咗 %1 個詞語</translation>
     </message>
     <message>
-        <source>i+1 filter: kept %1/%2 words (%3%)</source>
-        <translation>i+1 篩選：保留咗 %1/%2 個詞語（%3%）</translation>
+        <source>i+%1 filter: kept %2/%3 words (%4%)</source>
+        <translation>i+%1 篩選：保留咗 %2/%3 個詞語（%4%）</translation>
     </message>
     <message>
         <source>Sentence deduplication: removed %1 duplicate-sentence words</source>
@@ -5606,9 +5778,9 @@ No files on disk are deleted.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <source>Skipped %n word(s) Anki flagged as duplicates (same Expression)</source>
+        <source>Skipped %n word(s) already in Anki</source>
         <translation>
-            <numerusform>略過咗 %n 個被 Anki 標記為重複嘅詞語（詞語欄位相同）</numerusform>
+            <numerusform>略過咗 %n 個 Anki 已經有嘅詞語</numerusform>
         </translation>
     </message>
     <message>
@@ -5908,20 +6080,20 @@ No files on disk are deleted.</source>
         <translation>Anki 卡片刪除咗、暫停咗或者搬咗去排除嘅牌組之後，詞語都會保持已知。喺管理已知詞語重建就會忘記佢哋。</translation>
     </message>
     <message>
-        <source>Manage Known Words…</source>
-        <translation>管理已知詞語…</translation>
-    </message>
-    <message>
-        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
-        <translation>睇、移除、匯出或者重設你由詞語整理器加入本機已知詞語清單嘅詞語。</translation>
-    </message>
-    <message>
         <source>Treat Kana Spellings of Known Words as Known</source>
         <translation>已知詞語嘅假名寫法都當已知</translation>
     </message>
     <message>
         <source>When a subtitle spells a word in kana (e.g. うなずく) and the kanji dictionary form (頷く) is already in your collection or known list, skip it instead of creating a second card. Kanji spellings are never merged this way.</source>
         <translation>如果字幕用假名寫一個詞語（例如 うなずく），而佢嘅漢字辭書形（頷く）已經喺你收藏或者已知清單入面，就略過佢，唔會建立第二張卡片。漢字寫法永遠唔會咁樣合併。</translation>
+    </message>
+    <message>
+        <source>Manage Known Words…</source>
+        <translation>管理已知詞語…</translation>
+    </message>
+    <message>
+        <source>View, remove, export, or reset the words you added to your local known words list from the Word Curator.</source>
+        <translation>睇、移除、匯出或者重設你由詞語整理器加入本機已知詞語清單嘅詞語。</translation>
     </message>
     <message>
         <source>Excluded Decks</source>
@@ -6041,39 +6213,39 @@ No files on disk are deleted.</source>
     </message>
     <message>
         <source>Grammar</source>
-        <translation type="unfinished" />
+        <translation>語法</translation>
     </message>
     <message>
         <source>Mine grammar points</source>
-        <translation type="unfinished" />
+        <translation>採集語法點</translation>
     </message>
     <message>
         <source>Sentence grammar such as んだ, でしょう and ください becomes cards.</source>
-        <translation type="unfinished" />
+        <translation>將 んだ、でしょう、ください 呢類句子語法整做卡片。</translation>
     </message>
     <message>
         <source>Mine interjections</source>
-        <translation type="unfinished" />
+        <translation>採集感嘆詞</translation>
     </message>
     <message>
         <source>Interjections the dictionary lists become cards: えっと, ねえ, あっ, ははは. Stammers and sounds with no dictionary entry never do.</source>
-        <translation type="unfinished" />
+        <translation>將字典有收錄嘅感嘆詞整做卡片：えっと、ねえ、あっ、ははは。口窒窒同冇字典條目嘅聲永遠唔會整做卡片。</translation>
     </message>
     <message>
         <source>Mine person names</source>
-        <translation type="unfinished" />
+        <translation>採集人名</translation>
     </message>
     <message>
         <source>People's names become cards: 佐藤, 美咲, 山田太郎. Off, a name is never a card, even when proper nouns are mined. Whitelisted names are mined either way.</source>
-        <translation type="unfinished" />
+        <translation>將人名整做卡片：佐藤、美咲、山田太郎。閂咗嘅話，就算有採集專有名詞，人名都唔會整做卡片。白名單入面嘅名點都會採集。</translation>
     </message>
     <message>
         <source>Mine words after a て-form</source>
-        <translation type="unfinished" />
+        <translation>採集て形後面嘅詞語</translation>
     </message>
     <message>
         <source>やる, いただく and くださる after て, and いい after て or ても, become cards: 見ていただく, 渡ってもいい. ている and てしまう never do.</source>
-        <translation type="unfinished" />
+        <translation>將 て 後面嘅 やる、いただく、くださる，同埋 て 或者 ても 後面嘅 いい 整做卡片：見ていただく、渡ってもいい。ている 同 てしまう 永遠唔會整做卡片。</translation>
     </message>
     <message>
         <source>Reading</source>
@@ -6148,6 +6320,10 @@ No files on disk are deleted.</source>
     <message>
         <source>The frequency source could not be imported.</source>
         <translation>匯入唔到詞頻來源。</translation>
+    </message>
+    <message>
+        <source>This frequency source is already installed.</source>
+        <translation>呢個詞頻來源已經安裝咗。</translation>
     </message>
     <message>
         <source>Frequency Source Added</source>
@@ -6686,6 +6862,14 @@ No index files are deleted.</source>
         <translation>管理已知詞語</translation>
     </message>
     <message>
+        <source>Loading…</source>
+        <translation>載入緊…</translation>
+    </message>
+    <message>
+        <source>The known words list could not be opened.</source>
+        <translation>打唔開已知詞語清單。</translation>
+    </message>
+    <message>
         <source>Local Known Words</source>
         <translation>本機已知詞語</translation>
     </message>
@@ -6754,6 +6938,10 @@ No index files are deleted.</source>
         <translation>你自己加：%1 · Anki Miner 採集：%2 · 來自 Anki：%3</translation>
     </message>
     <message>
+        <source>The known words list could not be changed.</source>
+        <translation>更改唔到已知詞語清單。</translation>
+    </message>
+    <message>
         <source>jpdb review export</source>
         <translation>jpdb 溫習匯出檔</translation>
     </message>
@@ -6783,7 +6971,7 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>Anki Miner known words export</source>
-        <translation type="unfinished" />
+        <translation>Anki Miner 已知詞語匯出</translation>
     </message>
     <message>
         <source>plain word list</source>
@@ -6800,18 +6988,18 @@ No index files are deleted.</source>
     <message>
         <source>Detected: %1 — every entry is imported.
 
-Words to add: %2. Continue?</source>
-        <translation>偵測到：%1 — 每個項目都會匯入。
+Words found: %2. Continue?</source>
+        <translation>偵測到：%1 — 會匯入所有項目。
 
-要加入嘅詞語：%2。繼續？</translation>
+搵到嘅詞語：%2。繼續？</translation>
     </message>
     <message>
         <source>Detected: %1 — %2 entries, %3 qualify as known.
 
-Words to add: %3. Continue?</source>
-        <translation>偵測到：%1 — %2 個項目，%3 個符合已知條件。
+Words found: %3. Continue?</source>
+        <translation>偵測到：%1 — 共 %2 個項目，其中 %3 個符合已知條件。
 
-要加入嘅詞語：%3。繼續？</translation>
+搵到嘅詞語：%3。繼續？</translation>
     </message>
     <message>
         <source>Import Complete</source>
@@ -7174,6 +7362,14 @@ Words to add: %3. Continue?</source>
         <translation>影片 OCR</translation>
     </message>
     <message>
+        <source>Volume</source>
+        <translation>音量</translation>
+    </message>
+    <message>
+        <source>Settings are busy with a download or import. Try again when it finishes.</source>
+        <translation>設定忙緊處理下載或者匯入。等佢完成之後再試。</translation>
+    </message>
+    <message>
         <source>Anki Miner updated</source>
         <translation>Anki Miner 已更新</translation>
     </message>
@@ -7282,10 +7478,6 @@ Words to add: %3. Continue?</source>
         <translation>加入 Discord</translation>
     </message>
     <message>
-        <source>Settings are busy with a download or import. Try again when it finishes.</source>
-        <translation>設定忙緊處理下載或者匯入。等佢完成之後再試。</translation>
-    </message>
-    <message>
         <source>The desktop shortcut could not be created.</source>
         <translation>建立唔到桌面捷徑。</translation>
     </message>
@@ -7342,8 +7534,20 @@ Words to add: %3. Continue?</source>
         <translation>你嘅字典全部都冇發佈更新。</translation>
     </message>
     <message>
-        <source>Dictionaries are up to date (%1 could not be checked).</source>
-        <translation>字典已經係最新（有 %1 個檢查唔到）。</translation>
+        <source>Could not check for dictionary updates. Check your internet connection.</source>
+        <translation>檢查唔到字典更新。請檢查你嘅網絡連線。</translation>
+    </message>
+    <message>
+        <source>Could not check for dictionary updates. Try again later.</source>
+        <translation>檢查唔到字典更新。遲啲再試。</translation>
+    </message>
+    <message>
+        <source>Could not check %1. The others are up to date.</source>
+        <translation>檢查唔到 %1。其他字典已經係最新。</translation>
+    </message>
+    <message>
+        <source>Could not check %1 dictionaries. The others are up to date.</source>
+        <translation>有 %1 本字典檢查唔到。其他字典已經係最新。</translation>
     </message>
     <message>
         <source>Dictionaries are up to date.</source>
@@ -7434,6 +7638,10 @@ Words to add: %3. Continue?</source>
         <translation>JMdict 準備好（%1 個項目）</translation>
     </message>
     <message>
+        <source>The JMdict dictionary could not be prepared.</source>
+        <translation>準備唔到 JMdict 字典。</translation>
+    </message>
+    <message>
         <source>Version %1 is available.</source>
         <translation>有新版本 %1。</translation>
     </message>
@@ -7522,10 +7730,6 @@ Words to add: %3. Continue?</source>
         <translation>擷取緊媒體：%1</translation>
     </message>
     <message>
-        <source>audio extraction failed</source>
-        <translation>擷取音訊失敗</translation>
-    </message>
-    <message>
         <source>No audio: %1</source>
         <translation>冇音訊：%1</translation>
     </message>
@@ -7533,9 +7737,21 @@ Words to add: %3. Continue?</source>
         <source>No screenshot: %1</source>
         <translation>冇截圖：%1</translation>
     </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s): %1</source>
+        <translation>
+            <numerusform>有 %n 個詞語擷取唔到音訊或者圖片：%1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Audio or picture failed for %n word(s).</source>
+        <translation>
+            <numerusform>有 %n 個詞語擷取唔到音訊或者圖片。</numerusform>
+        </translation>
+    </message>
     <message>
-        <source>media extraction failed — see log</source>
-        <translation>擷取媒體失敗 — 睇吓日誌</translation>
+        <source>Cards without audio: %1</source>
+        <translation>冇音訊嘅卡片：%1</translation>
     </message>
 </context><context>
     <name>MediaSettingsPanel</name>
@@ -7774,10 +7990,6 @@ Words to add: %3. Continue?</source>
         <translation>採集語言</translation>
     </message>
     <message>
-        <source>Language</source>
-        <translation>語言</translation>
-    </message>
-    <message>
         <source>Switching swaps dictionaries, filters, deck and card fields to that language's own settings. The interface language is separate (Settings → General).</source>
         <translation>切換會將字典、篩選、牌組同卡片欄位換成嗰個語言自己嘅設定。介面語言係另外設定嘅（「設定 → 一般」）。</translation>
     </message>
@@ -7848,6 +8060,54 @@ Words to add: %3. Continue?</source>
         <translation>連唔到 AnkiConnect。Anki 開咗未？</translation>
     </message>
     <message>
+        <source>Anki is syncing. Wait for it to finish, then try again.</source>
+        <translation>Anki 同步緊。等佢同步完再試。</translation>
+    </message>
+    <message>
+        <source>Anki is busy and did not answer. Wait for it to finish, then try again.</source>
+        <translation>Anki 忙緊，冇回應。等佢完成之後再試。</translation>
+    </message>
+    <message>
+        <source>Deck '%1' is not in Anki. Pick an existing deck in Settings → Cards &amp; Anki.</source>
+        <translation>Anki 入面冇牌組「%1」。喺「設定 → 卡片同 Anki」揀一個現有嘅牌組。</translation>
+    </message>
+    <message>
+        <source>No note type is chosen yet. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>仲未揀筆記類型。喺「設定 → 卡片同 Anki」揀一個。</translation>
+    </message>
+    <message>
+        <source>Note type '%1' is not in Anki. Pick one in Settings → Cards &amp; Anki.</source>
+        <translation>Anki 入面冇筆記類型「%1」。喺「設定 → 卡片同 Anki」揀一個。</translation>
+    </message>
+    <message>
+        <source>The card fields don't fit your note type. Fix them in Settings → Cards &amp; Anki.</source>
+        <translation>卡片欄位同你嘅筆記類型唔夾。喺「設定 → 卡片同 Anki」修正。</translation>
+    </message>
+    <message>
+        <source>This file has no video picture.</source>
+        <translation>呢個檔案冇影片畫面。</translation>
+    </message>
+    <message>
+        <source>This video file cannot be read.</source>
+        <translation>讀唔到呢個影片檔案。</translation>
+    </message>
+    <message>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>採集需要字典。喺「設定 → 字典」加入一部。</translation>
+    </message>
+    <message>
+        <source>%1 must be reimported after the app update. In Settings, use More → Reimport All.</source>
+        <translation>程式更新之後，一定要重新匯入 %1。喺「設定」用「更多 → 全部重新匯入」。</translation>
+    </message>
+    <message>
+        <source>Failed: %1 — %2</source>
+        <translation>失敗：%1 — %2</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>打開設定</translation>
+    </message>
+    <message>
         <source>Mining failed.</source>
         <translation>採集失敗。</translation>
     </message>
@@ -7870,10 +8130,6 @@ Words to add: %3. Continue?</source>
     <message>
         <source>Waiting for your word review</source>
         <translation>等緊你審閱詞語</translation>
-    </message>
-    <message>
-        <source>Failed: %1 — %2</source>
-        <translation>失敗：%1 — %2</translation>
     </message>
 </context><context>
     <name>ModernButton</name>
@@ -7983,17 +8239,23 @@ Words to add: %3. Continue?</source>
         <source>This volume could not be processed.</source>
         <translation>呢一卷處理唔到。</translation>
     </message>
-    <message>
-        <source>Complete — %1 volume(s) processed</source>
-        <translation>完成 — 處理咗 %1 卷</translation>
+    <message numerus="yes">
+        <source>Complete — %n volume(s) processed</source>
+        <translation>
+            <numerusform>完成 — 處理咗 %n 卷</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 already had a .mokuro file</source>
-        <translation>完成 — 處理咗 %1 卷，%2 卷本身已經有 .mokuro 檔案</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 already had a .mokuro file</source>
+        <translation>
+            <numerusform>完成 — 處理咗 %n 卷，%1 卷本身已經有 .mokuro 檔案</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Nothing processed — all %1 already have a .mokuro file. Tick Redo to run OCR again.</source>
-        <translation>冇處理任何嘢 — 全部 %1 卷都已經有 .mokuro 檔案。剔「重做」就可以再執行 OCR。</translation>
+    <message numerus="yes">
+        <source>Nothing processed — all %n already have a .mokuro file. Tick Redo to run OCR again.</source>
+        <translation>
+            <numerusform>冇處理任何嘢 — 全部 %n 卷都已經有 .mokuro 檔案。剔「重做」就可以再執行 OCR。</numerusform>
+        </translation>
     </message>
     <message>
         <source>Manga OCR</source>
@@ -8002,6 +8264,14 @@ Words to add: %3. Continue?</source>
     <message>
         <source>mokuro is not installed. Install it in the Manga OCR setup section.</source>
         <translation>未安裝 mokuro。請喺「漫畫 OCR 設定」部分安裝。</translation>
+    </message>
+    <message>
+        <source>The graphics card ran out of memory. Untick Use GPU when available and run again.</source>
+        <translation>顯示卡記憶體唔夠。取消剔選「有 GPU 就用 GPU」，然後再執行。</translation>
+    </message>
+    <message>
+        <source>The OCR models could not be downloaded. Check your connection.</source>
+        <translation>下載唔到 OCR 模型。請檢查你嘅網絡連線。</translation>
     </message>
     <message>
         <source>Manga</source>
@@ -8133,20 +8403,20 @@ Words to add: %3. Continue?</source>
         <translation>嗰個資料夾已經唔存在。</translation>
     </message>
     <message>
-        <source>Manga folder is not writable.</source>
-        <translation>漫畫資料夾寫入唔到。</translation>
-    </message>
-    <message>
-        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
-        <translation>mokuro 會將 .mokuro 檔案寫喺卷旁邊；請檢查 %1 嘅權限。</translation>
-    </message>
-    <message>
         <source>No manga volumes found in that folder.</source>
         <translation>嗰個資料夾搵唔到漫畫卷。</translation>
     </message>
     <message>
         <source>A volume is a folder of page images (.jpg, .png, .webp, .avif) or a .cbz/.zip archive. A series folder holds one of those per volume.</source>
         <translation>一卷係一個有頁面圖片（.jpg、.png、.webp、.avif）嘅資料夾，或者一個 .cbz/.zip 壓縮檔。系列資料夾每卷有一個咁嘅項目。</translation>
+    </message>
+    <message>
+        <source>Manga folder is not writable.</source>
+        <translation>漫畫資料夾寫入唔到。</translation>
+    </message>
+    <message>
+        <source>mokuro writes its .mokuro files beside the volumes; check permissions for %1.</source>
+        <translation>mokuro 會將 .mokuro 檔案寫喺卷旁邊；請檢查 %1 嘅權限。</translation>
     </message>
     <message>
         <source>That folder could not be scanned.</source>
@@ -8309,6 +8579,10 @@ Words to add: %3. Continue?</source>
     <message>
         <source>The pitch source could not be imported.</source>
         <translation>匯入唔到高低音調來源。</translation>
+    </message>
+    <message>
+        <source>This pitch source is already installed.</source>
+        <translation>呢個高低音調來源已經安裝咗。</translation>
     </message>
     <message>
         <source>Pitch Source Added</source>
@@ -8631,6 +8905,14 @@ No index files are deleted.</source>
     <message>
         <source>Added %1 videos from playlist '%2'.</source>
         <translation>已由播放清單「%2」加入 %1 條影片。</translation>
+    </message>
+    <message>
+        <source>%1 is private or deleted.</source>
+        <translation>%1 係私人影片或者已經刪除咗。</translation>
+    </message>
+    <message>
+        <source>%1 are private or deleted.</source>
+        <translation>%1 都係私人影片或者已經刪除咗。</translation>
     </message>
 </context><context>
     <name>PlaylistPickerDialog</name>
@@ -9186,13 +9468,17 @@ No index files are deleted.</source>
         <source>This file could not be read.</source>
         <translation>讀唔到呢個檔案。</translation>
     </message>
-    <message>
-        <source>Complete — %1 file(s) checked</source>
-        <translation>完成 — 檢查咗 %1 個檔案</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) checked</source>
+        <translation>
+            <numerusform>完成 — 檢查咗 %n 個檔案</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 checked, %2 skipped (no words in the mining language)</source>
-        <translation>完成 — 檢查咗 %1 個，略過咗 %2 個（冇採集語言嘅詞語）</translation>
+    <message numerus="yes">
+        <source>Complete — %n checked, %1 skipped (no words in the mining language)</source>
+        <translation>
+            <numerusform>完成 — 檢查咗 %n 個，略過咗 %1 個（冇採集語言嘅詞語）</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing to report — no file had words in the mining language.</source>
@@ -9455,6 +9741,10 @@ No index files are deleted.</source>
     <message>
         <source>No Picture field is mapped in Settings → Cards &amp; Anki, so the deck's pictures won't be copied.</source>
         <translation>「設定 → 卡片同 Anki」冇對應 Picture 欄位，所以唔會複製牌組嘅圖片。</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>打開設定</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -9988,6 +10278,10 @@ No index files are deleted.</source>
         <translation>全部頁面都攞唔到。</translation>
     </message>
     <message>
+        <source>%1 of %2 pages could not be fetched.</source>
+        <translation>%2 頁之中有 %1 頁攞唔到。</translation>
+    </message>
+    <message>
         <source>Fetched %1.</source>
         <translation>攞咗 %1。</translation>
     </message>
@@ -10000,8 +10294,16 @@ No index files are deleted.</source>
         <translation>連唔到呢個頁面。請檢查網址同你嘅網絡連線。</translation>
     </message>
     <message>
-        <source>The site did not send the page.</source>
-        <translation>個網站冇傳返頁面。</translation>
+        <source>This page does not exist. Check the address.</source>
+        <translation>呢個頁面唔存在。請檢查網址。</translation>
+    </message>
+    <message>
+        <source>The site is not answering right now. Try again later.</source>
+        <translation>個網站而家冇回應。遲啲再試。</translation>
+    </message>
+    <message>
+        <source>The site did not send the page. Copy the text from your browser and paste it here.</source>
+        <translation>個網站冇傳返頁面內容。喺瀏覽器複製文字，再貼落呢度。</translation>
     </message>
     <message>
         <source>This address is not a web page.</source>
@@ -10016,8 +10318,8 @@ No index files are deleted.</source>
         <translation>呢個唔係網址。</translation>
     </message>
     <message>
-        <source>No article text found on this page. Pages that draw their text with JavaScript cannot be read.</source>
-        <translation>呢個頁面搵唔到文章文字。用 JavaScript 畫文字嘅頁面讀唔到。</translation>
+        <source>No article text found on this page. Copy the text from your browser and paste it here.</source>
+        <translation>呢個頁面搵唔到文章內容。喺瀏覽器複製文字，再貼落呢度。</translation>
     </message>
     <message>
         <source>Paste some text first.</source>
@@ -10424,6 +10726,10 @@ No index files are deleted.</source>
         <translation>取消</translation>
     </message>
     <message>
+        <source>Try again</source>
+        <translation>再試一次</translation>
+    </message>
+    <message>
         <source>Retry setup</source>
         <translation>重試設定</translation>
     </message>
@@ -10442,6 +10748,10 @@ No index files are deleted.</source>
     <message>
         <source>Resource settings are busy or could not be saved. Wait for the active task and try again.</source>
         <translation>資源設定忙緊或者儲存唔到。等進行緊嘅工作完成再試。</translation>
+    </message>
+    <message>
+        <source>The mining language or a resource folder has changed. Start the download again.</source>
+        <translation>採集語言或者資源資料夾改咗。請重新開始下載。</translation>
     </message>
     <message>
         <source>Another task is using the indexed resources — try again when it finishes.</source>
@@ -10527,11 +10837,11 @@ No index files are deleted.</source>
     </message>
     <message>
         <source>Waiting for the language pack to finish downloading…</source>
-        <translation type="unfinished" />
+        <translation>等緊語言套件下載完成…</translation>
     </message>
     <message>
         <source>The language pack download failed, so nothing was downloaded.</source>
-        <translation type="unfinished" />
+        <translation>語言套件下載失敗，所以乜都冇下載到。</translation>
     </message>
     <message>
         <source>Starting…</source>
@@ -10562,16 +10872,20 @@ No index files are deleted.</source>
         <translation>已匯入，但未啟用。撳「下載」再試一次。</translation>
     </message>
     <message>
-        <source>%1 installed, %2 failed.</source>
-        <translation>已安裝 %1 個，%2 個失敗。</translation>
-    </message>
-    <message>
-        <source>No resources were installed.</source>
-        <translation>冇安裝任何資源。</translation>
-    </message>
-    <message>
         <source>Resources installed.</source>
         <translation>資源已安裝。</translation>
+    </message>
+    <message>
+        <source>Dictionary installed. Could not install %1.</source>
+        <translation>字典已安裝。安裝唔到 %1。</translation>
+    </message>
+    <message>
+        <source>The dictionary was not installed. %1 Press Download to try again.</source>
+        <translation>字典未安裝到。%1 撳「下載」再試一次。</translation>
+    </message>
+    <message>
+        <source>Could not install %1. %2 Press Download to try again.</source>
+        <translation>安裝唔到 %1。%2 撳「下載」再試一次。</translation>
     </message>
     <message>
         <source>Dictionary: none installed. Add one in Settings → Dictionaries after setup.</source>
@@ -10618,6 +10932,22 @@ No index files are deleted.</source>
     <message>
         <source>No cards created. Every word is already known.</source>
         <translation>冇建立卡片。所有詞語都已經識。</translation>
+    </message>
+    <message>
+        <source>No cards created. No words were found.</source>
+        <translation>冇建立卡片。搵唔到詞語。</translation>
+    </message>
+    <message>
+        <source>No cards created. Your dictionaries have no entry for any new word.</source>
+        <translation>冇建立卡片。你嘅字典冇任何新詞語嘅條目。</translation>
+    </message>
+    <message>
+        <source>No cards created. Your filters removed every new word.</source>
+        <translation>冇建立卡片。你嘅篩選移除咗所有新詞語。</translation>
+    </message>
+    <message>
+        <source>No cards created. Anki did not accept them.</source>
+        <translation>冇建立卡片。Anki 冇接受呢啲卡片。</translation>
     </message>
     <message>
         <source>Copied</source>
@@ -10748,8 +11078,8 @@ No index files are deleted.</source>
         <translation>同一句嘅另一個詞語攞咗張卡片 — 設定 → 例句</translation>
     </message>
     <message>
-        <source>No sentence where it is the only unknown word — Settings → Sentences</source>
-        <translation>冇一句係得佢一個生詞 — 設定 → 例句</translation>
+        <source>No sentence with few enough unknown words — Settings → Sentences</source>
+        <translation>冇一句嘅生詞夠少 — 設定 → 例句</translation>
     </message>
     <message>
         <source>Sentence too long — Settings → Sentences</source>
@@ -10774,6 +11104,10 @@ No index files are deleted.</source>
     <message>
         <source>%1 (%2): %3</source>
         <translation>%1（%2）：%3</translation>
+    </message>
+    <message>
+        <source>%1 (%2): %3 — %4</source>
+        <translation>%1（%2）：%3 — %4</translation>
     </message>
 </context><context>
     <name>ResultsDialog</name>
@@ -10824,6 +11158,10 @@ No index files are deleted.</source>
     <message>
         <source>Export words…</source>
         <translation>匯出詞語…</translation>
+    </message>
+    <message>
+        <source>Undo is available when mining finishes.</source>
+        <translation>採集完成之後就可以復原。</translation>
     </message>
     <message>
         <source>Close</source>
@@ -11084,6 +11422,22 @@ No index files are deleted.</source>
         <translation>只採集喺啱啱好得一個生詞（i+1）嘅句子入面嘅詞語；會凌駕句子去重複。白名單詞語照樣會採集。</translation>
     </message>
     <message>
+        <source>Up to i+2 sentences (at most two unknown words)</source>
+        <translation>最多 i+2 句子（最多兩個生詞）</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most two unknown words (i+1 or i+2). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>只採集喺最多得兩個生詞（i+1 或 i+2）嘅句子入面嘅詞語。呢類句子入面每個生詞都可以有自己嘅卡片。白名單詞語照樣會採集。</translation>
+    </message>
+    <message>
+        <source>Up to i+3 sentences (at most three unknown words)</source>
+        <translation>最多 i+3 句子（最多三個生詞）</translation>
+    </message>
+    <message>
+        <source>Only mine words in a sentence with at most three unknown words (i+1 to i+3). Each unknown word of such a sentence can get its own card. Whitelisted words are still mined.</source>
+        <translation>只採集喺最多得三個生詞（i+1 至 i+3）嘅句子入面嘅詞語。呢類句子入面每個生詞都可以有自己嘅卡片。白名單詞語照樣會採集。</translation>
+    </message>
+    <message>
         <source>Sentence Rule</source>
         <translation>句子規則</translation>
     </message>
@@ -11150,40 +11504,40 @@ No index files are deleted.</source>
         <translation>掃描唔到字典資料夾：%1</translation>
     </message>
     <message>
-        <source>Couldn't load dictionary chain: %1</source>
-        <translation>載入唔到字典鏈：%1</translation>
+        <source>Your dictionaries could not be loaded. Reimport them in Settings → Dictionaries.</source>
+        <translation>載入唔到你嘅字典。喺「設定 → 字典」重新匯入。</translation>
     </message>
     <message>
         <source>Dictionary chain loaded: %1</source>
         <translation>已載入字典鏈：%1</translation>
     </message>
     <message>
-        <source>Skipping unavailable provider(s): %1</source>
-        <translation>略過用唔到嘅來源：%1</translation>
+        <source>Dictionary '%1' could not be loaded. Reimport it in Settings → Dictionaries.</source>
+        <translation>載入唔到字典「%1」。喺「設定 → 字典」重新匯入。</translation>
     </message>
     <message>
-        <source>Cards will have no definitions until you add a dictionary in Settings → Dictionaries.</source>
-        <translation>未喺「設定 → 字典」加入字典之前，卡片唔會有釋義。</translation>
+        <source>Mining needs a dictionary. Add one in Settings → Dictionaries.</source>
+        <translation>採集需要字典。喺「設定 → 字典」加入一部。</translation>
     </message>
     <message>
-        <source>Pitch accent source '%1' unavailable; skipped</source>
-        <translation>高低音調來源「%1」用唔到；已略過</translation>
+        <source>Pitch accent source '%1' could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>載入唔到高低音調來源「%1」。喺「設定 → 高低音調」重新匯入。</translation>
     </message>
     <message>
         <source>Pitch accent data loaded: %1 source(s), %2 entries</source>
         <translation>已載入高低音調資料：%1 個來源，%2 個項目</translation>
     </message>
     <message>
-        <source>Couldn't load pitch accent data: %1</source>
-        <translation>載入唔到高低音調資料：%1</translation>
+        <source>Pitch accent data could not be loaded. Reimport it in Settings → Pitch Accent.</source>
+        <translation>載入唔到高低音調資料。喺「設定 → 高低音調」重新匯入。</translation>
     </message>
     <message>
         <source>Frequency data loaded: %1 source(s), %2 entries</source>
         <translation>已載入詞頻資料：%1 個來源，%2 個項目</translation>
     </message>
     <message>
-        <source>Couldn't load frequency data: %1</source>
-        <translation>載入唔到詞頻資料：%1</translation>
+        <source>Frequency data could not be loaded. Reimport it in Settings → Frequency.</source>
+        <translation>載入唔到詞頻資料。喺「設定 → 詞頻」重新匯入。</translation>
     </message>
     <message>
         <source>Skipping %1 audio entry with no URL</source>
@@ -11194,8 +11548,8 @@ No index files are deleted.</source>
         <translation>略過冇音訊包 ID 嘅音訊包項目</translation>
     </message>
     <message>
-        <source>Audio pack '%1' unavailable; skipped</source>
-        <translation>音訊包「%1」用唔到；已略過</translation>
+        <source>Audio pack '%1' could not be loaded. Reimport it in Settings → Word Audio.</source>
+        <translation>載入唔到音訊包「%1」。喺「設定 → 詞語發音」重新匯入。</translation>
     </message>
     <message>
         <source>Name wordsets loaded: %1 set(s) enabled</source>
@@ -11378,12 +11732,32 @@ A source that stopped working after an app upgrade is repaired by Reimport All, 
         <translation>下載中…</translation>
     </message>
     <message>
-        <source>yt-dlp could not be updated. Check your connection and try again.</source>
-        <translation>更新唔到 yt-dlp。檢查吓你嘅網絡連線再試。</translation>
+        <source>No internet connection.</source>
+        <translation>冇網絡連線。</translation>
+    </message>
+    <message>
+        <source>GitHub is limiting requests. Try again in an hour.</source>
+        <translation>GitHub 限制緊請求次數。一個鐘之後再試。</translation>
+    </message>
+    <message>
+        <source>The new version is still being published. Try again later.</source>
+        <translation>新版本仲發佈緊。遲啲再試。</translation>
+    </message>
+    <message>
+        <source>There is no yt-dlp build for this system. Install yt-dlp and put it on your PATH.</source>
+        <translation>冇適合呢個系統嘅 yt-dlp 版本。請自行安裝 yt-dlp 並加入 PATH。</translation>
+    </message>
+    <message>
+        <source>GitHub did not give a usable answer. Try again later.</source>
+        <translation>GitHub 冇傳返用得嘅結果。遲啲再試。</translation>
+    </message>
+    <message>
+        <source>yt-dlp could not be updated.</source>
+        <translation>更新唔到 yt-dlp。</translation>
     </message>
     <message>
         <source>Settings could not be saved. Anki Miner keeps retrying; closing it now loses your latest changes.</source>
-        <translation type="unfinished" />
+        <translation>儲存唔到設定。Anki Miner 會繼續重試；而家閂咗佢就會冇咗你最近嘅更改。</translation>
     </message>
     <message>
         <source>dictionary folder (Dictionaries)</source>
@@ -11484,6 +11858,10 @@ Your installed resources and your theme are kept.</source>
         <translation>要將全部設定重設做預設值嗎？
 
 你已安裝嘅資源同主題會保留。</translation>
+    </message>
+    <message>
+        <source>Settings could not be reset.</source>
+        <translation>重設唔到設定。</translation>
     </message>
     <message>
         <source>✓ Reset to defaults</source>
@@ -11592,6 +11970,14 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Cancel processing</source>
         <translation>取消處理</translation>
+    </message>
+    <message>
+        <source>Review words before mining</source>
+        <translation>採集前先審閱詞語</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards before they are made.</source>
+        <translation>做卡片之前，先揀邊啲詞語要做卡片。</translation>
     </message>
     <message>
         <source>Episode Mining Tab</source>
@@ -11829,17 +12215,23 @@ Your installed resources and your theme are kept.</source>
         <source>This file could not be transcribed.</source>
         <translation>呢個檔案轉錄唔到。</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>完成 — 處理咗 %1 個檔案</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>完成 — 處理咗 %n 個檔案</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>完成 — 處理咗 %1 個，略過咗 %2 個</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>完成 — 處理咗 %n 個，略過咗 %1 個</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles generated — all %1 skipped; see log.</source>
-        <translation>冇生成字幕 — 全部 %1 個都略過咗；睇吓日誌。</translation>
+    <message numerus="yes">
+        <source>No subtitles generated — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>冇生成字幕 — 全部 %n 個都略過咗；睇吓日誌。</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -11854,6 +12246,18 @@ Your installed resources and your theme are kept.</source>
         <translation>字幕生成</translation>
     </message>
     <message>
+        <source>No subtitles generated — %1: %2.</source>
+        <translation>冇生成字幕 — %1：%2。</translation>
+    </message>
+    <message>
+        <source>The audio in this file could not be read.</source>
+        <translation>讀唔到呢個檔案嘅音訊。</translation>
+    </message>
+    <message>
+        <source>This file has no audio track.</source>
+        <translation>呢個檔案入面冇音軌。</translation>
+    </message>
+    <message>
         <source>Input</source>
         <translation>輸入</translation>
     </message>
@@ -11862,12 +12266,20 @@ Your installed resources and your theme are kept.</source>
         <translation>語言：</translation>
     </message>
     <message>
-        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
-        <translation>轉錄未準備好。打開「設定 → 轉錄同對齊」完成設定。</translation>
-    </message>
-    <message>
         <source>Mode:</source>
         <translation>模式：</translation>
+    </message>
+    <message>
+        <source>Video or Audio File:</source>
+        <translation>影片或者音訊檔案：</translation>
+    </message>
+    <message>
+        <source>Video or Audio Folder:</source>
+        <translation>影片或者音訊資料夾：</translation>
+    </message>
+    <message>
+        <source>Transcription is not ready. Open Settings → Transcription &amp; Alignment to finish setup.</source>
+        <translation>轉錄未準備好。打開「設定 → 轉錄同對齊」完成設定。</translation>
     </message>
     <message>
         <source>Single File</source>
@@ -11886,16 +12298,8 @@ Your installed resources and your theme are kept.</source>
         <translation>轉錄揀咗嘅資料夾入面每個影片或者音訊檔案。</translation>
     </message>
     <message>
-        <source>Video or Audio File:</source>
-        <translation>影片或者音訊檔案：</translation>
-    </message>
-    <message>
         <source>This field takes a video or audio file.</source>
         <translation>呢個欄位要填影片或者音訊檔案。</translation>
-    </message>
-    <message>
-        <source>Video or Audio Folder:</source>
-        <translation>影片或者音訊資料夾：</translation>
     </message>
     <message>
         <source>Output</source>
@@ -11934,12 +12338,20 @@ Your installed resources and your theme are kept.</source>
         <translation>輸出資料夾寫入唔到。</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>嗰個輸出資料夾已經唔存在。</translation>
+    </message>
+    <message>
         <source>The transcription model %1 is not ready.</source>
         <translation>轉錄模型 %1 未準備好。</translation>
     </message>
     <message>
         <source>Open Transcription Settings</source>
         <translation>打開轉錄設定</translation>
+    </message>
+    <message>
+        <source>The graphics card could not be used. Transcribing on the processor, which is slower.</source>
+        <translation>用唔到顯示卡。而家用處理器轉錄緊，會慢啲。</translation>
     </message>
     <message>
         <source>Choose a video or audio file before generating subtitles.</source>
@@ -11972,8 +12384,8 @@ Your installed resources and your theme are kept.</source>
 </context><context>
     <name>SubtitleGenWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>已略過，已經存在</translation>
+        <source>already exists</source>
+        <translation>已經存在</translation>
     </message>
     <message>
         <source>Extracting audio: %1</source>
@@ -11988,8 +12400,12 @@ Your installed resources and your theme are kept.</source>
         <translation>完成</translation>
     </message>
     <message>
-        <source>No speech detected</source>
+        <source>no speech detected</source>
         <translation>偵測唔到語音</translation>
+    </message>
+    <message>
+        <source>%1 has no audio track.</source>
+        <translation>%1 冇音軌。</translation>
     </message>
     <message>
         <source>Audio extraction failed for %1</source>
@@ -12091,17 +12507,23 @@ Your installed resources and your theme are kept.</source>
         <source>This file could not be retimed.</source>
         <translation>呢個檔案對唔到時。</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>完成 — 處理咗 %1 個檔案</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>完成 — 處理咗 %n 個檔案</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>完成 — 處理咗 %1 個，略過咗 %2 個</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>完成 — 處理咗 %n 個，略過咗 %1 個</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No files retimed — all %1 skipped because their output already exists. Enable Overwrite to replace it.</source>
-        <translation>冇檔案對時 — 全部 %1 個都因為輸出已經存在而略過咗。啟用覆寫就可以取代。</translation>
+    <message numerus="yes">
+        <source>No files retimed — all %n skipped because their output already exists. Enable Overwrite to replace it.</source>
+        <translation>
+            <numerusform>冇檔案對時 — 全部 %n 個都因為輸出已經存在而略過咗。啟用覆寫就可以取代。</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -12148,6 +12570,10 @@ Your installed resources and your theme are kept.</source>
         <translation>字幕資料夾：</translation>
     </message>
     <message>
+        <source>Align against:</source>
+        <translation>對齊依據：</translation>
+    </message>
+    <message>
         <source>Mode:</source>
         <translation>模式：</translation>
     </message>
@@ -12174,10 +12600,6 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>This field takes a subtitle file.</source>
         <translation>呢個欄位要填字幕檔案。</translation>
-    </message>
-    <message>
-        <source>Align against:</source>
-        <translation>對齊依據：</translation>
     </message>
     <message>
         <source>Change…</source>
@@ -12264,6 +12686,10 @@ Your installed resources and your theme are kept.</source>
         <translation>輸出資料夾寫入唔到。</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>嗰個輸出資料夾已經唔存在。</translation>
+    </message>
+    <message>
         <source>Choose a video file before retiming subtitles.</source>
         <translation>對時之前請先揀影片檔案。</translation>
     </message>
@@ -12292,12 +12718,20 @@ Your installed resources and your theme are kept.</source>
         <translation>嗰個字幕資料夾已經唔存在。</translation>
     </message>
     <message>
+        <source>No videos were found in that folder.</source>
+        <translation>嗰個資料夾入面搵唔到影片。</translation>
+    </message>
+    <message>
         <source>Matched %1 of %2 video files.</source>
         <translation>%2 個影片檔案之中配對到 %1 個。</translation>
     </message>
     <message>
-        <source>Unmatched video files: %1.</source>
-        <translation>配對唔到嘅影片檔案：%1。</translation>
+        <source>No subtitle found for: %1 and %2 more.</source>
+        <translation>搵唔到呢啲檔案嘅字幕：%1，仲有另外 %2 個。</translation>
+    </message>
+    <message>
+        <source>No subtitle found for: %1.</source>
+        <translation>搵唔到呢啲檔案嘅字幕：%1。</translation>
     </message>
     <message>
         <source>No subtitle file could be matched to any video file in those folders.</source>
@@ -12314,8 +12748,8 @@ Your installed resources and your theme are kept.</source>
 </context><context>
     <name>SubtitleRetimeWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>已略過，已經存在</translation>
+        <source>already exists</source>
+        <translation>已經存在</translation>
     </message>
     <message>
         <source>Done</source>
@@ -12326,15 +12760,23 @@ Your installed resources and your theme are kept.</source>
         <translation>已用 %1 對時</translation>
     </message>
     <message>
-        <source>no trustworthy alignment</source>
-        <translation>冇可信嘅對齊結果</translation>
-    </message>
-    <message>
         <source>Retiming failed for %1: %2</source>
         <translation>%1 對時失敗：%2</translation>
     </message>
 </context><context>
     <name>SubtitleRetimer</name>
+    <message>
+        <source>This subtitle could not be matched to the video. It may be for another episode or cut.</source>
+        <translation>呢個字幕同條影片對唔上。可能係另一集或者另一個剪輯版本嘅字幕。</translation>
+    </message>
+    <message>
+        <source>This video has no audio track.</source>
+        <translation>呢條影片冇音軌。</translation>
+    </message>
+    <message>
+        <source>The subtitle file has no lines.</source>
+        <translation>個字幕檔案入面一行字幕都冇。</translation>
+    </message>
     <message>
         <source>the reference subtitle has no dialogue lines</source>
         <translation>參考字幕冇對白行</translation>
@@ -12350,10 +12792,6 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>%1 result rejected: %2</source>
         <translation>%1 嘅結果被拒絕：%2</translation>
-    </message>
-    <message>
-        <source>no trustworthy alignment</source>
-        <translation>冇可信嘅對齊結果</translation>
     </message>
     <message>
         <source>Retimed with %1 (offset %2).</source>
@@ -12518,10 +12956,6 @@ Your installed resources and your theme are kept.</source>
         <translation>Vulkan 模型</translation>
     </message>
     <message>
-        <source>Download model</source>
-        <translation>下載模型</translation>
-    </message>
-    <message>
         <source>Download the selected Whisper model weights into Anki Miner's ASR models folder. Required before subtitle generation can run.</source>
         <translation>將揀咗嘅 Whisper 模型權重下載到 Anki Miner 嘅 ASR 模型資料夾。生成字幕之前必須要有。</translation>
     </message>
@@ -12612,6 +13046,14 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Set up speech-to-text (about %1 MB)</source>
         <translation>設定語音轉文字（大約 %1 MB）</translation>
+    </message>
+    <message>
+        <source>Download model</source>
+        <translation>下載模型</translation>
+    </message>
+    <message>
+        <source>Download model (about %1 MB)</source>
+        <translation>下載模型（大約 %1 MB）</translation>
     </message>
     <message>
         <source>Silence removal is available.</source>
@@ -12883,13 +13325,17 @@ Your installed resources and your theme are kept.</source>
         <source>Some tracks of this video could not be saved.</source>
         <translation>呢條影片有啲軌道儲存唔到。</translation>
     </message>
-    <message>
-        <source>Complete — tracks saved from %1 video(s)</source>
-        <translation>完成 — 已由 %1 條影片儲存軌道</translation>
+    <message numerus="yes">
+        <source>Complete — tracks saved from %n video(s)</source>
+        <translation>
+            <numerusform>完成 — 已由 %n 條影片儲存軌道</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 video(s) done, %2 skipped</source>
-        <translation>完成 — 做完 %1 條影片，略過咗 %2 條</translation>
+    <message numerus="yes">
+        <source>Complete — %n video(s) done, %1 skipped</source>
+        <translation>
+            <numerusform>完成 — 做完 %n 條影片，略過咗 %1 條</numerusform>
+        </translation>
     </message>
     <message>
         <source>Nothing saved — every video was skipped. The log says why.</source>
@@ -12906,6 +13352,10 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Track extraction</source>
         <translation>軌道擷取</translation>
+    </message>
+    <message>
+        <source>Nothing saved. %1.</source>
+        <translation>冇儲存任何嘢。%1。</translation>
     </message>
     <message>
         <source>Video</source>
@@ -13102,6 +13552,10 @@ Your installed resources and your theme are kept.</source>
         <translation>輸出資料夾寫入唔到。</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>嗰個輸出資料夾已經唔存在。</translation>
+    </message>
+    <message>
         <source>Saving tracks from video %1 of %2</source>
         <translation>儲存緊第 %1／%2 條影片嘅軌道</translation>
     </message>
@@ -13180,16 +13634,16 @@ Your installed resources and your theme are kept.</source>
         <translation>撳一個主題預覽就即時套用；&lt;b&gt;還原&lt;/b&gt;會取消。幫主題加星，就會加入右上角嘅選擇器。</translation>
     </message>
     <message>
-        <source>Open themes folder</source>
-        <translation>打開主題資料夾</translation>
-    </message>
-    <message>
         <source>Revert</source>
         <translation>還原</translation>
     </message>
     <message>
         <source>Restore the theme that was active when this tab was opened.</source>
         <translation>還原打開呢個分頁時使用中嘅主題。</translation>
+    </message>
+    <message>
+        <source>Open themes folder</source>
+        <translation>打開主題資料夾</translation>
     </message>
     <message>
         <source>Open %1; drop theme JSON files here to install on next launch.</source>
@@ -13272,6 +13726,10 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Update now</source>
         <translation>即刻更新</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>再試一次</translation>
     </message>
     <message>
         <source>View release</source>
@@ -13371,17 +13829,23 @@ Your installed resources and your theme are kept.</source>
         <source>This video could not be read.</source>
         <translation>讀唔到呢條影片。</translation>
     </message>
-    <message>
-        <source>Complete — %1 files processed</source>
-        <translation>完成 — 處理咗 %1 個檔案</translation>
+    <message numerus="yes">
+        <source>Complete — %n file(s) processed</source>
+        <translation>
+            <numerusform>完成 — 處理咗 %n 個檔案</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>Complete — %1 processed, %2 skipped</source>
-        <translation>完成 — 處理咗 %1 個，略過咗 %2 個</translation>
+    <message numerus="yes">
+        <source>Complete — %n processed, %1 skipped</source>
+        <translation>
+            <numerusform>完成 — 處理咗 %n 個，略過咗 %1 個</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>No subtitles saved — all %1 skipped; see log.</source>
-        <translation>冇儲存字幕 — 全部 %1 個都略過咗；睇吓日誌。</translation>
+    <message numerus="yes">
+        <source>No subtitles saved — all %n skipped; see log.</source>
+        <translation>
+            <numerusform>冇儲存字幕 — 全部 %n 個都略過咗；睇吓日誌。</numerusform>
+        </translation>
     </message>
     <message>
         <source>Select Output Folder</source>
@@ -13394,6 +13858,10 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Video OCR</source>
         <translation>影片 OCR</translation>
+    </message>
+    <message>
+        <source>No subtitles saved — %1: %2.</source>
+        <translation>冇儲存字幕 — %1：%2。</translation>
     </message>
     <message>
         <source>Reading subtitles in file %1 of %2</source>
@@ -13424,6 +13892,18 @@ Your installed resources and your theme are kept.</source>
         <translation>模式：</translation>
     </message>
     <message>
+        <source>Video File:</source>
+        <translation>影片檔案：</translation>
+    </message>
+    <message>
+        <source>Read from:</source>
+        <translation>讀取來源：</translation>
+    </message>
+    <message>
+        <source>Video Folder:</source>
+        <translation>影片資料夾：</translation>
+    </message>
+    <message>
         <source>Single File</source>
         <translation>單一檔案</translation>
     </message>
@@ -13440,36 +13920,24 @@ Your installed resources and your theme are kept.</source>
         <translation>用同一個區域讀資料夾入面每條影片。</translation>
     </message>
     <message>
-        <source>Video File:</source>
-        <translation>影片檔案：</translation>
-    </message>
-    <message>
         <source>This field takes a video or an image subtitle file (.sup, .idx, .sub).</source>
         <translation>呢個欄位可以放影片或者圖像字幕檔案（.sup、.idx、.sub）。</translation>
-    </message>
-    <message>
-        <source>Read from:</source>
-        <translation>讀取來源：</translation>
     </message>
     <message>
         <source>Read text drawn into the picture, or one of the video's image subtitle tracks.</source>
         <translation>讀畫面入面嘅文字，或者影片其中一條圖像字幕軌。</translation>
     </message>
     <message>
-        <source>Video Folder:</source>
-        <translation>影片資料夾：</translation>
-    </message>
-    <message>
         <source>Subtitle region</source>
         <translation>字幕區域</translation>
     </message>
     <message>
-        <source>Set region…</source>
-        <translation>設定區域…</translation>
-    </message>
-    <message>
         <source>Draw a box around where the dialogue appears. One region is used for every video in a folder.</source>
         <translation>喺對白出現嘅位置畫一個框。資料夾入面每條影片都會用同一個區域。</translation>
+    </message>
+    <message>
+        <source>Set region…</source>
+        <translation>設定區域…</translation>
     </message>
     <message>
         <source>OCR engine</source>
@@ -13540,6 +14008,10 @@ Your installed resources and your theme are kept.</source>
         <translation>圖像字幕會喺成個畫面讀取，所以唔使揀範圍。</translation>
     </message>
     <message>
+        <source>Installed</source>
+        <translation>已安裝</translation>
+    </message>
+    <message>
         <source>Download OCR models</source>
         <translation>下載 OCR 模型</translation>
     </message>
@@ -13572,6 +14044,10 @@ Your installed resources and your theme are kept.</source>
         <translation>輸出資料夾寫入唔到。</translation>
     </message>
     <message>
+        <source>That output folder no longer exists.</source>
+        <translation>嗰個輸出資料夾已經唔存在。</translation>
+    </message>
+    <message>
         <source>Choose a video before reading subtitles.</source>
         <translation>讀取字幕之前請先揀影片。</translation>
     </message>
@@ -13594,8 +14070,8 @@ Your installed resources and your theme are kept.</source>
 </context><context>
     <name>VideoOcrWorker</name>
     <message>
-        <source>Skipped, exists</source>
-        <translation>已略過，已經存在</translation>
+        <source>already exists</source>
+        <translation>已經存在</translation>
     </message>
     <message>
         <source>Reading subtitles: %1 / %2</source>
@@ -13610,12 +14086,176 @@ Your installed resources and your theme are kept.</source>
         <translation>完成</translation>
     </message>
     <message>
-        <source>No subtitles found in the region</source>
-        <translation>區域入面搵唔到字幕</translation>
+        <source>no subtitles found in this track</source>
+        <translation>呢條軌道搵唔到字幕</translation>
+    </message>
+    <message>
+        <source>no subtitles found in the region; set it again on a frame that shows a subtitle</source>
+        <translation>個區域入面搵唔到字幕；請喺有字幕嘅畫面重新設定區域</translation>
     </message>
     <message>
         <source>Could not read the video %1</source>
         <translation>讀唔到影片 %1</translation>
+    </message>
+</context><context>
+    <name>VolumeTab</name>
+    <message>
+        <source>Applying…</source>
+        <translation>套用緊…</translation>
+    </message>
+    <message>
+        <source>Cancelling…</source>
+        <translation>取消緊…</translation>
+    </message>
+    <message>
+        <source>Cancelled.</source>
+        <translation>已取消。</translation>
+    </message>
+    <message>
+        <source>Settings changed since this scan; re-scan before applying.</source>
+        <translation>掃描之後設定改咗；套用之前請重新掃描。</translation>
+    </message>
+    <message>
+        <source>Couldn't fetch deck names from Anki — is Anki running?</source>
+        <translation>由 Anki 攞唔到牌組名稱 — Anki 開咗未？</translation>
+    </message>
+    <message>
+        <source>Volume could not finish.</source>
+        <translation>「音量」完成唔到。</translation>
+    </message>
+    <message>
+        <source>Deck</source>
+        <translation>牌組</translation>
+    </message>
+    <message>
+        <source>Even out the volume of the sentence audio on cards already in Anki. Each clip is replaced under the same file name, and there is no undo.</source>
+        <translation>統一 Anki 已有卡片嘅例句音訊音量。每個片段都會用返同一個檔案名取代，冇得復原。</translation>
+    </message>
+    <message>
+        <source>All decks</source>
+        <translation>所有牌組</translation>
+    </message>
+    <message>
+        <source>Scan Anki (read-only)</source>
+        <translation>掃描 Anki（唯讀）</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>預覽</translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation>片段</translation>
+    </message>
+    <message>
+        <source>Loudness (LUFS)</source>
+        <translation>響度（LUFS）</translation>
+    </message>
+    <message>
+        <source>Change (dB)</source>
+        <translation>變化（dB）</translation>
+    </message>
+    <message>
+        <source>Replace Clips in Anki</source>
+        <translation>取代 Anki 嘅片段</translation>
+    </message>
+    <message>
+        <source>Volume works on the selected Anki deck.</source>
+        <translation>「音量」會處理揀咗嘅 Anki 牌組。</translation>
+    </message>
+    <message>
+        <source>Map the Audio Field in Settings → Cards &amp; Anki first.</source>
+        <translation>請先喺「設定 → 卡片同 Anki」對應「音訊欄位」。</translation>
+    </message>
+    <message>
+        <source>Volume scan</source>
+        <translation>音量掃描</translation>
+    </message>
+    <message>
+        <source>Scanning…</source>
+        <translation>掃描中…</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1" in deck "%2". Check Settings → Cards &amp; Anki.</source>
+        <translation>冇相符嘅筆記 — 牌組「%2」入面嘅筆記類型「%1」。請檢查「設定 → 卡片同 Anki」。</translation>
+    </message>
+    <message>
+        <source>No notes matched — note type "%1". Check Settings → Cards &amp; Anki.</source>
+        <translation>冇相符嘅筆記 — 筆記類型「%1」。請檢查「設定 → 卡片同 Anki」。</translation>
+    </message>
+    <message>
+        <source>These notes have no sentence audio.</source>
+        <translation>呢啲筆記冇例句音訊。</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) will change, out of %1 checked.</source>
+        <translation>
+            <numerusform>檢查咗 %1 個片段，其中 %n 個會改。</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Showing first %n row(s).</source>
+        <translation>
+            <numerusform>顯示緊頭 %n 行。</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No clip needs a change.</source>
+        <translation>冇片段需要改。</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — too short or silent.</source>
+        <translation>
+            <numerusform>略過咗 %n 個片段 — 太短或者冇聲。</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not MP3 or Opus.</source>
+        <translation>
+            <numerusform>略過咗 %n 個片段 — 唔係 MP3 或者 Opus。</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — not in Anki's media.</source>
+        <translation>
+            <numerusform>略過咗 %n 個片段 — 唔喺 Anki 嘅媒體入面。</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) skipped — could not be read.</source>
+        <translation>
+            <numerusform>略過咗 %n 個片段 — 讀唔到。</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>音量</translation>
+    </message>
+    <message>
+        <source>Finished with errors.</source>
+        <translation>完成，但有錯誤。</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) could not be replaced; scan again to retry.</source>
+        <translation>
+            <numerusform>有 %n 個片段取代唔到；再掃描一次就會重試。</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Evened out %n clip(s).</source>
+        <translation>
+            <numerusform>統一咗 %n 個片段嘅音量。</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n skipped — changed or deleted since the scan.</source>
+        <translation>
+            <numerusform>略過咗 %n 個 — 掃描之後改咗或者刪咗。</numerusform>
+        </translation>
     </message>
 </context><context>
     <name>VulkanModelDownloadWorker</name>
@@ -13636,10 +14276,6 @@ Your installed resources and your theme are kept.</source>
     <message>
         <source>Word Curation</source>
         <translation>詞語整理</translation>
-    </message>
-    <message>
-        <source>Select words for card creation</source>
-        <translation>揀要建立卡片嘅詞語</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -14014,8 +14650,8 @@ Sort by it to work through a long recording in order — then highlight the rows
 </context><context>
     <name>YouTubeQueueWorker</name>
     <message>
-        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings -&gt; Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
-        <translation>今次執行需要本機轉錄，但未安裝模型 %1。喺「設定 -&gt; 轉錄同對齊」安裝，或者將「字幕」設做「只用現成字幕」。</translation>
+        <source>This run needs local transcription, but the model %1 is not installed. Install it in Settings → Transcription &amp; Alignment, or set Subtitles to Captions only.</source>
+        <translation>今次執行需要本機轉錄，但未安裝模型 %1。喺「設定 → 轉錄同對齊」安裝，或者將「字幕」設做「只用現成字幕」。</translation>
     </message>
     <message>
         <source>%1 · %2%</source>
@@ -14242,16 +14878,16 @@ Sort by it to work through a long recording in order — then highlight the rows
         <translation>下載緊 yt-dlp…</translation>
     </message>
     <message>
+        <source>yt-dlp could not be downloaded.</source>
+        <translation>下載唔到 yt-dlp。</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>再試一次</translation>
+    </message>
+    <message>
         <source>Paste video or playlist links from YouTube, Bilibili or another site, one per line, then click Mine</source>
         <translation>貼上 YouTube、Bilibili 或者其他網站嘅影片或者播放清單連結，每行一條，然後撳「採集」</translation>
-    </message>
-    <message>
-        <source>Review words before mining</source>
-        <translation>採集前先審閱詞語</translation>
-    </message>
-    <message>
-        <source>Pick which words get cards, once per video.</source>
-        <translation>揀邊啲詞語要整卡片，每條影片揀一次。</translation>
     </message>
     <message>
         <source>Subtitles:</source>
@@ -14274,6 +14910,14 @@ Sort by it to work through a long recording in order — then highlight the rows
         <translation>「自動」會喺影片有自己嘅字幕時用嗰啲字幕，冇就轉錄影片。「一律轉錄」會忽略字幕。「只用現成字幕」會略過冇字幕嘅影片。</translation>
     </message>
     <message>
+        <source>Review words before mining</source>
+        <translation>採集前先審閱詞語</translation>
+    </message>
+    <message>
+        <source>Pick which words get cards, once per video.</source>
+        <translation>揀邊啲詞語要整卡片，每條影片揀一次。</translation>
+    </message>
+    <message>
         <source>Some lines are not valid URLs.</source>
         <translation>有啲行唔係有效嘅 URL。</translation>
     </message>
@@ -14284,6 +14928,10 @@ Sort by it to work through a long recording in order — then highlight the rows
     <message>
         <source>None of the videos can be mined. The Activity Log says why.</source>
         <translation>冇一條影片可以採集。活動日誌有寫原因。</translation>
+    </message>
+    <message>
+        <source>Already in the queue. Clear the queue to mine it again.</source>
+        <translation>已經喺隊列入面。清除隊列就可以再採集。</translation>
     </message>
     <message>
         <source>Interrupted when Anki Miner closed</source>

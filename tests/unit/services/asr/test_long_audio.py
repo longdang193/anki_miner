@@ -9,10 +9,12 @@ imports numpy; health.sh runs the asr step as a hard gate, CI in test-asr.
 
 from __future__ import annotations
 
+import json
 import threading
 import wave
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -92,11 +94,14 @@ def _patch_transcribe(monkeypatch, *, record: list, per_window=lambda d: [(0.0, 
 
     def fake(audio, *, duration_s, progress_cb=None, cancel_event=None, ct2_model_session=None, **kwargs):
         record.append((len(audio), duration_s, ct2_model_session))
+        if (outcome := kwargs.get("mask_outcome")) is not None:
+            outcome.applied = t.vad_available(kwargs.get("onnx_pack_root"))
         if progress_cb is not None:
             progress_cb(1.0)
         return per_window(duration_s)
 
     monkeypatch.setattr(t, "transcribe", fake)
+    monkeypatch.setattr(t, "vad_available", lambda _root=None: False)
 
 
 # --- pick_cut_sample -------------------------------------------------------
@@ -213,6 +218,23 @@ def test_long_track_is_windowed_cut_at_silence_and_offset(tmp_path, monkeypatch)
     assert result.segments[2][0] == pytest.approx(starts[1], abs=0.01)
     assert result.segments[-1][1] == pytest.approx(total, abs=0.5)
     assert len(result.segments) == 6
+
+
+@pytest.mark.parametrize(("total", "expected"), [(20.0, {True}), (2.5 * W, {False})])
+def test_only_an_unwindowed_track_counts_as_a_whole_file(tmp_path, monkeypatch, total, expected):
+    """A window without speech must not lose its lines: another window can hold speech."""
+    import anki_miner.services.asr.transcriber as t
+
+    seen: set[bool] = set()
+
+    def fake(audio, *, whole_file=True, **kwargs):
+        seen.add(whole_file)
+        return []
+
+    monkeypatch.setattr(t, "transcribe", fake)
+    extractor = _FakeExtractor(total_s=total)
+    transcribe_media(_make_config(tmp_path), extractor, tmp_path / "x.m4b", probe_duration=lambda p: total)
+    assert seen == expected
 
 
 def test_windows_share_one_model_session_and_report_progress(tmp_path, monkeypatch):
@@ -426,6 +448,110 @@ def test_a_language_switch_transcribes_again(tmp_path, monkeypatch, cache_dir):
 
     assert len(record) == 2
     assert len(list(cache_dir.iterdir())) == 2
+
+
+def test_a_transcript_made_without_silence_removal_is_redone_once_it_is_installed(tmp_path, monkeypatch, cache_dir):
+    """The first run had no speech mask, so its cues can hold music garbage the installed pack would drop."""
+    from anki_miner.services.asr import transcriber
+
+    media = _real_media(tmp_path)
+    calls: list = []
+    _patch_transcribe(monkeypatch, record=calls)
+
+    def _run() -> None:
+        transcribe_media(
+            _make_config(tmp_path),
+            _FakeExtractor(total_s=20.0),
+            media,
+            probe_duration=lambda p: 20.0,
+            use_cache=True,
+        )
+
+    monkeypatch.setattr(transcriber, "vad_available", lambda onnx_pack_root=None: False)
+    _run()
+    _run()
+    assert len(calls) == 1  # still not installed: the saved transcript is as good as it gets
+
+    monkeypatch.setattr(transcriber, "vad_available", lambda onnx_pack_root=None: True)
+    _run()
+    assert len(calls) == 2
+    _run()
+    assert len(calls) == 2  # the entry made with the mask is reused
+
+
+@pytest.mark.parametrize("collect_words", [False, True])
+@pytest.mark.parametrize(
+    "first_masks,available_first",
+    [
+        ((None,), True),
+        ((None, [(0.0, 3.0)]), True),
+        (([(0.0, 3.0)], None), True),
+        ((None,), False),
+    ],
+)
+def test_failed_mask_refreshes_cache_on_recovery(
+    tmp_path, monkeypatch, cache_dir, first_masks, collect_words, available_first
+):
+    """A loadable VAD may fail in any window: never certify a mixed decode as masked."""
+    import faster_whisper.vad as fw_vad
+
+    from anki_miner.services.asr import _engine, transcriber
+
+    # Exercise the actual CT2 loop (no model weights, no alternate detection pass).
+    real = SimpleNamespace(start=0.0, end=1.0, text="speech", no_speech_prob=0.0)
+    junk = SimpleNamespace(start=5.0, end=10.0, text="music", no_speech_prob=0.5)
+    calls = []
+
+    def decode(audio, **kwargs):
+        calls.append(len(audio))
+        return iter((real, junk)), None
+
+    model = SimpleNamespace(transcribe=decode)
+    session = transcriber.Ct2ModelSession(model=model, device_used="cpu", backend="ct2")
+    monkeypatch.setattr(_engine, "get_whisper_model_cls", lambda: object)
+    monkeypatch.setattr(transcriber, "vad_available", lambda _root=None: available_first)
+    masks = iter(first_masks)
+
+    def speech_timestamps(_audio, **kwargs):
+        mask = next(masks)
+        if mask is None:
+            raise RuntimeError("transient VAD failure")
+        return [{"start": int(start * SR), "end": int(end * SR)} for start, end in mask]
+
+    monkeypatch.setattr(fw_vad, "get_speech_timestamps", speech_timestamps)
+    media = _real_media(tmp_path)
+    total = 20.0 if len(first_masks) == 1 else 45.0
+    config = replace(_make_config(tmp_path), asr_device="cpu")
+
+    def run():
+        return transcribe_media(
+            config,
+            _FakeExtractor(total, quiet_at_in_window=W),
+            media,
+            probe_duration=lambda _p: total,
+            ct2_model_session=session,
+            use_cache=True,
+            collect_words=collect_words,
+        )
+
+    initial = run()
+    assert len(calls) == len(first_masks)
+    assert any(text == "music" for _, _, text in initial.segments)
+    (entry,) = cache_dir.iterdir()
+    assert json.loads(entry.read_text())["speech_mask"] is False
+
+    if not available_first:
+        assert run() == initial  # the unmasked cache is still useful without the optional pack
+        assert len(calls) == len(first_masks)
+    monkeypatch.setattr(transcriber, "vad_available", lambda _root=None: True)
+    monkeypatch.setattr(fw_vad, "get_speech_timestamps", lambda _audio, **kw: [{"start": 0, "end": 3 * SR}])
+    recovered = run()
+    assert len(calls) == 2 * len(first_masks)
+    assert all(text == "speech" for _, _, text in recovered.segments)
+    assert json.loads(entry.read_text())["speech_mask"] is True
+
+    assert run() == recovered
+    assert len(calls) == 2 * len(first_masks)  # cache hit, even for word-aware callers
 
 
 def test_an_empty_or_cancelled_transcript_is_not_saved(tmp_path, monkeypatch, cache_dir):

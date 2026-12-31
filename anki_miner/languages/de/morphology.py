@@ -27,10 +27,12 @@ the base verb. It reads the card front only: the surface ``anzusehen`` would
 give ``zusehen``, a different verb. Its prefixes are the particles seen at least
 three times as ``svp`` dependents in the same sample.
 
-``adjd_as_adjective``: the model puts predicative and adverbial adjectives
+``normalize_de_pos``: the model puts predicative and adverbial adjectives
 (STTS ADJD: ``leer``, ``schön``, ``spät``) under UPOS ADV, so the part-of-speech
 card field said "adverb" and unticking ADV dropped them. The fine tag is the
-reliable signal; the pass lifts them to ADJ.
+reliable signal; the pass lifts them to ADJ. Modal fine tags VMFIN/VMINF/VMPP
+likewise stay AUX when the transformer disagrees, preserving the existing
+German AUX exclusion rather than mining bare modals (``musst``).
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from anki_miner.languages._spaced.morphology import particle_plus_lemma
 from anki_miner.languages._spaced.pos import UPOS_ALLOWED, UPOS_RESCUABLE
 from anki_miner.languages.token import LanguageToken
 
@@ -103,12 +106,59 @@ def particle_less_verb(word: str, surface: str) -> list[str]:
     ]
 
 
-def adjd_as_adjective(tokens: list[LanguageToken]) -> list[LanguageToken]:
-    """Tokenizer post-pass: ADV tokens the tagger marks ADJD (predicative/adverbial adjectives) become ADJ."""
+def normalize_de_pos(tokens: list[LanguageToken]) -> list[LanguageToken]:
+    """Reconcile the independent German UPOS and STTS predictions."""
     for token in tokens:
         if token.feature.pos1 == "ADV" and token.feature.pos2 == "ADJD":
             token.feature.pos1 = "ADJ"
+        elif token.feature.pos1 == "VERB" and token.feature.pos2 in ("VMFIN", "VMINF", "VMPP"):
+            # The previous German POS policy did not mine AUX modal verbs.
+            token.feature.pos1 = "AUX"
     return tokens
+
+
+def _suspect_imperative(token: LanguageToken) -> bool:
+    """The transformer often leaves a VVIMP head as the bare imperative (Mach -> mach)."""
+    lemma = token.feature.lemma
+    return token.feature.pos2 == "VVIMP" and (lemma == token.surface.lower() or not lemma.endswith("n"))
+
+
+def _regular_infinitives(stem: str) -> list[str]:
+    """Regular German infinitive candidates; not a claim that the stem is regular.
+
+    Irregular imperatives (nimm, sieh, gib) need dictionary form-of evidence.
+    These spelling alternatives must only reach an attestation probe.
+    """
+    if not stem.isalpha():
+        return []
+    if stem.endswith("e"):
+        candidates = [stem + "n"]
+        if stem.endswith(("le", "re")):
+            # sammle -> sammeln; wandre -> wandern
+            candidates.append(stem[:-2] + "e" + stem[-2] + "n")
+        return candidates
+    if stem.endswith(("el", "er")):
+        return [stem + "n", stem + "en"]
+    return [stem + "en"]
+
+
+def german_particle_candidates(token: LanguageToken) -> list[str]:
+    """A dictionary may attest a regular imperative's canonical separable infinitive."""
+    if token.feature.pos1 != "VERB":
+        return []  # a form-of row may have reclassified the original head
+    if not _suspect_imperative(token):
+        return particle_plus_lemma(token)
+    stem = token.surface.lower()
+    if token.feature.lemma != stem:
+        return []  # a different non-infinitive lemma: not a trustworthy stem
+    return [token.feature.particle + infinitive for infinitive in _regular_infinitives(stem)]
+
+
+def german_unattested_particle_candidates(token: LanguageToken) -> list[str]:
+    """Keep established joins; never concatenate or guess an unverified imperative stem."""
+    if _suspect_imperative(token):
+        return []
+    return german_particle_candidates(token)
 
 
 #: German quote pairs for the sentence splitter: „…“ ‚…‘ »…« ›…‹ plus brackets.

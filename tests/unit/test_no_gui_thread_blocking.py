@@ -123,6 +123,8 @@ ALLOWLIST: dict[str, set[str]] = {
     # URL, no network I/O. Cheap.
     r"\burllib\b": {
         "widgets/youtube_playlist_flow.py",
+        # urlparse validates configured endpoint syntax, without network I/O.
+        "widgets/panels/ai_settings_panel.py",
         # `urlparse(spec.url).netloc` when building the sources area: the host
         # is shown instead of the full URL. Pure string parsing, no I/O.
         "widgets/dialogs/resource_download_dialog.py",
@@ -169,6 +171,8 @@ ALLOWLIST: dict[str, set[str]] = {
     # fix this branch made; see single_episode_tab's factory comment).
     r"create_episode_processor\(": {
         "widgets/single_episode_tab.py",
+        # Resumed delivery uses the task worker; export retry uses run_off_thread.
+        "widgets/_mining_tab_base.py",
         "widgets/youtube_tab.py",
         "widgets/audiobook_tab.py",
         # _launch_run's lazy-rebuild call is inside a `processor_factory` closure

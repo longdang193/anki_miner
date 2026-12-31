@@ -27,9 +27,16 @@ SOURCE_EN = "Visit our showroom. Come and try lying down."
 
 def candidate():
     return LearningCandidate(
-        kind="phrase", canonical_expression="zum Probeliegen kommen", surface="Kommen Sie zum Probeliegen",
-        category="collocation", source_sentence=SOURCE, study_sentence=STUDY, study_sentence_source="ai",
-        study_translations={STUDY: STUDY_EN}, sentence_translation=SOURCE_EN, sentence_translation_source="subtitle",
+        kind="phrase",
+        canonical_expression="zum Probeliegen kommen",
+        surface="Kommen Sie zum Probeliegen",
+        category="collocation",
+        source_sentence=SOURCE,
+        study_sentence=STUDY,
+        study_sentence_source="ai",
+        study_translations={STUDY: STUDY_EN},
+        sentence_translation=SOURCE_EN,
+        sentence_translation_source="subtitle",
     )
 
 
@@ -55,8 +62,11 @@ def test_study_translation_preview_and_exports_follow_the_exact_choice(qtbot, tm
     variants = [
         (resolve_candidate(item, study_choice="suggested"), STUDY, STUDY_EN),
         (resolve_candidate(item, study_choice="original"), SOURCE, SOURCE_EN),
-        (resolve_candidate(item, edit=CandidateEdit(study_sentence="Probeliegen ist jetzt möglich.")),
-         "Probeliegen ist jetzt möglich.", None),
+        (
+            resolve_candidate(item, edit=CandidateEdit(study_sentence="Probeliegen ist jetzt möglich.")),
+            "Probeliegen ist jetzt möglich.",
+            None,
+        ),
     ]
     config = _config(sentence="Sentence", definition="Meaning", sentence_translation="Translation")
     for idx, (variant, expected_sentence, translation) in enumerate(variants):
@@ -104,20 +114,38 @@ def test_translates_only_exact_unique_study_text_and_reuses_versioned_cache(monk
 def test_pipeline_adds_study_translation_only_with_opt_in(tmp_path, monkeypatch, enabled):
     def enrich(sentences, options, cache, *, cancelled):
         sentence = sentences[0]
-        item = validate_enrichment_response({"sentences": [{
-            "sentence_id": sentence.sentence_id,
-            "sentence_translation": SOURCE_EN,
-            "items": [{
-                "expression": "zum Probeliegen",
-                "category": "collocation",
-                "meaning": "to try lying down",
-                "evidence_ranges": [{"start": 5, "end": 7}],
-            }],
-        }]}, sentences, source_language="de").sentences[0]
-        return SimpleNamespace(sentences=[SimpleNamespace(
-            sentence_id=sentence.sentence_id, result=item,
-            cache_state="succeeded", error_code=None, warning_codes=[],
-        )], warning_codes=[])
+        item = validate_enrichment_response(
+            {
+                "sentences": [
+                    {
+                        "sentence_id": sentence.sentence_id,
+                        "sentence_translation": SOURCE_EN,
+                        "items": [
+                            {
+                                "expression": "zum Probeliegen",
+                                "category": "collocation",
+                                "meaning": "to try lying down",
+                                "evidence_ranges": [{"start": 5, "end": 7}],
+                            }
+                        ],
+                    }
+                ]
+            },
+            sentences,
+            source_language="de",
+        ).sentences[0]
+        return SimpleNamespace(
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=sentence.sentence_id,
+                    result=item,
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=[],
+                )
+            ],
+            warning_codes=[],
+        )
 
     real_candidate = candidate()
     real_candidate.study_translations = {}
@@ -136,17 +164,23 @@ def test_pipeline_adds_study_translation_only_with_opt_in(tmp_path, monkeypatch,
     monkeypatch.setattr(pipeline, "learning_candidates", lambda *_, **kw: [real_candidate])
     monkeypatch.setattr(pipeline, "translate_study_examples", translate)
     result = pipeline.enrich_subtitle_entries(
-        configured(tmp_path, ai_sentence_translation_enabled=enabled), source_key="study-test",
-        episode="sample", source_language="de", entries=[(1, 2, SOURCE)],
+        configured(tmp_path, ai_sentence_translation_enabled=enabled),
+        source_key="study-test",
+        episode="sample",
+        source_language="de",
+        entries=[(1, 2, SOURCE)],
         credential_backend=CredentialBackend(),
     )
     assert seen == ([STUDY] if enabled else [])
     assert len(result.candidates) == 1
     assert result.candidates[0].study_translation == (STUDY_EN if enabled else None)
 
+
 @pytest.mark.parametrize("fail_midway", [False, True])
 def test_study_translates_all_bounded_batches_or_keeps_prior_batches_on_failure(
-    monkeypatch, tmp_path, fail_midway,
+    monkeypatch,
+    tmp_path,
+    fail_midway,
 ):
     from anki_miner.services.ai.client import AIError
 
@@ -162,9 +196,15 @@ def test_study_translates_all_bounded_batches_or_keeps_prior_batches_on_failure(
             calls.append([row["study_sentence"] for row in rows])
             if fail_midway and len(calls) == 2:
                 raise AIError("test outage")
-            return SimpleNamespace(text=json.dumps({
-                "translations": [{"id": row["id"], "translation": f"EN {row['study_sentence']}"} for row in rows],
-            }))
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "translations": [
+                            {"id": row["id"], "translation": f"EN {row['study_sentence']}"} for row in rows
+                        ],
+                    }
+                )
+            )
 
     monkeypatch.setattr(service, "AIClient", Client)
     path = tmp_path / "cache.sqlite3"

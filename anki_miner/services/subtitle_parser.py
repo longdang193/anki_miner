@@ -100,7 +100,12 @@ from anki_miner.utils.ja_normalize import (
     standardize_kanji_variants,
 )
 from anki_miner.utils.logging_ext import capped, log_summary
-from anki_miner.utils.subtitle_encoding import _log_decode, load_with_fallback_encoding, script_check_kwarg
+from anki_miner.utils.subtitle_encoding import (
+    _log_decode,
+    by_extension_on_sniff_failure,
+    load_with_fallback_encoding,
+    script_check_kwarg,
+)
 from anki_miner.utils.text_utils import (
     _format_furigana,
     collapse_whitespace,
@@ -120,10 +125,6 @@ logger = logging.getLogger(__name__)
 
 # .lrc lyrics load through pysubs2 like any subtitle (MS-08). Idempotent.
 register_lrc_format()
-
-#: pysubs2 formats whose content sniffer only checks the file's first characters
-#: ('<SAMI>' / 'WEBVTT', case-sensitive, with a UTF-8 BOM left in place).
-_PREFIX_SNIFFED_FORMATS = frozenset({"sami", "vtt"})
 
 # Config fields SubtitleParserService actually reads. Callers that reuse a
 # parser instance across configs (e.g. a later pass reusing an earlier pass's
@@ -773,6 +774,7 @@ class SubtitleParserService:
         term_rules_lookup: TermRulesLookup | None = None,
         form_lookup: FormLookup | None = None,
         *,
+        tag_lookup: FormLookup | None = None,
         mined_form_policy: "MinedFormPolicy | None" = None,
         reading_support: "ReadingSupport | None" = None,
         script_gate: Callable[[str], bool] | None = None,
@@ -878,6 +880,10 @@ class SubtitleParserService:
                 — is byte-identical whether this is wired or not. Hebrew's
                 ``HebrewLemmaPass`` resolves a card front against the dictionary's
                 own form table, which the existence-only ``term_lookup`` cannot do.
+            tag_lookup: The same rows for what reads their entry tags
+                (``DefinitionService.offline_tagged_term_rows``): a dictionary
+                without tags does not hide those of one below it. ``None`` reads
+                them from ``form_lookup``.
             token_post_pass: Optional language post-pass over the RAW tagger
                 tokens (spec §4.3 item 2(b): separable-verb reattachment gated on
                 dictionary attestation). Called once per line as
@@ -980,6 +986,7 @@ class SubtitleParserService:
         # without a post-pass never touches it, so wiring it changes nothing for
         # any language but the one whose post-pass asks.
         self._form_lookup = form_lookup
+        self._tag_lookup = tag_lookup if tag_lookup is not None else form_lookup
         # Cue/unit text normaliser (spec S5); None ⇒ the Japanese pair verbatim.
         self._normalize = normalize
         # U8 truncation-fragment reject; False ⇒ skipped outright, both of its
@@ -1088,14 +1095,14 @@ class SubtitleParserService:
                 # Memoized single-headword probe; the cache it reads is created
                 # later in __init__, before any line is merged.
                 reading_lookup=self._attested_readings if reading_lookup is not None else None,
-                entry_tags=self._entry_tags if form_lookup is not None else None,
+                entry_tags=self._entry_tags if self._tag_lookup is not None else None,
             )
         # Masu-stem nominalization (see services/masu_stem_nominalizer.py).
         # Shares the same memoized probe; None when no dict is wired, so the
         # no-dict output stays byte-identical to pre-fix behavior.
         self._masu_stem_nominalizer: MasuStemNominalizer | None = None
         if self._attest is not None:
-            self._masu_stem_nominalizer = MasuStemNominalizer(self._attest, self._form_lookup)
+            self._masu_stem_nominalizer = MasuStemNominalizer(self._attest, self._tag_lookup)
         # Grammar-cut words (思わず, 実は, くだらない; see services/lexical_joiner.py).
         # Attested through the term-OR-reading probe because the kana adjectives
         # are JMdict readings; None without one keeps the no-dict output unchanged.
@@ -1142,7 +1149,8 @@ class SubtitleParserService:
         self._fg_cache: dict[str, str] = {}
         self._rd_cache: dict[str, str] = {}
         self._subtitle_cancel_check: ContextVar[Callable[[], bool] | None] = ContextVar(
-            "subtitle_mining_cancel_check", default=None,
+            "subtitle_mining_cancel_check",
+            default=None,
         )
         self._reset_caches()
         # Per-FILE tokenization cache (distinct lifetime from the per-parse memo
@@ -1291,7 +1299,7 @@ class SubtitleParserService:
         raise SetupError(
             f"Mining language {self._unavailable_language!r} is not available in this installation: "
             "no language profile is registered for it. Install its language pack, or pick another "
-            "mining language in Settings -> Mining Language."
+            "mining language in Settings → Mining Language."
         )
 
     def _warn_if_nothing_mined(
@@ -1406,9 +1414,9 @@ class SubtitleParserService:
 
     def _entry_tags(self, terms: list[str]) -> dict[str, set[str]]:
         """Each term's dictionary entry tags (adv, exp, n, …), for the compound matcher."""
-        if self._form_lookup is None:
+        if self._tag_lookup is None:
             return {}
-        rows = self._form_lookup(terms)
+        rows = self._tag_lookup(terms)
         return {term: {tag for _content, tags in found for tag in tags.split()} for term, found in rows.items()}
 
     def _furigana(self, s: str) -> str:
@@ -1614,37 +1622,21 @@ class SubtitleParserService:
         # module-level registry import here is a circular one.
         from anki_miner.languages.registry import config_language, get_profile
 
-        def by_extension_on_sniff_failure(load: Callable[[str | None], Any]) -> Any:
-            """``load(None)``; on a failed sniff, ``load`` with the extension's format.
-
-            A UTF-8 BOM, a lowercase <sami> or a leading comment defeats the
-            sniffer; the extension names the format, as on the Reading path
-            (reading/subtitle_source.py). Shared by the UTF-8 and fallback legs.
-            """
-            try:
-                return load(None)
-            except pysubs2.exceptions.FormatAutodetectionError as autodetect_error:
-                try:
-                    format_ = pysubs2.formats.get_format_identifier(Path(subtitle_file).suffix.lower())
-                except pysubs2.exceptions.UnknownFileExtensionError:
-                    raise autodetect_error from None
-                if format_ not in _PREFIX_SNIFFED_FORMATS:
-                    raise
-                return load(format_)
-
         try:
             try:
                 subs = by_extension_on_sniff_failure(
+                    subtitle_file,
                     lambda format_: (
                         pysubs2.load(str(subtitle_file))
                         if format_ is None
                         else pysubs2.load(str(subtitle_file), format_=format_)
-                    )
+                    ),
                 )
             except UnicodeDecodeError as utf8_error:
                 profile = get_profile(config_language(self.config))
                 decode_error = utf8_error
                 subs = by_extension_on_sniff_failure(
+                    subtitle_file,
                     lambda format_: load_with_fallback_encoding(
                         subtitle_file,
                         decode_error,
@@ -1653,7 +1645,7 @@ class SubtitleParserService:
                         # is not in the mining language, so its script says nothing.
                         **(script_check_kwarg(profile.import_encodings, profile.script) if encodings is None else {}),
                         format_=format_,
-                    )
+                    ),
                 )
             else:
                 # The ladder writes its own receipt only when UTF-8 failed; the
@@ -1673,16 +1665,15 @@ class SubtitleParserService:
         except FileNotFoundError as e:
             raise SubtitleParseError(f"Subtitle file not found: {subtitle_file}") from e
         except Exception as e:
-            # The wrapped message used to carry only str(e), which for a
-            # UnicodeDecodeError names a codec and an offset but not the file —
-            # useless in a batch, where the whole question is which subtitle
-            # failed. The traceback goes with it: this is the terminal boundary
+            # The user's message names the file, because in a batch the whole
+            # question is which subtitle failed; the exception itself is for the
+            # log. The traceback goes with it: this is the terminal boundary
             # for an unexpected parse failure, and the ladder's own receipt
             # (utils/subtitle_encoding.py) has already recorded the decode.
             logger.warning(
                 "Subtitle parse failed: file=%s exc=%s: %s", subtitle_file, type(e).__name__, e, exc_info=True
             )
-            raise SubtitleParseError(f"Failed to parse subtitle file {subtitle_file}: {type(e).__name__}: {e}") from e
+            raise SubtitleParseError(f"{subtitle_file.name} could not be read. Check the file format.") from e
 
     def set_skip_ranges(self, subtitle_file: Path, ranges: Sequence[tuple[float, float]], *, offset: float) -> None:
         """Leave out *subtitle_file*'s cues whose midpoint falls in *ranges* (F-08 chapters).
@@ -1772,6 +1763,11 @@ class SubtitleParserService:
         offset = self._resolve_offset(subtitle_offset)
         key = subtitle_file.resolve()
         skip = self._skip_ranges.get(key, ())
+
+        def left_out(start: float, end: float) -> bool:
+            """A registered chapter's cue, or one the offset moves off the start of the video: nothing there to cut."""
+            return (offset < 0 and end + offset <= 0) or bool(skip and midpoint_in_ranges(start, end, skip))
+
         try:
             stat_result = subtitle_file.stat()
             fingerprint = (
@@ -1791,7 +1787,7 @@ class SubtitleParserService:
                 self._line_cache[key] = cached
                 for line_state in cached[1]:
                     self._check_subtitle_cancelled()
-                    if skip and midpoint_in_ranges(line_state[3], line_state[4], skip):
+                    if left_out(line_state[3], line_state[4]):
                         continue
                     yield self._shifted_line_state(line_state, offset)
                 return
@@ -1815,7 +1811,7 @@ class SubtitleParserService:
             line_states = self._name_merged_line_states(subs, unmined)
             for line_state in line_states:
                 self._check_subtitle_cancelled()
-                if skip and midpoint_in_ranges(line_state[3], line_state[4], skip):
+                if left_out(line_state[3], line_state[4]):
                     continue
                 yield self._shifted_line_state(line_state, offset)
             subs = ()
@@ -1845,9 +1841,9 @@ class SubtitleParserService:
                     line_state = self._build_line_state(text, start, end)
                 self._check_subtitle_cancelled()
                 line_states.append(line_state)
-                # The cache keeps every line; registered chapter spans (F-08) apply
+                # The cache keeps every line; what this call leaves out applies
                 # here, on the file's own timeline, as in the replay above.
-                if skip and midpoint_in_ranges(line_state[3], line_state[4], skip):
+                if left_out(line_state[3], line_state[4]):
                     continue
                 yield self._shifted_line_state(line_state, offset)
         finally:
@@ -1956,6 +1952,8 @@ class SubtitleParserService:
         """A line's merged tokens, with the katakana runs of that line which its file uses as names."""
 
         name_runs: frozenset[str] = frozenset()
+        #: Of those, the runs the file also calls with an honorific or puts on a speaker label.
+        honorific_runs: frozenset[str] = frozenset()
         #: Where the file's sentence-end tic starts in this line (``_with_line_end_tic``).
         tic_starts: frozenset[int] = frozenset()
 
@@ -1999,6 +1997,7 @@ class SubtitleParserService:
         honorifics: collections.Counter[str] = collections.Counter()
         called: collections.Counter[str] = collections.Counter()
         katakana: collections.Counter[str] = collections.Counter()
+        honored: set[str] = set()
         repeated: collections.Counter[str] = collections.Counter()
         endings: collections.Counter[str] = collections.Counter()
         ending_lines: collections.defaultdict[str, set[str]] = collections.defaultdict(set)
@@ -2020,7 +2019,10 @@ class SubtitleParserService:
                 labels.update(self._speaker_label_names(line.text))
                 honorifics.update(self._names_before_honorifics(line_state))
                 called.update(self._names_called(line_state))
-                katakana.update(self._katakana_runs_named(self._tokenizer_text(text)))
+                for run, by_honorific in self._katakana_runs_named(self._tokenizer_text(text)):
+                    katakana[run] += 1
+                    if by_honorific:
+                        honored.add(run)
                 repeated.update(self._one_kanji_runs(line_state))
                 for surface, _start in self._sentence_end_katakana(line_state):
                     endings[surface] += 1
@@ -2041,9 +2043,10 @@ class SubtitleParserService:
         runs = {run for run, count in katakana.items() if count >= 2}
         runs.update(name for name in labels if self._KATAKANA_RUN_RE.fullmatch(name))
         if runs:
+            honored.update(labels)
             for i, line_state in enumerate(line_states):
                 self._check_subtitle_cancelled()
-                line_states[i] = self._with_name_runs(line_state, runs)
+                line_states[i] = self._with_name_runs(line_state, runs, honored)
         # A way of speaking: a short katakana word that ends eight different lines right after a
         # predicate, and stands that way in three of five of its uses. A noun at the end of a
         # relative clause does the same a few times in a file, and a sung line many times over.
@@ -2054,34 +2057,37 @@ class SubtitleParserService:
                 line_states[i] = self._with_line_end_tic(line_state, tics)
         return line_states
 
-    def _katakana_runs_named(self, line: str) -> list[str]:
+    def _katakana_runs_named(self, line: str) -> list[tuple[str, bool]]:
         """Each katakana run of a line that is used as a name: once for an honorific after it, once for standing alone.
 
         The run is the whole stretch of katakana, so the count is the same
         evidence ``_names_before_honorifics`` and ``_names_called`` read for a
         kanji name. A pause is the line's edge or anything that is no letter.
+        Each use comes with whether the honorific makes it.
         """
-        named: list[str] = []
+        named: list[tuple[str, bool]] = []
         for run in self._KATAKANA_RUN_RE.finditer(line):
             honorific = self._NAME_HONORIFIC_RE.match(line, run.end())
             if honorific is not None:
-                named.append(run.group())
+                named.append((run.group(), True))
             end = run.end() if honorific is None else honorific.end()
             if (run.start() == 0 or not line[run.start() - 1].isalnum()) and (
                 end == len(line) or not line[end].isalnum()
             ):
-                named.append(run.group())
+                named.append((run.group(), False))
         return named
 
     def _with_name_runs(
-        self, line_state: tuple[str, list, list, float, float, float], runs: set[str]
+        self, line_state: tuple[str, list, list, float, float, float], runs: set[str], honored: set[str]
     ) -> tuple[str, list, list, float, float, float]:
         """``line_state`` with the file's katakana name runs that stand in the line noted on its merged tokens.
 
         A new state with a new list (``_NameRunTokens``) of the same tokens.
         ``_katakana_run_is_words`` reads the note and leaves such a run in
         pieces, so the file's verdict travels with the file's own states and is
-        never part of a memo key.
+        never part of a memo key. The runs that are also in ``honored`` (the
+        file calls them with an honorific or labels them) are noted apart, for
+        ``_is_name_read_as_adjective``.
         """
         text, raw_tokens, merged_tokens, start, end, duration = line_state
         present = frozenset(
@@ -2091,6 +2097,7 @@ class SubtitleParserService:
             return line_state
         noted = self._NameRunTokens(merged_tokens)
         noted.name_runs = present
+        noted.honorific_runs = present & honored
         return (text, raw_tokens, noted, start, end, duration)
 
     def _with_line_end_tic(
@@ -2111,6 +2118,7 @@ class SubtitleParserService:
         text, raw_tokens, merged_tokens, start, end, duration = line_state
         noted = self._NameRunTokens(merged_tokens)
         noted.name_runs = getattr(merged_tokens, "name_runs", noted.name_runs)
+        noted.honorific_runs = getattr(merged_tokens, "honorific_runs", noted.honorific_runs)
         noted.tic_starts = places
         return (text, raw_tokens, noted, start, end, duration)
 
@@ -2243,7 +2251,7 @@ class SubtitleParserService:
                 if 2 <= len(run) <= 4:
                     runs.append("".join(run))
                 run = []
-            if piece and (run or (noun and not counter)):
+            if piece and token is not None and (run or (noun and not counter)):
                 run.append(token.surface)
                 closed = not noun
             counter = numeral
@@ -2539,9 +2547,9 @@ class SubtitleParserService:
         # Tagger corrections go on the raw stream: the sentence display is built
         # from it, and a correction that re-cuts two tokens (自|分ち) would
         # otherwise leave the raw and merged streams out of step for the line.
-        raw_tokens = retag_mistagged_tokens(raw_tokens, self._form_lookup, self._tagger())
+        raw_tokens = retag_mistagged_tokens(raw_tokens, self._tag_lookup, self._tagger())
         raw_tokens = rejoin_contracted_adjectives(raw_tokens)
-        raw_tokens = rejoin_adjective_stem_cries(raw_tokens, self._tagger(), self._form_lookup)
+        raw_tokens = rejoin_adjective_stem_cries(raw_tokens, self._tagger(), self._tag_lookup)
         raw_tokens = self._read_variants(text, raw_tokens)
         raw_tokens = recut_unlisted_kanji_tokens(
             text,
@@ -2750,7 +2758,8 @@ class SubtitleParserService:
         The noun with its する and that verb's chain is one unit and the card
         is the noun: the bold ends where a card for that する would end
         (``_emission_highlight_end``), and ``できる`` there is its potential
-        (勉強|できる). A particle between them leaves the bold on the noun
+        (勉強|できる) where the noun is known to take する; after any other
+        noun it is a word of its own (ごはん|できた, 三人|できた). A particle between them leaves the bold on the noun
         (勉強をしている: there する is the line's own verb and its own card).
         Only the bold moves, never the card front.
 
@@ -2767,9 +2776,10 @@ class SubtitleParserService:
         if not spans or spans[0][1] != tok_end:
             return front_end
         suru_token, suru_start, suru_end = spans[0]
-        if getattr(getattr(suru_token, "feature", None), "orthBase", None) not in ("する", "出来る", "できる"):
+        suru_base = getattr(getattr(suru_token, "feature", None), "orthBase", None)
+        if suru_base not in ("する", "出来る", "できる"):
             return front_end
-        if not self._takes_suru_before(word_token):
+        if not self._takes_suru_before(word_token, potential=suru_base != "する"):
             return front_end
         end = self._emission_highlight_end(text, raw_tokens, suru_start, suru_end, suru_token)
         if end <= front_end:
@@ -3547,14 +3557,20 @@ class SubtitleParserService:
                 Japanese translation survives a Chinese run.
 
         Returns:
-            List of (start_seconds, end_seconds, text) tuples
+            List of (start_seconds, end_seconds, text) tuples. A line a negative
+            offset moves before 0 stays, at 0: two calls at different offsets
+            give the same lines, index for index (the ``--api`` run pairs them).
+            No word is mined from such a line (_iter_parsed_lines).
 
         Raises:
             SubtitleParseError: If subtitle file cannot be parsed
         """
-        return [(start, end, text) for start, end, text, _source in self._parse_raw_entries_with_source(
-            subtitle_file, subtitle_offset, encodings=encodings, translation=translation
-        )]
+        return [
+            (start, end, text)
+            for start, end, text, _source in self._parse_raw_entries_with_source(
+                subtitle_file, subtitle_offset, encodings=encodings, translation=translation
+            )
+        ]
 
     def parse_raw_entries_with_source(
         self,
@@ -3650,7 +3666,11 @@ class SubtitleParserService:
         return self._parse_mining_subtitles(subtitle_file, subtitle_offset, collect_index=True)
 
     def _parse_mining_subtitles(
-        self, subtitle_file: Path, subtitle_offset: float | None, *, collect_index: bool,
+        self,
+        subtitle_file: Path,
+        subtitle_offset: float | None,
+        *,
+        collect_index: bool,
     ) -> tuple[list[TokenizedWord], list[LineLemmas]]:
         self.last_subtitle_mining_stats = None
         self._require_engine()
@@ -3665,7 +3685,10 @@ class SubtitleParserService:
 
         for line_state in self._iter_parsed_lines(subtitle_file, subtitle_offset):
             line_words, line_lemmas_entry = self._emit_line_words_and_index(
-                line_state, seen_mined_forms, collect_index=collect_index, rejects=rejects,
+                line_state,
+                seen_mined_forms,
+                collect_index=collect_index,
+                rejects=rejects,
                 mining_stats=stats,
             )
             if line_lemmas_entry is not None:
@@ -3946,7 +3969,8 @@ class SubtitleParserService:
         # it does tokenize and probe, so it resets the perf counters directly.
         self._reset_perf_counters()
         counts: collections.Counter[str] = collections.Counter()
-        for sentence, raw_tokens, merged_tokens, *_ in self._iter_parsed_lines(subtitle_file):
+        # At 0.0: a count is of the whole file, whatever offset a run gives it.
+        for sentence, raw_tokens, merged_tokens, *_ in self._iter_parsed_lines(subtitle_file, 0.0):
             text = self._tokenizer_text(sentence)
             # Spans come from the SAME locator as the mining loops in
             # parse_subtitle_file* — a token mining drops (find == -1),
@@ -4455,7 +4479,9 @@ class SubtitleParserService:
 
         Three disjoint acceptance paths, each with its own reject layer, plus the
         dict-free U8 ellipsis truncation-fragment reject (``_ellipsis_reject``,
-        off for a parser whose factory closed that seam) applied on ALL:
+        off for a parser whose factory closed that seam) applied on ALL. A name
+        the tagger read as an adjective's stem (``_is_name_read_as_adjective``)
+        or as a verb (``_is_name_read_as_verb``) is turned away before any of them:
 
         - ``should_include`` accepts (kanji / katakana loanword): apply ONLY the
           U5 katakana run-fragment guard (``_is_katakana_run_fragment``). The U4
@@ -4491,6 +4517,13 @@ class SubtitleParserService:
         # An all-kana entry of content words the dictionary matcher joined (うまくいく): taken by name.
         if getattr(getattr(word_token, "feature", None), "kana_entry", False) is True:
             return not self._ellipsis_reject(word_token, text, tok_start, tok_end)
+        # A name the tagger read as an adjective's stem (ハク|様) or as a verb (あき|ちゃん), on every path:
+        # kana stems are recovered.
+        if self._name_piece_rejects and (
+            self._is_name_read_as_adjective(word_token, text, tok_start, tok_end, tokens, raw_tokens)
+            or self._is_name_read_as_verb(word_token, text, tok_start, tok_end, raw_tokens)
+        ):
+            return False
         rejection = self._inclusion_rule.rejection(word_token)
         if rejection is not None and self._is_attested_mimetic(word_token):
             rejection = None
@@ -4500,6 +4533,8 @@ class SubtitleParserService:
             if getattr(word_token, "file_name", False) is True:
                 return False
             if self._is_person_name(word_token, text, tok_start, tok_end, raw_tokens):
+                return False
+            if self._name_piece_rejects and self._is_kanji_before_name(word_token, text, tok_end, raw_tokens):
                 return False
             if self._is_katakana_run_fragment(word_token, text, tok_start, tok_end, tokens):
                 return False
@@ -4738,6 +4773,113 @@ class SubtitleParserService:
         if getattr(feature, "orthBase", None) in _KANJI_FUSED_ORTH_BASES:
             return True
         return getattr(feature, "lemma", None) in _KANJI_NAME_PIECE_LEMMAS and not _is_all_katakana(word_token.surface)
+
+    def _is_name_read_as_adjective(
+        self, word_token, text: str, tok_start: int, tok_end: int, tokens: list, raw_tokens: list
+    ) -> bool:
+        """Whether an adjective's bare stem is a name the tagger read as one (ハク|様 would card ハクい, 広|ちゃん 広い).
+
+        UniDic reads some names as the stem of an adjective, cut off with no
+        ending. Such a stem is a name, at every setting (the card would be the
+        adjective, not the name):
+
+        * where a name suffix (さん, くん, 様 and the rest of
+          ``_NAME_HONORIFIC_SUFFIXES``) follows it: no adjective takes one.
+          先生 and 先輩 are nouns, and a stem before them is a prefix (若先生);
+        * where it is the whole of a katakana run that its file calls with an
+          honorific or puts on a speaker label (``honorific_runs``,
+          ``_with_name_runs``): the tagger reads the same name as the stem in
+          other places too (ハクだよ, ハクね). A katakana stem the file never
+          calls so is the slang word (ヤバ！).
+        """
+        feature = getattr(word_token, "feature", None)
+        if getattr(feature, "pos1", None) != "形容詞" or not str(getattr(feature, "cForm", "")).startswith("語幹"):
+            return False
+        if word_token.surface in getattr(tokens, "honorific_runs", ()) and not (
+            _continues_katakana_run(text[tok_start - 1 : tok_start])
+            or _continues_katakana_run(text[tok_end : tok_end + 1])
+        ):
+            return True
+        return bool(self._name_suffix_after(text, tok_end, raw_tokens))
+
+    def _name_suffix_after(self, text: str, tok_end: int, raw_tokens: list) -> str:
+        """The name suffix (``_NAME_HONORIFIC_SUFFIXES``) that starts at ``tok_end`` as a raw token, or ""."""
+        if self._NAME_HONORIFIC_RE.match(text, tok_end) is None:
+            return ""
+        for token, start, _end in self._iter_token_spans(text, raw_tokens):
+            if start >= tok_end:
+                surface = token.surface if start == tok_end and self._is_name_honorific(token) else ""
+                return surface if surface in self._NAME_HONORIFIC_SUFFIXES else ""
+        return ""
+
+    #: A verb token that can be a name the tagger misread: kana only.
+    _NAME_READ_AS_VERB_RE = re.compile(r"[ぁ-ゖァ-ヺー]+")
+
+    def _is_name_read_as_verb(self, word_token, text: str, tok_start: int, tok_end: int, raw_tokens: list) -> bool:
+        """Whether a kana verb right before a name suffix is a name the tagger read as one (あき|ちゃん would card あく).
+
+        UniDic reads many kana names as a verb form, whatever stands before
+        them. The card would be the verb, so such a token is turned away at
+        every setting, but not where the verb can be real:
+
+        * after the polite prefix the stem is a noun (お|つれ|様, お|のぼり|さん);
+        * a verb written with a kanji is the word the line means: a noun made
+          from it (裏切り|くん), a dialect negative (済ま|さん), or a contracted
+          て form (見|ちゃん|ない for 見てみなさい, 待っ|ちゃん|せ). The few names
+          written so stay cards with them (勝っ|ちゃん);
+        * 君 is also the pronoun, and 様, さま and 殿 are also nouns, each after a
+          relative clause (うかぶ|君, くたばる|様): there only a 連用形 is a name.
+          さん, ちゃん and くん follow no finite verb.
+        """
+        feature = getattr(word_token, "feature", None)
+        if (
+            getattr(feature, "pos1", None) != "動詞"
+            or getattr(word_token, "compound", False) is True
+            or self._NAME_READ_AS_VERB_RE.fullmatch(word_token.surface) is None
+        ):
+            return False
+        suffix = self._name_suffix_after(text, tok_end, raw_tokens)
+        if not suffix:
+            return False
+        if suffix not in ("さん", "ちゃん", "くん") and not str(getattr(feature, "cForm", "")).startswith("連用形"):
+            return False
+        before = next(
+            (token for token, _start, end in self._iter_token_spans(text, raw_tokens) if end == tok_start), None
+        )
+        return getattr(getattr(before, "feature", None), "pos1", None) != "接頭辞"
+
+    def _is_kanji_before_name(self, word_token, text: str, tok_end: int, raw_tokens: list) -> bool:
+        """Whether a one-kanji common noun is glued right before a person's name in kanji: its first piece (桶|次郎).
+
+        UniDic cuts a name it does not know into a common noun and a name it
+        does, and the noun would be carded. The next raw token must be tagged
+        固有名詞-人名 and start where the noun ends. A prefix word stays
+        (元|村井, ``_NAME_PREFIX_HEADS``), at every setting.
+        """
+        surface = word_token.surface
+        feature = getattr(word_token, "feature", None)
+        if (
+            len(surface) != 1
+            or self._FILE_NAME_KANJI_RE.match(surface) is None
+            or getattr(word_token, "compound", False) is True
+            or getattr(feature, "pos1", None) != "名詞"
+            or getattr(feature, "pos2", None) != "普通名詞"
+            or surface in self._NAME_PREFIX_HEADS
+        ):
+            return False
+        for token, start, _end in self._iter_token_spans(text, raw_tokens):
+            if start >= tok_end:
+                following = getattr(token, "feature", None)
+                # Not before a name in katakana: there the noun is mostly a title, a kin word or a
+                # word of its own (王|name, 父|name, 半|ライス). Measured on 3,600 corpus files: about 100
+                # real words lost for 17 junk cards, against about 500 name pieces for 35 words here.
+                return (
+                    start == tok_end
+                    and getattr(following, "pos2", None) == "固有名詞"
+                    and getattr(following, "pos3", None) == "人名"
+                    and not _is_all_katakana(token.surface)
+                )
+        return False
 
     @staticmethod
     def _is_name_honorific_tail(word_token, text: str, tok_start: int) -> bool:
@@ -5182,20 +5324,28 @@ class SubtitleParserService:
             self._takes_suru_memo[front] = any(tag.startswith("vs") for tag in tags) if tags else None
         return self._takes_suru_memo[front]
 
-    def _takes_suru_before(self, prev: Any) -> bool:
-        """Whether the noun or adverb ``prev`` takes a する after it (the tagger's サ変可能, a number, a ``vs`` entry, no entry)."""
+    def _takes_suru_before(self, prev: Any, *, potential: bool = False) -> bool:
+        """Whether the noun or adverb ``prev`` takes a する after it (the tagger's サ変可能, a number, a ``vs`` entry, no entry).
+
+        ``potential`` asks it for a できる, which is also a verb of its own ('to
+        be ready', 'to get'): only サ変可能 or a ``vs`` entry counts then. A noun
+        in kana often has no entry under that spelling (ともだち is a reading of
+        友達), and a number takes both verbs.
+        """
         feature = getattr(prev, "feature", None)
         if getattr(feature, "pos1", None) not in ("名詞", "副詞"):
             return False
-        if getattr(feature, "pos3", None) == "サ変可能" or getattr(feature, "pos2", None) == "数詞":
+        if getattr(feature, "pos3", None) == "サ変可能":
             return True
+        if getattr(feature, "pos2", None) == "数詞":
+            return not potential
         fronts = [prev.surface]
         if not getattr(prev, "compound", False):
             fronts.insert(0, getattr(feature, "orthBase", None) or prev.surface)
         takes = self._takes_suru(fronts[0])
         if takes is None and fronts[-1] != fronts[0]:
             takes = self._takes_suru(fronts[-1])
-        return takes is not False
+        return takes is True if potential else takes is not False
 
     @staticmethod
     def _aux_class_word_is_out_of_place(word_token, tokens: list, text: str, tok_end: int) -> bool:

@@ -57,7 +57,15 @@ def test_episode_enrichment_binds_candidates_to_cleaned_cues_and_times(tmp_path,
             sentences,
         ).sentences[0]
         return SimpleNamespace(
-            sentences=[SimpleNamespace(sentence_id=sentences[0].sentence_id, result=item, cache_state="succeeded", error_code=None, warning_codes=[])],
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=sentences[0].sentence_id,
+                    result=item,
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=[],
+                )
+            ],
             warning_codes=[],
         )
 
@@ -87,19 +95,31 @@ def test_episode_enrichment_maps_cleaned_ranges_to_original_markup_and_spacing(t
     def enrich(sentences, *_args, **_kwargs):
         validated = validate_enrichment_response(
             {
-                "sentences": [{
-                    "sentence_id": sentences[0].sentence_id,
-                    "items": [{
-                        "expression": "Wie bitte",
-                        "category": "conversational_chunk",
-                        "evidence_ranges": [{"start": 0, "end": 1}],
-                    }],
-                }]
+                "sentences": [
+                    {
+                        "sentence_id": sentences[0].sentence_id,
+                        "items": [
+                            {
+                                "expression": "Wie bitte",
+                                "category": "conversational_chunk",
+                                "evidence_ranges": [{"start": 0, "end": 1}],
+                            }
+                        ],
+                    }
+                ]
             },
             sentences,
         ).sentences
         return SimpleNamespace(
-            sentences=[SimpleNamespace(sentence_id=sentences[0].sentence_id, result=validated[0], cache_state="succeeded", error_code=None, warning_codes=[])],
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=sentences[0].sentence_id,
+                    result=validated[0],
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=[],
+                )
+            ],
             warning_codes=[],
         )
 
@@ -130,26 +150,52 @@ def test_unmappable_evidence_rejects_only_its_candidate(tmp_path, monkeypatch):
     def enrich(sentences, *_args, **_kwargs):
         validated = validate_enrichment_response(
             {
-                "sentences": [{
-                    "sentence_id": sentences[0].sentence_id,
-                    "items": [
-                        {"expression": "alpha beta", "category": "idiom", "evidence_ranges": [{"start": 0, "end": 1}]},
-                        {"expression": "beta gamma", "category": "idiom", "evidence_ranges": [{"start": 1, "end": 2}]},
-                        {"expression": "invalid range", "category": "idiom", "evidence_ranges": [{"start": 3, "end": 3}]},
-                    ],
-                }]
+                "sentences": [
+                    {
+                        "sentence_id": sentences[0].sentence_id,
+                        "items": [
+                            {
+                                "expression": "alpha beta",
+                                "category": "idiom",
+                                "evidence_ranges": [{"start": 0, "end": 1}],
+                            },
+                            {
+                                "expression": "beta gamma",
+                                "category": "idiom",
+                                "evidence_ranges": [{"start": 1, "end": 2}],
+                            },
+                            {
+                                "expression": "invalid range",
+                                "category": "idiom",
+                                "evidence_ranges": [{"start": 3, "end": 3}],
+                            },
+                        ],
+                    }
+                ]
             },
             sentences,
         ).sentences
         return SimpleNamespace(
-            sentences=[SimpleNamespace(sentence_id=sentences[0].sentence_id, result=validated[0], cache_state="succeeded", error_code=None, warning_codes=[])],
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=sentences[0].sentence_id,
+                    result=validated[0],
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=[],
+                )
+            ],
             warning_codes=[],
         )
 
     monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
     result = pipeline.enrich_subtitle_entries(
-        configured(tmp_path), subtitle_file=source, episode="S01E01", source_language="en",
-        entries=[(0.0, 1.0, "alpha beta gamma", "alpha beta Ω")], credential_backend=CredentialBackend(),
+        configured(tmp_path),
+        subtitle_file=source,
+        episode="S01E01",
+        source_language="en",
+        entries=[(0.0, 1.0, "alpha beta gamma", "alpha beta Ω")],
+        credential_backend=CredentialBackend(),
     )
 
     [candidate] = result.candidates
@@ -217,24 +263,38 @@ def test_ai_sentence_translation_fallback_is_shared_by_sentence_candidates(tmp_p
         del cancelled
         requested.extend(s.translation_requested for s in sentences)
         validated = validate_enrichment_response(
-            {"sentences": [{
-                "sentence_id": sentences[0].sentence_id,
-                "items": [
-                    {"expression": "sich Mühe geben", "category": "collocation", "evidence_ranges": [{"start": 0, "end": 2}]},
-                    {"expression": "große Mühe", "category": "collocation", "evidence_ranges": [{"start": 1, "end": 2}]},
-                ],
-                "sentence_translation": "to make a great effort",
-            }]},
+            {
+                "sentences": [
+                    {
+                        "sentence_id": sentences[0].sentence_id,
+                        "items": [
+                            {
+                                "expression": "sich Mühe geben",
+                                "category": "collocation",
+                                "evidence_ranges": [{"start": 0, "end": 2}],
+                            },
+                            {
+                                "expression": "große Mühe",
+                                "category": "collocation",
+                                "evidence_ranges": [{"start": 1, "end": 2}],
+                            },
+                        ],
+                        "sentence_translation": "to make a great effort",
+                    }
+                ]
+            },
             sentences,
         )
         return SimpleNamespace(
-            sentences=[SimpleNamespace(
-                sentence_id=sentences[0].sentence_id,
-                result=validated.sentences[0],
-                cache_state="succeeded",
-                error_code=None,
-                warning_codes=(),
-            )],
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=sentences[0].sentence_id,
+                    result=validated.sentences[0],
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=(),
+                )
+            ],
             warning_codes=(),
         )
 
@@ -263,24 +323,32 @@ def test_secondary_subtitle_translation_suppresses_ai_fallback(tmp_path, monkeyp
         del cancelled
         requested.extend(s.translation_requested for s in sentences)
         validated = validate_enrichment_response(
-            {"sentences": [{
-                "sentence_id": sentences[0].sentence_id,
-                "items": [{
-                    "expression": "Wie bitte",
-                    "category": "conversational_chunk",
-                    "evidence_ranges": [{"start": 0, "end": 1}],
-                }],
-            }]},
+            {
+                "sentences": [
+                    {
+                        "sentence_id": sentences[0].sentence_id,
+                        "items": [
+                            {
+                                "expression": "Wie bitte",
+                                "category": "conversational_chunk",
+                                "evidence_ranges": [{"start": 0, "end": 1}],
+                            }
+                        ],
+                    }
+                ]
+            },
             sentences,
         )
         return SimpleNamespace(
-            sentences=[SimpleNamespace(
-                sentence_id=sentences[0].sentence_id,
-                result=validated.sentences[0],
-                cache_state="succeeded",
-                error_code=None,
-                warning_codes=(),
-            )],
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=sentences[0].sentence_id,
+                    result=validated.sentences[0],
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=(),
+                )
+            ],
             warning_codes=(),
         )
 
@@ -520,7 +588,9 @@ def test_merge_incomplete_cues_disabled_keeps_cues_unmerged(tmp_path, monkeypatc
             sentences=[
                 SimpleNamespace(
                     sentence_id=s.sentence_id,
-                    result=validate_enrichment_response({"sentences": [{"sentence_id": s.sentence_id, "items": []}]}, [s]).sentences[0],
+                    result=validate_enrichment_response(
+                        {"sentences": [{"sentence_id": s.sentence_id, "items": []}]}, [s]
+                    ).sentences[0],
                     cache_state="succeeded",
                     error_code=None,
                     warning_codes=[],
@@ -569,7 +639,9 @@ def test_episode_enrichment_preserves_target_cefr_selection(
             sentences=[
                 SimpleNamespace(
                     sentence_id=s.sentence_id,
-                    result=validate_enrichment_response({"sentences": [{"sentence_id": s.sentence_id, "items": []}]}, [s]).sentences[0],
+                    result=validate_enrichment_response(
+                        {"sentences": [{"sentence_id": s.sentence_id, "items": []}]}, [s]
+                    ).sentences[0],
                     cache_state="succeeded",
                     error_code=None,
                     warning_codes=[],
@@ -696,13 +768,15 @@ def test_german_context_uses_only_selected_nearby_cleaned_subtitle_turns(tmp_pat
     pipeline.enrich_subtitle_entries(
         configured(tmp_path),
         **({"subtitle_file": source} if kind == "subtitle" else {"source_key": "reading:test"}),
-        episode="S01E01", source_language=language, merge_cues=False,
+        episode="S01E01",
+        source_language=language,
+        merge_cues=False,
         entries=[
-            (0., 1., "Remote scene.", "raw text"),
-            (30., 31., "X" * 250 + " Das war knapp!", "raw text"),
-            (32., 33., "Das bricht ihm das Genick.", "raw text"),
-            (34., 35., "Ruf schnell Hilfe! " + "Y" * 250, "raw text"),
-            (34.5, 35., "Overlapping subtitle.", "raw text"),
+            (0.0, 1.0, "Remote scene.", "raw text"),
+            (30.0, 31.0, "X" * 250 + " Das war knapp!", "raw text"),
+            (32.0, 33.0, "Das bricht ihm das Genick.", "raw text"),
+            (34.0, 35.0, "Ruf schnell Hilfe! " + "Y" * 250, "raw text"),
+            (34.5, 35.0, "Overlapping subtitle.", "raw text"),
         ],
         credential_backend=CredentialBackend(),
     )
@@ -718,6 +792,8 @@ def test_german_context_uses_only_selected_nearby_cleaned_subtitle_turns(tmp_pat
         assert "raw text" not in repr(inputs)
     else:
         assert all(not any(sentence.dialogue_context) for sentence in inputs)
+
+
 def test_reading_cache_hits_are_independent_of_window_and_distinguish_repeated_text(tmp_path, monkeypatch):
     import json
 
@@ -733,20 +809,30 @@ def test_reading_cache_hits_are_independent_of_window_and_distinguish_repeated_t
             records = json.loads(messages[-1]["content"])["sentences"]
             assert all("cache_scope" not in record for record in records)
             requests.extend(record["sentence_id"] for record in records)
-            return SimpleNamespace(text=json.dumps({
-                "sentences": [{"sentence_id": record["sentence_id"], "items": []} for record in records],
-            }))
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "sentences": [{"sentence_id": record["sentence_id"], "items": []} for record in records],
+                    }
+                )
+            )
 
     monkeypatch.setattr(service, "AIClient", Client)
     cfg = replace(configured(tmp_path), ai_cache_enabled=True)
     repeated_text = "Ein identischer Satz."
-    first = (0., 0., repeated_text)
-    second = (9., 9., repeated_text)
+    first = (0.0, 0.0, repeated_text)
+    second = (9.0, 9.0, repeated_text)
 
     def run(entries, source_key="reading-unit/v1:document"):
         return pipeline.enrich_subtitle_entries(
-            cfg, entries=entries, source_key=source_key, episode="book", source_language="de",
-            reading_units=True, merge_cues=False, credential_backend=CredentialBackend(),
+            cfg,
+            entries=entries,
+            source_key=source_key,
+            episode="book",
+            source_language="de",
+            reading_units=True,
+            merge_cues=False,
+            credential_backend=CredentialBackend(),
         )
 
     [initial] = run([second]).sentences

@@ -48,7 +48,10 @@ _LISTING_DEPENDENT_START = re.compile(r"^(?:und|oder|aber|wenn|falls|weil|dass|o
 
 
 def _german_listing_field(
-    text: str, target_start: int, target_end: int, price_start: int,
+    text: str,
+    target_start: int,
+    target_end: int,
+    price_start: int,
 ) -> tuple[int, int] | None:
     if len(text) > 4000:
         return None
@@ -56,18 +59,18 @@ def _german_listing_field(
     if len(refunds) != 1:
         return None
     refund = refunds[0]
-    refund_tail = text[refund.end():price_start].strip()
+    refund_tail = text[refund.end() : price_start].strip()
     if not 1 <= len(refund_tail.split()) <= 16 or re.search(r"[;.!?]", refund_tail.rstrip(".!?")):
         return None
     refund_end = len(text[:price_start].rstrip())
-    right = len(text[:refund.start()].rstrip())
+    right = len(text[: refund.start()].rstrip())
     choices = tuple(_LISTING_CHOICE_START.finditer(text, 0, right))
     if len(choices) != 1:
         return None
     choice = choices[0]
-    clause = text[choice.end():right]
+    clause = text[choice.end() : right]
     if (
-        _LISTING_CONNECTED_PREFIX.search(text[:choice.start()]) is not None
+        _LISTING_CONNECTED_PREFIX.search(text[: choice.start()]) is not None
         or not 3 <= len(clause.split()) <= 24
         or re.search(r"[;.!?]", clause.rstrip(".!?"))
         or _LISTING_DEPENDENT_START.match(clause)
@@ -89,12 +92,15 @@ def source_example_context(text: str, start: int, end: int, language: str) -> tu
         if label is not None:
             if choice := _german_listing_field(text, start, end, label.start()):
                 return choice
-            return 0, len(text[:label.start()].rstrip())
+            return 0, len(text[: label.start()].rstrip())
     return 0, len(text)
 
 
 def _study_example(
-    item: EnrichmentItem, text: str, language: str, study_body_start: int = 0,
+    item: EnrichmentItem,
+    text: str,
+    language: str,
+    study_body_start: int = 0,
 ) -> tuple[str | None, StudyExampleSource | None, bool, bool]:
     """Accept only a bounded example anchored on the attested use; never replace source evidence."""
     first, last = item.evidence[0], item.evidence[-1]
@@ -107,16 +113,27 @@ def _study_example(
     span = usable_source_sentence_span(scoped_text, first.char_start - left, last.char_end + 1 - left, language)
     context_left, context_right = (left + span[0], left + span[1]) if span is not None else (left, right)
     source_context = text[context_left:context_right]
-    projected = project_phrase_study_target(
-        source_context, first.char_start - context_left, last.char_end + 1 - context_left, item.expression, language,
-    ) if len(item.evidence) == 1 else None
+    projected = (
+        project_phrase_study_target(
+            source_context,
+            first.char_start - context_left,
+            last.char_end + 1 - context_left,
+            item.expression,
+            language,
+        )
+        if len(item.evidence) == 1
+        else None
+    )
     if projected is not None and projected[0] != source_context:
         corrected, corrected_forms = projected
         # A complete one-token correction can be selected locally. Its
         # spelling is inferred from the validated canonical rather than
         # attested in the source, so retain the review warning.
         clean = validated_phrase_study_sentence(
-            item.example_sentence, language, corrected_forms, source_text=source_context,
+            item.example_sentence,
+            language,
+            corrected_forms,
+            source_text=source_context,
         ) or validated_phrase_study_sentence(corrected, language, corrected_forms, source_text=source_context)
         return (clean, "ai", True, True) if clean else (None, None, True, False)
     # The shared validator checks whole target forms. Discontinuous, placeholder
@@ -128,7 +145,9 @@ def _study_example(
     # placeholder-free canonical form stays with the original for review.
     for form in dict.fromkeys(forms):
         if span is None:
-            clean = validated_phrase_study_sentence(item.example_sentence, language, (form,), source_text=source_context)
+            clean = validated_phrase_study_sentence(
+                item.example_sentence, language, (form,), source_text=source_context
+            )
         else:
             clean = validated_study_sentence(item.example_sentence, language, (form,), source_text=source_context)
             if clean and not is_usable_single_sentence(clean, language):
@@ -139,7 +158,10 @@ def _study_example(
     if projected is not None:
         study_context, study_forms = projected
         if clean := validated_phrase_study_sentence(
-            item.example_sentence, language, study_forms, source_text=study_context,
+            item.example_sentence,
+            language,
+            study_forms,
+            source_text=study_context,
         ):
             return clean, "ai", span is None, False
     if span is None:
@@ -178,14 +200,20 @@ def learning_candidates(
                 and (
                     item.evidence[0].char_start < sentence.study_body_start
                     or is_detached_heading_target(
-                        sentence.text, item.evidence[0].char_start, item.evidence[-1].char_end + 1, source_language,
+                        sentence.text,
+                        item.evidence[0].char_start,
+                        item.evidence[-1].char_end + 1,
+                        source_language,
                     )
                 )
             )
             example, example_source, needs_review, inferred_spelling = None, None, heading_only, False
             if not heading_only and prefer_ai_study_examples and source_language and item.evidence:
                 example, example_source, needs_review, inferred_spelling = _study_example(
-                    item, sentence.text, source_language, sentence.study_body_start,
+                    item,
+                    sentence.text,
+                    source_language,
+                    sentence.study_body_start,
                 )
             flags = {flag.code for flag in (*result.flags, *item.flags)}
             if needs_review:
@@ -263,15 +291,23 @@ def repair_missing_phrase_examples(
             candidate.kind == "grammar" and candidate.category in {"grammar_pattern", "sentence_structure"}
         )
         if (
-            not eligible or not candidate.definition or candidate.study_sentence
-            or STUDY_NEEDS_REVIEW_FLAG not in candidate.review_flags or len(candidate.source_spans) != 1
-            or candidate.sentence_id is None or len(candidate.occurrences) != 1
+            not eligible
+            or not candidate.definition
+            or candidate.study_sentence
+            or STUDY_NEEDS_REVIEW_FLAG not in candidate.review_flags
+            or len(candidate.source_spans) != 1
+            or candidate.sentence_id is None
+            or len(candidate.occurrences) != 1
             or candidate.occurrences[0].learning is None
         ):
             continue
         sentence = by_id.get(candidate.sentence_id)
         start, end = candidate.source_spans[0]
-        if sentence is None or not 0 <= start <= end < len(sentence.tokens) or sentence.text != candidate.source_sentence:
+        if (
+            sentence is None
+            or not 0 <= start <= end < len(sentence.tokens)
+            or sentence.text != candidate.source_sentence
+        ):
             continue
         left, right = sentence.tokens[start].start, sentence.tokens[end].end + 1
         if sentence.text[left:right] != candidate.surface:
@@ -286,7 +322,11 @@ def repair_missing_phrase_examples(
         context_start = max(context_start, sentence.study_body_start)
         text = sentence.text[context_start:context_end]
         projected = project_phrase_study_target(
-            text, left - context_start, right - context_start, candidate.canonical_expression, language,
+            text,
+            left - context_start,
+            right - context_start,
+            candidate.canonical_expression,
+            language,
         )
         inferred_spelling = projected is not None and projected[0] != text
         if projected is None:
@@ -305,20 +345,28 @@ def repair_missing_phrase_examples(
     proposals = request([sentence for _, sentence, _ in pending.values()])
     for sid, (candidate, sentence, inferred_spelling) in pending.items():
         suggestion = validated_phrase_study_sentence(
-            proposals.get(sid), language, sentence.study_sentence_forms, source_text=sentence.text,
+            proposals.get(sid),
+            language,
+            sentence.study_sentence_forms,
+            source_text=sentence.text,
         )
         if not suggestion:
             continue
         occurrence = candidate.occurrences[0]
         learning = occurrence.learning
         assert learning is not None
-        candidate.occurrences = [replace(
-            occurrence,
-            learning=replace(
-                learning, study_example=suggestion, study_example_source="ai",
-                study_example_needs_review=inferred_spelling, study_example_inferred_spelling=inferred_spelling,
-            ),
-        )]
+        candidate.occurrences = [
+            replace(
+                occurrence,
+                learning=replace(
+                    learning,
+                    study_example=suggestion,
+                    study_example_source="ai",
+                    study_example_needs_review=inferred_spelling,
+                    study_example_inferred_spelling=inferred_spelling,
+                ),
+            )
+        ]
         candidate.study_sentence = suggestion
         candidate.study_sentence_source = "ai"
         if inferred_spelling:

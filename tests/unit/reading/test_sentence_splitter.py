@@ -210,10 +210,14 @@ def test_real_mokuro_cover_blurb_no_longer_one_wall():
 def test_a_full_width_point_between_digits_is_a_decimal(text: str, expected: list[str]) -> None:
     assert split_sentences(text) == expected
 
-@pytest.mark.parametrize("openers,closers", [
-    (frozenset("(["), frozenset(")]")),
-    (frozenset("([|"), frozenset(")]|")),
-])
+
+@pytest.mark.parametrize(
+    "openers,closers",
+    [
+        (frozenset("(["), frozenset(")]")),
+        (frozenset("([|"), frozenset(")]|")),
+    ],
+)
 def test_reverse_pairing_matches_the_legacy_stack_for_malformed_and_nested_text(openers, closers):
     # This includes cross-family pairs, stray and consecutive openers/closers,
     # and a custom policy where one delimiter is both an opener and a closer.

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from anki_miner.gui import app as app_module
 from anki_miner.services.language_pack_installer import load_pack
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
 
 ROOT = Path(__file__).resolve().parents[3]
 DA_WHEEL_SHA256 = "8caeb4dc26f56de8abcf70399b202a0b2223d38664b1a59f1cb8db0000808bc9"
@@ -13,7 +14,6 @@ DA_WHEEL_URL = (
     "https://github.com/explosion/spacy-models/releases/download/"
     "da_core_news_sm-3.8.0/da_core_news_sm-3.8.0-py3-none-any.whl"
 )
-SEED_ANCHOR = 'fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds"'
 
 
 def test_the_model_pack_requires_the_engine():
@@ -32,12 +32,12 @@ def test_ci_installs_the_same_model_bytes():
 
 def test_the_release_workflow_seeds_and_smokes_danish():
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    seed_lines = [line for line in workflow.splitlines() if SEED_ANCHOR in line]
+    seed_lines = stable_release_seed_commands(workflow)
     assert seed_lines
     for line in seed_lines:
         codes = line.split('"$RUNNER_TEMP/lang_pack_seeds"', 1)[1].split()
         assert "da" in codes and codes.index("da") < codes.index("asr")
-    requested = [line.split(":", 1)[1].split() for line in workflow.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    requested = stable_release_smoke_languages(workflow)
     assert requested and all("da" in group for group in requested)
 
 

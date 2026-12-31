@@ -39,14 +39,20 @@ logger = logging.getLogger(__name__)
 
 # Whitespace tokens may include punctuation around the selected form.
 # Do not strip hyphens or internal punctuation that changes the word.
-_CITATION_WRAPPERS = ".,;:!?…()«»‹›„“”\""
+_CITATION_WRAPPERS = '.,;:!?…()«»‹›„“”"'
 
 SourceEntry = tuple[float, float, str]
 SourceBindings = Mapping[SourceEntry, tuple[SourceEntry, int]]
 RowState = Literal["source", "repair", "unresolved", "preserved"]
 ExampleReason = Literal[
-    "edited_example", "source_not_found", "unverified_target", "unverified_layout",
-    "source_scope_too_large", "unusable_source", "unsupported_repair", "unusable_repair_input",
+    "edited_example",
+    "source_not_found",
+    "unverified_target",
+    "unverified_layout",
+    "source_scope_too_large",
+    "unusable_source",
+    "unsupported_repair",
+    "unusable_repair_input",
 ]
 
 
@@ -55,11 +61,7 @@ def _word_source(word: TokenizedWord) -> SourceEntry:
 
 
 def _rewritten(word: TokenizedWord) -> bool:
-    return (
-        word.example_is_generated
-        or word.sentence_edit is not None
-        or bool(word.line_skip)
-    )
+    return word.example_is_generated or word.sentence_edit is not None or bool(word.line_skip)
 
 
 def _choice_exists(word: TokenizedWord) -> bool:
@@ -79,12 +81,11 @@ class PatternExample:
 
     @property
     def text(self) -> str:
-        return self.source[2][self.start:self.end]
+        return self.source[2][self.start : self.end]
 
     @property
     def entry(self) -> SourceEntry:
         return self.source[0], self.source[1], self.text
-
 
     def exact_target_rows(self, citation: CandidateOccurrence) -> tuple[int, ...]:
         """Only link citations covering a whole selected occurrence in this example."""
@@ -154,19 +155,29 @@ class SelectedWordPlan:
         repairs = {
             request.sentence_id: study
             for request in self.repair_inputs
-            if (study := validated_selected_study_sentence(
-                returned.get(request.sentence_id), self.language,
-                request.study_sentence_forms, source_text=request.text,
-            ))
+            if (
+                study := validated_selected_study_sentence(
+                    returned.get(request.sentence_id),
+                    self.language,
+                    request.study_sentence_forms,
+                    source_text=request.text,
+                )
+            )
         }
         drafts = {
             request.sentence_id: study
             for request in self.repair_inputs
-            if review_drafts and (study := validated_study_draft(
-                review_drafts.get(request.sentence_id), self.language,
-                request.study_sentence_forms, source_text=request.text,
-            ))
+            if review_drafts
+            and (
+                study := validated_study_draft(
+                    review_drafts.get(request.sentence_id),
+                    self.language,
+                    request.study_sentence_forms,
+                    source_text=request.text,
+                )
+            )
         }
+
         def translation_pair(text: str) -> tuple[str, str] | None:
             translated = study_translations.get(text) if study_translations is not None else None
             return (text, translated) if translated else None
@@ -180,7 +191,10 @@ class SelectedWordPlan:
                 continue
             if row.index in originals:
                 result[row.index] = replace(
-                    word, study_sentence=None, study_sentence_source="original", study_sentence_needs_review=False,
+                    word,
+                    study_sentence=None,
+                    study_sentence_source="original",
+                    study_sentence_needs_review=False,
                     study_translation_pair=None,
                 )
                 continue
@@ -188,16 +202,23 @@ class SelectedWordPlan:
                 continue
             if row.source_example and row.source_example != word.sentence:
                 result[row.index] = replace(
-                    word, study_sentence=row.source_example, study_sentence_source="source_excerpt",
+                    word,
+                    study_sentence=row.source_example,
+                    study_sentence_source="source_excerpt",
                 )
             elif row.repair_id is not None and (repair := repairs.get(row.repair_id)):
                 result[row.index] = replace(
-                    word, study_sentence=repair, study_sentence_source="ai",
+                    word,
+                    study_sentence=repair,
+                    study_sentence_source="ai",
                     study_translation_pair=translation_pair(repair),
                 )
             elif row.repair_id is not None and (draft := drafts.get(row.repair_id)):
                 result[row.index] = replace(
-                    word, study_sentence=draft, study_sentence_source="ai", study_sentence_needs_review=True,
+                    word,
+                    study_sentence=draft,
+                    study_sentence_source="ai",
+                    study_sentence_needs_review=True,
                     study_translation_pair=translation_pair(draft),
                 )
         return result
@@ -223,6 +244,7 @@ def build_selected_word_plan(
     timing sidecar; raw subtitle start/end values alone do not qualify.
     Only source-attested slices can become pattern examples.
     """
+
     @lru_cache(maxsize=1024)
     def english_lexical_evidence(text: str) -> bool:
         if english_tagger is None:
@@ -258,7 +280,7 @@ def build_selected_word_plan(
             continue
         provider, offset = bindings.get(original, (original, 0)) if bindings is not None else (original, 0)
         text = provider[2]
-        if offset < 0 or text[offset:offset + len(word.sentence)] != word.sentence:
+        if offset < 0 or text[offset : offset + len(word.sentence)] != word.sentence:
             rows[index] = replace(row, reason="unverified_target")
             continue
         left += offset
@@ -282,7 +304,10 @@ def build_selected_word_plan(
         # Price and ordering text can end in punctuation even when the
         # actual selected field is a fragment. Scope before classifying it.
         context_start, context_end = source_example_context(
-            text[scan_start:scan_end], left - scan_start, right - scan_start, language,
+            text[scan_start:scan_end],
+            left - scan_start,
+            right - scan_start,
+            language,
         )
         scope_start, scope_end = scan_start + context_start, scan_start + context_end
         scope = text[scope_start:scope_end]
@@ -292,14 +317,22 @@ def build_selected_word_plan(
             span = None
         elif list_item is not None:
             span = independent_list_item_span(
-                scope, local_left, local_right, language, english_lexical_evidence=english_lexical_evidence,
+                scope,
+                local_left,
+                local_right,
+                language,
+                english_lexical_evidence=english_lexical_evidence,
             )
         else:
             span = usable_source_sentence_span(scope, local_left, local_right, language)
         timed_turn = False
         if (
-            span is None and not heading_target and list_item is None
-            and provider == original and scope_start == 0 and scope_end == len(text)
+            span is None
+            and not heading_target
+            and list_item is None
+            and provider == original
+            and scope_start == 0
+            and scope_end == len(text)
             and original in complete_cues
             and is_usable_timed_turn(text, language, english_lexical_evidence=english_lexical_evidence)
         ):
@@ -317,11 +350,13 @@ def build_selected_word_plan(
                 # Downstream study projection labels the original clip as source
                 # audio, never as audio of this possibly wider example.
                 rows[index] = replace(
-                    row, state="source", source_example=excerpt if show_source_excerpts else None,
+                    row,
+                    state="source",
+                    source_example=excerpt if show_source_excerpts else None,
                 )
                 continue
         if list_item is not None:
-            scope = scope[list_item[0]:list_item[1]]
+            scope = scope[list_item[0] : list_item[1]]
         if not allow_repairs or _choice_exists(word):
             rows[index] = replace(row, state="preserved", reason="unusable_source")
             continue
@@ -339,17 +374,33 @@ def build_selected_word_plan(
         if repair_key not in repair_inputs:
             repair_id = "selected-word-repair:" + hashlib.sha256(repr(repair_key).encode()).hexdigest()
             repair_inputs[repair_key] = SentenceInput(
-                repair_id, scope, (), study_sentence_forms=forms, cache_scope="selected-word-repair/v1",
+                repair_id,
+                scope,
+                (),
+                study_sentence_forms=forms,
+                cache_scope="selected-word-repair/v1",
             )
         rows[index] = replace(
-            row, state="repair", repair_id=repair_inputs[repair_key].sentence_id, reason="unusable_source",
+            row,
+            state="repair",
+            repair_id=repair_inputs[repair_key].sentence_id,
+            reason="unusable_source",
         )
 
     return SelectedWordPlan(
-        language, tuple(rows), tuple(
-            PatternExample(source, start, end, tuple(dict.fromkeys(form for _, form, _, _ in matches)),
-                           tuple(index for index, _, _, _ in matches),
-                           tuple((left, right) for _, _, left, right in matches))
+        language,
+        tuple(rows),
+        tuple(
+            PatternExample(
+                source,
+                start,
+                end,
+                tuple(dict.fromkeys(form for _, form, _, _ in matches)),
+                tuple(index for index, _, _, _ in matches),
+                tuple((left, right) for _, _, left, right in matches),
+            )
             for (source, start, end), matches in pattern_groups.items()
-        ), tuple(repair_inputs.values()), show_source_excerpts=show_source_excerpts,
+        ),
+        tuple(repair_inputs.values()),
+        show_source_excerpts=show_source_excerpts,
     )

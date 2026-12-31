@@ -60,7 +60,11 @@ def harness(tmp_path, monkeypatch):
                             {
                                 "expression": form,
                                 "category": "collocation",
-                                "meaning": "book today" if catalog else "commitment to clubs" if heading else "pleasantly quiet",
+                                "meaning": (
+                                    "book today"
+                                    if catalog
+                                    else "commitment to clubs" if heading else "pleasantly quiet"
+                                ),
                                 "example_sentence": examples.get(source.text),
                                 "evidence_ranges": [{"start": start, "end": end}],
                             },
@@ -364,9 +368,16 @@ def test_study_repair_still_honors_a_legacy_spent_recovery(tmp_path, monkeypatch
     monkeypatch.setattr(service, "_request_study_only", automatic_request)
 
     counts = {}
-    assert service.repair_phrase_study_sentences(
-        [sentence], config, cache, cancelled=lambda: False, repair_counts=counts,
-    ) == {}
+    assert (
+        service.repair_phrase_study_sentences(
+            [sentence],
+            config,
+            cache,
+            cancelled=lambda: False,
+            repair_counts=counts,
+        )
+        == {}
+    )
     automatic_request.assert_not_called()
     assert counts["attempted"] == 0 and counts["not_attempted"] == 1
 
@@ -393,13 +404,20 @@ def test_expired_phrase_attempts_are_recovered_and_stale_owner_is_fenced(tmp_pat
     clock.return_value = 150
     cache.renew_phrase_study_attempts("initial", 60)
     clock.return_value = 190
-    assert cache_module.EnrichmentCache(path).claim_phrase_study_attempts(
-        [key], owner_id="still-active", lease_seconds=60,
-    ) == set()
+    assert (
+        cache_module.EnrichmentCache(path).claim_phrase_study_attempts(
+            [key],
+            owner_id="still-active",
+            lease_seconds=60,
+        )
+        == set()
+    )
 
     clock.return_value = 211
     assert cache_module.EnrichmentCache(path).claim_phrase_study_attempts(
-        [key], owner_id="retry", lease_seconds=60,
+        [key],
+        owner_id="retry",
+        lease_seconds=60,
     ) == {key}
     cache.finish_phrase_study_attempts([key], owner_id="initial", valid={key: "Stale."}, observed={})
     assert cache.get_study_sentences([key]) == {}
@@ -430,7 +448,11 @@ def test_phrase_claim_does_not_repeat_a_concurrently_published_result(tmp_path):
     ],
 )
 def test_phrase_retry_retains_earlier_results_and_does_not_fan_out(
-    tmp_path, monkeypatch, errors, expected_calls, expected_results,
+    tmp_path,
+    monkeypatch,
+    errors,
+    expected_calls,
+    expected_results,
 ):
     cache = cache_module.EnrichmentCache(tmp_path / "cache.sqlite3")
     calls = []
@@ -451,7 +473,10 @@ def test_phrase_retry_retains_earlier_results_and_does_not_fan_out(
     ]
     counts = {}
     got = service.repair_phrase_study_sentences(
-        texts, options(source_language="de", batch_size=2), cache, cancelled=lambda: False,
+        texts,
+        options(source_language="de", batch_size=2),
+        cache,
+        cancelled=lambda: False,
         repair_counts=counts,
     )
     assert len(calls) == expected_calls
@@ -493,8 +518,13 @@ def _photo_cached_candidates(source):
         }
     restored = service._cached_result(sentence, payloads, source_language="de")
     return sentence, learning_candidates(
-        [sentence], [restored], source="exercise", episode="photo", timings={},
-        source_language="de", prefer_ai_study_examples=True,
+        [sentence],
+        [restored],
+        source="exercise",
+        episode="photo",
+        timings={},
+        source_language="de",
+        prefer_ai_study_examples=True,
     )
 
 
@@ -510,7 +540,9 @@ def test_flattened_photo_ad_repairs_both_cached_rows_in_one_bounded_request():
             "Leuchtende Farben und gestochen scharfe Bilder",
             "Schnelle Lieferung innerhalb von 48 Stunden",
         ]
-        return {r.sentence_id: example for r, example in zip(records, [_QUALITY_EXAMPLE, _DURATION_EXAMPLE], strict=True)}
+        return {
+            r.sentence_id: example for r, example in zip(records, [_QUALITY_EXAMPLE, _DURATION_EXAMPLE], strict=True)
+        }
 
     citations = [c.source_spans for c in candidates]
     repair_missing_phrase_examples(candidates, [sentence], "de", request)
@@ -559,16 +591,26 @@ def _one_cached_phrase(source, expression, citation, proposal=None):
     first = next(i for i, t in enumerate(sentence.tokens) if t.start == begin)
     last = next(i for i, t in enumerate(sentence.tokens) if t.end == end)
     result = service._cached_result(
-        sentence, {"item": {
-            "expression": expression, "category": "collocation", "meaning": "Learning gloss",
-            "example_sentence": proposal,
-            "evidence": [{"start": first, "end": last}],
-        }},
+        sentence,
+        {
+            "item": {
+                "expression": expression,
+                "category": "collocation",
+                "meaning": "Learning gloss",
+                "example_sentence": proposal,
+                "evidence": [{"start": first, "end": last}],
+            }
+        },
         source_language="de",
     )
     [candidate] = learning_candidates(
-        [sentence], [result], source="exercise", episode="sample", timings={},
-        source_language="de", prefer_ai_study_examples=True,
+        [sentence],
+        [result],
+        source="exercise",
+        episode="sample",
+        timings={},
+        source_language="de",
+        prefer_ai_study_examples=True,
     )
     return sentence, candidate
 
@@ -618,7 +660,10 @@ def test_remote_ocr_repair_keeps_review_flag_through_selection_and_export(tmp_pa
 
     output = tmp_path / "study.json"
     write_rich_export(
-        output, [accepted], "json", ("study_sentence", "source_sentence"),
+        output,
+        [accepted],
+        "json",
+        ("study_sentence", "source_sentence"),
         policy=RichExportPolicy(json_scope="full_provenance"),
     )
     [record] = json.loads(output.read_text(encoding="utf-8"))["records"]
@@ -652,7 +697,9 @@ def test_checked_ocr_projection_cannot_drop_the_dangling_qualified_alternatives(
         "Rückerstattung, wenn Sie unzufrieden sind Mein Preis: 70 Euro Bestellen Sie online."
     )
     sentence, candidate = _one_cached_phrase(
-        source, "für stark verschmutzte Flächen geeignet sein", "gooignet auch für stark verschmutzte Flächen ob",
+        source,
+        "für stark verschmutzte Flächen geeignet sein",
+        "gooignet auch für stark verschmutzte Flächen ob",
     )
 
     def request(records):
@@ -671,22 +718,38 @@ def test_checked_ocr_projection_cannot_drop_the_dangling_qualified_alternatives(
 @pytest.mark.parametrize("typo", ["reinigt", "verwendet", "gooiqnet", "geeigneten"])
 def test_do_not_guess_a_new_word_or_inflection_from_weak_overlap(typo):
     source = f"Der Reiniger ist auch für stark verschmutzte Flächen {typo}."
-    assert project_phrase_study_target(
-        source, 0, len(source), "für stark verschmutzte Flächen geeignet sein", "de",
-    ) is None
+    assert (
+        project_phrase_study_target(
+            source,
+            0,
+            len(source),
+            "für stark verschmutzte Flächen geeignet sein",
+            "de",
+        )
+        is None
+    )
 
 
 def test_plausible_word_with_doubled_vowel_is_not_an_ocr_correction():
     source = "Sie wohnen weit unten bei vielen Moortieren."
-    assert project_phrase_study_target(
-        source, 0, len(source), "weit unten bei vielen Meertieren", "de",
-    ) is None
+    assert (
+        project_phrase_study_target(
+            source,
+            0,
+            len(source),
+            "weit unten bei vielen Meertieren",
+            "de",
+        )
+        is None
+    )
 
 
 def test_displaced_idiom_uses_exact_anchors_without_requiring_heading_or_quote_punctuation():
     source = 'REISEN UND MUSIK Fahren Sie mit uns von Hamburg "ins Blaue"'
     sentence, candidate = _one_cached_phrase(
-        source, "ins Blaue fahren", 'Fahren Sie mit uns von Hamburg "ins Blaue"',
+        source,
+        "ins Blaue fahren",
+        'Fahren Sie mit uns von Hamburg "ins Blaue"',
     )
     proposal = "Fahren Sie mit uns von Hamburg ins Blaue!"
 
@@ -704,15 +767,32 @@ def test_displaced_idiom_uses_exact_anchors_without_requiring_heading_or_quote_p
     assert candidate.source_sentence == source
 
 
-@pytest.mark.parametrize(("language", "source", "proposal", "required"), [
-    ("en", "You can book a room if you pay today.", "You can book a room unless you pay today.", "book a room"),
-    ("de", "Sie können nur heute günstige Karten buchen.", "Sie können heute günstige Karten buchen.", "günstige Karten"),
-    ("de", "Nur heute liefern wir das Gerät.", "Heute liefern wir das Gerät.", "liefern wir das Gerät"),
-    ("de", "Die Öffnungszeiten gelten außer sonntags für alle Gäste.",
-     "Die Öffnungszeiten gelten sonntags für alle Gäste.", "Öffnungszeiten"),
-    ("de", "Sie darf den Kurs nur buchen, wenn er beginnt.", "Sie darf den Kurs buchen, wenn er nur beginnt.", "den Kurs"),
-    ("de", "Sie darf nur morgen den Kurs buchen.", "Sie darf morgen nur den Kurs buchen.", "den Kurs"),
-])
+@pytest.mark.parametrize(
+    ("language", "source", "proposal", "required"),
+    [
+        ("en", "You can book a room if you pay today.", "You can book a room unless you pay today.", "book a room"),
+        (
+            "de",
+            "Sie können nur heute günstige Karten buchen.",
+            "Sie können heute günstige Karten buchen.",
+            "günstige Karten",
+        ),
+        ("de", "Nur heute liefern wir das Gerät.", "Heute liefern wir das Gerät.", "liefern wir das Gerät"),
+        (
+            "de",
+            "Die Öffnungszeiten gelten außer sonntags für alle Gäste.",
+            "Die Öffnungszeiten gelten sonntags für alle Gäste.",
+            "Öffnungszeiten",
+        ),
+        (
+            "de",
+            "Sie darf den Kurs nur buchen, wenn er beginnt.",
+            "Sie darf den Kurs buchen, wenn er nur beginnt.",
+            "den Kurs",
+        ),
+        ("de", "Sie darf nur morgen den Kurs buchen.", "Sie darf morgen nur den Kurs buchen.", "den Kurs"),
+    ],
+)
 def test_study_rewrite_keeps_condition_and_focus_operators(language, source, proposal, required):
     assert validated_phrase_study_sentence(proposal, language, (required,), source_text=source) is None
     assert validated_study_sentence(proposal, language, (required,), source_text=source) is None
@@ -724,16 +804,19 @@ def test_exact_complete_source_excerpt_can_leave_unrelated_condition_behind():
     assert validated_study_sentence(excerpt, "de", ("Bücher",), source_text=source) == excerpt
 
 
-@pytest.mark.parametrize(("qualifier", "replacement", "accepted"), [
-    ("bis zu", "bis zu ", True),
-    ("mehr als", "mehr als ", True),
-    ("weniger als", "weniger als ", True),
-    ("bis zu", "", False),
-    ("mehr als", "", False),
-    ("weniger als", "", False),
-    ("bis zu", "mehr als ", False),
-    ("mehr als", "weniger als ", False),
-])
+@pytest.mark.parametrize(
+    ("qualifier", "replacement", "accepted"),
+    [
+        ("bis zu", "bis zu ", True),
+        ("mehr als", "mehr als ", True),
+        ("weniger als", "weniger als ", True),
+        ("bis zu", "", False),
+        ("mehr als", "", False),
+        ("weniger als", "", False),
+        ("bis zu", "mehr als ", False),
+        ("mehr als", "weniger als ", False),
+    ],
+)
 def test_german_quantity_qualifier_stays_attached_in_candidate_curation(qualifier, replacement, accepted):
     source = f"Auf diese Ware gibt es {qualifier} 50 Prozent Rabatt."
     proposal = f"Heute gibt es auf diese Ware {replacement}50 Prozent Rabatt."
@@ -743,11 +826,14 @@ def test_german_quantity_qualifier_stays_attached_in_candidate_curation(qualifie
     assert selected.source_sentence == source
 
 
-@pytest.mark.parametrize(("proposal", "accepted"), [
-    ("Die Aktion gilt bis zu 12 Tage und gewährt 50 Prozent Rabatt.", True),
-    ("Die Aktion gilt 12 Tage und gewährt bis zu 50 Prozent Rabatt.", False),
-    ("Die Aktion gilt bis zu 12 Tage und gewährt mehr als 50 Prozent Rabatt.", False),
-])
+@pytest.mark.parametrize(
+    ("proposal", "accepted"),
+    [
+        ("Die Aktion gilt bis zu 12 Tage und gewährt 50 Prozent Rabatt.", True),
+        ("Die Aktion gilt 12 Tage und gewährt bis zu 50 Prozent Rabatt.", False),
+        ("Die Aktion gilt bis zu 12 Tage und gewährt mehr als 50 Prozent Rabatt.", False),
+    ],
+)
 def test_german_numeric_qualifier_cannot_move_to_the_other_number(proposal, accepted):
     source = "Die Aktion läuft bis zu 12 Tage und gewährt 50 Prozent Rabatt."
     _, candidate = _one_cached_phrase(source, "Prozent Rabatt", "Prozent Rabatt.", proposal)
@@ -784,14 +870,17 @@ def test_german_dropped_quantity_limit_is_not_offered_in_the_actual_curator(qtbo
     assert "suggested" not in study_keys(dialog)
 
 
-@pytest.mark.parametrize(("original_unit", "new_unit", "accepted"), [
-    (" Euro", " Prozent", False),
-    (" Euro", "", False),
-    ("%", " Prozentpunkte", False),
-    (" Euro", " €", True),
-    (" EUR", " Euro", True),
-    ("%", " Prozent", True),
-])
+@pytest.mark.parametrize(
+    ("original_unit", "new_unit", "accepted"),
+    [
+        (" Euro", " Prozent", False),
+        (" Euro", "", False),
+        ("%", " Prozentpunkte", False),
+        (" Euro", " €", True),
+        (" EUR", " Euro", True),
+        ("%", " Prozent", True),
+    ],
+)
 def test_german_qualified_quantity_preserves_recognized_unit_through_curation(original_unit, new_unit, accepted):
     source = f"Mit dieser Karte erhalten Sie bei der Buchung bis zu 50{original_unit} Rabatt."
     proposal = f"Mit dieser Karte erhalten Sie bei der Buchung jetzt bis zu 50{new_unit} Rabatt."

@@ -71,9 +71,7 @@ def test_ai_media_batches_selected_occurrence_windows_and_attaches_partial_succe
     def extract(source, words, *args, **kwargs):
         assert source == video
         assert len(words) == 2
-        assert {(word.start_time, word.end_time, word.sentence) for word in words} == {
-            (10.0, 12.0, "Selected line")
-        }
+        assert {(word.start_time, word.end_time, word.sentence) for word in words} == {(10.0, 12.0, "Selected line")}
         assert kwargs["keep_partial"] is True
         assert kwargs["audio_track_override"] is None
         assert kwargs["audio_only"] is False
@@ -331,9 +329,7 @@ def test_candidate_source_position_uses_representative_timing_through_note_rende
     assert rendered["Source"] == "series / episode @ 00:00:20"
 
 
-def test_resumed_anki_delivery_uses_original_video_track_and_audio_only_setting(
-    test_config, mock_services, tmp_path
-):
+def test_resumed_anki_delivery_uses_original_video_track_and_audio_only_setting(test_config, mock_services, tmp_path):
     video = tmp_path / "episode.mkv"
     video.touch()
     config = replace(test_config, screenshot_animated=True, screenshot_animated_format="avif")
@@ -481,17 +477,27 @@ def _real_anki_delivery(test_config, mock_services, monkeypatch):
         anki_fields={**test_config.anki_fields, "word": "Expression", "picture": "Picture", "audio": "SentenceAudio"},
     )
     anki = AnkiService(config)
-    monkeypatch.setattr(anki, "_ordered_note_type_field_names", lambda _note_type: ["Expression", "Picture", "SentenceAudio"])
+    monkeypatch.setattr(
+        anki, "_ordered_note_type_field_names", lambda _note_type: ["Expression", "Picture", "SentenceAudio"]
+    )
     monkeypatch.setattr(anki, "_reconcile_candidate_add", lambda _candidate: ("new", None))
     monkeypatch.setattr(anki, "_save_candidate_add_snapshots", Mock())
     monkeypatch.setattr(anki, "_upload_dict_media_batch", Mock())
-    monkeypatch.setattr(anki, "match_existing_candidates", lambda candidates, _fields: [
-        DuplicateCheck(DuplicateCheckStatus.MATCH if candidate.canonical_expression == "existing" else DuplicateCheckStatus.NO_MATCH)
-        for candidate in candidates
-    ])
-    monkeypatch.setattr(anki, "_probe_duplicates", lambda notes: [
-        note["fields"]["Expression"] == "existing" for note in notes
-    ])
+    monkeypatch.setattr(
+        anki,
+        "match_existing_candidates",
+        lambda candidates, _fields: [
+            DuplicateCheck(
+                DuplicateCheckStatus.MATCH
+                if candidate.canonical_expression == "existing"
+                else DuplicateCheckStatus.NO_MATCH
+            )
+            for candidate in candidates
+        ],
+    )
+    monkeypatch.setattr(
+        anki, "_probe_duplicates", lambda notes: [note["fields"]["Expression"] == "existing" for note in notes]
+    )
     submitted = Mock(side_effect=lambda notes: list(range(1, len(notes) + 1)))
     monkeypatch.setattr(anki, "_submit_add_notes", submitted)
     processor = build_processor(config=config, **{**mock_services, "anki_service": anki}, presenter=Mock())
@@ -541,7 +547,9 @@ def test_new_ai_notes_surface_missing_extraction_and_store_failures_without_bad_
     assert not result.success
     assert anki.last_missing_candidate_media == 6
     assert any("6 requested media field(s)" in error and "before retrying" in error for error in result.errors)
-    assert all(not note["fields"]["Picture"] and not note["fields"]["SentenceAudio"] for note in submitted.call_args.args[0])
+    assert all(
+        not note["fields"]["Picture"] and not note["fields"]["SentenceAudio"] for note in submitted.call_args.args[0]
+    )
 
 
 @pytest.mark.parametrize(("with_video", "by_path"), [(False, False), (True, False), (True, True)])
@@ -559,7 +567,9 @@ def test_text_and_audio_only_handoffs_do_not_require_screenshot(
     extract.side_effect = lambda _video, words, *_args, **_kwargs: [
         (words[0], MediaData(audio_path=audio, audio_filename=audio.name))
     ]
-    monkeypatch.setattr(anki._media_store, "store_by_path_only", Mock(return_value={audio.name: audio.name} if by_path else {}))
+    monkeypatch.setattr(
+        anki._media_store, "store_by_path_only", Mock(return_value={audio.name: audio.name} if by_path else {})
+    )
     monkeypatch.setattr(anki, "_store_media_files_batch", Mock(return_value={audio.name}))
     result = processor.deliver_candidates_for_handoff(
         [candidate],

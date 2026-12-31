@@ -26,7 +26,8 @@ def _load(tmp_path, contents):
     path = tmp_path / "reading.md"
     path.write_text(contents, encoding="utf-8")
     return markdown_source.load(
-        ReadingSourceRef(kind="markdown", path=path), rules=get_profile("de").sentence_rules,
+        ReadingSourceRef(kind="markdown", path=path),
+        rules=get_profile("de").sentence_rules,
     )
 
 
@@ -56,15 +57,17 @@ def test_reading_excerpts_follow_exact_citations_not_title(tmp_path):
     entries = parser.reading_entries(document.units)
     offsets = EpisodeProcessor._reading_study_body_starts(owner, document, entries)
     first, _ = entries
-    assert first[2][offsets[first]:] == _BODY
+    assert first[2][offsets[first] :] == _BODY
     assert not EpisodeProcessor._reading_study_body_starts(
-        owner, document, [(first[0], first[1], first[2].replace("NEUE", "ALTE"))],
+        owner,
+        document,
+        [(first[0], first[1], first[2].replace("NEUE", "ALTE"))],
     )
     old_doc = replace(document, units=[replace(unit, study_body_start=0) for unit in document.units])
     assert EpisodeProcessor._reading_enrichment_key(document) == EpisodeProcessor._reading_enrichment_key(old_doc)
 
     def saved_extraction(sentences, *_args, **_kwargs):
-        sentence, = sentences
+        (sentence,) = sentences
         assert sentence.text == first[2]
         items = []
         for target in _TARGETS:
@@ -72,16 +75,30 @@ def test_reading_excerpts_follow_exact_citations_not_title(tmp_path):
             right = left + len(target) - 1
             start = next(i for i, t in enumerate(sentence.tokens) if t.start == left)
             end = next(i for i, t in enumerate(sentence.tokens) if t.end == right)
-            items.append(EnrichmentItem(
-                target.rstrip("?"), "fixed_expression", (EvidenceRange(start, end, left, right, target),),
-                "definition", None, None, None, None, (),
-            ))
+            items.append(
+                EnrichmentItem(
+                    target.rstrip("?"),
+                    "fixed_expression",
+                    (EvidenceRange(start, end, left, right, target),),
+                    "definition",
+                    None,
+                    None,
+                    None,
+                    None,
+                    (),
+                )
+            )
         extracted = SentenceResult(sentence.sentence_id, "success", tuple(items), ())
         return SimpleNamespace(
-            sentences=[SimpleNamespace(
-                sentence_id=sentence.sentence_id, result=extracted,
-                cache_state="succeeded", error_code=None, warning_codes=(),
-            )],
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=sentence.sentence_id,
+                    result=extracted,
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=(),
+                )
+            ],
             warning_codes=(),
         )
 
@@ -90,9 +107,16 @@ def test_reading_excerpts_follow_exact_citations_not_title(tmp_path):
         patch.object(pipeline, "repair_phrase_study_sentences", side_effect=AssertionError("not a rewrite case")),
     ):
         result = pipeline.enrich_subtitle_entries(
-            configured(tmp_path), source_key="layout", episode=document.title,
-            source_language="de", entries=[first], merge_cues=False, reading_units=True,
-            reading_study_body_starts=offsets, credential_backend=CredentialBackend(), prefer_ai_study_examples=True,
+            configured(tmp_path),
+            source_key="layout",
+            episode=document.title,
+            source_language="de",
+            entries=[first],
+            merge_cues=False,
+            reading_units=True,
+            reading_study_body_starts=offsets,
+            credential_backend=CredentialBackend(),
+            prefer_ai_study_examples=True,
         )
     candidates = {c.canonical_expression: c for c in result.candidates}
     assert len(candidates) == 3

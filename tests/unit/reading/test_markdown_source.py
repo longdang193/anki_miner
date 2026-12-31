@@ -33,11 +33,22 @@ _DEUROPA_SUMMARY = (
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
 def test_deuropa_export_summary_is_not_mined_and_source_labels_are_preserved(tmp_path, newline):
-    text = newline.join([
-        _DEUROPA_TITLE.replace(" - ", " \u2014 ") if newline == "\r\n" else _DEUROPA_TITLE,
-        "", _DEUROPA_SUMMARY, "", "## Lesen Teil 1", "", "Der Pilot kommt.",
-        "", "This English quotation is genuine.", "", _DEUROPA_SUMMARY, "",
-    ])
+    text = newline.join(
+        [
+            _DEUROPA_TITLE.replace(" - ", " \u2014 ") if newline == "\r\n" else _DEUROPA_TITLE,
+            "",
+            _DEUROPA_SUMMARY,
+            "",
+            "## Lesen Teil 1",
+            "",
+            "Der Pilot kommt.",
+            "",
+            "This English quotation is genuine.",
+            "",
+            _DEUROPA_SUMMARY,
+            "",
+        ]
+    )
     path = tmp_path / "export.md"
     path.write_bytes(text.encode("utf-8"))
     doc = markdown_source.load(_ref(path))
@@ -49,11 +60,14 @@ def test_deuropa_export_summary_is_not_mined_and_source_labels_are_preserved(tmp
     assert doc.units[0].study_body_start == 0
 
 
-@pytest.mark.parametrize("first, blank, next_heading", [
-    ("# Journalist's research", "\n\n", "## Chapter 1"),
-    (_DEUROPA_TITLE, "\n", "## Lesen Teil 1"),
-    (_DEUROPA_TITLE, "\n\n", "Not a heading."),
-])
+@pytest.mark.parametrize(
+    "first, blank, next_heading",
+    [
+        ("# Journalist's research", "\n\n", "## Chapter 1"),
+        (_DEUROPA_TITLE, "\n", "## Lesen Teil 1"),
+        (_DEUROPA_TITLE, "\n\n", "Not a heading."),
+    ],
+)
 def test_machine_summary_shape_requires_exact_export_prefix(tmp_path, first, blank, next_heading):
     doc = _load(tmp_path, first + blank + _DEUROPA_SUMMARY + "\n\n" + next_heading + "\n\nDer Pilot kommt.")
     assert any("pilot sample copies" in row.text for row in doc.units)
@@ -68,24 +82,33 @@ _SESSION_TIMEOUT = "\u26a0\ufe0f Ila ma t7rktich ghadi tkhrej mn Session b3d 30s
 def test_deuropa_session_chrome_does_not_replace_genuine_prose(tmp_path, join):
     prefix = f"{_DEUROPA_TITLE}\n\n{_DEUROPA_SUMMARY}\n\n## Lesen Teil 1\n\n"
     body = (
-        "Sie suchen ein Kinderbuch. Er m\u00f6chte mehr erfahren." + join + _SESSION_CONTROLS + "\n"
-        + _SESSION_TIMEOUT + "\n\nDie n\u00e4chste Session kommt.\n\nThis English quotation is genuine."
+        "Sie suchen ein Kinderbuch. Er m\u00f6chte mehr erfahren."
+        + join
+        + _SESSION_CONTROLS
+        + "\n"
+        + _SESSION_TIMEOUT
+        + "\n\nDie n\u00e4chste Session kommt.\n\nThis English quotation is genuine."
     )
     doc = _load(tmp_path, prefix + body, rules=get_profile("de").sentence_rules)
     assert [unit.text for unit in doc.units] == [
-        "Sie suchen ein Kinderbuch.", "Er m\u00f6chte mehr erfahren.",
-        "Die n\u00e4chste Session kommt.", "This English quotation is genuine.",
+        "Sie suchen ein Kinderbuch.",
+        "Er m\u00f6chte mehr erfahren.",
+        "Die n\u00e4chste Session kommt.",
+        "This English quotation is genuine.",
     ]
     assert [unit.index for unit in doc.units] == list(range(4))
     assert doc.units[2].location_label.endswith("\u00b64" if join == "\n\n" else "\u00b63")
 
 
-@pytest.mark.parametrize("deuropa_export, controls, continuation", [
-    (False, _SESSION_CONTROLS, ""),
-    (True, _SESSION_CONTROLS.replace("deuropa.app", "example.invalid"), ""),
-    (True, "", ""),
-    (True, _SESSION_CONTROLS, "\nDer griechische Ausdruck steht hier."),
-])
+@pytest.mark.parametrize(
+    "deuropa_export, controls, continuation",
+    [
+        (False, _SESSION_CONTROLS, ""),
+        (True, _SESSION_CONTROLS.replace("deuropa.app", "example.invalid"), ""),
+        (True, "", ""),
+        (True, _SESSION_CONTROLS, "\nDer griechische Ausdruck steht hier."),
+    ],
+)
 def test_deuropa_session_footer_requires_the_exact_trailing_pair(tmp_path, deuropa_export, controls, continuation):
     prefix = f"{_DEUROPA_TITLE}\n\n{_DEUROPA_SUMMARY}\n\n## Lesen Teil 1\n\n" if deuropa_export else ""
     doc = _load(tmp_path, prefix + controls + "\n" + _SESSION_TIMEOUT + continuation)
@@ -287,11 +310,14 @@ def test_markdown_presizing_does_not_inject_padding_if_file_shrinks(tmp_path, mo
     assert [unit.text for unit in doc.units] == ["Short new text."]
 
 
-@pytest.mark.parametrize(("data", "encodings"), [
-    (b"\xef\xbb\xbfCaf\xc3\xa9. Noch ein Satz.", ("cp1252",)),
-    (b"Preis: 20 \x80. Fr\xfches Caf\xe9.", ("cp1252", "latin1")),
-    (b"\xef\xbb", ("cp1252",)),
-])
+@pytest.mark.parametrize(
+    ("data", "encodings"),
+    [
+        (b"\xef\xbb\xbfCaf\xc3\xa9. Noch ein Satz.", ("cp1252",)),
+        (b"Preis: 20 \x80. Fr\xfches Caf\xe9.", ("cp1252", "latin1")),
+        (b"\xef\xbb", ("cp1252",)),
+    ],
+)
 def test_markdown_chunked_input_retains_decode_priority_and_exact_bytes(tmp_path, monkeypatch, data, encodings):
     path = tmp_path / "book.md"
     path.write_bytes(data)
@@ -328,10 +354,13 @@ def test_markdown_source_observes_cancellation_before_read(tmp_path):
         markdown_source.load(_ref(path), cancel_check=lambda: True)
 
 
-@pytest.mark.parametrize(("parser_type", "text"), [
-    (ParserBlock, "Ordinary wrapped prose without a paragraph break.\n" * 250),
-    (ParserInline, "Inline text with **bold** and *emphasis*. " * 250),
-])
+@pytest.mark.parametrize(
+    ("parser_type", "text"),
+    [
+        (ParserBlock, "Ordinary wrapped prose without a paragraph break.\n" * 250),
+        (ParserInline, "Inline text with **bold** and *emphasis*. " * 250),
+    ],
+)
 def test_markdown_source_observes_cancellation_inside_parser_rule_loops(tmp_path, monkeypatch, parser_type, text):
     path = tmp_path / "book.md"
     path.write_text(text, encoding="utf-8")
@@ -376,8 +405,10 @@ def test_markdown_can_cancel_inside_a_single_long_sentence_split(tmp_path, monke
     monkeypatch.setattr(markdown_source, "split_sentences", observed_split)
     with pytest.raises(OperationCancelled, match=markdown_source.READING_CANCELLED):
         _load(
-            tmp_path, "Large paragraph " * 3000 + "ends here.",
-            rules=get_profile("en").sentence_rules, cancel_check=cancel_after_split_starts,
+            tmp_path,
+            "Large paragraph " * 3000 + "ends here.",
+            rules=get_profile("en").sentence_rules,
+            cancel_check=cancel_after_split_starts,
         )
     assert checks == 2
 
@@ -419,7 +450,7 @@ Another paragraph with a [second reference][later].
 """
     # Repeat prose after these constructs so the regular batched rule hook
     # executes many times in addition to the phase checkpoints.
-    text += ("More **included** prose.\n\n" * 100)
+    text += "More **included** prose.\n\n" * 100
     without = _load(tmp_path, text, rules=get_profile("en").sentence_rules)
     checks = 0
 
@@ -483,7 +514,8 @@ def test_markdown_detector_accepts_case_insensitive_extensions_and_folder(tmp_pa
 
 def test_thematic_breaks_do_not_remove_opening_prose(tmp_path):
     document = _load(
-        tmp_path, "---\n\n# First chapter\n\nOpening prose with a colon: an example.\n\n---\n\nLast part.",
+        tmp_path,
+        "---\n\n# First chapter\n\nOpening prose with a colon: an example.\n\n---\n\nLast part.",
     )
     assert document.title == "novel"
     assert [unit.text for unit in document.units] == ["Opening prose with a colon: an example.", "Last part."]
@@ -515,7 +547,11 @@ def test_html_blocks_stay_separate_but_markdown_line_break_reflows(tmp_path):
         rules=get_profile("en").sentence_rules,
     )
     assert [unit.text for unit in document.units] == [
-        "First paragraph", "Second paragraph", "One item", "Two items", "First verse Second verse",
+        "First paragraph",
+        "Second paragraph",
+        "One item",
+        "Two items",
+        "First verse Second verse",
     ]
     assert len({unit.location_label for unit in document.units}) == 5
 
@@ -539,7 +575,8 @@ def test_hard_breaks_do_not_change_mining_paragraph(tmp_path, separator):
 
 def test_hard_breaks_keep_japanese_sentences_in_one_paragraph(tmp_path):
     document = _load(
-        tmp_path, "これは  \n続きです。  \n次です。\n\n最後です。",
+        tmp_path,
+        "これは  \n続きです。  \n次です。\n\n最後です。",
         rules=get_profile("ja").sentence_rules,
     )
     assert [(unit.text, unit.location_label) for unit in document.units] == [
@@ -581,7 +618,10 @@ def test_cli_reading_entry_opens_relative_markdown_path(tmp_path, monkeypatch):
     path.write_text("# Kapitel\n\nLesbarer Text.", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     document = open_reading(
-        AnkiMinerConfig(), None, Path(path.name), cancel_check=lambda: False,
+        AnkiMinerConfig(),
+        None,
+        Path(path.name),
+        cancel_check=lambda: False,
     )
     assert [unit.text for unit in document.units] == ["Lesbarer Text."]
     assert document.units[0].location_label == "Kapitel · ¶1"
@@ -597,7 +637,9 @@ def test_structured_markdown_fields_keep_separate_units_in_one_paragraph(tmp_pat
     lines = ["**Date:** Saturday", "**Price:** 99 euros", "**Meeting:** City Hall"]
     document = _load(tmp_path, "# Event\n\n" + separator.join(lines), rules=get_profile("en").sentence_rules)
     assert [unit.text for unit in document.units] == [
-        "Date: Saturday", "Price: 99 euros", "Meeting: City Hall",
+        "Date: Saturday",
+        "Price: 99 euros",
+        "Meeting: City Hall",
     ]
     assert len({unit.location_label for unit in document.units}) == 1
 
@@ -605,11 +647,14 @@ def test_structured_markdown_fields_keep_separate_units_in_one_paragraph(tmp_pat
 @pytest.mark.parametrize("ellipsis", ["...", "\u2026"])
 def test_markdown_uses_line_ending_ellipsis_only_before_a_clear_restart(tmp_path, ellipsis):
     document = _load(
-        tmp_path, f"Perhaps the fox will{ellipsis}\nThen a bird sang.\n\nShe paused{ellipsis}\nand waited.",
+        tmp_path,
+        f"Perhaps the fox will{ellipsis}\nThen a bird sang.\n\nShe paused{ellipsis}\nand waited.",
         rules=get_profile("en").sentence_rules,
     )
     assert [unit.text for unit in document.units] == [
-        f"Perhaps the fox will{ellipsis}", "Then a bird sang.", f"She paused{ellipsis} and waited.",
+        f"Perhaps the fox will{ellipsis}",
+        "Then a bird sang.",
+        f"She paused{ellipsis} and waited.",
     ]
     assert document.units[0].location_label == document.units[1].location_label
     assert document.units[2].location_label != document.units[1].location_label
@@ -623,11 +668,14 @@ def test_standalone_contact_and_literal_bullet_lines_dont_join_adjacent_prose(tm
         rules=get_profile("en").sentence_rules,
     )
     assert [unit.text for unit in document.units] == [
-        "Contact the organizers", "help@example.org", "+49 123 456 789", "https://example.org",
-        "\u2022Bring water continued on a wrapped line", "\u25cf Pack a coat",
+        "Contact the organizers",
+        "help@example.org",
+        "+49 123 456 789",
+        "https://example.org",
+        "\u2022Bring water continued on a wrapped line",
+        "\u25cf Pack a coat",
     ]
     assert len({unit.location_label for unit in document.units}) == 1
-
 
 
 def test_german_markdown_ellipsis_distinguishes_noun_wrap_from_sentence_restart(tmp_path):
@@ -640,8 +688,10 @@ def test_german_markdown_ellipsis_distinguishes_noun_wrap_from_sentence_restart(
     )
     assert [unit.text for unit in document.units] == [
         "Ich suche noch ... B\u00fccher und Stifte.",
-        "Ich suchte weiter ...", "Dieses Mal fand ich etwas.",
-        "Wir warteten ....", "Alex kam zu sp\u00e4t.",
+        "Ich suchte weiter ...",
+        "Dieses Mal fand ich etwas.",
+        "Wir warteten ....",
+        "Alex kam zu sp\u00e4t.",
     ]
     assert document.units[1].location_label == document.units[2].location_label
     assert document.units[3].location_label == document.units[4].location_label
@@ -651,7 +701,8 @@ def test_german_markdown_ellipsis_distinguishes_noun_wrap_from_sentence_restart(
 @pytest.mark.parametrize("ellipsis", ["...", "\u2026"])
 def test_german_markdown_ellipsis_restarts_with_an_inverted_clause(tmp_path, separator, ellipsis):
     document = _load(
-        tmp_path, f"Wir warteten {ellipsis}{separator}Morgen kam Alex.",
+        tmp_path,
+        f"Wir warteten {ellipsis}{separator}Morgen kam Alex.",
         rules=get_profile("de").sentence_rules,
     )
     assert [unit.text for unit in document.units] == [f"Wir warteten {ellipsis}", "Morgen kam Alex."]
@@ -663,20 +714,25 @@ def test_german_markdown_ellipsis_restarts_with_an_inverted_clause(tmp_path, sep
 @pytest.mark.parametrize("lead", ["Join us at the venue.", "Join us at the venue"])
 def test_markdown_isolates_first_and_last_field_from_neighboring_prose(tmp_path, separator, field, lead):
     document = _load(
-        tmp_path, separator.join((lead, field, "We meet at ten.")),
+        tmp_path,
+        separator.join((lead, field, "We meet at ten.")),
         rules=get_profile("en").sentence_rules,
     )
     assert [unit.text for unit in document.units] == [
-        lead, field.replace("**", "").replace("__", ""), "We meet at ten.",
+        lead,
+        field.replace("**", "").replace("__", ""),
+        "We meet at ten.",
     ]
     assert len({unit.location_label for unit in document.units}) == 1
 
 
 def test_markdown_does_not_treat_an_ordinary_colon_wrap_as_a_field(tmp_path):
     document = _load(
-        tmp_path, "Look at this:\nSnow: it covered the road.\n\nMeeting: City Hall,\nnear the bus stop.",
+        tmp_path,
+        "Look at this:\nSnow: it covered the road.\n\nMeeting: City Hall,\nnear the bus stop.",
         rules=get_profile("en").sentence_rules,
     )
     assert [unit.text for unit in document.units] == [
-        "Look at this: Snow: it covered the road.", "Meeting: City Hall, near the bus stop.",
+        "Look at this: Snow: it covered the road.",
+        "Meeting: City Hall, near the bus stop.",
     ]

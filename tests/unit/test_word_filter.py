@@ -1055,6 +1055,52 @@ class TestWordFilterService:
 
             assert result == []
 
+        def test_up_to_i_plus_2_gives_both_words_their_shared_line(self, test_config):
+            """Issue #156: an i+2 line serves each of its two unknown words."""
+            service = WordFilterService(test_config)
+            lines = [self._line({"X", "Y"}, text="i+2", start=5.0, end=6.0)]
+
+            result = service.filter_i_plus_one([create_word("X"), create_word("Y")], lines, max_unknown=2)
+
+            assert [(w.lemma, w.sentence, w.start_time) for w in result] == [("X", "i+2", 5.0), ("Y", "i+2", 5.0)]
+
+        def test_up_to_i_plus_2_drops_an_i_plus_3_line_and_up_to_i_plus_3_keeps_it(self, test_config):
+            service = WordFilterService(test_config)
+            words = [create_word("X"), create_word("Y"), create_word("Z")]
+            lines = [self._line({"X", "Y", "Z"}, text="i+3")]
+
+            assert service.filter_i_plus_one(words, lines, max_unknown=2) == []
+            assert [w.sentence for w in service.filter_i_plus_one(words, lines, max_unknown=3)] == ["i+3"] * 3
+
+        def test_up_to_i_plus_2_takes_the_earliest_line_within_the_cap(self, test_config):
+            """The filter is a gate: the earliest line within the cap wins, not the one with fewest unknowns."""
+            service = WordFilterService(test_config)
+            lines = [
+                self._line({"X", "Y", "Z"}, text="i+3 first", start=0.0, end=1.0),
+                self._line({"X", "Y"}, text="i+2 second", start=10.0, end=11.0),
+                self._line({"X"}, text="i+1 third", start=20.0, end=21.0),
+            ]
+
+            result = service.filter_i_plus_one(
+                [create_word("X")], lines, all_unknown_lemmas={"X", "Y", "Z"}, max_unknown=2
+            )
+
+            assert [w.sentence for w in result] == ["i+2 second"]
+
+        def test_up_to_i_plus_2_counts_unknowns_that_are_not_targets(self, test_config):
+            """Issue #74 holds for i+N: a filtered-out unknown still counts toward the cap."""
+            service = WordFilterService(test_config)
+            lines = [self._line({"X", "Y", "filtered"}, text="three unknowns")]
+
+            result = service.filter_i_plus_one(
+                [create_word("X"), create_word("Y")],
+                lines,
+                all_unknown_lemmas={"X", "Y", "filtered"},
+                max_unknown=2,
+            )
+
+            assert result == []
+
         def test_multiple_words_independent(self, test_config):
             """Independent words pick their own earliest i+1 lines.
 
@@ -1909,10 +1955,10 @@ class TestAttachLineUnknownCounts:
 
         assert [c.line_unknown_count for c in word.sentence_candidates] == [2, 1]
 
-
     def test_counts_each_referenced_text_once_even_at_zero(self, test_config):
         service = WordFilterService(test_config)
         counts = []
+
         class CountingFronts(frozenset):
             def __and__(self, other):
                 counts.append(self)
@@ -2106,6 +2152,36 @@ class TestIPlusOneKeysOnCardFront:
         result = self._i_plus_one(service, unknown, index)
 
         assert [w.sentence for w in result] == ["人生を賭ける。"]
+
+    @pytest.mark.parametrize(
+        ("first", "second", "front"),
+        [
+            ("ワタシは学校に行く。", "私は学校に行く。", "私"),
+            ("私は学校に行く。", "ワタシは学校に行く。", "私"),
+            ("オマエが悪い。", "お前が悪い。", "お前"),
+            ("ワレは王だ。", "我は王だ。", "我"),
+            ("手が痛い。", "手ぇが痛い。", "手"),
+            ("手ぇが痛い。", "手が痛い。", "手"),
+        ],
+    )
+    def test_a_swap_to_another_spelling_keeps_the_fronts_furigana_and_reading(self, test_config, first, second, front):
+        """The front does not change with the line, so its ruby and reading are read from it, not the new surface."""
+        from anki_miner.services.subtitle_parser import SubtitleParserService
+
+        parser = SubtitleParserService(test_config)
+        units = [ReadingUnit(text=t, index=i, location_label=f"p.{i}") for i, t in enumerate((first, second))]
+        words, index, _counts = parser.parse_text_units(units, True)
+        word = next(w for w in words if w.mined_form == front)
+        service = WordFilterService(test_config, tagger_source=parser._tagger)
+
+        moved = service._swap_word_to_line(word, next(line for line in index if line.line_text == second))
+
+        assert (moved.sentence, moved.mined_form) == (second, front)
+        assert moved.surface != word.surface
+        assert (moved.expression_furigana, moved.expression_reading) == (
+            word.expression_furigana,
+            word.expression_reading,
+        )
 
     def test_a_known_lemma_sibling_does_not_count_as_unknown(self, test_config):
         words, index = self._parse(test_config, "撮るぞ", "任せろ、取るから")
@@ -2589,8 +2665,7 @@ def test_sentence_variant_clone_preserves_metadata_but_has_its_own_leaf_list(tes
     word.line_expansion = (1, 1)
     cues = [
         LineLemmas("original", frozenset({"A"}), 0.0, 1.0, 1.0),
-        LineLemmas("A here", frozenset({"A"}), 2.0, 3.0, 1.0,
-                   lemma_spans=(("A", "A", 0, 1, 1),))
+        LineLemmas("A here", frozenset({"A"}), 2.0, 3.0, 1.0, lemma_spans=(("A", "A", 0, 1, 1),)),
     ]
 
     service.attach_sentence_candidates([word], cues)
@@ -2599,9 +2674,17 @@ def test_sentence_variant_clone_preserves_metadata_but_has_its_own_leaf_list(tes
     # Match the entire dataclass reconstruction, including fields that the
     # swap does not touch. TokenizedWord has no custom initialization hook.
     assert second == dataclasses.replace(
-        word, surface="A", surface_start=0, surface_end=1, highlight_end=1,
-        sentence="A here", start_time=2.0, end_time=3.0, duration=1.0,
-        sentence_candidates=[], line_expansion=(0, 0),
+        word,
+        surface="A",
+        surface_start=0,
+        surface_end=1,
+        highlight_end=1,
+        sentence="A here",
+        start_time=2.0,
+        end_time=3.0,
+        duration=1.0,
+        sentence_candidates=[],
+        line_expansion=(0, 0),
     )
     assert second is not word and first is not second
     assert second.frequency_rank == 23 and second.expression_audio_available is True

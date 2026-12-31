@@ -102,7 +102,7 @@ Grab the download for your platform from the [latest release](https://github.com
 | Linux (Debian/Ubuntu) | `anki-miner_*_amd64.deb` |
 | Linux (other) | `AnkiMiner-*-Linux-x86_64.AppImage` |
 
-¹ Excludes AVIF screenshots and silence removal for generated subtitles.
+¹ Excludes AVIF screenshots, Video OCR, and silence removal for generated subtitles.
 
 <details>
 <summary><strong>First-run notes (unsigned builds)</strong></summary>
@@ -150,70 +150,10 @@ For full development setup, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - **Video** - mine a single video/subtitle pair, a batch folder, YouTube or Bilibili URLs, or a whole series into one frequency-ranked deck.
 - **Audiobooks** - mine audiobooks, podcasts, radio, songs (audio + subtitle/transcript pairs).
-- **Reading** - mine manga (mokuro), novels (`.epub`, `.txt`, `.pdf`, `.md`, `.markdown`; single book or a whole folder), standalone subtitle files, or pasted text.
+- **Reading** - mine manga (mokuro), novels (`.epub`, `.txt`, `.pdf`; single book or a whole folder), standalone subtitle files, pasted text or web articles, or a sentence deck already in Anki.
 - **Analytics** - mining history, difficulty rankings, milestones.
-- **Utilities** - generate subtitles (local Whisper by default, optionally Deepgram), retime subtitles (ffsubsync/alass), condense media to dialogue-only audio, download video/audio/subtitles from any site yt-dlp supports, copy the worth-learning part of a premade deck into a new one, backfill fields on existing cards, OCR manga page images into .mokuro files (mokuro), and time an audiobook to its book's text (Audiobook Sync).
+- **Utilities** - generate subtitles (local Whisper), retime subtitles (ffsubsync/alass), condense media to dialogue-only audio, download video/audio/subtitles from any site yt-dlp supports, copy the worth-learning part of a premade deck into a new one, backfill fields on existing cards, OCR manga page images into .mokuro files (mokuro), time an audiobook to its book's text (Audiobook Sync), read burned-in subtitles (Video OCR), save a video's tracks, check how much you already know (Readability), and even out card volume.
 - **Settings** - everything configurable.
-
-**Interactive mining:** Mine the source, optionally run AI sentence enrichment,
-then choose **Anki only**, **Export only** (Markdown, CSV, or JSON), or
-**Anki + Export**. AI enrichment uses the provider configured in **Settings → AI**,
-and can find expressions even when there are no new native words. **Recommend
-example** in Novels is separate: it helps choose an example for an existing word.
-Before starting AI, Anki Miner checks the configured Anki destination without
-writing to it. If the check fails, you can cancel or explicitly run AI for file
-export only. Skipping AI and choosing Export only does not require that check.
-Unattended Video Batch uses the AI and output defaults in Settings.
-
-In Reading, enrichment defaults to text units containing the selected native words
-when there are any. The broader option covers the current reading item. Each pass
-is limited to 300 text units; for longer sources, narrow the word selection or
-mine a shorter excerpt. The chosen text is sent to the configured provider only
-after **Start AI Enrichment**.
-
-When opted-in enrichment supplies a usable study sentence, it becomes the card
-sentence by default. Good originals can stay unchanged. For a typo or broken
-source block, enrichment asks for the smallest clear repair, without changing
-the target words or inventing details. You can compare the suggestion with the
-exact original and choose the original instead; there is no need to confirm
-every good suggestion. If the result cannot be validated, the original is
-kept. Native Reading adjustments are requested in the same enrichment batches,
-not in a separate request per word.
-
-The original stays attached as source evidence. When the card sentence differs,
-Anki does not play or show the original sentence's audio, image, or translation
-as if they belonged to the new text. Rich exports can include **Study sentence**
-separately from source text and media.
-
-The separate **Recommend example** control prefers a usable, exact source
-sentence containing the selected word. Headings, lists, and incomplete snippets
-are not offered as whole originals. If no suitable original exists and
-recommendation is enabled, the model can suggest one generated sentence without
-replacing the existing selection on its own.
-
-**Optional cloud transcription:** In **Settings → Transcription & Alignment**, choose
-**Deepgram (cloud)** as the **Generate Subtitles provider**, then select Nova-3
-or Nova-2. Save an API key in **Transcription & Alignment** to use the operating
-system credential store, or set `DEEPGRAM_API_KEY` in the environment that launches
-Anki Miner. The saved key takes precedence. Clearing it leaves the environment
-fallback in effect, if set. The key is never written to app settings or exports.
-Starting **Generate Subtitles** uploads
-the selected audio track to Deepgram and may incur charges. The request opts
-out of Deepgram's model-improvement program. Smart Format and Utterances are
-on by default, using Deepgram's 0.8-second utterance split. Cancel closes the
-local connection promptly and sends no other file. It cannot undo bytes already
-sent, stop server-side work, or reverse billing. A request also has a total time limit.
-Alignment, Audiobook Sync, YouTube, and the CLI keep using their existing
-local transcription behavior. See [Deepgram's supported languages and models](https://developers.deepgram.com/docs/models-languages-overview/).
-
-**Sentence-timed card audio:** Keep `episode.words.json` beside `episode.srt`
-and select the SRT as usual. Generate Subtitles writes the companion file
-when the transcription engine provides usable word times. Anki Miner checks
-that it matches the subtitle and media, and uses the full spoken sentence for
-card audio where it can match the words reliably. The original cue timing is
-still used for source positions. Existing SRTs still work without the companion
-file. Missing or unverified timings, a nonzero subtitle offset, or a manually
-selected audio track use cue timing instead. Manual clip edits take precedence.
 
 ## Other Features
 
@@ -221,11 +161,10 @@ selected audio track use cue timing instead. Manual clip edits take precedence.
 - Word Curator - review every candidate word before cards are made, with its scene, manga page, and dictionary entry side by side.
 - Undo a run - delete the notes a run just created, straight from its results dialog.
 - Extensive filtering: i+1, frequency rank range, blacklist, regex, wordsets, and more.
-- Offline Yomitan dictionary import - definitions, pitch accent, frequency - chained by priority.
+- Offline dictionary import (Yomitan, StarDict, CSV) - definitions, pitch accent, frequency - chained by priority.
 - Multiple frequency lists chained by priority.
 - Word audio on cards from local audio packs, JapanesePod101, Google TTS, or Microsoft Edge TTS.
 - Sentence audio on Reading cards from Google Translate TTS, or Naver Papago for Japanese and Korean (off by default).
-- German Novels curation has an optional [Wortfamilien order](RESOURCES.md#german-word-families-in-reading--novels) that uses a local index without changing exports.
 - Per-dictionary glossary styling, Yomitan-style.
 - Embedded libmpv video preview - play a word's scene while curating, or nudge subtitle timing with live playback.
 - Animated screenshots (see example cards above).

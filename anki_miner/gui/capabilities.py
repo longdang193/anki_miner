@@ -80,6 +80,7 @@ UTILITY_SUBTABS: tuple[str, ...] = (
     "readability",
     "tracks",
     "videoocr",
+    "volume",
 )
 # Valid sub-tab keys per container main tab (resolved by the container's
 # duck-typed ``open_subtab``). Main tabs absent here have no sub-tabs.
@@ -111,6 +112,7 @@ def utility_labels() -> dict[str, str]:
         "readability": QCoreApplication.translate("MainWindow", "Readability"),
         "tracks": QCoreApplication.translate("MainWindow", "Tracks"),
         "videoocr": QCoreApplication.translate("MainWindow", "Video OCR"),
+        "volume": QCoreApplication.translate("MainWindow", "Volume"),
     }
 
 
@@ -464,7 +466,7 @@ CAPABILITIES: tuple[Capability, ...] = (
             "Pick a line, nudge the offset with the arrow keys, and instantly hear it to check the sync against the video.",
         ),
         category=_CAT_WORKFLOWS,
-        target=CapabilityTarget("subtitles", "retime"),
+        target=CapabilityTarget("video", "single"),
         keywords=("nudge", "manual sync", "by ear", "listen", "a/b compare", "offset preview"),
     ),
     Capability(
@@ -773,10 +775,26 @@ CAPABILITIES: tuple[Capability, ...] = (
     Capability(
         id="i-plus-one",
         title=QT_TRANSLATE_NOOP("Capabilities", "i+1 sentence mining"),
-        description=QT_TRANSLATE_NOOP("Capabilities", "Mine only sentences that contain exactly one unknown word."),
+        description=QT_TRANSLATE_NOOP(
+            "Capabilities",
+            "Mine only sentences that contain exactly one unknown word, or up to two or three (i+2, i+3).",
+        ),
         category=_CAT_FILTERING,
         target=CapabilityTarget("settings", "sentences"),
-        keywords=("i+1", "n+1", "1t", "one unknown", "single unknown", "comprehensible input"),
+        keywords=(
+            "i+1",
+            "i+2",
+            "i+3",
+            "n+1",
+            "n+2",
+            "n+3",
+            "1t",
+            "one unknown",
+            "single unknown",
+            "two unknown",
+            "three unknown",
+            "comprehensible input",
+        ),
     ),
     Capability(
         id="frequency-rank-filter",
@@ -1210,7 +1228,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         # that drops the previous name makes the screen unfindable to exactly
         # the people who already knew it — so the words that found the old
         # Restyle cards… entry land here, on its Styling option. Generic styling
-        # words (css, card styling) stay with Settings' card-styling entry.
+        # words (css, card styling) stay with the card-styling entry.
         keywords=(
             "backfill",
             "update notes",
@@ -1241,10 +1259,11 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         id="dictionary-storage-folder",
-        title=QT_TRANSLATE_NOOP("Capabilities", "Move the resource storage folder"),
+        title=QT_TRANSLATE_NOOP("Capabilities", "Change the dictionary storage folder"),
         description=QT_TRANSLATE_NOOP(
             "Capabilities",
-            "Relocate where dictionaries and other indexed resources are stored, restore them from disk, or reimport everything.",
+            "Choose where dictionaries are stored. Dictionaries already installed are not moved. "
+            "Restore from Disk and Reimport All are on the same page.",
         ),
         category=_CAT_SOURCES,
         target=CapabilityTarget("settings", "dictionaries"),
@@ -1384,11 +1403,11 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         id="animated-clips",
-        title=QT_TRANSLATE_NOOP("Capabilities", "Animated clips (GIF/WebP)"),
+        title=QT_TRANSLATE_NOOP("Capabilities", "Animated clips (AVIF/WebP)"),
         description=QT_TRANSLATE_NOOP("Capabilities", "Use a short animated clip instead of a still screenshot."),
         category=_CAT_MEDIA,
         target=CapabilityTarget("settings", "media"),
-        keywords=("animated", "gif", "webp", "clip", "motion", "video card"),
+        keywords=("animated", "avif", "gif", "webp", "clip", "motion", "video card"),
     ),
     Capability(
         id="media-timing",
@@ -1422,9 +1441,13 @@ CAPABILITIES: tuple[Capability, ...] = (
     Capability(
         id="card-styling",
         title=QT_TRANSLATE_NOOP("Capabilities", "Card styling / CSS"),
-        description=QT_TRANSLATE_NOOP("Capabilities", "Apply a built-in card style or your own CSS."),
+        description=QT_TRANSLATE_NOOP(
+            "Capabilities",
+            "Definitions are styled automatically, including each dictionary's own style. "
+            "To refresh the styling on older cards, use Styling in Utilities → Card Backfill.",
+        ),
         category=_CAT_CARDS,
-        target=CapabilityTarget("settings", "anki"),
+        target=CapabilityTarget("subtitles", "backfill"),
         keywords=("css", "style", "card design", "template", "minimal", "appearance"),
     ),
     Capability(
@@ -1512,6 +1535,17 @@ CAPABILITIES: tuple[Capability, ...] = (
         ),
     ),
     Capability(
+        id="open-anki-on-start",
+        title=QT_TRANSLATE_NOOP("Capabilities", "Open Anki with Anki Miner"),
+        description=QT_TRANSLATE_NOOP(
+            "Capabilities",
+            "Start Anki when Anki Miner opens, if it isn't already running.",
+        ),
+        category=_CAT_CARDS,
+        target=CapabilityTarget("settings", "anki"),
+        keywords=("open anki", "start anki", "launch anki", "auto open", "startup"),
+    ),
+    Capability(
         id="sync-after-run",
         title=QT_TRANSLATE_NOOP("Capabilities", "Sync Anki after mining"),
         description=QT_TRANSLATE_NOOP(
@@ -1546,6 +1580,28 @@ CAPABILITIES: tuple[Capability, ...] = (
         ),
     ),
     Capability(
+        id="card-type",
+        title=QT_TRANSLATE_NOOP("Capabilities", "Choose the card type"),
+        description=QT_TRANSLATE_NOOP(
+            "Capabilities",
+            "For note types with marker fields, such as JP Mining Note, choose which card each word becomes: word and sentence, click, sentence or audio.",
+        ),
+        category=_CAT_CARDS,
+        target=CapabilityTarget("settings", "anki"),
+        keywords=("card type", "sentence card", "audio card", "click card", "word card", "marker field", "jpmn"),
+    ),
+    Capability(
+        id="card-order",
+        title=QT_TRANSLATE_NOOP("Capabilities", "Create cards in order of appearance"),
+        description=QT_TRANSLATE_NOOP(
+            "Capabilities",
+            "Add cards to Anki in the order their words appear in the media.",
+        ),
+        category=_CAT_CARDS,
+        target=CapabilityTarget("settings", "anki"),
+        keywords=("order of appearance", "card order", "chronological", "sort", "new card order"),
+    ),
+    Capability(
         id="bold-target-word",
         title=QT_TRANSLATE_NOOP("Capabilities", "Bold the mined word in the sentence"),
         description=QT_TRANSLATE_NOOP(
@@ -1555,6 +1611,17 @@ CAPABILITIES: tuple[Capability, ...] = (
         category=_CAT_CARDS,
         target=CapabilityTarget("settings", "sentences"),
         keywords=("bold", "highlight", "emphasize", "target word", "sentence formatting"),
+    ),
+    Capability(
+        id="full-sentences",
+        title=QT_TRANSLATE_NOOP("Capabilities", "Mine full sentences across subtitle lines"),
+        description=QT_TRANSLATE_NOOP(
+            "Capabilities",
+            "Join neighbouring subtitle lines, so the card has the whole sentence instead of a fragment.",
+        ),
+        category=_CAT_CARDS,
+        target=CapabilityTarget("settings", "sentences"),
+        keywords=("full sentence", "across subtitle lines", "merge lines", "join lines", "split sentence", "fragment"),
     ),
     # --- Appearance & language ---------------------------------------------
     Capability(
@@ -1690,7 +1757,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         description=QT_TRANSLATE_NOOP(
             "Capabilities",
             "Transcribe an audiobook and time the book's own sentences to it, writing an .srt the "
-            "Audiobook tab, Reading → Subtitle Files or a reader can use. A second run on the same audio "
+            "Audiobooks tab, Reading → Subtitle Files or a reader can use. A second run on the same audio "
             "reuses the saved transcript instead of transcribing again.",
         ),
         category=_CAT_TOOLS,
@@ -1773,6 +1840,27 @@ CAPABILITIES: tuple[Capability, ...] = (
             "srt",
             "sup",
             "pgs",
+        ),
+    ),
+    Capability(
+        id="even-out-volume",
+        title=QT_TRANSLATE_NOOP("Capabilities", "Even out the volume of existing cards"),
+        description=QT_TRANSLATE_NOOP(
+            "Capabilities",
+            "Measure the sentence audio on cards already in Anki, then bring the clips that are too quiet or too "
+            "loud to one loudness. Only the audio files change, never the notes. There is no undo.",
+        ),
+        category=_CAT_TOOLS,
+        target=CapabilityTarget("subtitles", "volume"),
+        keywords=(
+            "volume",
+            "loudness",
+            "normalize",
+            "too quiet",
+            "too loud",
+            "lufs",
+            "existing cards",
+            "old cards",
         ),
     ),
     Capability(

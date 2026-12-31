@@ -21,8 +21,7 @@ block_cipher = None
 project_root = os.path.abspath(".")
 preview_build = os.environ.get("ANKI_MINER_PREVIEW_BUILD") == "1"
 if preview_build and (
-    platform.system() != "Windows"
-    or not os.path.isfile(os.path.join(project_root, "anki_miner", "_preview_build.py"))
+    platform.system() != "Windows" or not os.path.isfile(os.path.join(project_root, "anki_miner", "_preview_build.py"))
 ):
     raise RuntimeError("A Windows preview build requires generated anki_miner/_preview_build.py metadata.")
 unidic_data = os.path.dirname(unidic_lite.__file__)
@@ -35,24 +34,16 @@ budoux_skip_nodes = os.path.join(budoux_dir, "skip_nodes.json")
 
 # Platform-specific icon
 if platform.system() == "Windows":
-    icon_file = os.path.join(
-        project_root, "anki_miner", "gui", "resources", "icons", "anki_miner.ico"
-    )
+    icon_file = os.path.join(project_root, "anki_miner", "gui", "resources", "icons", "anki_miner.ico")
 elif platform.system() == "Darwin":
-    icon_file = os.path.join(
-        project_root, "anki_miner", "gui", "resources", "icons", "anki_miner.icns"
-    )
+    icon_file = os.path.join(project_root, "anki_miner", "gui", "resources", "icons", "anki_miner.icns")
 else:
-    icon_file = os.path.join(
-        project_root, "anki_miner", "gui", "resources", "icons", "anki_miner.svg"
-    )
+    icon_file = os.path.join(project_root, "anki_miner", "gui", "resources", "icons", "anki_miner.svg")
 
 # Fall back to SVG on Linux; skip icon on Windows/macOS if native format not found
 if not os.path.exists(icon_file):
     if platform.system() == "Linux":
-        icon_file = os.path.join(
-            project_root, "anki_miner", "gui", "resources", "icons", "anki_miner.svg"
-        )
+        icon_file = os.path.join(project_root, "anki_miner", "gui", "resources", "icons", "anki_miner.svg")
     else:
         icon_file = None
 
@@ -87,9 +78,7 @@ if os.path.isdir(vendor_ffmpeg):
 _ffmpeg_is_static = platform.system() == "Darwin"
 ffmpeg_binaries = [(_f, "bin") for _f in ffmpeg_files] if _ffmpeg_is_static else []
 ffmpeg_toc = (
-    []
-    if _ffmpeg_is_static
-    else [(os.path.join("bin", os.path.basename(_f)), _f, "BINARY") for _f in ffmpeg_files]
+    [] if _ffmpeg_is_static else [(os.path.join("bin", os.path.basename(_f)), _f, "BINARY") for _f in ffmpeg_files]
 )
 
 # Bundle vendored alass binary. CI populates vendor/alass/ with a static build
@@ -162,9 +151,7 @@ if os.path.isdir(libmpv_license_dir):
 local_audio_license_dir = os.path.join(project_root, "licenses", "local-audio-yomichan")
 local_audio_license_datas = []
 if os.path.isdir(local_audio_license_dir):
-    local_audio_license_datas.append(
-        (local_audio_license_dir, os.path.join("licenses", "local-audio-yomichan"))
-    )
+    local_audio_license_datas.append((local_audio_license_dir, os.path.join("licenses", "local-audio-yomichan")))
 
 # Bundle the GPL-3.0 notice and upstream provenance for the Japanese code ported
 # from Yomitan (services/deinflection.py, services/japanese_transforms.py,
@@ -180,15 +167,13 @@ if os.path.isdir(yomitan_license_dir):
 vulkan_loader_license_dir = os.path.join(project_root, "licenses", "vulkan-loader")
 vulkan_loader_license_datas = []
 if os.path.isdir(vulkan_loader_license_dir):
-    vulkan_loader_license_datas.append(
-        (vulkan_loader_license_dir, os.path.join("licenses", "vulkan-loader"))
-    )
+    vulkan_loader_license_datas.append((vulkan_loader_license_dir, os.path.join("licenses", "vulkan-loader")))
 
-# kiwipiepy (Korean analyser) LGPL-3.0 notices: shipped whenever the license dir
+# kiwipiepy (Korean analyser) Apache-2.0 notices: shipped whenever the license dir
 # exists. Lands at sys._MEIPASS/licenses/kiwipiepy/ in the bundle. The engine
 # itself is excluded from the graph and arrives as a language pack the app
 # downloads — the notice ships anyway, because the app is what delivers the
-# engine to the user and the LGPL notice has to travel with it.
+# engine to the user and the notice has to travel with it.
 kiwipiepy_license_dir = os.path.join(project_root, "licenses", "kiwipiepy")
 kiwipiepy_license_datas = []
 if os.path.isdir(kiwipiepy_license_dir):
@@ -281,9 +266,7 @@ if os.path.isdir(es_model_license_dir):
 pt_core_news_sm_license_dir = os.path.join(project_root, "licenses", "pt_core_news_sm")
 pt_core_news_sm_license_datas = []
 if os.path.isdir(pt_core_news_sm_license_dir):
-    pt_core_news_sm_license_datas.append(
-        (pt_core_news_sm_license_dir, os.path.join("licenses", "pt_core_news_sm"))
-    )
+    pt_core_news_sm_license_datas.append((pt_core_news_sm_license_dir, os.path.join("licenses", "pt_core_news_sm")))
 
 # fr_core_news_sm (French spaCy model) LGPL-LR notice: shipped whenever the
 # license dir exists. Lands at sys._MEIPASS/licenses/fr_core_news_sm/. The model
@@ -334,9 +317,7 @@ if os.path.isdir(nb_model_license_dir):
 ro_core_news_sm_license_dir = os.path.join(project_root, "licenses", "ro_core_news_sm")
 ro_core_news_sm_license_datas = []
 if os.path.isdir(ro_core_news_sm_license_dir):
-    ro_core_news_sm_license_datas.append(
-        (ro_core_news_sm_license_dir, os.path.join("licenses", "ro_core_news_sm"))
-    )
+    ro_core_news_sm_license_datas.append((ro_core_news_sm_license_dir, os.path.join("licenses", "ro_core_news_sm")))
 
 # el_core_news_sm (Greek spaCy model) CC BY-NC-SA 3.0 notices: shipped whenever the
 # license dir exists. Lands at sys._MEIPASS/licenses/el_core_news_sm/. The model is a
@@ -368,9 +349,7 @@ if os.path.isdir(hu_core_news_md_license_dir):
 hr_core_news_sm_license_dir = os.path.join(project_root, "licenses", "hr_core_news_sm")
 hr_core_news_sm_license_datas = []
 if os.path.isdir(hr_core_news_sm_license_dir):
-    hr_core_news_sm_license_datas.append(
-        (hr_core_news_sm_license_dir, os.path.join("licenses", "hr_core_news_sm"))
-    )
+    hr_core_news_sm_license_datas.append((hr_core_news_sm_license_dir, os.path.join("licenses", "hr_core_news_sm")))
 # lt_core_news_sm (Lithuanian spaCy model) CC BY-SA 4.0 notices: shipped whenever the
 # license dir exists. Lands at sys._MEIPASS/licenses/lt_core_news_sm/. The model is a
 # language pack, never bundled; the notice travels because the app delivers it.
@@ -445,27 +424,21 @@ if os.path.isdir(camel_tools_license_dir):
 calima_msa_r13_license_dir = os.path.join(project_root, "licenses", "calima-msa-r13")
 calima_msa_r13_license_datas = []
 if os.path.isdir(calima_msa_r13_license_dir):
-    calima_msa_r13_license_datas.append(
-        (calima_msa_r13_license_dir, os.path.join("licenses", "calima-msa-r13"))
-    )
+    calima_msa_r13_license_datas.append((calima_msa_r13_license_dir, os.path.join("licenses", "calima-msa-r13")))
 # sl_core_news_sm (Slovenian spaCy model) CC BY-SA 4.0 notices: shipped whenever the
 # license dir exists. Lands at sys._MEIPASS/licenses/sl_core_news_sm/. The model is a
 # language pack, never bundled; the notice travels because the app delivers it.
 sl_core_news_sm_license_dir = os.path.join(project_root, "licenses", "sl_core_news_sm")
 sl_core_news_sm_license_datas = []
 if os.path.isdir(sl_core_news_sm_license_dir):
-    sl_core_news_sm_license_datas.append(
-        (sl_core_news_sm_license_dir, os.path.join("licenses", "sl_core_news_sm"))
-    )
+    sl_core_news_sm_license_datas.append((sl_core_news_sm_license_dir, os.path.join("licenses", "sl_core_news_sm")))
 # viet_text_tools (MIT) notice for the tone-placement fold ported into
 # anki_miner/languages/vi/tones.py: shipped whenever the license dir exists. Lands at
 # sys._MEIPASS/licenses/viet_text_tools/. The ported code is bundled, so the notice must be.
 viet_text_tools_license_dir = os.path.join(project_root, "licenses", "viet_text_tools")
 viet_text_tools_license_datas = []
 if os.path.isdir(viet_text_tools_license_dir):
-    viet_text_tools_license_datas.append(
-        (viet_text_tools_license_dir, os.path.join("licenses", "viet_text_tools"))
-    )
+    viet_text_tools_license_datas.append((viet_text_tools_license_dir, os.path.join("licenses", "viet_text_tools")))
 # HKCanCor (CC BY 4.0) and CC-CEDICT Canto (CC BY-SA 3.0) notices for the derived tables in
 # anki_miner/languages/yue/data/ (spoken-jyutping overrides, simplified-only set), which the
 # bundle carries. Land at sys._MEIPASS/licenses/hkcancor/ and licenses/cc-cedict-canto/.
@@ -476,9 +449,8 @@ if os.path.isdir(hkcancor_license_dir):
 cc_cedict_canto_license_dir = os.path.join(project_root, "licenses", "cc-cedict-canto")
 cc_cedict_canto_license_datas = []
 if os.path.isdir(cc_cedict_canto_license_dir):
-    cc_cedict_canto_license_datas.append(
-        (cc_cedict_canto_license_dir, os.path.join("licenses", "cc-cedict-canto"))
-    )
+    cc_cedict_canto_license_datas.append((cc_cedict_canto_license_dir, os.path.join("licenses", "cc-cedict-canto")))
+
 
 # Embed a Windows PE VERSIONINFO resource (company/product/version/copyright). An
 # unsigned, metadata-less PyInstaller exe is a textbook Defender false-positive: the
@@ -899,6 +871,7 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
         "preshed",
         "pydantic",
         "pydantic_core",
+        "regex",  # German transformer pack owns this dependency.
         "shellingham",
         "smart_open",
         "spacy",
@@ -944,12 +917,10 @@ a = Analysis(  # noqa: F821 - injected into the spec namespace by PyInstaller
         "pymorphy3_dicts_ru",
         "pymorphy3_dicts_uk",
         # The Turkish engine (languages/tr/pack.py, generated) is a language pack, never
-        # bundle content: zeyrek and the nltk/regex/defusedxml its pack carries. NOT colorama
-        # (the spaCy block's reason) and not numpy, click or tqdm (bundle pins).
-        "defusedxml",
-        "nltk",
-        "regex",
+        # bundle content. zeyrek_rs, the optional Rust half pip installs with zeyrek, is not in
+        # the pack either: the app runs zeyrek's Python analyzer.
         "zeyrek",
+        "zeyrek_rs",
         # The Thai engine (languages/th/pack.py) is a language pack, never bundle
         # content: pythainlp, plus the tzdata its util.date needs on Windows. Nothing
         # in anki_miner imports zoneinfo, so tzdata is not collected today either --

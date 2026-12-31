@@ -529,11 +529,7 @@ def build_note(
         sentence_furigana = sentence_reading = ""
         sentence_translation = native_word.study_translation_for(native_study) if native_word is not None else ""
         picture_html = ""
-        audio_ref = (
-            f"<b>Source audio:</b> {audio_ref}"
-            if audio_ref and media.audio_source_range is not None
-            else ""
-        )
+        audio_ref = f"<b>Source audio:</b> {audio_ref}" if audio_ref and media.audio_source_range is not None else ""
     if native_word is not None and not native_study and config.bold_target_in_sentence and native_word.sentence_bolded:
         sentence_field = native_word.sentence_bolded
         used_precomputed_bold = True
@@ -637,12 +633,11 @@ def build_note(
     fields = {name: defuse_cloze(value) for name, value in fields.items()}
 
     note_tags = card_tags.split() if card_tags is not None else render_card_tags(config.anki_tags, {})
-    if (
-        (native_word is not None and native_study and native_word.study_sentence_needs_review)
-        or (
-            candidate is not None and candidate.extraction_method == "native" and candidate.study_sentence
-            and STUDY_NEEDS_REVIEW_FLAG in candidate.review_flags
-        )
+    if (native_word is not None and native_study and native_word.study_sentence_needs_review) or (
+        candidate is not None
+        and candidate.extraction_method == "native"
+        and candidate.study_sentence
+        and STUDY_NEEDS_REVIEW_FLAG in candidate.review_flags
     ):
         review_tag = "anki_miner::study_example_needs_review"
         if review_tag not in note_tags:

@@ -394,7 +394,9 @@ def group_word_families(rows: Sequence[tuple[int, TokenizedWord]], index: WordFa
             if destination is not None:
                 family, depth = destination
                 word = rows[position][1]
-                result = replace(result, family_label=labels[family], family_key=family, source_example=_source_example(word))
+                result = replace(
+                    result, family_label=labels[family], family_key=family, source_example=_source_example(word)
+                )
                 bridge = bridges.get(key)
                 if bridge is not None and result.kind == "relative":
                     intermediates = " → ".join(bridge.names)

@@ -856,15 +856,19 @@ class TestPhraseWrappedDisplay:
         assert saw_joiner
         assert all(WORD_JOINER not in cand.sentence for cand in cands)
 
-@pytest.mark.parametrize(("sentence", "expected"), [
-    ("Nur in 454 Prozent der F\u00e4lle wurde das Bild erkannt.", True),
-    ("In 100,1 Prozent der F\u00e4lle wurde das Bild erkannt.", True),
-    ("In \u22121 Prozent der F\u00e4lle.", True),
-    ("In 100,0 Prozent der F\u00e4lle stieg der Wert um 454 Prozent.", False),
-    ("Die Zahl ist um 454 Prozent gegen\u00fcber dem Vorjahr gestiegen.", False),
-    ("Der Umsatz lag bei 454 Prozent des Vorjahreswerts.", False),
-    ("Die Prozentzahl stand im Text.", False),
-])
+
+@pytest.mark.parametrize(
+    ("sentence", "expected"),
+    [
+        ("Nur in 454 Prozent der F\u00e4lle wurde das Bild erkannt.", True),
+        ("In 100,1 Prozent der F\u00e4lle wurde das Bild erkannt.", True),
+        ("In \u22121 Prozent der F\u00e4lle.", True),
+        ("In 100,0 Prozent der F\u00e4lle stieg der Wert um 454 Prozent.", False),
+        ("Die Zahl ist um 454 Prozent gegen\u00fcber dem Vorjahr gestiegen.", False),
+        ("Der Umsatz lag bei 454 Prozent des Vorjahreswerts.", False),
+        ("Die Prozentzahl stand im Text.", False),
+    ],
+)
 def test_german_case_share_warning_is_narrow(sentence, expected):
     from anki_miner.services.reading.source_quality import has_impossible_case_share
 

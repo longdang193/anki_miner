@@ -19,6 +19,7 @@ from anki_miner.models.learning_candidate import (
     occurrence_identity,
     representative_occurrence,
 )
+from anki_miner.services.anki_note_builder import _strip_for_dedup
 
 
 class DuplicateCheckStatus(StrEnum):
@@ -76,6 +77,10 @@ class CandidateExpressionIndex:
         if (matches := self._matches.get(normalize_expression(raw))) is not None:
             matches.append(raw)
 
+    def add_note_field(self, raw: str) -> None:
+        """Strip Anki markup, retaining the exact candidate normalization (not casefold)."""
+        self.add(_strip_for_dedup(raw))
+
     def match(self, candidate: LearningCandidate) -> DuplicateCheck:
         expression = normalize_expression(candidate.canonical_expression)
         if not expression:
@@ -98,7 +103,9 @@ def _merge_occurrence_pair(
         source: TranslationSource | None = "subtitle"
     elif existing_trans:
         translation = existing_trans
-        source = existing_src if existing_src is not None else (incoming_src if incoming_trans == existing_trans else None)
+        source = (
+            existing_src if existing_src is not None else (incoming_src if incoming_trans == existing_trans else None)
+        )
     elif incoming_trans:
         translation = incoming_trans
         source = incoming_src
@@ -174,15 +181,15 @@ def merge_occurrence_group(
         first,
         extraction_method=method,
         study_translations={
-            text: translation
-            for item in reversed(candidates)
-            for text, translation in item.study_translations.items()
+            text: translation for item in reversed(candidates) for text, translation in item.study_translations.items()
         },
         occurrences=deduplicate_occurrences(occurrences),
         # Spelling uncertainty concerns the selected source/interpretation,
         # not every card row formed by merging matching expressions.
         review_flags={
-            flag for item in candidates for flag in item.review_flags
+            flag
+            for item in candidates
+            for flag in item.review_flags
             if flag not in {STUDY_INFERRED_SPELLING_FLAG, STUDY_NEEDS_REVIEW_FLAG} or item is first
         },
     )

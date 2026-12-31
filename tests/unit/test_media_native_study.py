@@ -1,4 +1,5 @@
 """Native media cards preserve original sentence and clip through interactive enrichment."""
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -25,7 +26,11 @@ def _word(surface, source, start):
     offset = source.index(surface)
     return replace(
         make_word(lemma=surface, surface=surface, start_time=start, pos="NOUN"),
-        sentence=source, end_time=start + 1, duration=1, surface_start=offset, surface_end=offset + len(surface),
+        sentence=source,
+        end_time=start + 1,
+        duration=1,
+        surface_start=offset,
+        surface_end=offset + len(surface),
     )
 
 
@@ -60,7 +65,9 @@ def test_media_handoff_keeps_source_sentence_and_clip(
     def fake_enrich(_config, **kwargs):
         paid.append(kwargs)
         return EpisodeEnrichment(
-            study_sentences={bad_key: _STUDY}, study_retryable_entries={bad_key}, run_id="first",
+            study_sentences={bad_key: _STUDY},
+            study_retryable_entries={bad_key},
+            run_id="first",
             media_source_translations={raw[1][:3]: ("Exact cue translation", "ai")},
         )
 
@@ -70,7 +77,9 @@ def test_media_handoff_keeps_source_sentence_and_clip(
     def handoff(context):
         if context.stage == "post_native":
             return PostCurationHandoffDecision(
-                run_ai_enrichment=enrich, output_mode="export_only", output_selected=not enrich,
+                run_ai_enrichment=enrich,
+                output_mode="export_only",
+                output_selected=not enrich,
             )
         contexts.append(context)
         assert context.audio_only is audio_only
@@ -79,7 +88,11 @@ def test_media_handoff_keeps_source_sentence_and_clip(
         return PostCurationHandoffDecision(output_mode="export_only")
 
     processor.process_episode(
-        media, sub, curation_callback=lambda _words: native, handoff_callback=handoff, audio_only=audio_only,
+        media,
+        sub,
+        curation_callback=lambda _words: native,
+        handoff_callback=handoff,
+        audio_only=audio_only,
         _outer_kind=outer_kind,
     )
 
@@ -97,12 +110,22 @@ def test_media_handoff_keeps_source_sentence_and_clip(
 @pytest.mark.parametrize("audio_only", [False, True])
 @pytest.mark.parametrize("mode", ["selected", "fragment", "all", "offline"])
 def test_merged_enrichment_keeps_each_original_clip_and_uses_one_unit(
-    tmp_path, test_config, mock_services, monkeypatch, audio_only, mode,
+    tmp_path,
+    test_config,
+    mock_services,
+    monkeypatch,
+    audio_only,
+    mode,
 ):
     processor = build_processor(
         config=replace(
-            test_config, language="de", ai_enabled=True, merge_incomplete_cues=True,
-            ai_provider="openai", ai_default_model="synthetic", ai_provider_base_urls={"openai": "https://example.test/v1"},
+            test_config,
+            language="de",
+            ai_enabled=True,
+            merge_incomplete_cues=True,
+            ai_provider="openai",
+            ai_default_model="synthetic",
+            ai_provider_base_urls={"openai": "https://example.test/v1"},
             ai_cache_enabled=False,
         ),
         **mock_services,
@@ -124,7 +147,9 @@ def test_merged_enrichment_keeps_each_original_clip_and_uses_one_unit(
     mock_services["anki_service"].create_cards_batch.side_effect = AssertionError("not a live Anki test")
     mock_services["word_filter"].filter_unknown.return_value = [*native, other]
     monkeypatch.setattr(
-        pipeline, "OSKeyringCredentialBackend", lambda: SimpleNamespace(get_api_key=lambda _: "" if mode == "offline" else "test"),
+        pipeline,
+        "OSKeyringCredentialBackend",
+        lambda: SimpleNamespace(get_api_key=lambda _: "" if mode == "offline" else "test"),
     )
 
     merged = "Wir verkaufen Computer zu günstigen Preisen."
@@ -142,7 +167,10 @@ def test_merged_enrichment_keeps_each_original_clip_and_uses_one_unit(
             SentenceEnrichment(
                 sentence.sentence_id,
                 SentenceResult(
-                    sentence.sentence_id, "success", (), (),
+                    sentence.sentence_id,
+                    "success",
+                    (),
+                    (),
                     study_sentence=repair,
                 ),
                 "uncached",
@@ -160,15 +188,19 @@ def test_merged_enrichment_keeps_each_original_clip_and_uses_one_unit(
     def handoff(context):
         if context.stage == "post_native":
             return PostCurationHandoffDecision(
-                run_ai_enrichment=True, ai_sentence_scope="all" if mode == "all" else "with_unknown",
-                output_mode="export_only", output_selected=False,
+                run_ai_enrichment=True,
+                ai_sentence_scope="all" if mode == "all" else "with_unknown",
+                output_mode="export_only",
+                output_selected=False,
             )
         output_contexts.append(context)
         assert context.unresolved_native_study_units == context.retryable_native_study_units == 0
         assert not context.native_study_examples
         return PostCurationHandoffDecision(output_mode="export_only")
 
-    processor.process_episode(media, sub, curation_callback=lambda _words: native, handoff_callback=handoff, audio_only=audio_only)
+    processor.process_episode(
+        media, sub, curation_callback=lambda _words: native, handoff_callback=handoff, audio_only=audio_only
+    )
 
     assert len(paid) == int(mode != "offline")
     if paid:
@@ -188,5 +220,6 @@ def test_merged_study_binding_does_not_assign_overlapping_or_duplicate_source_cu
     )
     assert bindings == {entries[0]: (left, 0), entries[2]: (right, 5)}
     assert not pipeline._exact_study_cue_bindings(
-        [entries[0], entries[0]], [((1.0, 2.0, "Alpha Alpha"), ((0, 0, 5), (1, 6, 11)))],
+        [entries[0], entries[0]],
+        [((1.0, 2.0, "Alpha Alpha"), ((0, 0, 5), (1, 6, 11)))],
     )

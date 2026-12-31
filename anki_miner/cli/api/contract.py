@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from anki_miner.exceptions import AnkiBusyError, AnkiConnectionError
-from anki_miner.services.anki_service import is_transient_anki_transport_error
 
 API_SCHEMA = 1
 COMMANDS = (
@@ -66,6 +65,14 @@ FEATURES = (
     "ocr",
     "inspect",
     "assess",
+    "card-session",
+    "mine-readiness-v1",
+    "sentence-render",
+    "media-audio-only",
+    "settings-export-no-keys",
+    "media-plan-v1",
+    "prepared-media-v1",
+    "line-skip",
 )
 
 BUSY = "BUSY"
@@ -103,6 +110,8 @@ def setup_failure(exc: BaseException) -> ApiError:
 
     The rest are SETUP_ERROR.
     """
+    from anki_miner.services.anki_service import is_transient_anki_transport_error
+
     if isinstance(exc, AnkiBusyError) or (
         isinstance(exc, AnkiConnectionError) and is_transient_anki_transport_error(exc)
     ):

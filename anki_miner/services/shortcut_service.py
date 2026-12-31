@@ -58,12 +58,14 @@ def _format_desktop_exec(exe_path: Path) -> str:
     Per the Desktop Entry spec, a value containing reserved characters (notably
     spaces) must be double-quoted, with backslash escaping for the literal
     ``"``, `` ` ``, ``$`` and ``\\`` inside the quotes. A literal ``%`` is a
-    field-code introducer and must be doubled to ``%%``.
+    field-code introducer and must be doubled to ``%%``. The spec's string escape
+    (``\\\\`` for a backslash) is undone before the quoting rule is read, so every
+    backslash the quoting wrote is doubled once more.
     """
     escaped = str(exe_path).replace("\\", "\\\\")
     for ch in ('"', "`", "$"):
         escaped = escaped.replace(ch, "\\" + ch)
-    escaped = escaped.replace("%", "%%")
+    escaped = escaped.replace("%", "%%").replace("\\", "\\\\")
     return f'"{escaped}"'
 
 
@@ -145,7 +147,9 @@ class ShortcutService:
         """Create a desktop shortcut on the current platform."""
         result = ShortcutResult()
         if PREVIEW_COMMIT:
-            result.error = "Portable previews do not create installed shortcuts. Use the launcher in the preview folder."
+            result.error = (
+                "Portable previews do not create installed shortcuts. Use the launcher in the preview folder."
+            )
             return result
 
         exe_path = cls.resolve_executable()

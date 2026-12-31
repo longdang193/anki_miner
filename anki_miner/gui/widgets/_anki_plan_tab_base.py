@@ -1,6 +1,6 @@
-"""Shared base for the Anki-plan tool tabs (Card Backfill / Deck Filter).
+"""Shared base for the Anki-plan tool tabs (Card Backfill / Deck Filter / Volume).
 
-Both run Scan (read-only, builds a plan shown in a preview table) then Apply
+Each runs Scan (read-only, builds a plan shown in a preview table) then Apply
 (writes exactly that plan) against a deck already in Anki. Not
 ``_ToolTabBase``: that base is file-processing chrome.
 
@@ -20,7 +20,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtCore import QCoreApplication, QEvent, Qt
 from PyQt6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent
 from PyQt6.QtWidgets import (
     QAbstractButton,
@@ -33,7 +33,13 @@ from PyQt6.QtWidgets import (
 )
 
 from anki_miner.gui.resources.styles import SPACING
-from anki_miner.gui.utils.qt_helpers import configure_data_view, data_row_height, urls_from_event
+from anki_miner.gui.utils.qt_helpers import (
+    call_on_popup_open,
+    configure_data_view,
+    data_row_height,
+    urls_from_event,
+)
+from anki_miner.gui.utils.run_failure import ANKI_UNREACHABLE_MARKER
 from anki_miner.gui.utils.run_off_thread import still_running
 from anki_miner.gui.widgets.base import ScreenIssue, ScreenIssueHost, TaskPublisherMixin, WorkflowActionBar
 from anki_miner.gui.widgets.enhanced import ModernButton
@@ -246,6 +252,9 @@ class _AnkiPlanTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
     # Drag and drop (D50): these screens take no payload, and say so
     # ------------------------------------------------------------------
 
+    #: The run line a drop refusal covered, put back when the drag leaves.
+    _line_before_drag: str = ""
+
     def _may_answer_a_drop(self) -> bool:
         """Whether the status line is free to carry a drop refusal.
 
@@ -254,6 +263,13 @@ class _AnkiPlanTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
         The drag is simply not accepted then, and the cursor already says no.
         """
         return self.worker_thread is None
+
+    def _show_drop_refusal(self) -> None:
+        """Put the refusal on the run line, keeping what it said (a run's receipt)."""
+        refusal = self._drop_refusal()
+        if self.status_label.text() != refusal:
+            self._line_before_drag = self.status_label.text()
+        self._set_run_line(refusal)
 
     def dragEnterEvent(self, event: QDragEnterEvent | None) -> None:  # noqa: N802 - Qt override
         """Accept the drag so the refusal can be delivered, and state it now.
@@ -267,12 +283,12 @@ class _AnkiPlanTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
         if not urls_from_event(event):
             return
         event.acceptProposedAction()
-        self._set_run_line(self._drop_refusal())
+        self._show_drop_refusal()
 
     def dragLeaveEvent(self, event: QDragLeaveEvent | None) -> None:  # noqa: N802 - Qt override
-        """Take the refusal back down when the drag moves off the screen."""
+        """Put the run line back when the drag moves off the screen."""
         if self.status_label.text() == self._drop_refusal():
-            self._set_run_line("")
+            self._set_run_line(self._line_before_drag)
         if event is not None:
             event.accept()
 
@@ -281,16 +297,24 @@ class _AnkiPlanTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
         if event is None:
             return
         if self._may_answer_a_drop():
-            self._set_run_line(self._drop_refusal())
+            self._show_drop_refusal()
             self._deck_combo().setFocus(Qt.FocusReason.OtherFocusReason)
         event.ignore()
 
     # ------------------------------------------------------------------
-    # Deck dropdown (fetched on every show, refilled in place)
+    # Deck dropdown (fetched on every show and every opening, refilled in place)
     # ------------------------------------------------------------------
+
+    #: Whether the deck dropdown already re-fetches when it opens.
+    _deck_popup_watched: bool = False
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt override
         super().showEvent(event)
+        if not self._deck_popup_watched:
+            # Here rather than at construction so the subclasses, which build
+            # the combo, need no hook: by the first show it exists.
+            self._deck_popup_watched = True
+            call_on_popup_open(self._deck_combo(), self.ensure_decks)
         self.ensure_decks()
 
     def ensure_decks(self) -> None:
@@ -298,11 +322,13 @@ class _AnkiPlanTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
 
         Not latched on the first answer: a deck made in Anki while Anki Miner
         is open (Deck Filter's own Copy target included) must show up the next
-        time this screen is looked at, and a changed AnkiConnect URL must not
-        keep the old Anki's decks. One ``deckNames`` call is cheap. Not during
-        a run: a refill that loses the picked deck re-picks "none", and a scan
-        landing after that would hold a plan for a deck the screen no longer
-        shows.
+        time this screen is looked at or its dropdown is opened, and a changed
+        AnkiConnect URL must not keep the old Anki's decks. One ``deckNames``
+        call is cheap. An answer equal to the list leaves the combo untouched,
+        so a fetch landing while the dropdown is open does not disturb it. Not
+        during a run: a refill that loses the picked deck re-picks "none", and
+        a scan landing after that would hold a plan for a deck the screen no
+        longer shows.
 
         Also the slot for ``MainWindow.anki_reachable``: a validation sweep that
         has just found Anki is the only thing that can retry while this tab is
@@ -385,6 +411,20 @@ class _AnkiPlanTabBase(TaskPublisherMixin, ScreenIssueHost, QWidget):
             self.worker_thread.cancel()
             self.cancel_button.setEnabled(False)
             self._set_run_line(self._strings.cancelling)
+
+    def _show_worker_failure(self, message: str, summary: str | None = None) -> None:
+        """Say a failed scan or apply in the banner; a closed Anki gets the mining screens' sentence.
+
+        ``summary`` is the caller's own sentence (an apply that stopped part-way
+        names what it already wrote) and wins over both.
+        """
+        if summary is not None:
+            pass
+        elif ANKI_UNREACHABLE_MARKER in message:
+            summary = QCoreApplication.translate("MiningTabBase", "Cannot connect to AnkiConnect. Is Anki running?")
+        else:
+            summary = self._strings.worker_failed
+        self.show_screen_issue(ScreenIssue(summary=summary, details=message))
 
     def _on_progress(self, done: int, total: int) -> None:
         if total:

@@ -1,4 +1,3 @@
-
 """Keep selected-word repair near its source before applying it as a study default."""
 
 import json
@@ -81,15 +80,29 @@ from tests.unit.test_enrichment_service import options
     ],
 )
 def test_selected_repair_leaves_original_when_meaning_changes(
-    mode, language, source, term, good, bad, tmp_path, monkeypatch,
+    mode,
+    language,
+    source,
+    term,
+    good,
+    bad,
+    tmp_path,
+    monkeypatch,
 ):
     end = 0.0 if mode == "reading" else 4.0
     entry = (0.0, end, source)
     offset = source.lower().index(term.lower())
-    surface = source[offset:offset + len(term)]
+    surface = source[offset : offset + len(term)]
     word = TokenizedWord(
-        surface, term.lower(), "", source, 0.0, end, end,
-        surface_start=offset, surface_end=offset + len(term),
+        surface,
+        term.lower(),
+        "",
+        source,
+        0.0,
+        end,
+        end,
+        surface_start=offset,
+        surface_end=offset + len(term),
     )
     plan = build_selected_word_plan([word], [entry], language)
     [repair] = plan.repair_inputs
@@ -109,18 +122,35 @@ def test_selected_repair_leaves_original_when_meaning_changes(
             requests.append(record)
             assert record["text"] == source
             assert "pattern_target_ranges" not in record
-            return SimpleNamespace(text=json.dumps({"sentences": [{
-                "sentence_id": record["sentence_id"], "items": [], "study_sentence": next(replies),
-            }]}))
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "sentences": [
+                            {
+                                "sentence_id": record["sentence_id"],
+                                "items": [],
+                                "study_sentence": next(replies),
+                            }
+                        ]
+                    }
+                )
+            )
 
     monkeypatch.setattr(service, "AIClient", Client)
     cfg = replace(configured(tmp_path), ai_cache_enabled=True)
 
     def enrich():
         return pipeline.enrich_subtitle_entries(
-            cfg, source_key=mode, episode=mode, source_language=language, entries=[entry],
-            merge_cues=False, reading_units=mode == "reading", selected_word_plan=plan,
-            credential_backend=CredentialBackend(), prefer_ai_study_examples=True,
+            cfg,
+            source_key=mode,
+            episode=mode,
+            source_language=language,
+            entries=[entry],
+            merge_cues=False,
+            reading_units=mode == "reading",
+            selected_word_plan=plan,
+            credential_backend=CredentialBackend(),
+            prefer_ai_study_examples=True,
         )
 
     rejected = enrich()
@@ -138,11 +168,20 @@ def test_selected_repair_leaves_original_when_meaning_changes(
 
 
 def test_repair_does_not_make_fragment_usable_by_adding_a_period():
+    assert (
+        validated_selected_study_sentence(
+            "Eine eingebaute Lupe für die genaue Arbeit.",
+            "de",
+            ("Lupe",),
+            source_text="eine eingebaute Lupe für die genaue Arbeit",
+        )
+        is None
+    )
     assert validated_selected_study_sentence(
-        "Eine eingebaute Lupe für die genaue Arbeit.", "de", ("Lupe",), source_text="eine eingebaute Lupe für die genaue Arbeit",
-    ) is None
-    assert validated_selected_study_sentence(
-        "Es gibt eine eingebaute Lupe für die genaue Arbeit.", "de", ("Lupe",), source_text="eine eingebaute Lupe für die genaue Arbeit",
+        "Es gibt eine eingebaute Lupe für die genaue Arbeit.",
+        "de",
+        ("Lupe",),
+        source_text="eine eingebaute Lupe für die genaue Arbeit",
     )
 
 
@@ -154,9 +193,15 @@ def test_repair_does_not_make_fragment_usable_by_adding_a_period():
     ],
 )
 def test_selected_repair_rejects_reversing_direction_of_same_dependent(revision):
-    assert validated_selected_study_sentence(
-        revision, "en", ("refund",), source_text="The refund from the customer has already arrived",
-    ) is None
+    assert (
+        validated_selected_study_sentence(
+            revision,
+            "en",
+            ("refund",),
+            source_text="The refund from the customer has already arrived",
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize(
@@ -178,9 +223,16 @@ def test_selected_repair_rejects_losing_attested_origin(source, revision):
 
 def test_selected_repair_adds_article_without_rebinding_infinitive():
     revision = "The scheduled delivery was already expected to arrive on Monday morning."
-    assert validated_selected_study_sentence(
-        revision, "en", ("delivery",), source_text="Scheduled delivery was already expected to arrive on Monday morning",
-    ) == revision
+    assert (
+        validated_selected_study_sentence(
+            revision,
+            "en",
+            ("delivery",),
+            source_text="Scheduled delivery was already expected to arrive on Monday morning",
+        )
+        == revision
+    )
+
 
 @pytest.mark.parametrize(
     ("text", "bad", "good"),
@@ -214,7 +266,11 @@ def test_cached_selected_repair_is_revalidated_for_direction(text, bad, good, tm
 
     for _ in range(2):
         assert service.repair_phrase_study_sentences(
-            [sentence], cfg, cache, cancelled=lambda: False, selected_words=True,
+            [sentence],
+            cfg,
+            cache,
+            cancelled=lambda: False,
+            selected_words=True,
         ) == {"target": good}
     request.assert_called_once()
     assert cache.get_study_sentences([key]) == {key: good}
@@ -222,16 +278,28 @@ def test_cached_selected_repair_is_revalidated_for_direction(text, bad, good, tm
 
 def test_selected_repair_preserves_an_infinitive():
     revision = "The plan is to refund the customer on Monday."
-    assert validated_selected_study_sentence(
-        revision, "en", ("refund",), source_text="Plan is to refund the customer on Monday",
-    ) == revision
+    assert (
+        validated_selected_study_sentence(
+            revision,
+            "en",
+            ("refund",),
+            source_text="Plan is to refund the customer on Monday",
+        )
+        == revision
+    )
+
 
 def test_selected_repair_preserves_a_german_nominal_destination():
     source = "Erstattung an den H\u00e4ndler ist angekommen und wird gepr\u00fcft"
-    assert validated_selected_study_sentence(
-        "Die Erstattung, die der H\u00e4ndler geschickt hat, ist angekommen und wird gepr\u00fcft.",
-        "de", ("Erstattung",), source_text=source,
-    ) is None
+    assert (
+        validated_selected_study_sentence(
+            "Die Erstattung, die der H\u00e4ndler geschickt hat, ist angekommen und wird gepr\u00fcft.",
+            "de",
+            ("Erstattung",),
+            source_text=source,
+        )
+        is None
+    )
     good = "Die Erstattung an den H\u00e4ndler ist angekommen und wird gepr\u00fcft."
     assert validated_selected_study_sentence(good, "de", ("Erstattung",), source_text=source) == good
 
@@ -293,9 +361,15 @@ def test_selected_repairs_do_not_invent_or_move_auxiliaries(language, term, sour
 
 def test_selected_repair_can_neutrally_complete_a_common_noun_phrase():
     proposed = "There is a refund if you qualify for the offer."
-    assert validated_selected_study_sentence(
-        proposed, "en", ("refund",), source_text="a refund if you qualify for the offer",
-    ) == proposed
+    assert (
+        validated_selected_study_sentence(
+            proposed,
+            "en",
+            ("refund",),
+            source_text="a refund if you qualify for the offer",
+        )
+        == proposed
+    )
 
 
 @pytest.mark.parametrize(
@@ -308,12 +382,14 @@ def test_selected_repair_can_neutrally_complete_a_common_noun_phrase():
 )
 def test_selected_repair_cannot_invent_nominal_evidence_for_bare_caption(language, source, proposal):
     offset = source.index("Paris")
-    word = TokenizedWord("Paris", "paris", "", source, 0.0, 0.0, 0.0,
-                         surface_start=offset, surface_end=offset + len("Paris"))
+    word = TokenizedWord(
+        "Paris", "paris", "", source, 0.0, 0.0, 0.0, surface_start=offset, surface_end=offset + len("Paris")
+    )
     plan = build_selected_word_plan([word], [(0.0, 0.0, source)], language)
     [request] = plan.repair_inputs
     assert validated_selected_study_sentence(proposal, language, ("Paris",), source_text=source) is None
     assert plan.apply([word], {request.sentence_id: proposal}) == [word]
+
 
 @pytest.mark.parametrize("mode", ["reading", "video", "audiobook"])
 @pytest.mark.parametrize("status", [401, 403, 429])
@@ -337,11 +413,21 @@ def test_provider_rejection_does_not_exhaust_selected_repairs(tmp_path, monkeypa
         if code != 200:
             return SimpleNamespace(status_code=code, headers={})
         [record] = json.loads(kwargs["json"]["messages"][-1]["content"])["sentences"]
-        content = json.dumps({"sentences": [{
-            "sentence_id": record["sentence_id"], "items": [], "study_sentence": expected,
-        }]})
+        content = json.dumps(
+            {
+                "sentences": [
+                    {
+                        "sentence_id": record["sentence_id"],
+                        "items": [],
+                        "study_sentence": expected,
+                    }
+                ]
+            }
+        )
         return SimpleNamespace(
-            status_code=200, headers={}, json=lambda: {"choices": [{"message": {"content": content}}]},
+            status_code=200,
+            headers={},
+            json=lambda: {"choices": [{"message": {"content": content}}]},
         )
 
     class FakeHttpClient(AIClient):
@@ -353,9 +439,16 @@ def test_provider_rejection_does_not_exhaust_selected_repairs(tmp_path, monkeypa
 
     def enrich():
         return pipeline.enrich_subtitle_entries(
-            cfg, source_key=mode, episode=mode, source_language="en", entries=[entry],
-            merge_cues=False, reading_units=mode == "reading", selected_word_plan=plan,
-            credential_backend=CredentialBackend(), prefer_ai_study_examples=True,
+            cfg,
+            source_key=mode,
+            episode=mode,
+            source_language="en",
+            entries=[entry],
+            merge_cues=False,
+            reading_units=mode == "reading",
+            selected_word_plan=plan,
+            credential_backend=CredentialBackend(),
+            prefer_ai_study_examples=True,
         )
 
     for attempt in (1, 2):
@@ -377,13 +470,13 @@ def test_repair_uses_result_published_before_claim(tmp_path, monkeypatch, safe):
     writer = EnrichmentCache(path)
     cfg = options(source_language="en")
     sentence = replace(
-        make_sentence("target", "Refund from the customer was due on Monday"), study_sentence_forms=("refund",),
+        make_sentence("target", "Refund from the customer was due on Monday"),
+        study_sentence_forms=("refund",),
     )
     endpoint = service.normalize_base_url(cfg.connection.provider, cfg.connection.base_url)
     key = service._study_sentence_cache_key(sentence, cfg, endpoint, version=service._SELECTED_REPAIR_VERSION)
     proposal = (
-        "The refund from the customer was due on Monday."
-        if safe else "The refund to the customer was due on Monday."
+        "The refund from the customer was due on Monday." if safe else "The refund to the customer was due on Monday."
     )
     claim = reader.claim_phrase_study_attempts
     dispatched = Mock(side_effect=AssertionError("must not dispatch a second request"))
@@ -397,7 +490,12 @@ def test_repair_uses_result_published_before_claim(tmp_path, monkeypatch, safe):
     monkeypatch.setattr(service, "_request_study_only", dispatched)
     counts = {}
     assert service.repair_phrase_study_sentences(
-        [sentence], cfg, reader, cancelled=lambda: False, selected_words=True, repair_counts=counts,
+        [sentence],
+        cfg,
+        reader,
+        cancelled=lambda: False,
+        selected_words=True,
+        repair_counts=counts,
     ) == ({"target": proposal} if safe else {})
     dispatched.assert_not_called()
     assert counts["cached"] == int(safe)

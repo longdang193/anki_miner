@@ -179,9 +179,9 @@ def test_diagnostics_and_correction_budget_persist_and_clear_on_token_change(tmp
     assert reopened.has_correction_budget_consumed("key", "s1", "new-process-run") is False
     reopened.finish("key", "s1", owner_id="run-1", state="partial", error_code="invalid_item")
     assert reopened.claim("key", "s1", TOKENS, owner_id="run-2", logical_run_id="explicit-run-2")
-    assert reopened.try_consume_correction_budget(
-        "key", "s1", logical_run_id="explicit-run-2", owner_id="run-2"
-    ) is True
+    assert (
+        reopened.try_consume_correction_budget("key", "s1", logical_run_id="explicit-run-2", owner_id="run-2") is True
+    )
     assert reopened.has_correction_budget_consumed("key", "s1", "explicit-run-2") is True
     reopened.finish("key", "s1", owner_id="run-2", state="partial", error_code="invalid_item")
 
@@ -215,8 +215,7 @@ def test_legacy_global_budget_is_migrated_to_persisted_logical_run(tmp_path: Pat
 def test_legacy_cache_without_diagnostics_column_migrates_and_stays_resumable(tmp_path: Path) -> None:
     path = tmp_path / "legacy.sqlite3"
     with sqlite3.connect(path) as db:
-        db.executescript(
-            """
+        db.executescript("""
             CREATE TABLE sentences (
                 cache_key TEXT NOT NULL,
                 sentence_id TEXT NOT NULL,
@@ -235,14 +234,11 @@ def test_legacy_cache_without_diagnostics_column_migrates_and_stays_resumable(tm
                 payload TEXT NOT NULL,
                 PRIMARY KEY (cache_key, sentence_id, item_id)
             );
-            """
-        )
+            """)
         db.execute(
             "INSERT INTO sentences VALUES ('key', 's1', 'partial', '[\"I\",\"like\",\"tea.\"]', 1, 'old-run', 100.0, 'invalid_item')"
         )
-        db.execute(
-            "INSERT INTO items VALUES ('key', 's1', 'one', '{\"expression\":\"like tea\",\"ranges\":[[1,2]]}')"
-        )
+        db.execute("INSERT INTO items VALUES ('key', 's1', 'one', '{\"expression\":\"like tea\",\"ranges\":[[1,2]]}')")
 
     migrated = EnrichmentCache(path)
     entry = migrated.get_entry("key", "s1")
@@ -292,13 +288,20 @@ def test_checkpoint_rolls_back_the_state_and_old_items_if_new_items_fail(tmp_pat
                       BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END""")
 
     with pytest.raises(EnrichmentCacheError):
-        cache.finish("key", "sentence", owner_id="owner", state="succeeded",
-                     items={"broken": ITEM}, replace_existing=True)
+        cache.finish(
+            "key", "sentence", owner_id="owner", state="succeeded", items={"broken": ITEM}, replace_existing=True
+        )
 
     entry = cache.get_entry("key", "sentence")
     assert entry is not None
     assert (entry.state, entry.items) == ("partial", {"old": ITEM})
     with pytest.raises(EnrichmentCacheError):
-        cache.finish("key", "sentence", owner_id="different-owner", state="succeeded",
-                     items={"unauthorized": ITEM}, replace_existing=True)
+        cache.finish(
+            "key",
+            "sentence",
+            owner_id="different-owner",
+            state="succeeded",
+            items={"unauthorized": ITEM},
+            replace_existing=True,
+        )
     assert cache.get_entry("key", "sentence") == entry

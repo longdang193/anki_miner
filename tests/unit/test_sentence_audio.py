@@ -72,7 +72,7 @@ def test_ai_phrase_clips_the_selected_occurrence_without_mixing_generated_text(t
     candidate = _ai_phrase(subtitle)
     alternative = CandidateOccurrence(source_sentence="Das Buch.", cue_start=9.0, cue_end=10.0)
     candidate.occurrences.insert(0, alternative)
-    refined, = apply_candidate_sentence_audio([candidate], timings, subtitle=subtitle, media=media)
+    (refined,) = apply_candidate_sentence_audio([candidate], timings, subtitle=subtitle, media=media)
     chosen = representative_occurrence(refined)
     assert chosen is not None
     assert chosen.source_sentence == "Heute lesen wir ein Buch."
@@ -84,7 +84,10 @@ def test_ai_phrase_clips_the_selected_occurrence_without_mixing_generated_text(t
     assert candidate.source_sentence == _TEXT
     assert chosen.sentence_audio_window == pytest.approx((1.76, 3.44))
     assert _candidate_window(refined, None, include_audio=True) == (
-        media.resolve(), 0.0, 4.0, chosen.sentence_audio_window
+        media.resolve(),
+        0.0,
+        4.0,
+        chosen.sentence_audio_window,
     )
 
 
@@ -102,7 +105,9 @@ def test_ai_phrase_keeps_explicit_original_when_preparing_sentence_audio(tmp_pat
         words = _WORDS[2:]
         (occurrence,) = candidate.occurrences
         candidate = replace(
-            candidate, source_sentence=text, source_spans=((3, 4),),
+            candidate,
+            source_sentence=text,
+            source_spans=((3, 4),),
             occurrences=[replace(occurrence, source_sentence=text, source_spans=((3, 4),))],
         )
     original = resolve_candidate(candidate, study_choice="original")
@@ -134,8 +139,9 @@ def test_ai_phrase_uses_cue_when_provenance_translation_or_span_does_not_match(t
         replace(candidate, source_sentence="A manually edited source sentence"),
         replace(candidate, audio_ref="already-chosen.wav"),
         replace(candidate, occurrences=[replace(occurrence, video_file=tmp_path / "other.wav")]),
-        replace(candidate, source_spans=((0, 1), (5, 6)),
-                occurrences=[replace(occurrence, source_spans=((0, 1), (5, 6)))]),
+        replace(
+            candidate, source_spans=((0, 1), (5, 6)), occurrences=[replace(occurrence, source_spans=((0, 1), (5, 6)))]
+        ),
     ]
     assert apply_candidate_sentence_audio(mismatches, timings, subtitle=subtitle, media=media) == mismatches
 
@@ -387,7 +393,10 @@ def test_sidecar_is_optional_and_bound_to_both_files(tmp_path):
 
 @pytest.mark.parametrize("changed", [None, "media", "subtitle", "unstamped"])
 def test_anki_restores_original_phrase_after_prepared_timing_becomes_stale(
-    test_config, mock_services, tmp_path, changed,
+    test_config,
+    mock_services,
+    tmp_path,
+    changed,
 ):
     media = tmp_path / "lesson.wav"
     media.write_bytes(b"synthetic audio")
@@ -454,13 +463,16 @@ def test_ai_handoff_and_retry_use_the_same_verified_audio_as_native(
         "audio_track_override": 2 if fallback == "track" else None,
     }
     config = replace(
-        test_config, language="de", ai_enabled=True, output_mode="anki_and_export",
+        test_config,
+        language="de",
+        ai_enabled=True,
+        output_mode="anki_and_export",
         rich_export_path=tmp_path / "lesson.md",
     )
     processor = build_processor(config=config, **mock_services, presenter=NullPresenter())
     processor.subtitle_parser.parse_raw_entries.return_value = [(0.0, 4.0, _TEXT)]
     processor._parse_sentence = lambda text: [token(text)]
-    prepared_native, = processor._sentence_audio_preparer(subtitle, media, **options)([token(_TEXT)])
+    (prepared_native,) = processor._sentence_audio_preparer(subtitle, media, **options)([token(_TEXT)])
     candidate = _ai_phrase(subtitle)
     candidate.curation_state = "accepted"
     mock_services["anki_service"].match_existing_candidates.return_value = [
@@ -468,6 +480,7 @@ def test_ai_handoff_and_retry_use_the_same_verified_audio_as_native(
     ]
     mock_services["anki_service"].create_cards_batch.return_value = [99]
     extracted = []
+
     def extract(_video, words, *_args, **_kwargs):
         extracted.extend(words)
         audio = _kwargs["temp_folder"] / "clip.mp3"
@@ -489,9 +502,10 @@ def test_ai_handoff_and_retry_use_the_same_verified_audio_as_native(
         processor.subtitle_parser.parse_subtitle_file_with_index.return_value = ([], [])
         processor.subtitle_parser.parse_raw_entries_with_source.return_value = [(0.0, 4.0, _TEXT, _TEXT)]
         mock_services["anki_service"].get_existing_vocabulary.return_value = set()
-        monkeypatch.setattr(episode_processor, "enrich_subtitle_entries", lambda *_a, **_kw: (
-            EpisodeEnrichment(candidates=[candidate])
-        ))
+        monkeypatch.setattr(
+            episode_processor, "enrich_subtitle_entries", lambda *_a, **_kw: (EpisodeEnrichment(candidates=[candidate]))
+        )
+
         def handoff(context):
             if context.stage == "post_native":
                 return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
@@ -499,7 +513,7 @@ def test_ai_handoff_and_retry_use_the_same_verified_audio_as_native(
 
         result = processor.process_episode(media, subtitle, audio_only=audio_only, handoff_callback=handoff, **options)
     assert result.card_ids == [99], result.errors
-    anki_word, = extracted
+    (anki_word,) = extracted
     assert anki_word.sentence_audio_window == prepared_native.sentence_audio_window
     assert (anki_word.start_time, anki_word.end_time) == (0.0, 4.0)
     assert anki_word.sentence == prepared_native.sentence
@@ -532,8 +546,12 @@ def test_ai_handoff_and_retry_use_the_same_verified_audio_as_native(
         assert len(extracted) == 2
         assert not (tmp_path / "stale.md").exists()
 
+
 def test_reviewed_media_cue_survives_anki_collision_selection(
-    test_config, mock_services, tmp_path, monkeypatch,
+    test_config,
+    mock_services,
+    tmp_path,
+    monkeypatch,
 ):
     media = tmp_path / "lesson.wav"
     media.write_bytes(b"synthetic audio")
@@ -554,7 +572,8 @@ def test_reviewed_media_cue_survives_anki_collision_selection(
 
     candidate = replace(_ai_phrase(subtitle), study_sentence=None, study_sentence_source=None)
     monkeypatch.setattr(
-        episode_processor, "enrich_subtitle_entries",
+        episode_processor,
+        "enrich_subtitle_entries",
         lambda *_args, **_kwargs: EpisodeEnrichment(candidates=[candidate]),
     )
 
@@ -568,7 +587,9 @@ def test_reviewed_media_cue_survives_anki_collision_selection(
 
         def last_curation_decisions(self):
             return CurationDecisions(
-                accepted=[self.accepted], rejected=[], candidates=[self.accepted],
+                accepted=[self.accepted],
+                rejected=[],
+                candidates=[self.accepted],
                 anki_accepted=[replace(self.accepted)],
             )
 
@@ -577,13 +598,15 @@ def test_reviewed_media_cue_survives_anki_collision_selection(
             return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False)
         assert not context.native_study_examples
         return PostCurationHandoffDecision(
-            output_mode="anki_and_export", rich_export_path=tmp_path / "lesson.md",
+            output_mode="anki_and_export",
+            rich_export_path=tmp_path / "lesson.md",
         )
 
     exported = []
     delivered = []
     monkeypatch.setattr(
-        processor, "_write_learning_export",
+        processor,
+        "_write_learning_export",
         lambda ctx, *_args, **_kwargs: exported.extend(ctx.learning_candidates),
     )
     monkeypatch.setattr(processor, "_phase3_extract", lambda *_args, **_kwargs: [])
@@ -594,8 +617,12 @@ def test_reviewed_media_cue_survives_anki_collision_selection(
 
     monkeypatch.setattr(processor, "_phase5_create", create)
     result = processor.process_episode(
-        media, subtitle, curation_callback=lambda words: words, post_curation_callback=Curator().curate,
-        handoff_callback=handoff, audio_only=True,
+        media,
+        subtitle,
+        curation_callback=lambda words: words,
+        post_curation_callback=Curator().curate,
+        handoff_callback=handoff,
+        audio_only=True,
     )
     assert result.card_ids == [99], result.errors
     assert len(exported) == len(delivered) == 1
@@ -611,14 +638,21 @@ def test_reviewed_exact_cue_does_not_shift_to_late_alignment(tmp_path):
     cue = (original.start_time, original.end_time, original.sentence)
     timings = build_sentence_timings([cue], _WORDS[2:], _RULES)
     assert timings[cue]
-    result, = apply_sentence_audio(
-        [original], timings, media=tmp_path / "lesson.wav", parse_sentence=lambda text: [token(text)],
+    (result,) = apply_sentence_audio(
+        [original],
+        timings,
+        media=tmp_path / "lesson.wav",
+        parse_sentence=lambda text: [token(text)],
         preserve_source_cues={cue},
     )
     assert result is original
 
+
 def test_retained_review_exports_original_window_to_file_and_anki(
-    test_config, mock_services, tmp_path, monkeypatch,
+    test_config,
+    mock_services,
+    tmp_path,
+    monkeypatch,
 ):
     media = tmp_path / "lesson.wav"
     media.write_bytes(b"synthetic audio")
@@ -626,7 +660,9 @@ def test_retained_review_exports_original_window_to_file_and_anki(
     subtitle.write_text(f"1\n00:00:00,000 --> 00:00:04,000\n{_TEXT}\n", encoding="utf-8")
     write_word_timings(subtitle, media, _WORDS, track_language="de")
     processor = build_processor(
-        config=replace(test_config, language="de"), **mock_services, presenter=NullPresenter(),
+        config=replace(test_config, language="de"),
+        **mock_services,
+        presenter=NullPresenter(),
     )
     original_cue = (0.0, 4.0, _TEXT)
     processor.subtitle_parser.parse_raw_entries.return_value = [original_cue]
@@ -638,14 +674,20 @@ def test_retained_review_exports_original_window_to_file_and_anki(
     extracted = mock_services["media_extractor"].extract_media_batch
     extracted.return_value = []
     written = []
-    monkeypatch.setattr(processor, "_write_learning_export", lambda ctx, *_args, **_kw: written.extend(ctx.learning_candidates))
+    monkeypatch.setattr(
+        processor, "_write_learning_export", lambda ctx, *_args, **_kw: written.extend(ctx.learning_candidates)
+    )
     result = processor.deliver_candidates_for_handoff(
-        [candidate], PostCurationHandoffDecision(output_mode="anki_and_export", rich_export_path=tmp_path / "lesson.md"),
-        subtitle_file=subtitle, video_file=media, audio_only=True, preserve_reviewed_cues=True,
+        [candidate],
+        PostCurationHandoffDecision(output_mode="anki_and_export", rich_export_path=tmp_path / "lesson.md"),
+        subtitle_file=subtitle,
+        video_file=media,
+        audio_only=True,
+        preserve_reviewed_cues=True,
     )
     assert result.card_ids == [99], result.errors
-    written_candidate, = written
-    extracted_word, = extracted.call_args.args[1]
+    (written_candidate,) = written
+    (extracted_word,) = extracted.call_args.args[1]
     assert (written_candidate.cue_start, written_candidate.cue_end, written_candidate.source_sentence) == original_cue
     assert representative_occurrence(written_candidate).sentence_audio_window is None
     assert (extracted_word.start_time, extracted_word.end_time, extracted_word.sentence) == original_cue

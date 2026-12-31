@@ -25,7 +25,7 @@ from anki_miner.languages.de.morphology import (
     DE_ABBREVIATIONS,
     DE_MODEL_PACKAGE,
     SEPARABLE_VERB_DEPS,
-    adjd_as_adjective,
+    normalize_de_pos,
 )
 from anki_miner.services.tagger import LockedTagger
 
@@ -48,7 +48,7 @@ def build_tagger() -> LockedTagger:
         title_case_pos=DE_TITLE_CASE_POS,
         particle_deps=SEPARABLE_VERB_DEPS,
         tag_char_map=APOSTROPHE_FOLD,
-        post_passes=(adjd_as_adjective,),
+        post_passes=(normalize_de_pos,),
         abbreviations=DE_ABBREVIATIONS,
         reuse_exact_prefetch=True,
     )

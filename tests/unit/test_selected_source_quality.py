@@ -18,15 +18,29 @@ def _word(entry, target):
     a, b, text = entry
     offset = text.index(target)
     return TokenizedWord(
-        target, target.lower(), "", text, a, b, b - a, surface_start=offset, surface_end=offset + len(target),
+        target,
+        target.lower(),
+        "",
+        text,
+        a,
+        b,
+        b - a,
+        surface_start=offset,
+        surface_end=offset + len(target),
     )
 
 
 def _tagged_english_example(text):
     tags = {
-        "The": ("DET", "DT"), "the": ("DET", "DT"), "team": ("NOUN", "NN"), "meets": ("VERB", "VBZ"),
-        "meetings": ("NOUN", "NNS"), "in": ("ADP", "IN"), "Paris": ("PROPN", "NNP"),
-        "When": ("SCONJ", "WRB"), ".": ("PUNCT", "."),
+        "The": ("DET", "DT"),
+        "the": ("DET", "DT"),
+        "team": ("NOUN", "NN"),
+        "meets": ("VERB", "VBZ"),
+        "meetings": ("NOUN", "NNS"),
+        "in": ("ADP", "IN"),
+        "Paris": ("PROPN", "NNP"),
+        "When": ("SCONJ", "WRB"),
+        ".": ("PUNCT", "."),
     }
     words = text.replace(".", " .").split()
     return [LanguageToken(word, *tags[word], lemma=word.casefold()) for word in words]
@@ -96,7 +110,7 @@ def test_explicit_paragraph_edges_allow_local_scan_but_not_truncated_clause():
     for text, expected in [(separated, complete), (glued, None)]:
         offset = text.index("Papier")
         bounds = usable_source_sentence_span(text, offset, offset + len("Papier"), "de")
-        assert (text[bounds[0]:bounds[1]] if bounds is not None else None) == expected
+        assert (text[bounds[0] : bounds[1]] if bounds is not None else None) == expected
         entry = (1.0, 1.0, text)
         plan = build_selected_word_plan([_word(entry, "Papier")], [entry], "de")
         if expected is None:
@@ -116,7 +130,12 @@ def test_explicit_paragraph_edges_allow_local_scan_but_not_truncated_clause():
     ],
 )
 def test_media_enrichment_uses_only_exact_complete_sidecar_boundaries(
-    full_cue, language, text, target, tmp_path, monkeypatch,
+    full_cue,
+    language,
+    text,
+    target,
+    tmp_path,
+    monkeypatch,
 ):
     cue = (2.1, 4.0, text)
     word = _word(cue, target)
@@ -126,10 +145,13 @@ def test_media_enrichment_uses_only_exact_complete_sidecar_boundaries(
             parse_raw_entries_with_source=lambda *_: [cue],
             tagger=_tagged_english_example if text.startswith("The team ") else None,
         ),
-        cancelled=False, anki_service=None, _effective_output_mode=lambda *_: "export_only",
+        cancelled=False,
+        anki_service=None,
+        _effective_output_mode=lambda *_: "export_only",
     )
     processor._run_selected_ai_with_checkpoint = MethodType(
-        episode_processor.EpisodeProcessor._run_selected_ai_with_checkpoint, processor,
+        episode_processor.EpisodeProcessor._run_selected_ai_with_checkpoint,
+        processor,
     )
     ctx = SimpleNamespace(episode_name="source", ai_warning_codes=[])
     observed = []
@@ -141,11 +163,22 @@ def test_media_enrichment_uses_only_exact_complete_sidecar_boundaries(
 
     monkeypatch.setattr(episode_processor, "enrich_subtitle_entries", enrich)
     timing = SentenceTiming(
-        cue[2], (2.2, 3.9), 0, 0 if full_cue else 2, len(cue[2]),
+        cue[2],
+        (2.2, 3.9),
+        0,
+        0 if full_cue else 2,
+        len(cue[2]),
     )
     outcome, _ = episode_processor.EpisodeProcessor._enrich_episode_sentences(
-        processor, ctx, tmp_path / "source.srt", None, [word], None, 0.0,
-        sentence_scope="with_unknown", selected_workflow=True,
+        processor,
+        ctx,
+        tmp_path / "source.srt",
+        None,
+        [word],
+        None,
+        0.0,
+        sentence_scope="with_unknown",
+        selected_workflow=True,
         load_sentence_audio=lambda: {cue: (timing,)},
     )
     [plan] = observed
@@ -190,7 +223,10 @@ def test_name_like_subject_still_requires_an_independent_clause(body, target, co
     entry = (1.0, 3.0, text)
     word = _word(entry, target)
     plan = build_selected_word_plan(
-        [word], [entry], "en", timed_examples={entry} if shape == "timed" else (),
+        [word],
+        [entry],
+        "en",
+        timed_examples={entry} if shape == "timed" else (),
     )
     if complete:
         [example] = plan.pattern_examples
@@ -224,7 +260,11 @@ def test_lexical_predicate_requires_tagged_finite_clause(shape, body, complete):
         return _tagged_english_example(example)
 
     plan = build_selected_word_plan(
-        words, [entry], "en", timed_examples={entry} if shape == "timed" else (), english_tagger=tagger,
+        words,
+        [entry],
+        "en",
+        timed_examples={entry} if shape == "timed" else (),
+        english_tagger=tagger,
     )
     if complete:
         [example] = plan.pattern_examples

@@ -138,14 +138,18 @@ def tab(qapp, qtbot):
     [(SingleEpisodeTab, True), (YouTubeTab, True), (AudiobookTab, True), (BatchProcessingTab, False)],
 )
 def test_only_interactive_media_callers_pass_the_frozen_run_language_to_native_review(
-    tab, tab_type, uses_timed_preview,
+    tab,
+    tab_type,
+    uses_timed_preview,
 ):
     tab.TIMED_SOURCE_PREVIEW = tab_type.TIMED_SOURCE_PREVIEW
     tab.config = replace(tab.config, language="en")
     tab.worker_thread = SimpleNamespace(
         cancel=Mock(),
         curation_processor=SimpleNamespace(
-            config=replace(tab.config, language="de"), expression_audio_curation_fn=None, curation_parse_fn=None,
+            config=replace(tab.config, language="de"),
+            expression_audio_curation_fn=None,
+            curation_parse_fn=None,
         ),
     )
     with patch.object(tab, "_curation_parse_fn", return_value=None):

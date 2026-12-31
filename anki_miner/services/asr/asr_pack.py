@@ -32,7 +32,7 @@ soon as one component is complete, and ``_engine.available()`` needs both
 a cancelled or crashed install can never look available.
 
 Wheel layout decides the shape of each pin (read from every wheel's central
-directory, see docs/superpowers/plans/2026-09-10-asr-pack.md §1): the Linux
+directory): the Linux
 ctranslate2 and the Linux/Windows av wheels carry an auditwheel/delvewheel
 ``<pkg>.libs/`` tree beside the package that the extension resolves by an
 ``$ORIGIN``-relative rpath, declared as a directory root member; every other
@@ -163,6 +163,7 @@ _TOKENIZERS = PackComponent(
         ),
     },
 )
+
 
 def _pure(name: str, path: str, sha256: str, *sentinels: str) -> PackComponent:
     return PackComponent(

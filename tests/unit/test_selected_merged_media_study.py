@@ -22,9 +22,17 @@ def test_selected_merged_cue_in_enrichment_review_keeps_original_media(mode, qtb
     cue = (2.1, 4.0, "wird es auf der Bühne dunkel.")
     entries = [prior, cue]
     word = TokenizedWord(
-        "Bühne", "Bühne", "", cue[2], cue[0], cue[1], cue[1] - cue[0],
-        surface_start=cue[2].index("Bühne"), surface_end=cue[2].index("Bühne") + len("Bühne"),
-        sentence_audio_window=(2.2, 3.9), sentence_translation="Original cue translation",
+        "Bühne",
+        "Bühne",
+        "",
+        cue[2],
+        cue[0],
+        cue[1],
+        cue[1] - cue[0],
+        surface_start=cue[2].index("Bühne"),
+        surface_end=cue[2].index("Bühne") + len("Bühne"),
+        sentence_audio_window=(2.2, 3.9),
+        sentence_translation="Original cue translation",
         video_file=tmp_path / ("lesson.mp4" if mode == "video" else "lesson.m4b"),
     )
     bindings = pipeline.selected_media_cue_bindings(entries, source_language="de", audio_padding=0.0)
@@ -47,15 +55,24 @@ def test_selected_merged_cue_in_enrichment_review_keeps_original_media(mode, qtb
             calls.append(record)
             assert record["text"] == expected
             assert "study_sentence_forms" not in record
-            return SimpleNamespace(text=json.dumps({
-                "sentences": [{"sentence_id": record["sentence_id"], "items": []}],
-            }))
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "sentences": [{"sentence_id": record["sentence_id"], "items": []}],
+                    }
+                )
+            )
 
     monkeypatch.setattr(service, "AIClient", Client)
     cfg = configured(tmp_path)
     outcome = pipeline.enrich_subtitle_entries(
-        cfg, source_key=mode, episode="Merged cue", source_language="de", entries=entries,
-        selected_word_plan=plan, credential_backend=CredentialBackend(),
+        cfg,
+        source_key=mode,
+        episode="Merged cue",
+        source_language="de",
+        entries=entries,
+        selected_word_plan=plan,
+        credential_backend=CredentialBackend(),
     )
     assert len(calls) == 1
     assert outcome.selected_word_plan is plan
@@ -75,16 +92,26 @@ def test_selected_merged_cue_in_enrichment_review_keeps_original_media(mode, qtb
     assert chosen.study_sentence == expected
     assert chosen == replace(word, study_sentence=expected, study_sentence_source="source_excerpt")
 
-    fields_cfg = replace(cfg, anki_fields={
-        **cfg.anki_fields, "sentence": "Sentence", "definition": "Meaning",
-        "audio": "Audio", "picture": "Picture", "sentence_translation": "Translation",
-    })
+    fields_cfg = replace(
+        cfg,
+        anki_fields={
+            **cfg.anki_fields,
+            "sentence": "Sentence",
+            "definition": "Meaning",
+            "audio": "Audio",
+            "picture": "Picture",
+            "sentence_translation": "Translation",
+        },
+    )
     media = MediaData(
-        audio_filename="original.mp3", audio_source_range=(2.2, 3.9), screenshot_filename="original.png",
+        audio_filename="original.mp3",
+        audio_source_range=(2.2, 3.9),
+        screenshot_filename="original.png",
     )
     fields = build_note(
         CardPayload(word=chosen, media=media, definition="Stage"),
-        fields_cfg, {"original.mp3", "original.png"},
+        fields_cfg,
+        {"original.mp3", "original.png"},
     ).note["fields"]
     assert fields["Sentence"] == expected
     assert f"Source sentence:</b> {cue[2]}" in fields["Meaning"]

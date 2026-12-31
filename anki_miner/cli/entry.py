@@ -28,18 +28,16 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, NoReturn
 
 from anki_miner import __version__
-from anki_miner.cli import discover, runner
 from anki_miner.cli.events import SCHEMA_VERSION, EventSink, fd_writer
-from anki_miner.cli.runner import MiningRun
 from anki_miner.config import paths as config_paths
 from anki_miner.config.config import OUTPUT_MODES, RICH_EXPORT_FORMATS
 from anki_miner.exceptions import AnkiBusyError
-from anki_miner.gui.utils.config_manager import GUIConfigManager
-from anki_miner.services.anki_service import sync_after_run
 from anki_miner.utils.logging_ext import suppressed
 
 if TYPE_CHECKING:
     from PyQt6.QtCore import QLockFile
+
+    from anki_miner.cli import runner
 
 logger = logging.getLogger(__name__)
 
@@ -271,9 +269,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _dispatch(args_list: list[str], sink: EventSink) -> int:
     try:
         if args_list[:1] == ["discover"]:
-            discover.reject_forbidden_cli_flags(args_list[1:])
+            from anki_miner.cli import discover
+
+            try:
+                discover.reject_forbidden_cli_flags(args_list[1:])
+            except discover.DiscoverUsageError as exc:
+                return _finish(sink, "usage_error", str(exc))
         args = build_parser().parse_args(args_list)
-    except (_UsageError, discover.DiscoverUsageError) as exc:
+    except _UsageError as exc:
         return _finish(sink, "usage_error", str(exc))
     except SystemExit as exc:
         # --help printed to (redirected) stdout, i.e. stderr, and asked to exit.
@@ -288,6 +291,10 @@ def _dispatch(args_list: list[str], sink: EventSink) -> int:
 
 
 def _discover(args: argparse.Namespace, sink: EventSink) -> int:
+    from anki_miner.cli import discover, runner
+    from anki_miner.gui.utils.config_manager import GUIConfigManager
+    from anki_miner.services.anki_service import sync_after_run
+
     try:
         validated = discover.validate_discover_inputs(args)
     except discover.DiscoverUsageError as exc:
@@ -345,6 +352,11 @@ def _discover(args: argparse.Namespace, sink: EventSink) -> int:
 
 
 def _mine(args: argparse.Namespace, sink: EventSink) -> int:
+    from anki_miner.cli import runner
+    from anki_miner.gui.utils.config_manager import GUIConfigManager
+    from anki_miner.languages.registry import config_language, subtitle_language
+    from anki_miner.services.anki_service import sync_after_run
+
     try:
         jobs = _jobs(args)
     except runner.InputError as exc:
@@ -362,12 +374,17 @@ def _mine(args: argparse.Namespace, sink: EventSink) -> int:
         _start_log(config.log_path)
         if args.deck:
             config = replace(config, anki_deck_name=args.deck)
+        if args.source == "batch":
+            # Paired above only to refuse bad folders before the lock; which of
+            # an episode's subtitles is mined depends on the saved mining language.
+            language = subtitle_language(config_language(config))
+            jobs = list(runner.batch_jobs(args.video_dir, args.subtitle_dir, language))
         cancel = threading.Event()
         sink.emit("start", schema=SCHEMA_VERSION, app_version=__version__, command=args.source, items=len(jobs))
         logger.info("CLI run start: command=%s items=%d", args.source, len(jobs))
         with _cancel_on_signals(cancel):
             try:
-                reports = MiningRun(config, sink, cancel).run(jobs)
+                reports = runner.MiningRun(config, sink, cancel).run(jobs)
             except runner.SetupFailure as exc:
                 return _finish(sink, "setup_error", str(exc))
             except AnkiBusyError as exc:
@@ -393,6 +410,8 @@ def _mine(args: argparse.Namespace, sink: EventSink) -> int:
 
 
 def _jobs(args: argparse.Namespace) -> list[runner.Job]:
+    from anki_miner.cli import runner
+
     if args.source == "batch":
         return list(runner.batch_jobs(args.video_dir, args.subtitle_dir))
     if args.source == "pairs":
@@ -602,9 +621,10 @@ def acquire_run_lock(*, beside_window: bool = False) -> RunLock:
     Every window holds its own marker (gui/app.py WINDOW_MARKER_PREFIX), so a
     live one means a window is open even when it runs without instance.lock;
     with none live, a held instance.lock can only be another run.
-    ``beside_window`` (``--api mine``, which never touches the known-words or
-    stats databases) runs beside an open window unless it is mining
-    (gui/controllers/mining_marker.py). Every other caller refuses any open
+    ``beside_window`` (``--api mine``, which never touches the known-words
+    database, and adds its Analytics rows to stats.db in short transactions
+    that wait out a busy database) runs beside an open window unless it is
+    mining (gui/controllers/mining_marker.py). Every other caller refuses any open
     window. A dead process's marker is reclaimed by tryLock and removed.
     """
     from PyQt6.QtCore import QLockFile
@@ -646,6 +666,8 @@ def _held(path: Path) -> bool:
 
 def _settings_exist() -> bool:
     """Whether Anki Miner was ever set up (load_config silently falls back to defaults)."""
+    from anki_miner.gui.utils.config_manager import GUIConfigManager
+
     config_file = GUIConfigManager.CONFIG_FILE
     return config_file.exists() or config_file.with_name(config_file.name + ".bak").exists()
 

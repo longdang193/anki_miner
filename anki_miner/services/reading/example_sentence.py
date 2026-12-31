@@ -38,10 +38,25 @@ _ENGLISH_NAMED_FINITE_START = re.compile(
     rf"^(?P<subject>{_ENGLISH_SUBJECT_PART}(?:[ \t]+{_ENGLISH_SUBJECT_PART}){{0,2}})"
     r"[ \t]+(?:is|are|was|were|has|have|had)[ \t]+[^\W_]"
 )
-_ENGLISH_DEPENDENT_OPENINGS = frozenset({
-    "after", "although", "as", "because", "before", "even", "if", "since",
-    "though", "unless", "until", "when", "where", "whether", "while",
-})
+_ENGLISH_DEPENDENT_OPENINGS = frozenset(
+    {
+        "after",
+        "although",
+        "as",
+        "because",
+        "before",
+        "even",
+        "if",
+        "since",
+        "though",
+        "unless",
+        "until",
+        "when",
+        "where",
+        "whether",
+        "while",
+    }
+)
 _SENTENCE_END = re.compile(r"[.!?\u3002\uff01\uff1f\u061f][\x22'\u2019\u201c\u201d\u00bb\u300d\u300f)]*\Z")
 _MARKUP = re.compile(r"(?m)^\s*(?:#{1,6}\s|[>*]\s|[-+]\s|\d+[.)]\s|[\u2022\u25aa]\s)")
 _INLINE_BULLET = re.compile(r"(?:\s|^)[\u2022\u25aa](?:\s|$)")
@@ -60,8 +75,7 @@ _CATALOG_TAIL = r"(?:u\.\s*v\.\s*m\.|u\.\s*a\.|usw\.|usf\.|etc\.)"
 _CATALOG_RESTART = re.compile(_CATALOG_TAIL + r"\s+(?=[A-Z\u00c4\u00d6\u00dc])")
 _CATALOG_ITEM = r"[^\W\d_]+(?:e|en|er|es)\s+[A-Z\u00c4\u00d6\u00dc][^\W\d_]*"
 _GERMAN_CATALOG = re.compile(
-    rf"{_CATALOG_ITEM}(?:(?:\s*,\s*|\s+(?:und\s+)?){_CATALOG_ITEM}){{1,}}"
-    rf"(?:\s*,?\s*{_CATALOG_TAIL}|\s*[.!?])?",
+    rf"{_CATALOG_ITEM}(?:(?:\s*,\s*|\s+(?:und\s+)?){_CATALOG_ITEM}){{1,}}" rf"(?:\s*,?\s*{_CATALOG_TAIL}|\s*[.!?])?",
 )
 # Narrow nominal comma-list form: e.g. noun + postposed adjective, followed
 # by adjective/noun fields. Never reject a clause solely because it has commas.
@@ -85,12 +99,8 @@ _GERMAN_ADDRESS_RESTART = re.compile(
 # A flattened rental ad can join the rate field directly to a separate
 # optional-services clause. Require both the listing context and a finite
 # modal-passive restart, not just a price anywhere inside ordinary prose.
-_GERMAN_RENTAL_RATE = re.compile(
-    r"\bab\s+[0-9][0-9.,]*\s*€\s+(?:im|pro)\s+Monat\s+"
-)
-_GERMAN_RENTAL_SERVICE_CLAUSE = re.compile(
-    r"[A-ZÄÖÜ][^\W\d_]*\s+können\s+[^\W\d_]+\s+werden(?=[,.!?\s])"
-)
+_GERMAN_RENTAL_RATE = re.compile(r"\bab\s+[0-9][0-9.,]*\s*€\s+(?:im|pro)\s+Monat\s+")
+_GERMAN_RENTAL_SERVICE_CLAUSE = re.compile(r"[A-ZÄÖÜ][^\W\d_]*\s+können\s+[^\W\d_]+\s+werden(?=[,.!?\s])")
 
 # Corroborated feature strips: material and design headers, followed by a
 # delivery duration, a separate guarantee field and a formal call to action.
@@ -150,11 +160,13 @@ def _feature_strip_ranges(text: str) -> tuple[tuple[int, int], ...]:
         return ()
     # The rendered feature block has no preceding prose sentence or clause
     # punctuation. In particular do not cut inside a normal qualified claim.
-    prefix = text[:call.start()]
+    prefix = text[: call.start()]
     if re.search(r"[.,;!?]", prefix) or _FEATURE_PROSE.search(prefix):
         return ()
-    guarantee = text[delivery.end():call.start()]
-    if not re.fullmatch(r"[0-9]{1,3}\s*%\s+Zufriedenheitsgarantie(?:\s+und\s+(?:[0-9]{1,2}/[0-9]{1,2}\s+)?Kundenservice)?\s+", guarantee):
+    guarantee = text[delivery.end() : call.start()]
+    if not re.fullmatch(
+        r"[0-9]{1,3}\s*%\s+Zufriedenheitsgarantie(?:\s+und\s+(?:[0-9]{1,2}/[0-9]{1,2}\s+)?Kundenservice)?\s+", guarantee
+    ):
         return ()
     if not _SENTENCE_END.search(text):
         return ()
@@ -190,7 +202,7 @@ def _german_flattened_ranges(text: str) -> Iterator[tuple[int, int]]:
             return
     if "Mietdauer " in text:
         for rate in _GERMAN_RENTAL_RATE.finditer(text):
-            if "Mietdauer " in text[:rate.start()] and _GERMAN_RENTAL_SERVICE_CLAUSE.match(text, rate.end()):
+            if "Mietdauer " in text[: rate.start()] and _GERMAN_RENTAL_SERVICE_CLAUSE.match(text, rate.end()):
                 yield rate.end(), len(text)
                 return
     seam = _german_heading_question_seam(text)
@@ -252,10 +264,14 @@ def has_english_lexical_clause(tokens: Iterable[LanguageToken]) -> bool:
 
 
 def _positive_clause_start(
-    text: str, language: str, english_lexical_evidence: Callable[[str], bool] | None = None,
+    text: str,
+    language: str,
+    english_lexical_evidence: Callable[[str], bool] | None = None,
 ) -> bool:
     if language == "de":
-        return looks_like_german_clause_restart(text, require_third_word=False) or bool(_GERMAN_PRONOUN_CLAUSE.match(text))
+        return looks_like_german_clause_restart(text, require_third_word=False) or bool(
+            _GERMAN_PRONOUN_CLAUSE.match(text)
+        )
     if language != "en":
         return False
     if _ENGLISH_FINITE_START.match(text):
@@ -283,7 +299,12 @@ def source_list_item_span(text: str, target_start: int, target_end: int) -> tupl
 
 
 def independent_list_item_span(
-    text: str, target_start: int, target_end: int, language: str, *, max_chars: int = 300,
+    text: str,
+    target_start: int,
+    target_end: int,
+    language: str,
+    *,
+    max_chars: int = 300,
     english_lexical_evidence: Callable[[str], bool] | None = None,
 ) -> tuple[int, int] | None:
     """Detach a single attested list line only when its body is a complete clause."""
@@ -305,7 +326,9 @@ def independent_list_item_span(
 # This is a conservative veto, not a completeness or grammar proof.
 _UNFINISHED_TURN_ENDS = {
     "de": frozenset({"aber", "auf", "dass", "für", "im", "in", "mit", "oder", "und", "von", "weil", "wenn", "zu"}),
-    "en": frozenset({"a", "an", "and", "because", "but", "for", "from", "if", "in", "of", "or", "that", "the", "to", "with"}),
+    "en": frozenset(
+        {"a", "an", "and", "because", "but", "for", "from", "if", "in", "of", "or", "that", "the", "to", "with"}
+    ),
 }
 
 
@@ -315,7 +338,10 @@ def _ends_in_unfinished_word(text: str, language: str) -> bool:
 
 
 def is_usable_timed_turn(
-    text: str, language: str, *, max_chars: int = 300,
+    text: str,
+    language: str,
+    *,
+    max_chars: int = 300,
     english_lexical_evidence: Callable[[str], bool] | None = None,
 ) -> bool:
     """A timing-attested turn still needs independent clause evidence."""
@@ -358,9 +384,7 @@ def _eligible(text: str, language: str, rules: SentenceRules | None) -> bool:
     closes_sentence = _SENTENCE_END.search(text) is not None
     if not closes_sentence and rules is not None:
         closes_sentence = text.rstrip("".join(rules.closers))[-1:] in rules.terminators
-    return closes_sentence and (
-        language != "de" or not (_is_catalog(text) or _GERMAN_NOMINAL_LIST.fullmatch(text))
-    )
+    return closes_sentence and (language != "de" or not (_is_catalog(text) or _GERMAN_NOMINAL_LIST.fullmatch(text)))
 
 
 def usable_source_sentence_span(
@@ -404,9 +428,7 @@ def is_detached_heading_target(text: str, target_start: int, target_end: int, la
         if begin <= target_start < target_end <= end:
             seam = _german_heading_question_seam(text[begin:end])
             return (
-                seam is not None
-                and target_end <= begin + seam
-                and _eligible(text[begin + seam:end], language, rules)
+                seam is not None and target_end <= begin + seam and _eligible(text[begin + seam : end], language, rules)
             )
     return False
 

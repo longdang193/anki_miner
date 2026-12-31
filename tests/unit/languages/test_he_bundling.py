@@ -12,10 +12,10 @@ from pathlib import Path
 
 from anki_miner.gui import app as app_module
 from anki_miner.languages.registry import get_profile
+from tests._release_contract import stable_release_seed_commands, stable_release_smoke_languages
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-SEED_ANCHOR = 'fetch_language_pack_seeds.py "$RUNNER_TEMP/lang_pack_seeds"'
 FONT = "anki_miner/gui/resources/fonts/NotoSansHebrew-Regular.ttf"
 OFL = "anki_miner/gui/resources/fonts/OFL-NotoSansHebrew.txt"
 
@@ -74,11 +74,11 @@ def test_the_stopword_notice_is_the_one_indonesian_already_ships():
 
 
 def test_the_release_smokes_hebrew_without_seeding_a_pack():
-    seed_lines = [line for line in WORKFLOW.splitlines() if SEED_ANCHOR in line]
+    seed_lines = stable_release_seed_commands(WORKFLOW)
     assert seed_lines and all(
         "he" not in line.split('"$RUNNER_TEMP/lang_pack_seeds"', 1)[1].split() for line in seed_lines
     )
-    requested = [line.split(":", 1)[1].split() for line in WORKFLOW.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    requested = stable_release_smoke_languages(WORKFLOW)
     assert requested and all("he" in group for group in requested)
 
 
@@ -90,7 +90,7 @@ def test_the_empty_seed_dir_step_names_hebrew_beside_indonesian():
 
 def test_the_smoke_langs_line_was_appended_and_not_retyped():
     """Every previously-smoked language must still be on the line after the rebase."""
-    [group] = [line.split(":", 1)[1].split() for line in WORKFLOW.splitlines() if "BUNDLE_SMOKE_LANGS:" in line]
+    [group] = stable_release_smoke_languages(WORKFLOW)
     assert {"zh", "ko", "id", "ar", "th", "fa", "sl", "uk", "vi", "yue", "he"} <= set(group)
     assert group[-1] == "he" and len(group) == len(set(group))
 

@@ -122,8 +122,8 @@ def _recover_uncovered_speech(
     """Preserve valid utterances; make fallback cues only from words outside them."""
     if not utterances:
         return _fallback_segments(timed, language)
-    recovered = []
-    pending = []
+    recovered: list[tuple[float, float, str]] = []
+    pending: list[tuple[float, float, str]] = []
     utterance_index = 0
     for word in timed:
         start, end, _ = word

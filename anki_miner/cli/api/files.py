@@ -7,14 +7,14 @@ the job commands, which parse their own episodes through :func:`parse_jobs_file`
 from __future__ import annotations
 
 import math
-import os
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Generic, Protocol, TypeVar
+from typing import Generic, Protocol, TypedDict, TypeVar
 
 from anki_miner.cli.api.contract import BAD_RUN_FILE, ApiError
+from anki_miner.cli.input_path import abs_path
 from anki_miner.services.reading.detector import BOOK_EXTENSIONS_TEXT, source_kind
 from anki_miner.services.reading.web_article import is_web_url
 from anki_miner.utils.bounded_reader import read_json_bounded
@@ -87,7 +87,7 @@ def bad(message: str) -> ApiError:
 def read_json_file(path: Path) -> object:
     data = read_json_bounded(path, MAX_FILE_BYTES, _UNREADABLE, "API input")
     if data is _UNREADABLE:
-        raise bad(f"{path} cannot be read, or is not JSON.")
+        raise bad(f"{path} cannot be read, is over 8 MiB, or is not JSON.")
     return data
 
 
@@ -180,20 +180,6 @@ def _unique_run_ids(run_ids: list[str]) -> None:
     """Each episode its own folder: run_ids differing only in letter case share one on Windows and macOS."""
     if len({run_id.casefold() for run_id in run_ids}) != len(run_ids):
         raise bad("Two episodes share a run_id (letter case aside).")
-
-
-def abs_path(value: str) -> Path:
-    """An input path made absolute against the caller's working folder.
-
-    Only the caller's own home is expanded (``~`` and ``~/...``). Any other
-    leading ``~`` is part of a file name (``~ep.srt``, an editor's temp file),
-    not ``~user``: pathlib would look up a user of that name, raise when there
-    is none, and read from that user's home when there is.
-    """
-    path = Path(value)
-    if value == "~" or value.startswith(("~/", "~" + os.sep)):
-        path = path.expanduser()
-    return path.resolve()
 
 
 def path_list(value: object, where: str) -> tuple[Path, ...]:
@@ -345,6 +331,12 @@ def _episode_source(obj: Mapping[str, object], where: str) -> _Source:
     return _Source(path, None, None, subtitle)
 
 
+class ReadingKwargs(TypedDict):
+    source_label_override: str | None
+    series_name_override: str | None
+    episode_name_override: str | None
+
+
 @dataclass(frozen=True)
 class Episode:
     run_id: str
@@ -389,7 +381,7 @@ class Episode:
             "audio_only": audio is not None,
         }
 
-    def reading_kwargs(self) -> dict[str, str | None]:
+    def reading_kwargs(self) -> ReadingKwargs:
         """The optional ``process_reading`` arguments this episode sets."""
         return {
             "source_label_override": self.source_label_override,
@@ -435,13 +427,27 @@ class RunFile:
     overlay: Mapping[str, object]
     episodes: tuple[Episode, ...]
     dry_run: bool = False
+    sentence_only: bool = False
+    prepared_media: Mapping[str, object] | None = None
 
 
 def parse_run_file(data: object) -> RunFile:
     obj = json_object(data, "The run file")
     check_keys(
         obj,
-        frozenset({"schema", "run_dir", "profile", "language", "config", "episodes", "dry_run"}),
+        frozenset(
+            {
+                "schema",
+                "run_dir",
+                "profile",
+                "language",
+                "config",
+                "episodes",
+                "dry_run",
+                "sentence_only",
+                "prepared_media",
+            }
+        ),
         frozenset({"schema", "run_dir", "language", "episodes"}),
         "The run file",
     )
@@ -450,18 +456,26 @@ def parse_run_file(data: object) -> RunFile:
     dry_run = False if obj.get("dry_run") is None else obj["dry_run"]
     if not isinstance(dry_run, bool):
         raise bad("dry_run must be true or false.")
+    sentence_only = False if obj.get("sentence_only") is None else obj["sentence_only"]
+    if not isinstance(sentence_only, bool):
+        raise bad("sentence_only must be true or false.")
     raw_episodes = obj["episodes"]
     if not isinstance(raw_episodes, list) or not raw_episodes:
         raise bad("episodes must be a non-empty list.")
     episodes = tuple(parse_episode(raw, f"episodes[{i}]") for i, raw in enumerate(raw_episodes))
     _unique_run_ids([episode.run_id for episode in episodes])
+    prepared = obj.get("prepared_media")
+    if prepared is not None and (dry_run or not isinstance(prepared, dict) or len(prepared) > 64):
+        raise bad("prepared_media requires a non-dry run and a map of at most 64 entries.")
     return RunFile(
+        prepared_media=prepared,
         run_dir=existing_run_dir(obj["run_dir"]),
         profile=opt_text(obj.get("profile"), "profile"),
         language=obj["language"],
         overlay={} if obj.get("config") is None else json_object(obj["config"], "config"),
         episodes=episodes,
         dry_run=dry_run,
+        sentence_only=sentence_only,
     )
 
 
@@ -498,6 +512,8 @@ class MediaFile:
     still_height: int | None
     audio_bitrate: int | None
     episodes: tuple[MediaEpisode, ...]
+    audio_only: bool = False
+    plan_only: bool = False
 
 
 def opt_positive(value: object, where: str) -> int | None:
@@ -531,11 +547,26 @@ def parse_media_file(data: object) -> MediaFile:
     obj = json_object(data, "The media file")
     check_keys(
         obj,
-        frozenset({"schema", "run_dir", "profile", "language", "still_height", "audio_bitrate", "episodes"}),
+        frozenset(
+            {
+                "schema",
+                "run_dir",
+                "profile",
+                "language",
+                "still_height",
+                "audio_bitrate",
+                "audio_only",
+                "episodes",
+                "plan_only",
+            }
+        ),
         frozenset({"schema", "run_dir", "language", "episodes"}),
         "The media file",
     )
     check_schema(obj, "The media file")
+    audio_only = False if obj.get("audio_only") is None else obj["audio_only"]
+    if not isinstance(audio_only, bool):
+        raise bad("audio_only must be true or false.")
     raw_episodes = obj["episodes"]
     if not isinstance(raw_episodes, list) or not raw_episodes:
         raise bad("episodes must be a non-empty list.")
@@ -549,6 +580,8 @@ def parse_media_file(data: object) -> MediaFile:
         if not isinstance(raw_lines, list) or not raw_lines:
             raise bad(f"{where}.lines must list at least one line.")
         reading = source.reading_file is not None
+        if reading and audio_only:
+            raise bad(f"{where} has a reading_file, which cannot be used with audio_only.")
         episodes.append(
             MediaEpisode(
                 run_id=valid_run_id(ep["run_id"], f"{where}.run_id"),
@@ -564,13 +597,18 @@ def parse_media_file(data: object) -> MediaFile:
             )
         )
     _unique_run_ids([episode.run_id for episode in episodes])
+    plan = obj.get("plan_only", False)
+    if not isinstance(plan, bool) or (plan and any(ep.video_file is None for ep in episodes)):
+        raise bad("plan_only must be a boolean and requires video episodes.")
     return MediaFile(
+        plan_only=plan,
         run_dir=existing_run_dir(obj["run_dir"]),
         profile=opt_text(obj.get("profile"), "profile"),
         language=obj["language"],
         still_height=opt_positive(obj.get("still_height"), "still_height"),
         audio_bitrate=opt_positive(obj.get("audio_bitrate"), "audio_bitrate"),
         episodes=tuple(episodes),
+        audio_only=audio_only,
     )
 
 
