@@ -153,6 +153,25 @@ class PostCurationHandoffDialog(EnhancedDialog):
         ep_label = self._context.episode_name or (path.name if path else self.tr("Reading"))
         native_count = self._context.native_selected_count
         ai_count = self._context.ai_selected_count
+        offline_count = self._context.offline_phrase_selected_count
+        if offline_count:
+            # The output total includes both kinds of native row; the AI
+            # selected-example workflow only accepts native word examples.
+            if self._step == "ai_choice":
+                self.setWindowTitle(self.tr("Optional AI Enrichment"))
+                title = self.tr("Optional AI Enrichment")
+            else:
+                self.setWindowTitle(self.tr("Output Destination"))
+                title = self.tr("Choose Output Destination")
+            subtitle = tr_format(
+                self.tr("%1 native word(s), %2 offline phrase(s), %3 AI candidate(s) confirmed from %4."),
+                self._context.native_word_selected_count,
+                offline_count,
+                ai_count,
+                ep_label,
+            )
+            self.set_header("info", title, subtitle)
+            return
         if self._step == "output":
             self.setWindowTitle(self.tr("Output Destination"))
             if native_count > 0 and ai_count > 0:
@@ -409,7 +428,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
         ai_scope_layout.setSpacing(SPACING.xs)
 
         self.ai_scope_group = QButtonGroup(self)
-        has_native_selected = self._context.native_selected_count > 0
+        has_native_selected = self._context.native_word_selected_count > 0
         self.selected_words_scope_radio = QRadioButton(
             self.tr("Sentences with selected native words (default)")
             if has_native_selected
@@ -601,10 +620,12 @@ class PostCurationHandoffDialog(EnhancedDialog):
                     self.media_policy_combo.findData(prior.rich_export_policy.media_policy)
                 )
 
-        if self._context.native_selected_count > 0:
+        if self._context.native_word_selected_count > 0:
             self.selected_words_scope_radio.setChecked(True)
-        else:
+        elif not self._context.offline_phrase_selected_count:
             self.all_sentences_scope_radio.setChecked(True)
+        # Phrase-only output never defaults to a whole-source AI pass.
+        # Leave both scopes unselected until the user expressly chooses all.
 
     def selected_output_mode(self) -> str:
         if self._context.export_only_required:
@@ -638,12 +659,12 @@ class PostCurationHandoffDialog(EnhancedDialog):
                     return "with_unknown"
                 if scope == "all":
                     return "all"
-        return "with_unknown" if self._context.native_selected_count > 0 else "all"
+        return "with_unknown" if self._context.native_word_selected_count > 0 else "all"
 
     def set_ai_sentence_scope(self, scope: str) -> None:
         if scope not in HANDOFF_AI_SENTENCE_SCOPES:
             raise ValueError(f"Unsupported handoff AI sentence scope: {scope}")
-        if scope == "with_unknown" and self._context.native_selected_count == 0:
+        if scope == "with_unknown" and self._context.native_word_selected_count == 0:
             return
         for radio in (self.selected_words_scope_radio, self.all_sentences_scope_radio):
             if radio.property("ai_sentence_scope") == scope:
@@ -651,12 +672,22 @@ class PostCurationHandoffDialog(EnhancedDialog):
                 return
 
     def _ai_description_text(self, scope: HandoffAISentenceScope) -> str:
-        if scope == "with_unknown":
+        if self._context.offline_phrase_selected_count and self._context.native_word_selected_count == 0:
             return self.tr(
+                "Offline phrases remain selected for output. No native word examples are selected for AI. "
+                "Continue without AI, or explicitly select all eligible source text for a broad pass."
+            )
+        if scope == "with_unknown":
+            description = self.tr(
                 "Check selected examples locally. Send usable source examples to find linguistic patterns, "
                 "and send unusable examples only for repair. Review all selected words and discoveries before "
                 "choosing output."
             )
+            if self._context.offline_phrase_selected_count:
+                description += " " + self.tr(
+                    "Offline phrase suggestions stay in the output, not the selected-word AI scope."
+                )
+            return description
         if self._context.ai_unit_limit is not None:
             return self.tr("Scan all eligible text units in this reading item, including unselected text.")
         if self._context.native_selected_count > 0:
@@ -688,6 +719,12 @@ class PostCurationHandoffDialog(EnhancedDialog):
         ready, summary = self._is_ai_ready()
         if not ready:
             return False, summary
+        if (
+            self._context.offline_phrase_selected_count
+            and self._context.native_word_selected_count == 0
+            and not self.all_sentences_scope_radio.isChecked()
+        ):
+            return False, self.tr("Choose the broad source scope explicitly to run AI, or continue without AI.")
         parts = [summary]
         scope = self.selected_ai_sentence_scope()
         limit = self._context.ai_unit_limit
@@ -811,7 +848,7 @@ class PostCurationHandoffDialog(EnhancedDialog):
         ai_ok, ai_msg = self._ai_ready_reason()
         scope = self.selected_ai_sentence_scope()
         settings_ok, _ = self._is_ai_ready()
-        self.selected_words_scope_radio.setEnabled(settings_ok and self._context.native_selected_count > 0)
+        self.selected_words_scope_radio.setEnabled(settings_ok and self._context.native_word_selected_count > 0)
         self.all_sentences_scope_radio.setEnabled(settings_ok)
         self.ai_description_label.setText(self._ai_description_text(scope))
         self.ai_status_label.setText(ai_msg)

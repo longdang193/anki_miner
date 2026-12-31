@@ -5110,6 +5110,7 @@ class EpisodeProcessor:
                 )
                 handoff_context = PostCurationHandoffContext(
                     native_selected_count=len(confirmed_native_words) + len(selected_offline),
+                    offline_phrase_selected_count=len(selected_offline),
                     native_total_count=native_offered_count,
                     episode_name=ctx.episode_name,
                     subtitle_file=subtitle_file,
@@ -7030,7 +7031,30 @@ class EpisodeProcessor:
         context: PostCurationHandoffContext,
     ) -> tuple[PostCurationHandoffDecision | None, PostCurationHandoffContext]:
         """Check the target only on opt-in; a failed check requires explicit AI-for-export consent."""
-        decision = handoff(context)
+
+        def scoped_decision(result: PostCurationHandoffDecision | None) -> PostCurationHandoffDecision | None:
+            # Offline suggestions are output rows, not native-word AI targets.
+            # Do not silently turn an unavailable selected-word scope (or an
+            # unspecified scope) into consent to send the entire source.
+            if (
+                result is not None
+                and result.run_ai_enrichment
+                and self.config.ai_enabled
+                and context.offline_phrase_selected_count > 0
+                and context.native_word_selected_count == 0
+                and result.ai_sentence_scope != "all"
+            ):
+                self.presenter.show_warning(
+                    QCoreApplication.translate(
+                        "EpisodeProcessor",
+                        "Offline phrases remain selected for output. No native word examples are selected for AI. "
+                        "No text was sent; a broad pass requires an explicit all-source choice.",
+                    )
+                )
+                return replace(result, run_ai_enrichment=False)
+            return result
+
+        decision = scoped_decision(handoff(context))
         if decision is None or not decision.run_ai_enrichment or not self.config.ai_enabled or self.cancelled:
             return decision, context
         try:
@@ -7039,7 +7063,7 @@ class EpisodeProcessor:
             context = replace(context, anki_available=False, export_only_required=True)
             if self.cancelled:
                 return None, context
-            decision = handoff(context)
+            decision = scoped_decision(handoff(context))
             if decision is not None and decision.output_mode != "export_only":
                 return None, context
         return decision, context
@@ -7082,6 +7106,9 @@ class EpisodeProcessor:
 
         context = PostCurationHandoffContext(
             native_selected_count=len(words) + len(ctx.learning_candidates),
+            offline_phrase_selected_count=sum(
+                OFFLINE_PHRASE_FLAG in candidate.review_flags for candidate in ctx.learning_candidates
+            ),
             native_total_count=native_total,
             episode_name=ctx.episode_name,
             subtitle_file=None,
@@ -7203,6 +7230,11 @@ class EpisodeProcessor:
                     replace(
                         context,
                         stage="output",
+                        native_selected_count=len(words)
+                        + sum(OFFLINE_PHRASE_FLAG in candidate.review_flags for candidate in ctx.learning_candidates),
+                        offline_phrase_selected_count=sum(
+                            OFFLINE_PHRASE_FLAG in candidate.review_flags for candidate in ctx.learning_candidates
+                        ),
                         ai_selected_count=sum(
                             OFFLINE_PHRASE_FLAG not in candidate.review_flags for candidate in ctx.learning_candidates
                         ),

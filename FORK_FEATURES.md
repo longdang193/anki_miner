@@ -82,3 +82,7 @@ Unattended runs never automatically select these candidates. A dictionary withou
 a matching phrase simply yields no suggestion; support is deliberately limited to
 common verbal expression structures, and the intended sense remains for the user
 to review.
+
+Offline phrases count toward the output selection but not the AI selected-native-word
+scope. With a phrase-only selection, **Continue without AI** keeps the phrases;
+any broad AI pass requires explicitly choosing all eligible source text.

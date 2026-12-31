@@ -324,7 +324,10 @@ def test_real_local_index_requires_headword_not_reading(tmp_path):
     assert candidates[0].definition == "make a decision"
 
 
-def test_video_ai_review_cannot_overwrite_selected_offline_phrase(test_config, mock_services, tmp_path, monkeypatch):
+@pytest.mark.parametrize("scope", ["all", "with_unknown", None])
+def test_video_ai_review_cannot_overwrite_selected_offline_phrase(
+    test_config, mock_services, tmp_path, monkeypatch, scope
+):
     from anki_miner.models.curation import PostCurationHandoffDecision
     from anki_miner.models.learning_candidate import LearningCandidate
     from anki_miner.orchestration import episode_processor as ep_mod
@@ -357,13 +360,12 @@ def test_video_ai_review_cannot_overwrite_selected_offline_phrase(test_config, m
         extraction_method="ai",
         source_sentence=TEXT,
     )
-    monkeypatch.setattr(
-        ep_mod,
-        "enrich_subtitle_entries",
-        lambda *_args, **_kwargs: EpisodeEnrichment(
+    provider = MagicMock(
+        return_value=EpisodeEnrichment(
             candidates=[duplicate, other], sentence_counts={"succeeded": 1}, state="completed"
-        ),
+        )
     )
+    monkeypatch.setattr(ep_mod, "enrich_subtitle_entries", provider)
     reviews = []
 
     def curate(words, *, candidates=()):
@@ -375,12 +377,182 @@ def test_video_ai_review_cannot_overwrite_selected_offline_phrase(test_config, m
     def handoff(context):
         if context.stage == "post_native":
             assert context.native_selected_count == 1
-            return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False, ai_sentence_scope="all")
-        assert context.native_selected_count == 1 and context.ai_selected_count == 1
+            assert context.native_word_selected_count == 0
+            assert context.offline_phrase_selected_count == 1
+            return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False, ai_sentence_scope=scope)
+        assert context.native_selected_count == 1 and context.ai_selected_count == int(scope == "all")
         return PostCurationHandoffDecision("export_only", "json", out)
 
     result = proc.process_episode(video, subtitle, curation_callback=curate, handoff_callback=handoff)
-    assert reviews == [[TERM], ["heute treffen"]]
+    if scope == "all":
+        provider.assert_called_once()
+        assert reviews == [[TERM], ["heute treffen"]]
+        assert result.exported_count == 2
+        assert [c.definition for c in result.learning_candidates] == ["offline meaning", "another expression"]
+        assert "AI duplicate" not in out.read_text()
+    else:
+        provider.assert_not_called()
+        assert reviews == [[TERM]]
+        assert result.exported_count == 1
+        assert [c.definition for c in result.learning_candidates] == ["offline meaning"]
+
+
+def test_phrase_only_dialog_does_not_default_to_broad_ai(qtbot):
+    from anki_miner.gui.widgets.dialogs.post_curation_handoff_dialog import PostCurationHandoffDialog
+    from anki_miner.models.curation import PostCurationHandoffContext
+
+    context = PostCurationHandoffContext(
+        native_selected_count=1,
+        native_total_count=1,
+        episode_name="Book",
+        subtitle_file=None,
+        ai_eligible_sentences=2,
+        ai_selected_word_sentences=0,
+        ai_unit_limit=300,
+        offline_phrase_selected_count=1,
+    )
+    config = AnkiMinerConfig(ai_enabled=True, ai_default_model="test-model")
+    dialog = PostCurationHandoffDialog(context, config)
+    qtbot.addWidget(dialog)
+    assert context.native_word_selected_count == 0
+    assert not dialog.selected_words_scope_radio.isEnabled()
+    assert not dialog.all_sentences_scope_radio.isChecked()
+    assert not dialog.start_ai_button.isEnabled()
+    assert "Offline phrases" in dialog.ai_description_label.text()
+    assert dialog.continue_without_ai_button.text() == "Continue without AI"
+    dialog.all_sentences_scope_radio.click()
+    assert dialog.start_ai_button.isEnabled()
+    dialog.start_ai_button.click()
+    assert dialog.decision().run_ai_enrichment
+    assert dialog.decision().ai_sentence_scope == "all"
+
+
+def test_mixed_dialog_keeps_selected_word_scope(qtbot):
+    from anki_miner.gui.widgets.dialogs.post_curation_handoff_dialog import PostCurationHandoffDialog
+    from anki_miner.models.curation import PostCurationHandoffContext
+
+    context = PostCurationHandoffContext(
+        native_selected_count=2,
+        native_total_count=3,
+        episode_name="Book",
+        subtitle_file=None,
+        ai_eligible_sentences=3,
+        ai_selected_word_sentences=1,
+        ai_unit_limit=300,
+        offline_phrase_selected_count=1,
+    )
+    dialog = PostCurationHandoffDialog(context, AnkiMinerConfig(ai_enabled=True, ai_default_model="test-model"))
+    qtbot.addWidget(dialog)
+    assert context.native_word_selected_count == 1
+    assert dialog.selected_words_scope_radio.isChecked()
+    assert dialog.start_ai_button.isEnabled()
+    assert "Offline phrase suggestions stay in the output" in dialog.ai_description_label.text()
+    assert "1 of 3" in dialog.ai_status_label.text()
+
+
+@pytest.mark.parametrize("scope", [None, "with_unknown", "all"])
+def test_phrase_only_reading_separates_output_from_ai_scope(scope, test_config, tmp_path, monkeypatch):
+    from anki_miner.models.curation import PostCurationHandoffDecision
+    from anki_miner.orchestration import episode_processor as ep_mod
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+    cfg = replace(test_config, language="de", german_offline_phrase_suggestions=True, ai_enabled=True)
+    parser = MagicMock()
+    parser.parse_text_units.return_value = ([], [_line()], Counter())
+    entries = [(2.0, 2.0, TEXT), (3.0, 3.0, "Das ist ein anderes Beispiel.")]
+    parser.reading_entries.return_value = entries
+    definitions = MagicMock()
+    definitions.offline_terms_exist.side_effect = lambda keys: set(keys) & {TERM}
+    definitions.offline_term_rows.return_value = {TERM: [("offline meaning", "")]}
+    proc = _make_processor(cfg, subtitle_parser=parser, definition_service=definitions)
+    provider = MagicMock(return_value=EpisodeEnrichment(candidates=[], sentence_counts={"succeeded": 2}))
+    monkeypatch.setattr(ep_mod, "enrich_subtitle_entries", provider)
+    preflight = MagicMock()
+    monkeypatch.setattr(proc, "_preflight_card_target", preflight)
+    out = tmp_path / "phrases.json"
+    stages = []
+
+    def curate(words, *, candidates=()):
+        return [replace(candidate, curation_state="accepted") for candidate in candidates]
+
+    curate.curates_learning_candidates = True
+
+    def handoff(context):
+        stages.append(context.stage)
+        assert context.native_selected_count == 1
+        assert context.offline_phrase_selected_count == 1
+        assert context.native_word_selected_count == 0
+        assert context.ai_selected_word_sentences == 0
+        if context.stage == "post_native":
+            return PostCurationHandoffDecision(run_ai_enrichment=True, output_selected=False, ai_sentence_scope=scope)
+        return PostCurationHandoffDecision("export_only", "json", out)
+
+    result = proc.process_reading(
+        _document([ReadingUnit(TEXT, 2, "p.2"), ReadingUnit(entries[1][2], 3, "p.3")], kind="book"),
+        curation_callback=curate,
+        handoff_callback=handoff,
+    )
+    assert stages == ["post_native", "output"]
+    assert result.exported_count == 1 and result.cards_created == 0
+    assert TERM in out.read_text()
+    assert "reading_ai_scope_unavailable" not in result.ai_warning_codes
+    if scope == "all":
+        provider.assert_called_once()
+        assert provider.call_args.kwargs["entries"] == entries
+        preflight.assert_called_once()
+    else:
+        provider.assert_not_called()
+        preflight.assert_not_called()
+
+
+def test_mixed_reading_scope_only_sends_selected_word_example(test_config, tmp_path, monkeypatch):
+    from anki_miner.models import TokenizedWord
+    from anki_miner.models.curation import PostCurationHandoffDecision
+    from anki_miner.orchestration import episode_processor as ep_mod
+    from anki_miner.services.enrichment.pipeline import EpisodeEnrichment
+
+    cfg = replace(test_config, language="de", german_offline_phrase_suggestions=True, ai_enabled=True)
+    parser = MagicMock()
+    example = "Wir fahren nach Berlin."
+    word = TokenizedWord("fahren", "fahren", "", example, 3.0, 3.0, 0.0, pos="VERB", surface_start=4, surface_end=10)
+    parser.parse_text_units.return_value = (
+        [word],
+        [_line(), LineLemmas(example, frozenset({"fahren"}), 3, 3, 0)],
+        Counter({"fahren": 1}),
+    )
+    entries = [(2.0, 2.0, TEXT), (3.0, 3.0, example)]
+    parser.reading_entries.return_value = entries
+    definitions = MagicMock()
+    definitions.offline_terms_exist.side_effect = lambda keys: set(keys) & {TERM}
+    definitions.offline_term_rows.return_value = {TERM: [("offline meaning", "")]}
+    proc = _make_processor(cfg, subtitle_parser=parser, definition_service=definitions)
+    monkeypatch.setattr(proc, "_phase2_filter", lambda *_args, **_kwargs: [word])
+    provider = MagicMock(return_value=EpisodeEnrichment(candidates=[], sentence_counts={"succeeded": 1}))
+    monkeypatch.setattr(ep_mod, "enrich_subtitle_entries", provider)
+    out = tmp_path / "phrases.json"
+
+    def curate(words, *, candidates=()):
+        return [*words, *(replace(candidate, curation_state="accepted") for candidate in candidates)]
+
+    curate.curates_learning_candidates = True
+
+    def handoff(context):
+        assert context.native_selected_count == 2
+        assert context.offline_phrase_selected_count == 1
+        assert context.native_word_selected_count == 1
+        assert context.ai_selected_word_sentences == 1
+        if context.stage == "post_native":
+            return PostCurationHandoffDecision(
+                run_ai_enrichment=True, output_selected=False, ai_sentence_scope="with_unknown"
+            )
+        return PostCurationHandoffDecision("export_only", "json", out)
+
+    result = proc.process_reading(
+        _document([ReadingUnit(TEXT, 2, "p.2"), ReadingUnit(example, 3, "p.3")], kind="book"),
+        curation_callback=curate,
+        handoff_callback=handoff,
+    )
+    provider.assert_called_once()
+    assert provider.call_args.kwargs["entries"] == [entries[1]]
     assert result.exported_count == 2
-    assert [c.definition for c in result.learning_candidates] == ["offline meaning", "another expression"]
-    assert "AI duplicate" not in out.read_text()
+    assert TERM in out.read_text()
