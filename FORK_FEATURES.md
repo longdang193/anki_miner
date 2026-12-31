@@ -65,3 +65,24 @@ still used for source positions. Existing SRTs still work without the companion
 file. Missing or unverified timings, a nonzero subtitle offset, or a manually
 selected audio track use cue timing instead. Manual clip edits take precedence.
 
+
+## Experimental German offline phrase suggestions
+
+In **Settings → Sentences**, enable **Suggest German phrases offline (experimental)**
+and turn on the normal **Review words before mining** preference. Supported
+interactive German reading and subtitle mining reuses the already-loaded German
+dependency parser. No extra model, external AI request, or bundled phrase lexicon
+is involved.
+
+Only expressions with an exact headword and usable meaning in an enabled indexed
+offline dictionary appear in the Word Curator. They start **unchecked** and show
+the original sentence and its grounded component spans, including discontinuous
+expressions. Check a phrase to include it in the chosen Anki/export destination.
+Unattended runs never automatically select these candidates. A dictionary without
+a matching phrase simply yields no suggestion; support is deliberately limited to
+common verbal expression structures, and the intended sense remains for the user
+to review.
+
+Offline phrases count toward the output selection but not the AI selected-native-word
+scope. With a phrase-only selection, **Continue without AI** keeps the phrases;
+any broad AI pass requires explicitly choosing all eligible source text.

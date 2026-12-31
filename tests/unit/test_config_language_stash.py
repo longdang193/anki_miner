@@ -186,6 +186,7 @@ def test_pre_change_config_loads_every_field_unchanged(isolated_config_file):
         "mine_person_names",
         "mine_te_auxiliaries",
         "sentence_rule_max_unknown",
+        "german_offline_phrase_suggestions",
         # Fork-only additions; legacy installations must receive inert/default settings.
         "ai_enabled",
         "ai_provider",
@@ -213,6 +214,7 @@ def test_pre_change_config_loads_every_field_unchanged(isolated_config_file):
         "deepgram_model",
     }
     assert loaded.script_variant == "" and loaded.reading_tone_color is False
+    assert loaded.german_offline_phrase_suggestions is False
     defaults = AnkiMinerConfig()
     for key in (
         "ai_enabled",

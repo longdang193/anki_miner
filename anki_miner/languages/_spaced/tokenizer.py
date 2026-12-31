@@ -92,6 +92,7 @@ class SpacyTagger:
         relemmatise_capitalised: bool = False,
         relemmatise_pos: frozenset[str] = CAPITALISED_LEMMA_POS,
         reuse_exact_prefetch: bool = False,
+        capture_dependencies: bool = False,
     ) -> None:
         if any(len(key) != 1 or len(value) != 1 for key, value in tag_char_map.items()):
             raise ValueError("tag_char_map must map one character to one character")
@@ -104,6 +105,7 @@ class SpacyTagger:
         self._relemmatise_capitalised = relemmatise_capitalised
         self._relemmatise_pos = relemmatise_pos
         self._reuse_exact_prefetch = reuse_exact_prefetch and not relemmatise_capitalised
+        self._capture_dependencies = capture_dependencies
         self._prefetched = PrefetchedResults()
 
     def _tagging_copy(self, text: str) -> str:
@@ -138,7 +140,7 @@ class SpacyTagger:
         """Drop the docs no call has taken."""
         self._prefetched.clear()
 
-    def __call__(self, text: str, **_: Any) -> list[LanguageToken]:
+    def __call__(self, text: str, *, capture_dependencies: bool = False, **_: Any) -> list[LanguageToken]:
         """Tag the copy, build duck tokens over the original, then run the language's post-passes in order.
 
         Post-passes live here (spec §4.1/§4.2 ``post_passes``), not in the
@@ -155,7 +157,13 @@ class SpacyTagger:
             doc = self.nlp(self._tagging_copy(text))
         if self._relemmatise_capitalised:
             _relemmatise_capitalised(doc, self._lemmatise_alone, pos=self._relemmatise_pos)
-        tokens = to_duck_tokens(doc, text, title_case_pos=self._title_case_pos, particle_deps=self._particle_deps)
+        tokens = to_duck_tokens(
+            doc,
+            text,
+            title_case_pos=self._title_case_pos,
+            particle_deps=self._particle_deps,
+            capture_dependencies=capture_dependencies and self._capture_dependencies,
+        )
         for post_pass in self._post_passes:
             tokens = post_pass(tokens)
         return tokens
@@ -234,6 +242,7 @@ def build_spacy_tagger(
     relemmatise_capitalised: bool = False,
     relemmatise_pos: frozenset[str] = CAPITALISED_LEMMA_POS,
     reuse_exact_prefetch: bool = False,
+    capture_dependencies: bool = False,
 ) -> LockedTagger:
     """Build the lock-guarded tagger for one spaCy model package.
 
@@ -250,7 +259,7 @@ def build_spacy_tagger(
     rewrites the tagging copy after ``tag_char_map`` and must keep its length
     (el drops the enclitic second accent).
     """
-    if particle_deps and not keep_parser:
+    if (particle_deps or capture_dependencies) and not keep_parser:
         raise ValueError("particle_deps need the dependency parser: pass keep_parser=True")
     nlp = load_spacy_model(model, keep_parser=keep_parser)
     _configure_infixes(nlp, join_hyphenated=join_hyphenated)
@@ -267,5 +276,6 @@ def build_spacy_tagger(
             relemmatise_capitalised=relemmatise_capitalised,
             relemmatise_pos=relemmatise_pos,
             reuse_exact_prefetch=reuse_exact_prefetch,
+            capture_dependencies=capture_dependencies,
         )
     )

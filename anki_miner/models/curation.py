@@ -274,6 +274,13 @@ class PostCurationHandoffContext:
     audio_only: bool = False
     remaining_ai_units: int = 0
     checkpointed_ai_units: int = 0
+    # Offline phrase rows are confirmed for output, but are not selected
+    # native TokenizedWord examples in the AI planning workflow.
+    offline_phrase_selected_count: int = 0
+
+    @property
+    def native_word_selected_count(self) -> int:
+        return max(0, self.native_selected_count - self.offline_phrase_selected_count)
 
 
 @dataclass(frozen=True)

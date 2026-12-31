@@ -259,6 +259,16 @@ class SentencesSettingsPanel(FormPanel):
             anchor_text=lambda: ("best sentence", "clearest sentence", "shortest sentence"),
         )
 
+        self.german_offline_phrase_checkbox = QCheckBox(self.tr("Suggest German phrases offline (experimental)"))
+        self.add_field(
+            "",
+            self.german_offline_phrase_checkbox,
+            helper=self.tr(
+                "During interactive German mining, suggest expressions supported by the installed offline dictionary "
+                "and dependency parser. Suggestions start unchecked. Enable word review to select them."
+            ),
+        )
+
         # No master toggle (Issue #33): each cap is off at 0, which its
         # "No limit" special value says -- the old helper line is gone (C13).
         self.max_sentence_duration_spinbox = QDoubleSpinBox()
@@ -506,6 +516,7 @@ class SentencesSettingsPanel(FormPanel):
             config.deduplicate_sentences, config.use_i_plus_one_filter, config.sentence_rule_max_unknown
         )
         self.set_pick_best_sentence(config.pick_best_sentence)
+        self.german_offline_phrase_checkbox.setChecked(config.german_offline_phrase_suggestions)
         self.set_max_sentence_duration_seconds(config.max_sentence_duration_seconds)
         self.set_max_sentence_chars(config.max_sentence_chars)
 
@@ -534,6 +545,7 @@ class SentencesSettingsPanel(FormPanel):
             use_i_plus_one_filter=use_i_plus_one_filter,
             sentence_rule_max_unknown=sentence_rule_max_unknown,
             pick_best_sentence=self.get_pick_best_sentence(),
+            german_offline_phrase_suggestions=self.german_offline_phrase_checkbox.isChecked(),
             max_sentence_duration_seconds=self.get_max_sentence_duration_seconds(),
             max_sentence_chars=self.get_max_sentence_chars(),
         )

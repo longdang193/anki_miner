@@ -196,6 +196,9 @@ def decode_session_line(payload: dict[str, Any]) -> LineLemmas:
         raw[name] = frozenset(raw[name])
     for name in ("lemma_spans", "front_spans"):
         raw[name] = tuple(map(tuple, raw[name]))
+    raw["phrase_proposals"] = tuple(
+        (expression, tuple(map(tuple, spans))) for expression, spans in raw.get("phrase_proposals", ())
+    )
     return LineLemmas(**raw)
 
 
