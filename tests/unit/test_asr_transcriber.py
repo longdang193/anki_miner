@@ -2251,3 +2251,38 @@ def test_a_cancelled_decode_leaves_the_detail_empty(monkeypatch, tmp_path):
     )
 
     assert detections == [] and detail == transcriber.DecodeDetail()
+
+
+@pytest.mark.parametrize("engine", ["ct2", "cpp"])
+@pytest.mark.parametrize("speech", [None, [], [(0.0, 1.0)]])
+def test_speech_mask_outcome_reports_actual_success_without_detail(monkeypatch, tmp_path, engine, speech):
+    if engine == "ct2":
+        monkeypatch.setattr(
+            _engine, "get_whisper_model_cls", lambda: fake_model_cls_factory([make_segment(0.0, 1.0, "a")])
+        )
+        device = "cpu"
+    else:
+        _wire_cpp(monkeypatch, vulkan=1, cpp_segments=[make_cpp_segment(0, 100, "a", 0.9)])
+        device = "vulkan"
+    monkeypatch.setattr(transcriber, "_speech_mask", lambda _audio, _root: speech)
+    outcome = transcriber.SpeechMaskOutcome(applied=True)
+    _run_cpp_transcribe(monkeypatch, tmp_path, device=device, mask_outcome=outcome)
+    assert outcome.applied is (speech is not None)
+
+
+@pytest.mark.parametrize("masks", [([(0.0, 1.0)], None), (None, [(0.0, 1.0)])])
+def test_mask_outcome_belongs_to_successful_fallback_not_failed_engine(monkeypatch, tmp_path, masks):
+    _wire_cpp(monkeypatch, vulkan=1, cpp_raises=True)
+    mask_iter = iter(masks)
+    monkeypatch.setattr(transcriber, "_speech_mask", lambda _audio, _root: next(mask_iter))
+    outcome = transcriber.SpeechMaskOutcome()
+    _run_cpp_transcribe(monkeypatch, tmp_path, device="vulkan", mask_outcome=outcome)
+    assert outcome.applied is (masks[1] is not None)
+
+
+def test_cancelled_decode_does_not_keep_stale_mask_outcome(monkeypatch, tmp_path):
+    outcome = transcriber.SpeechMaskOutcome(applied=True)
+    cancel = threading.Event()
+    cancel.set()
+    assert _run_cpp_transcribe(monkeypatch, tmp_path, device="cpu", cancel_event=cancel, mask_outcome=outcome) == []
+    assert not outcome.applied

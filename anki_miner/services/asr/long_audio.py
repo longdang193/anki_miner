@@ -139,17 +139,17 @@ def transcribe_media(
 
     language = model_manager.decode_language(config.asr_model, language)
 
-    speech_mask = use_cache and transcriber.vad_available(config.onnx_pack_root)
+    require_speech_mask = use_cache and transcriber.vad_available(config.onnx_pack_root)
     key = transcript_cache.cache_key(media_path, model=config.asr_model, language=language) if use_cache else None
     if key is not None:
         # A hit returns at once, past every later check: a run cancelled before it got here stops here.
         if _is_cancelled(cancel_event):
             return LongAudioResult(LongAudioStatus.CANCELLED, [])
         if collect_words:
-            record = transcript_cache.load_transcript_with_words(key, speech_mask=speech_mask)
+            record = transcript_cache.load_transcript_with_words(key, speech_mask=require_speech_mask)
             cached, cached_words = record if record is not None else (None, ())
         else:
-            cached, cached_words = transcript_cache.load_transcript(key, speech_mask=speech_mask), ()
+            cached, cached_words = transcript_cache.load_transcript(key, speech_mask=require_speech_mask), ()
         if cached is not None:
             log_summary(logger, "Transcript reused", file=media_path, segments=len(cached))
             if on_cache_hit is not None:
@@ -179,11 +179,14 @@ def transcribe_media(
     if windowed:
         transcribe_kwargs["whole_file"] = False
 
+    all_windows_masked = True
     reported = 0.0  # last fraction handed to progress_cb
 
     def _decode(
         audio: Any, sample_rate: int, seconds: float, window_start: float, total: float
     ) -> list[tuple[float, float, str]]:
+        nonlocal all_windows_masked
+
         def _scaled(fraction: float) -> None:
             nonlocal reported
             if progress_cb is not None:
@@ -196,7 +199,10 @@ def transcribe_media(
                 collected.append((text, start + window_start, min(end, seconds) + window_start))
 
         kwargs = transcribe_kwargs | {"on_word": _add_word} if collect_words else transcribe_kwargs
-        return transcriber.transcribe(
+        outcome = transcriber.SpeechMaskOutcome() if key is not None else None
+        if outcome is not None:
+            kwargs = kwargs | {"mask_outcome": outcome}
+        decoded = transcriber.transcribe(
             audio,
             model_name=config.asr_model,
             models_root=config.asr_models_root,
@@ -209,6 +215,9 @@ def transcribe_media(
             onnx_pack_root=config.onnx_pack_root,
             **kwargs,
         )
+        if outcome is not None:
+            all_windows_masked = all_windows_masked and outcome.applied
+        return decoded
 
     if on_extract_start is not None:
         on_extract_start()
@@ -294,6 +303,6 @@ def transcribe_media(
     )
     if key is not None and segments:
         transcript_cache.store_transcript(
-            key, segments, words=tuple(collected) if collect_words else None, speech_mask=speech_mask
+            key, segments, words=tuple(collected) if collect_words else None, speech_mask=all_windows_masked
         )
     return LongAudioResult(LongAudioStatus.OK, segments, tuple(collected))
