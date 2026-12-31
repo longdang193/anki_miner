@@ -168,10 +168,12 @@ def sync(upstream_url: str, repository: str, branch: str) -> None:
         run_id = wait_for_ci(repository, branch, candidate)
         if remote_ref(main_ref) != base:
             raise SyncError("Fork main advanced during candidate CI; retry on the current main")
-        # A non-force push rejects a concurrently diverging main even if it
-        # changes between the check above and the push. Never recreate/rebase
-        # the candidate after testing: publish precisely the tested commit.
-        git("push", "origin", f"{candidate}:{main_ref}", timeout=600)
+        # A normal push can silently undo a rollback to an ancestor between
+        # the check above and the push. Require both fast-forward ancestry
+        # and a server-enforced exact-base lease. The lease permits only this
+        # tested candidate to advance the original base, never a rewrite.
+        git("merge-base", "--is-ancestor", base, candidate)
+        git("push", f"--force-with-lease={main_ref}:{base}", "origin", f"{candidate}:{main_ref}", timeout=600)
         summary(f"Merged candidate `{candidate}` to main after successful CI run {run_id}.")
     finally:
         # Delete only this run's own unchanged temporary branch. If runner
@@ -179,9 +181,8 @@ def sync(upstream_url: str, repository: str, branch: str) -> None:
         try:
             current = remote_ref(candidate_ref)
             if current == candidate:
-                # The explicit SHA lease is ONLY for deleting this temporary
-                # candidate ref, so a concurrent edit cannot be deleted. Main
-                # was advanced above by an ordinary non-force push.
+                # This lease protects deletion of the temporary ref; a
+                # concurrent edit cannot be deleted.
                 git("push", f"--force-with-lease={candidate_ref}:{candidate}", "origin", "--delete", branch)
             elif current:
                 summary(f"Warning: temporary branch `{branch}` was changed; leaving it untouched.")

@@ -12,8 +12,11 @@ setup; GitHub may disable schedules on inactive forks.
 A clean merge of upstream into the exact current fork main is pushed to a
 unique temporary branch. The existing read-only `CI` workflow is explicitly
 dispatched on that branch (token-generated pushes don't trigger ordinary CI).
-Only success on the exact candidate SHA permits a normal, non-force push of
-that same commit to main. The temporary branch is then deleted. If upstream is
+Only success on the exact candidate SHA permits advancing main to that same
+commit. The script checks fast-forward ancestry and uses an explicit expected-
+base SHA lease (`--force-with-lease=refs/heads/main:<base>`). Both are required:
+a concurrent main rollback or advance is rejected atomically instead of being
+silently undone. The temporary branch is then deleted. If upstream is
 already included, the job exits without creating a branch or starting CI.
 
 The workflow never automatically overwrites fork commits, bypasses branch
@@ -29,9 +32,9 @@ A red run means the sync did not finish normally. Check the current main and
 open its job summary for conflicts, automation changes, a candidate CI failure,
 or a stale fork main. Existing CI failures on the fork also block automatic
 merges; fix them instead of weakening the gate. Branch protections that forbid
-the bot's normal fast-forward push
-also stop the job; do **not** disable checks to fix this. A manual merge using
-the fork's normal pull-request and CI process remains supported. Resolve real
+the bot's leased fast-forward push also stop the job; do **not** disable checks
+to fix this. A manual merge using the fork's normal pull-request and CI process
+remains supported. Resolve real
 conflicts and review any automation changes before merging, then rerun the
 sync. There is no need to change the workflow for content conflicts.
 
@@ -51,8 +54,9 @@ branch may remain, and the separately dispatched CI may continue. Cancel that
 CI if it is no longer needed, then delete the temporary branch only after
 confirming both runs are finished. Ordinary failures clean their unchanged
 candidate branch automatically; its deletion uses an exact-SHA lease so a
-concurrently modified candidate branch is preserved. Main never uses a forced
-push. If CI times out, the sync attempts to cancel that exact CI run.
+concurrently modified candidate branch is preserved. Main never performs a
+non-fast-forward update: its exact-base lease is combined with an explicit
+ancestry check. If CI times out, the sync attempts to cancel that exact CI run.
 
 Keep fork-specific code in small, isolated modules where possible, and prefer
 upstream fix submissions rather than maintaining duplicate implementations.

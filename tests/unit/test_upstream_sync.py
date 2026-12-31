@@ -60,6 +60,24 @@ else:
 """
 
 
+# Intercept only the final main push, after sync's remote-head read, and
+# change the real local bare repository before invoking the actual Git push.
+FAKE_GIT = r"""#!/usr/bin/env python3
+import os
+import subprocess
+import sys
+
+args = sys.argv[1:]
+real = os.environ["REAL_GIT"]
+if "push" in args and any(arg.endswith(":refs/heads/main") for arg in args):
+    subprocess.run(
+        [real, "--git-dir", os.environ["FAKE_GH_ORIGIN"], "update-ref", "refs/heads/main", os.environ["ROLLBACK_SHA"]],
+        check=True,
+    )
+os.execv(real, [real, *args])
+"""
+
+
 class SyncFixture:
     def __init__(self, path: Path):
         self.path = path
@@ -154,6 +172,9 @@ def sync_fixture(tmp_path: Path) -> SyncFixture:
 def test_clean_merge_promotes_only_tested_sha(sync_fixture: SyncFixture) -> None:
     fixture = sync_fixture
     upstream = fixture.upstream_change()
+    # The leased update must still succeed against a server that forbids
+    # non-fast-forward pushes: the candidate is a descendant of the base.
+    fixture.git(fixture.origin, "config", "receive.denyNonFastForwards", "true")
     fixture.start()
     result = fixture.run()
     assert result.returncode == 0, result.stdout + result.stderr
@@ -232,6 +253,27 @@ def test_concurrent_main_advance_is_never_overwritten(sync_fixture: SyncFixture)
     assert result.returncode != 0
     assert "Fork main advanced during candidate CI" in result.stdout
     assert fixture.main_sha() == race_sha
+    assert not fixture.candidate_refs()
+
+
+def test_rollback_between_final_head_read_and_push_is_never_undone(sync_fixture: SyncFixture) -> None:
+    fixture = sync_fixture
+    fixture.upstream_change()
+    fixture.start()
+    rollback = fixture.git(fixture.fork_work, "rev-parse", "HEAD^")
+    real_git = shutil.which("git")
+    assert real_git is not None
+    fixture.env["REAL_GIT"] = real_git
+    fixture.env["ROLLBACK_SHA"] = rollback
+    wrapper = fixture.path / "bin" / "git"
+    wrapper.write_text(FAKE_GIT, encoding="utf-8")
+    wrapper.chmod(0o755)
+
+    result = fixture.run()
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert fixture.main_sha() == rollback
+    assert fixture.ci_run()["conclusion"] == "success"
     assert not fixture.candidate_refs()
 
 

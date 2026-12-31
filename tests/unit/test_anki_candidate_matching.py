@@ -60,9 +60,7 @@ def test_bulk_candidate_lookup_indexes_each_note_field_once(test_config, monkeyp
     calls = []
     monkeypatch.setattr(service, "note_type_field_names", lambda _name: {"Phrase", "Word"})
     monkeypatch.setattr(service, "_find_note_ids", lambda query: calls.append(query) or [1, 2])
-    rows = [
-        ("test_note_type", {"Phrase": {"value": f"unrelated {i}"}}) for i in range(500)
-    ] + [
+    rows = [("test_note_type", {"Phrase": {"value": f"unrelated {i}"}}) for i in range(500)] + [
         ("test_note_type", {"Phrase": {"value": "<b>Take care!</b>"}, "Word": {"value": "Straße"}}),
         ("test_note_type", {"Phrase": {"value": "(take care)"}, "Word": {"value": "Strasse"}}),
         ("test_note_type", {"Phrase": {"value": "take care of"}, "Word": {"value": "take care"}}),

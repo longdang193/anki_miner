@@ -768,8 +768,9 @@ def test_maximal_windows_preserve_order_and_exact_containment():
         expected = [
             (lo, hi)
             for lo, hi in windows
-            if not any(other_lo <= lo and hi <= other_hi and (other_lo, other_hi) != (lo, hi)
-                       for other_lo, other_hi in windows)
+            if not any(
+                other_lo <= lo and hi <= other_hi and (other_lo, other_hi) != (lo, hi) for other_lo, other_hi in windows
+            )
         ]
         assert pipeline._maximal_windows(windows) == expected
 
@@ -786,25 +787,54 @@ def test_source_alignment_is_reused_per_cue_without_changing_citations(tmp_path,
 
     def enrich(sentences, *_args, **_kwargs):
         validated = validate_enrichment_response(
-            {"sentences": [{"sentence_id": sentences[0].sentence_id, "items": [
-                {"expression": "alpha beta", "category": "idiom", "evidence_ranges": [{"start": 0, "end": 1}]},
-                {"expression": "beta gamma", "category": "collocation", "evidence_ranges": [{"start": 1, "end": 2}]},
-            ]}]},
+            {
+                "sentences": [
+                    {
+                        "sentence_id": sentences[0].sentence_id,
+                        "items": [
+                            {
+                                "expression": "alpha beta",
+                                "category": "idiom",
+                                "evidence_ranges": [{"start": 0, "end": 1}],
+                            },
+                            {
+                                "expression": "beta gamma",
+                                "category": "collocation",
+                                "evidence_ranges": [{"start": 1, "end": 2}],
+                            },
+                        ],
+                    }
+                ]
+            },
             sentences,
         ).sentences
         return SimpleNamespace(
-            sentences=[SimpleNamespace(sentence_id=sentences[0].sentence_id, result=validated[0], cache_state="succeeded", error_code=None, warning_codes=[])],
+            sentences=[
+                SimpleNamespace(
+                    sentence_id=sentences[0].sentence_id,
+                    result=validated[0],
+                    cache_state="succeeded",
+                    error_code=None,
+                    warning_codes=[],
+                )
+            ],
             warning_codes=[],
         )
 
     monkeypatch.setattr(pipeline, "_source_character_mapping", align)
     monkeypatch.setattr(pipeline, "enrich_sentences", enrich)
     result = pipeline.enrich_subtitle_entries(
-        configured(tmp_path), subtitle_file=source, episode="S01E01", source_language="en",
-        entries=[(0.0, 1.0, "alpha beta gamma", "<i>alpha  beta gamma</i>")], credential_backend=CredentialBackend(),
+        configured(tmp_path),
+        subtitle_file=source,
+        episode="S01E01",
+        source_language="en",
+        entries=[(0.0, 1.0, "alpha beta gamma", "<i>alpha  beta gamma</i>")],
+        credential_backend=CredentialBackend(),
     )
     assert len(alignments) == 1
-    assert [(candidate.canonical_expression, candidate.surface, candidate.source_spans) for candidate in result.candidates] == [
+    assert [
+        (candidate.canonical_expression, candidate.surface, candidate.source_spans) for candidate in result.candidates
+    ] == [
         ("alpha beta", "alpha  beta", ((0, 1),)),
         ("beta gamma", "beta gamma", ((1, 2),)),
     ]

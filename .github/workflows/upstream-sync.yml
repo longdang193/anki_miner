@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
-      contents: write # publish candidate and fast-forward main, never force
+      contents: write # publish candidate and advance main with an exact-base lease
       actions: write # dispatch existing CI for the exact candidate
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
