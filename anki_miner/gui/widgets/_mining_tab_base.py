@@ -1420,12 +1420,14 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             if handle is not None:
                 handle.set_awaiting_user(True)
                 handle.stage(index=0, total=0, name=choosing_stage)
+        # bucket C: release the worker gate before propagating the UI failure.
         except Exception:  # noqa: BLE001 - ensure worker gate never deadlocks on UI build failure
             self._handoff_pending_dialog = 0
             self._active_handoff_dialog = None
             self._handoff_result = None
             self._handoff_event.set()
             if dialog is not None:
+                # bucket C: Qt dialog deletion may already have occurred.
                 with contextlib.suppress(RuntimeError):
                     dialog.deleteLater()
             raise
@@ -1450,6 +1452,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             self._cancel_requested = True
             worker = getattr(self, "worker_thread", None)
             if worker is not None:
+                # bucket C: worker may have been destroyed during cancel.
                 with contextlib.suppress(RuntimeError):
                     worker.cancel()
         else:
@@ -1477,6 +1480,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         self._handoff_result = decision
         self._handoff_event.set()
         if dialog is not None:
+            # bucket C: Qt dialog deletion is best-effort.
             with contextlib.suppress(RuntimeError):
                 dialog.deleteLater()
 
@@ -2097,6 +2101,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                             output_decision=output_decision,
                         )
                     finally:
+                        # bucket C: output dialog may already be destroyed.
                         with contextlib.suppress(RuntimeError):
                             output_dialog.deleteLater()
 
@@ -2105,6 +2110,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 output_dialog.raise_()
                 output_dialog.activateWindow()
             finally:
+                # bucket C: review dialog may already be destroyed.
                 with contextlib.suppress(RuntimeError):
                     dialog.deleteLater()
 
@@ -2150,8 +2156,9 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
             finally:
                 try:
                     proc.close()
+                # bucket C: processor cleanup must not mask delivery outcome.
                 except Exception as exc:
-                    logger.debug("Ignoring close error after resumed AI delivery: %s", exc)
+                    logger.debug("Ignoring close error after resumed AI delivery (%s)", type(exc).__name__)
 
         def _done(result: object) -> None:
             log_widget = getattr(self, "log_widget", None)
@@ -2321,8 +2328,11 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                     policy=retained.policy,
                 )
             finally:
-                with contextlib.suppress(Exception):
+                try:
                     proc.close()
+                # bucket C: processor cleanup must not mask export outcome.
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Export retry cleanup failed (%s)", type(exc).__name__)
 
         def _on_done(outcome: object) -> None:
             self._export_retry_worker = None
@@ -3085,6 +3095,7 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
         # A03: the run is no longer waiting on the user. The destroyed fallback
         # can land after this tab's widgets are gone (bucket C: cleanup).
         accepted = dialog is not None and code == QDialog.DialogCode.Accepted
+        # bucket C: teardown may already have destroyed review widgets.
         with contextlib.suppress(RuntimeError):
             self._end_review_wait(restore_stage=not accepted)
 
@@ -3378,17 +3389,21 @@ class MiningTabBase(RunOptionsMixin, TaskPublisherMixin, ScreenIssueHost, QWidge
                 dialog.force_reject()
         handoff_dialog = getattr(self, "_active_handoff_dialog", None)
         if handoff_dialog is not None:
+            # bucket C: handoff dialog may already be deleted.
             with contextlib.suppress(RuntimeError):
                 handoff_dialog.reject()
         resume_dialog = getattr(self, "_ai_resume_dialog", None)
         if resume_dialog is not None:
+            # bucket C: resumed review dialog may already be deleted.
             with contextlib.suppress(RuntimeError):
                 resume_dialog.force_reject()
         resume_output_dialog = getattr(self, "_ai_resume_output_dialog", None)
         if resume_output_dialog is not None:
+            # bucket C: resumed output dialog may already be deleted.
             with contextlib.suppress(RuntimeError):
                 resume_output_dialog.reject()
         resume_worker = getattr(self, "_ai_resume_worker", None)
         if resume_worker is not None and still_running(resume_worker):
+            # bucket C: resumed worker may already be deleted.
             with contextlib.suppress(RuntimeError):
                 resume_worker.cancel()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import shutil
 import tempfile
@@ -28,6 +29,8 @@ from anki_miner.services.sentence_audio import audio_source_stamp
 
 if TYPE_CHECKING:
     from anki_miner.services.media_extractor import MediaExtractorService
+
+logger = logging.getLogger(__name__)
 
 _MEDIA_FIELDS = ("audio", "screenshot")
 _AUDIO_EXTENSIONS = {".mp3", ".ogg", ".opus", ".wav", ".m4a", ".aac", ".flac"}
@@ -253,7 +256,8 @@ def _measure_audio_bounds(
         ):
             return None
         return _valid_window(start, min(requested_end, start + duration))
-    except Exception:  # noqa: BLE001 - unverifiable bounds must not block a verified asset.
+    except Exception as exc:  # noqa: BLE001 - unverifiable bounds must not block a verified asset.
+        logger.warning("Exported audio duration unavailable (%s)", type(exc).__name__)
         return None
 
 

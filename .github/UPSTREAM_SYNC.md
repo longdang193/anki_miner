@@ -60,3 +60,5 @@ ancestry check. If CI times out, the sync attempts to cancel that exact CI run.
 
 Keep fork-specific code in small, isolated modules where possible, and prefer
 upstream fix submissions rather than maintaining duplicate implementations.
+
+Fork-specific user documentation lives in [FORK_FEATURES.md](../FORK_FEATURES.md); keep the upstream README and its translated editions synchronized.

@@ -2081,6 +2081,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self.sentence_pane_label.sizeHint().height()
             + SPACING.xs
             + 2 * self.chosen_sentence_label.fontMetrics().lineSpacing()
+            + SPACING.xs
+            + self.study_example_button.sizeHint().height()
         )
         opening = sentence_minimum + (3 * row if self._has_candidates else 0)
         if self._has_candidates:
@@ -2745,7 +2747,6 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
         self.study_example_button.setToolTip(self.tr("Edit the selected sentence. You can also double-click it."))
         self.study_example_button.setEnabled(False)
         self.study_example_button.clicked.connect(self._edit_focused_study_example)
-        vbox.addWidget(self.study_example_button)
         if self._enrichment_review is not None or any(
             isinstance(item, LearningCandidate) and item.extraction_method in ("ai", "both") for item in self._words
         ):
@@ -2806,7 +2807,8 @@ class WordCurationDialog(ScreenIssueHost, QDialog):
             self.media_timing_label.setWordWrap(True)
             self.media_timing_label.hide()
             vbox.addWidget(self.media_timing_label)
-        vbox.addWidget(self.chosen_sentence_label)
+        vbox.insertWidget(1, self.chosen_sentence_label)
+        vbox.insertWidget(2, self.study_example_button)
         vbox.addWidget(self._build_source_quality_label())
         if self._timed_source_language is not None and self._enrichment_review is None:
             self.timed_source_context_label = QLabel()

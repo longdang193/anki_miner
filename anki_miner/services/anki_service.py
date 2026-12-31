@@ -339,7 +339,7 @@ class AnkiService:
                 for field_name in expressions_by_field:
                     info = fields.get(field_name)
                     if isinstance(info, Mapping) and isinstance(info.get("value"), str):
-                        expressions_by_field[field_name].add(_strip_for_dedup(info["value"]))
+                        expressions_by_field[field_name].add_note_field(info["value"])
             results = []
             for candidate in candidates:
                 mapped_field = mapped.get(candidate.kind)

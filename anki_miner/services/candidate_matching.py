@@ -19,6 +19,7 @@ from anki_miner.models.learning_candidate import (
     occurrence_identity,
     representative_occurrence,
 )
+from anki_miner.services.anki_note_builder import _strip_for_dedup
 
 
 class DuplicateCheckStatus(StrEnum):
@@ -75,6 +76,10 @@ class CandidateExpressionIndex:
     def add(self, raw: str) -> None:
         if (matches := self._matches.get(normalize_expression(raw))) is not None:
             matches.append(raw)
+
+    def add_note_field(self, raw: str) -> None:
+        """Strip Anki markup, retaining the exact candidate normalization (not casefold)."""
+        self.add(_strip_for_dedup(raw))
 
     def match(self, candidate: LearningCandidate) -> DuplicateCheck:
         expression = normalize_expression(candidate.canonical_expression)

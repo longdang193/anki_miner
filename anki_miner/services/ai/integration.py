@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from contextlib import suppress
 from typing import Any, cast
 
 from anki_miner.preview import PREVIEW_COMMIT
 
 from .client import AIClient, ConnectionData, Provider
+
+logger = logging.getLogger(__name__)
 
 _KEYRING_SERVICE = "Anki Miner Preview AI" if PREVIEW_COMMIT else "Anki Miner AI"
 _OS_KEYRING_MODULES = (
@@ -65,7 +68,8 @@ class OSKeyringCredentialBackend:
             backend = self._keyring.get_keyring()
             module = type(backend).__module__
             return getattr(backend, "priority", 0) > 0 and module.startswith(_OS_KEYRING_MODULES)
-        except Exception:
+        except Exception as exc:
+            logger.warning("Secure storage availability check failed (%s)", type(exc).__name__)
             return False
 
     def get_api_key(self, provider: str) -> str | None:
